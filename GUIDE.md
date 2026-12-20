@@ -203,10 +203,13 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   Orchestrator limits are requests to native agents. Availability,
   model choice and the permissions inherited by workers depend on the adapter and parent session.
 - **Preferences** in the sidebar switches all selected preferences off or on with a left click.
-  Right-click to choose **Be aware** (background information, the default), **When best**,
-  **When necessary**, **Whenever possible** or **Only**. Ctrl+click or type `/preferences` to
-  change selections. Pausing keeps the choices and strength until you turn them back on.
-  These modes apply to technical preferences, Studio workflows and creative styles within your request and permissions.
+  Right-click the sidebar row or open `/preferences` → **Preference strength**.
+  **Be aware** is the default. You can also choose **When best**, **When necessary**,
+  **Whenever possible**, **Only**, **ALWAYS** or **Always no matter what**.
+  **ALWAYS** applies every relevant preference and explains any necessary fallback.
+  **Always no matter what** asks before skipping or replacing a blocked preference.
+  Independent steps can continue. Pausing keeps the selection and strength.
+  The same level covers technical preferences, Studio workflows and creative styles within the current request and permissions.
 - **Preview working profile** in `/preferences` shows the selected mix and its approximate size.
   Optional preferences cover delivery quality, local model fit, measured performance,
   interaction quality and reproducibility. Only selected entries contribute to the profile.

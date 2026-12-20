@@ -1,16 +1,7 @@
 import { config, configRevision } from "./config"
 import { memoryEnabled } from "./conversations"
-
-// Both the picker and the generated Markdown get their meaning from this table.
-export const preferenceModes = [
-  { id: "aware", title: "Be aware", text: "These details are background information. They imply no action or restriction." },
-  { id: "best", title: "When best", text: "Follow a preference when it is the best fit for the task." },
-  { id: "necessary", title: "When necessary", text: "Apply a preference only when the task requires it." },
-  { id: "possible", title: "Whenever possible", text: "Follow applicable preferences whenever feasible." },
-  { id: "only", title: "Only", text: "For choices covered here, use only the listed options. If none fits, explain the conflict." },
-]
-
-export const preferenceMode = (mix) => preferenceModes.find((mode) => mode.id === mix?.preferenceIntensity) ?? preferenceModes[0]
+import { preferenceMode, preferenceModes } from "../../tools/preference-modes.mjs"
+export { preferenceMode, preferenceModes }
 
 const available = (id) => (config.plugin_enabled?.["acode-" + id] ?? config.plugin_enabled?.["occ-" + id]) !== false
 
@@ -19,10 +10,12 @@ export function preferenceControl(s) {
   const shared = config.agentMixFile && config.agentMixFile !== "prompt"
   const mix = (!shared && config.sessionAgentMix?.[s?.sessionID]) || config.agentMix
   const on = !mix?.preferencesPaused
-  const label = on ? preferenceMode(mix).title : "off"
+  const mode = preferenceMode(mix)
+  const label = on ? mode.title : "off"
   return {
     id: "preferences", available: available("agents"), icon: on ? "◉" : "○", on, color: "success",
     label: "Preferences · " + label, extra: shared ? " · shared" : "",
+    shortLabel: on && mode.id === "always-strict" ? "Prefs · Always (strict)" : undefined,
     click: "preferences.toggle", right: "preferences.settings", ctrl: "preferences.list",
     action: on ? "Left off · Right level" : "Left on · Right level",
     hint: "right click for strength",

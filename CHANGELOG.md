@@ -1,5 +1,10 @@
 # Changelog
 
+## v5.65.0 — 2026-12-20
+
+- Added **ALWAYS** and **Always no matter what** under `/preferences` → **Preference strength** and in the sidebar’s right-click menu. Both apply every relevant preference. **ALWAYS** explains necessary fallbacks. **Always no matter what** asks before skipping or substituting.
+- Studio accepts both levels in session directions without `--apply`. Existing selections, pause settings and the default **Be aware** level stay unchanged.
+
 ## v5.64.0 — 2026-12-20
 
 - Each of the 390 creative styles now has a framing exercise, a single pose, a suggested color key, a motion direction and a specific correction. A reference notebook distinguishes observed details from interpretations.

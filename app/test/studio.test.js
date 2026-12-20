@@ -9,6 +9,8 @@ import {mediumNotes} from "../tools/studio/medium.mjs"
 import {sketch,vocal} from "../tools/studio/arrange.mjs"
 import {midi} from "../tools/audio/score.js"
 import {filmProfile,saveFilmProfile} from "../src/context/filmprofile.js"
+import {preferenceMode,preferenceModes} from "../tools/preference-modes.mjs"
+import {preferenceSection} from "../src/context/profiletext.js"
 
 const bundled=join(toolRoot,"workflows")
 const cards=readWorkflows([bundled])
@@ -85,9 +87,43 @@ test("studio respects the selection, pause, conditional strength, hashes and exp
  }
  saveFilmProfile(dir,"demo",{...snapshot,paused:true})
  assert.deepEqual(resolveDirection({direction,apply:true}),[])
+ saveFilmProfile(dir,"demo",{...snapshot,strength:"unrecognized"})
+ assert.throws(()=>resolveDirection({direction,apply:true}),/refresh/)
  snapshot.profile[0].body+="changed"
  saveFilmProfile(dir,"demo",snapshot)
  assert.throws(()=>resolveDirection({direction,apply:true}),/digest/)
+})
+
+test("the two always levels distinguish fallback from asking and follow the current scope",t=>{
+ const dir=scratch(t), style=selection(catalog,"Terraria")
+ assert.equal(preferenceMode({}).id,"aware")
+ assert.equal(preferenceMode({preferenceIntensity:"unknown"}).id,"aware")
+ assert.equal(new Set(preferenceModes.map(m=>m.id)).size,preferenceModes.length)
+ for(const [id,title,rule] of [
+   ["always","ALWAYS",/closest permitted alternative/],
+   ["always-strict","Always no matter what",/ask before skipping/],
+ ]){
+   const mix={preferenceIntensity:id,creativeStyle:[style.slug]}
+   const mode=preferenceMode(mix)
+   assert.equal(mode.title,title)
+   for(const key of ["preferences","creativeStyle","toolWorkflows"]){
+     const layer={key,heading:"Test"}
+     const text=preferenceSection(layer,"Example",mix,mode)
+     assert.ok(text.startsWith("## Test · "+title))
+     assert.match(text,rule)
+     assert.match(text,/current request and permissions/)
+     assert.equal(preferenceSection(layer,"Example",{...mix,preferencesPaused:true},mode),undefined)
+   }
+   const snap=filmProfile(mix,[style],mode)
+   const direction=saveFilmProfile(dir,id,snap)
+   assert.equal(snap.strength,id)
+   assert.match(snap.strengthText,rule)
+   assert.deepEqual(resolveDirection({direction}),snap.profile)
+   saveFilmProfile(dir,id,{...snap,missing:["lost"]})
+   assert.throws(()=>resolveDirection({direction}),/refresh/)
+   saveFilmProfile(dir,id,filmProfile({...mix,preferencesPaused:true},[style],mode))
+   assert.deepEqual(resolveDirection({direction,apply:true}),[])
+ }
 })
 
 test("a take preserves prior work, rejects missing inputs and gives each support one job",t=>{

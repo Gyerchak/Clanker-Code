@@ -458,7 +458,7 @@ function DialogIntensity() {
     <DialogSelect
       title={`Preference strength · ${scopeLabel()}${scopeMix().preferencesPaused ? " · paused" : ""}`}
       current={preferenceMode(scopeMix()).id}
-      options={preferenceModes.map((mode) => ({ title: mode.title, value: mode.id, description: mode.text }))}
+      options={preferenceModes.map((mode) => ({ title: mode.title, value: mode.id, description: mode.hint ?? mode.text }))}
       onSelect={(option) => {
         updateMix("preferenceIntensity", option.value)
         dialog.pop()

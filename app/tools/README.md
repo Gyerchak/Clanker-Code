@@ -4,7 +4,7 @@ From the sidebar open **Studio workflows**, or type **/studio**. Search for a to
 
 In **/preferences** highlight a technical preference and press **Ctrl+T** to find related tools. From **/styles**, use **Ctrl+O** to see picture, music, voice and review notes for a preset, or **Ctrl+T** to pick workflows. **/direction** shows the current mix. **/workflow** still opens the live process map.
 
-Selections follow the same session scope, ordering, pause and strength rules as preferences. **Be aware** is background only. Choose **When best** or **Whenever possible** when you want active guidance. The picker checks names and local paths. It never submits a job, starts a model or installs a dependency. Short selected instructions reach the agent with paths to the detailed recipes. The agent can run those tools within the actual request and permissions.
+Selections follow the same session scope, ordering, pause and strength rules as preferences. **Be aware** is background only. Choose **ALWAYS** to follow each relevant preference and explain any necessary fallback. **Always no matter what** asks before skipping or replacing a preference. Both apply without `--apply` when reading an active session direction. The picker checks names and local paths. It never submits a job, starts a model or installs a dependency. Short selected instructions reach the agent with paths to the detailed recipes. The agent can run those tools within the actual request and permissions.
 
 ## Test one shot
 

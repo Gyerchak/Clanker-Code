@@ -4,6 +4,7 @@ import {statSync, readFileSync, readdirSync, mkdirSync, writeFileSync} from "nod
 import {join, resolve} from "node:path"
 import {createHash} from "node:crypto"
 import {toolRoot} from "../catalog.mjs"
+import {preferenceModes} from "../preference-modes.mjs"
 
 const hash = text => createHash("sha256").update(text).digest("hex")
 const group = "10-creative-style"
@@ -42,8 +43,9 @@ export function resolveDirection({direction,style=[],apply=false},config) {
   if(direction){
     const p=JSON.parse(readFileSync(direction,"utf8"))
     if(p.version!==1||!Array.isArray(p.profile)||p.profile.some(s=>!s.title||typeof s.body!=="string"||hash(s.body)!==s.sha256))throw Error("Invalid direction file or stale style digest")
-    if(p.paused || p.strength==="aware" || (["best","necessary"].includes(p.strength)&&!apply))return []
-    if(!["best","possible","necessary","only"].includes(p.strength)||p.missing?.length)throw Error("Review the current style selection and refresh /direction")
+    const level=preferenceModes.find(mode=>mode.id===p.strength)
+    if(p.paused || level?.application==="background" || (level?.application==="conditional"&&!apply))return []
+    if(!level||p.missing?.length)throw Error("Review the current style selection and refresh /direction")
     return p.profile
   }
   const catalog=style.length ? styles(config) : []
