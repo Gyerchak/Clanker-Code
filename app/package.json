@@ -1,8 +1,10 @@
 {
   "name": "agent-code",
-  "version": "5.60.1",
+  "version": "5.61.0",
   "description": "Agent Code: one terminal for Claude Code, opencode, DeepSeek Harness and Codex",
   "scripts": {
+    "setup": "npm ci --include=dev --include=optional --no-audit --no-fund && npm run build && node scripts/start.mjs --version",
+    "doctor": "node scripts/doctor.mjs",
     "test": "node --conditions=browser --test --test-isolation=none test/*.test.js",
     "build": "node scripts/build.mjs",
     "build:native": "make -f native/Makefile && node scripts/build.mjs",
@@ -35,7 +37,7 @@
   "license": "MIT",
   "author": "Gyerchak",
   "engines": {
-    "node": ">=26"
+    "node": ">=26.4.0"
   },
   "optionalDependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.348"

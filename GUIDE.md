@@ -2,11 +2,47 @@
 
 [Install](README.md#install) · [Commands](#use) · [Remote access](#on-your-phone) · [Source build](#build-from-source)
 
+## Installation options
+
+Start with the [quick install](README.md#install). Installers use your current user account and build in a temporary directory before replacing the application. They leave existing settings and login data in place. You can run setup again after updating Node or adding a browser.
+
+| Variable | Default | What it controls |
+| --- | --- | --- |
+| `ACODE_HARNESS` | `none` | `codex`, `claude`, `opencode` or `dsh` installs missing global npm commands for that one agent. Sign-in remains separate. |
+| `ACODE_BROWSER` | `auto` | Detect an installed Chromium-based browser or Firefox. Choose `chromium`, `firefox` or `none` to skip the shortcut. No browser is installed. |
+| `ACODE_HOME` | `~/.local/share/acode` or `%LOCALAPPDATA%\acode` | Parent of the installer-managed `app` folder. Choose a dedicated directory. |
+| `ACODE_BIN` | `~/.local/bin` | Command directory on Linux and macOS. Windows uses `%ACODE_HOME%\bin`. |
+
+For a terminal-only install with OpenCode from an extracted ZIP on Linux or macOS, run this from the extracted folder.
+
+```sh
+ACODE_BROWSER=none ACODE_HARNESS=opencode sh install.sh
+```
+
+On Windows use PowerShell in the extracted folder. These settings last for the current shell.
+
+```powershell
+$env:ACODE_BROWSER = "none"
+$env:ACODE_HARNESS = "opencode"
+.\install.cmd /quiet
+```
+
+### Verify and recover
+
+Run `acode --version` and `acode --doctor`. The latter checks local files and commands without opening a session, contacting a provider or testing a login. You need one working harness. An unused harness can be missing. If Codex is incomplete, follow the suggested command for its missing component.
+
+- **Command missing:** use the exact launcher path printed by setup. On Linux and macOS, add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile for the default location. On Windows, reopen your terminal.
+- **Old Node version:** use Node.js 26.4 or newer. Compare `node -v` in the same terminal you use to launch Agent Code. On Linux and macOS, `ACODE_NODE` can point to an absolute Node executable.
+- **npm permission error:** use a writable user npm prefix or a Node version manager. You can install Agent Code without adding any global agent packages.
+- **Conflicting command or folder:** keep your existing copy and choose a different installation directory and command directory. On Windows, change only `ACODE_HOME`.
+- **Update:** rerun the installer for an installed copy. For a Git checkout, fast-forward the checkout and run `npm run setup` inside `app/`. Use `/live` to check an open window’s update status.
+- **Remove:** close Agent Code, remove its installer-created commands and shortcuts, then remove the installer-managed `app` directory. Keep the [settings, state and conversation folders](#files) if you plan to reinstall. Harnesses installed separately remain available.
+
 ## Running Agent Code
 
 ### Live updates
 
-Open each pre-5.38 window once with the new version. After that, a completed local build automatically reaches open terminals, boxes and the engine inside the desktop app. Each window waits at least six quiet seconds. Use `/live` to see why it is waiting. Active turns, background tasks, drafts, permission prompts, paused work, voice activity, dialogs and remote connections can defer an update.
+A completed local build automatically reaches open terminals, boxes and the engine inside the desktop app. Each window waits at least six quiet seconds. Use `/live` to see why it is waiting. Active turns, background tasks, drafts, permission prompts, paused work, voice activity, dialogs and remote connections can defer an update.
 
 On Linux and other systems with Node's `process.execve`, the window stays open while the engine replaces itself. The terminal may briefly redraw. Tabs resume from their saved histories with the previous selection and order. The original command-line prompt is never replayed. Browser styles update in place. A page with new JavaScript or HTML reloads once it is idle and has no drafts. A change to the native desktop window itself takes effect the next time it opens.
 
@@ -29,9 +65,7 @@ Both targets use Make, pkg-config and a C++23 compiler. Set `NODE_INCLUDE` if th
 
 ### Web app (`acode-web`)
 
-The installers set it up too: they ask for the browser engine (**Chromium-based**: Chromium, Chrome, Brave, Edge,
-Vivaldi; or **Firefox**), offer to install the browser if it is missing, and add a launcher (Linux: app menu,
-macOS: `~/Applications/Agent Code.app`, Windows: Start menu). Run it with:
+Setup detects an existing browser. It can add a Linux app menu entry, a macOS shortcut in `~/Applications` or a Windows Start menu shortcut. The terminal command also works without a shortcut. Use `--no-window` to open the printed local URL yourself.
 
 ```sh
 acode-web                     # this folder, the saved engine
@@ -216,6 +250,7 @@ manual memory edits send no prompt. Model inference and content sent with a futu
 ## Use
 
 ```sh
+acode --doctor        # check setup without starting any sessions
 acode                 # new session in the current folder (or the tabs you left open)
 acode ~/project       # open a folder
 acode -c              # continue the last session here
@@ -245,7 +280,7 @@ acode "fix the tests" # start with a prompt
 
 `/login` runs each harness's own login (Claude Code, opencode, Codex) right inside Agent Code, `/find` searches your
 chats, `/settings` holds the options (and can save, restore or reset them), `/connect` adds provider keys,
-`/mods` manages Claude Code mods, `/update` updates Agent Code.
+`/mods` manages Claude Code mods, `/update` updates a Git checkout. Rerun the installer for a downloaded copy.
 
 ## On your phone
 
@@ -303,11 +338,14 @@ Claude history stays in the Claude project store. Other native histories use `~/
 ## Build from source
 
 ```sh
-cd app
-npm ci
-npm run build
-./bin/acode          # Windows: bin\acode.cmd
+git clone https://github.com/Gyerchak/agent-code.git
+cd agent-code/app
+npm run setup
+npm run doctor
+./bin/acode          # Windows PowerShell uses .\bin\acode.cmd
 ```
+
+Run `npm test` for regression tests. Use `npm run dev` to rebuild while editing. A portable build requires Node.js 26.4+ and npm. The [Linux native targets](#linux-desktop-and-native-processing) are optional.
 
 ## Licence and credits
 

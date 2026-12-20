@@ -20,6 +20,6 @@ dist/acode-app: native/desktop.cpp native/Makefile | dist
 
 dist/acode: native/launcher.cpp native/Makefile | dist
 	$(CXX) $(FLAGS) $< -o $@.tmp
-	node -e 'if (+process.versions.node.split(".")[0] < 26) throw Error("Node 26 or newer required"); console.log(process.execPath)' > dist/runtime.path.tmp
+	node -e 'const [major,minor]=process.versions.node.split(".").map(Number); if (major<26 || major===26 && minor<4) throw Error("Node 26.4 or newer required"); console.log(process.execPath)' > dist/runtime.path.tmp
 	mv dist/runtime.path.tmp dist/runtime.path
 	mv $@.tmp $@

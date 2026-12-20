@@ -1,9 +1,9 @@
-# acode for Windows (PowerShell): the same steps as bin/acode — find Node.js 26+, build when needed, run.
+# acode for Windows (PowerShell): the same steps as bin/acode — find Node.js 26.4+, build when needed, run.
 $ErrorActionPreference = "Stop"
 $Dir = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 
-function Get-NodeMajor($node) {
-  try { return [int](& $node -p "process.versions.node.split('.')[0]" 2>$null) } catch { return 0 }
+function Get-NodeVersion($node) {
+  try { return [version](& $node -p "process.versions.node" 2>$null) } catch { return [version]"0.0" }
 }
 
 $candidates = @()
@@ -15,11 +15,20 @@ $candidates += "$env:ProgramFiles\nodejs\node.exe"
 
 $Node = $null
 foreach ($c in $candidates) {
-  if ($c -and (Test-Path $c) -and ((Get-NodeMajor $c) -ge 26)) { $Node = $c; break }
+  if ($c -and (Test-Path $c) -and ((Get-NodeVersion $c) -ge [version]"26.4")) { $Node = $c; break }
+}
+if (-not $Node -and $onPath -and $args.Count -gt 0 -and $args[0] -eq "--doctor") {
+  & $onPath.Source (Join-Path $Dir "scripts/doctor.mjs")
+  exit $LASTEXITCODE
 }
 if (-not $Node) {
-  Write-Host "acode needs Node.js 26 or newer. Install it from https://nodejs.org (or: winget install OpenJS.NodeJS) and run acode again." -ForegroundColor Red
+  Write-Host "acode needs Node.js 26.4 or newer. Install it from https://nodejs.org (or: winget install OpenJS.NodeJS) and run acode again." -ForegroundColor Red
   exit 1
+}
+
+if ($args.Count -gt 0 -and $args[0] -in @("--doctor", "--version", "-v", "--help", "-h")) {
+  & $Node (Join-Path $Dir "scripts/start.mjs") @args
+  exit $LASTEXITCODE
 }
 
 # A fresh copy has no build yet, and an update leaves an old one: build here.
@@ -35,7 +44,7 @@ if ($stale) {
   Push-Location $Dir
   try {
     $env:Path = (Split-Path -Parent $Node) + ";" + $env:Path
-    if (-not (Test-Path "node_modules")) { npm ci | Out-Host }
+    if (-not (Test-Path "node_modules")) { npm ci --include=dev --include=optional | Out-Host }
     npm run build | Out-Host
   } finally { Pop-Location }
   if (-not (Test-Path $dist)) { Write-Host "acode: the build failed (run npm ci; npm run build in $Dir)." -ForegroundColor Red; exit 1 }

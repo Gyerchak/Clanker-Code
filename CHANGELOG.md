@@ -1,5 +1,11 @@
 # Changelog
 
+## v5.61.0 — 2026-12-20
+
+- Added `acode --doctor` to check Node.js, npm, the build and harness commands without opening a chat. Source checkouts can use `npm run setup` and `npm run doctor`.
+- Installers check for Node.js 26.4+, verify a staged build, recognize existing commands and reuse installed browsers. Set `ACODE_HARNESS` to install missing commands for a single chosen agent.
+- Updated the first-session walkthrough, troubleshooting and upgrade instructions.
+
 ## v5.60.1 — 2026-12-20
 
 - Shortened startup by loading OpenTUI function bindings on demand. Launchers check for changes to web, phone and build files alongside the terminal sources.

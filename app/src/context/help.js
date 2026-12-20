@@ -9,5 +9,6 @@ Options:
   -p, --prompt <text>   Send a prompt on start
       --background      Run without a window (headless) with the Remote server on; stop it with SIGTERM
       --pair            Show the pairing code (and QR) of this user's running Remote servers
+      --doctor          Check the local installation and harnesses without starting a session
   -h, --help            Show this help
   -v, --version         Show the installed version`
