@@ -1,7 +1,7 @@
 import { claudeAvailable } from "./claudesdk"
 import { currentClaudeModels, modelOrder } from "./modelpicker"
 import { transcriptParts } from "./transcriptparts"
-import { workflowSnapshot } from "./workflow"
+import { createRemoteView, followupSnapshot, screenReader, taskSnapshot } from "./remoteview.js"
 import { followupNotes, followupModes } from "./followups"
 import { currentFollowupMode, setFollowupMode } from "./queueconfig"
 import { execFileSync, spawn, spawnSync } from "node:child_process"
@@ -22,7 +22,7 @@ import { findBinary, openCommand, spawnOptions } from "./platform"
 import { active as activeTab, focusTab, newSession, tabs } from "./tabs"
 import { displayQuota, indexedChildren } from "./codexusage"
 import { sessionUsage } from "./apivalue"
-import { isWorker, recentWork, taskEntries, taskOutput } from "./tasklist"
+import { taskEntries, taskOutput } from "./tasklist"
 import { codexChildKey, workerTranscript } from "./codexworkers"
 import { accessEngine, accessEngineName, accessFor, setAccess } from "./access"
 import { modelVariants } from "./variants"
@@ -504,8 +504,6 @@ let source
  */
 export function setRemoteScreen(next) {
   source = next && typeof next.capture === "function" ? next : undefined
-  frameText = ""
-  lastFrame = undefined
   // Devices may be watching already (a window registers its screen after the server started).
   clearInterval(screenTimer)
   screenTimer = undefined
@@ -513,37 +511,8 @@ export function setRemoteScreen(next) {
   publish()
 }
 
-const rgb = (color) => {
-  if (!color) return ""
-  const [r, g, b, a] = typeof color.toInts === "function" ? color.toInts() : color
-  return a === 0 ? "" : ((r << 16) | (g << 8) | b).toString(16).padStart(6, "0")
-}
-
-let frameText = ""
-let frameId = 0
-/** The screen now, as plain JSON (a new id whenever it changed). */
-let lastFrame
-function captureFrame() {
-  if (!source) return undefined
-  let frame
-  try {
-    frame = source.capture()
-  } catch (error) {
-    // The renderer is drawing right now (OpenTUI: "acquire_buffer_lease failed: OutputBusy"): the last frame stands,
-    // the next tick reads the new one. Throwing here answered /screen with a 500 (acode-connect then showed
-    // "reconnecting") and stopped the "screen" events for every device.
-    if (lastFrame && /OutputBusy|buffer_lease/i.test(String(error?.message ?? error))) return lastFrame
-    throw error
-  }
-  const lines = frame.lines.map((line) => (line.spans ?? line).map((span) => (Array.isArray(span) ? span : [span.text, rgb(span.fg), rgb(span.bg), span.attributes ?? 0])))
-  const text = JSON.stringify(lines)
-  if (text !== frameText) {
-    frameText = text
-    frameId++
-  }
-  lastFrame = { id: frameId, cols: frame.cols, rows: frame.rows, cursor: frame.cursor, cursorVisible: frame.cursorVisible !== false, lines }
-  return lastFrame
-}
+const readScreen = screenReader()
+const captureFrame = () => readScreen(source)
 
 // While a device watches the screen: "screen" events when it changed, at most 25 a second.
 let screenTimer
@@ -555,8 +524,9 @@ function watchScreen() {
     return
   }
   if (screenTimer) return
-  let last = frameId
+  let last, retryAt = 0
   screenTimer = setInterval(() => {
+    if (Date.now() < retryAt) return
     try {
       const frame = captureFrame()
       if (frame && frame.id !== last) {
@@ -566,8 +536,9 @@ function watchScreen() {
       }
     } catch (error) {
       log("remote screen", error)
-      clearInterval(screenTimer)
-      screenTimer = undefined
+      // A transient renderer error must not strand remote viewers.
+      retryAt = Date.now() + 1000
+      last = undefined
     }
   }, 40)
 }
@@ -761,10 +732,10 @@ async function handleApi(request, response, url, who) {
  * Server-sent events: "tabs" when the tab list changes, "tab" with a key when that chat changed, "dialog", "clients"
  * {count}, "kicked" {reason}, "bye"; with `screen` also "screen" {id} when the window's screen changed.
  */
-function events(request, response, who, screen) {
+function events(request, response, who, screen, terminalOnly = false) {
   response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive", "x-accel-buffering": "no" })
   response.write("retry: 3000\n\n")
-  const stream = { response, device: who.device?.id, local: who.local, remote: who.mode === "remote", screen }
+  const stream = { response, terminalOnly, device: who.device?.id, local: who.local, remote: who.mode === "remote", screen }
   streams.add(stream)
   const client = who.client
   if (client) client.streams++
@@ -782,27 +753,49 @@ function events(request, response, who, screen) {
         publish()
       }
     }
-    if (!streams.size) {
+    if (![...streams].some(item => !item.terminalOnly)) {
       clearInterval(signatureTimer)
       signatureTimer = undefined
+      signatures.clear()
+      dropViews(new Set())
     }
     watchScreen()
   })
   // Cheap change detection: a signature per tab, compared a few times a second while a page listens.
-  if (!signatureTimer) signatureTimer = setInterval(checkChanges, 600)
+  if (!terminalOnly && !signatureTimer) signatureTimer = setInterval(checkChanges, 600)
   watchScreen()
   return undefined
 }
 
 function broadcast(event, data) {
   const line = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
-  for (const stream of streams) stream.response.write(line)
+  for (const stream of streams) {
+    if (stream.terminalOnly && ["tabs", "tab", "usage", "dialog"].includes(event)) continue
+    stream.response.write(line)
+  }
+}
+
+const views = new Map()
+function viewFor(store) {
+  if (!views.has(store)) views.set(store, createRemoteView(store, indexedChildren))
+  return views.get(store)
+}
+
+function dropViews(active) {
+  for (const [store, view] of views) if (!active.has(store)) {
+    view.dispose()
+    views.delete(store)
+  }
 }
 
 const quotaSignatures = new WeakMap()
 function checkChanges() {
   const list = tabs()
-  const listSig = list.map((session) => `${session.key}:${session.store.title}:${session.store.status}:${!!session.store.pause}:${session.store.permissions.length}`).join("|")
+  dropViews(new Set(list.map(session => session.store)))
+  const keys = new Set(list.map(session => session.key))
+  for (const key of signatures.keys()) if (key !== "tabs" && !keys.has(key)) signatures.delete(key)
+  const listSig = JSON.stringify(list.map(session => [session.key, session.store.title, session.store.model,
+    session.currentAgent().id, session.store.status, session.store.pause?.until, session.store.pause?.reason, session.store.permissions.length]))
   if (signatures.get("tabs") !== listSig) {
     signatures.set("tabs", listSig)
     broadcast("tabs", {})
@@ -823,15 +816,20 @@ function checkChanges() {
     const last = messages.findLast((message) => message.type === "assistant")
     const lastPart = last?.type === "assistant" ? last.parts.at(-1) : undefined
     const grows = lastPart?.type === "text" || lastPart?.type === "reasoning" ? (lastPart.text?.length ?? 0) : (lastPart?.status ?? "")
-    const flags = messages.filter((m) => m.type === "user" && (m.queued || m.unsent)).map((m) => m.followup ?? (m.queued ? "q" : "u")).join(",")
+    const flags = viewFor(s).queue().signature
     // The control rows (schedules, resume, stop, switches, access) change without any message.
     let controls = ""
     try {
       controls = JSON.stringify(controlRows(session.store, phoneServerState()).map(({ color, ...row }) => row))
     } catch {}
     const sig = `${config.thinking}:${config.transcriptDetail}:${session.store.activityRevision}:${controls}:${Object.keys(session.store.tasks ?? {}).join(",")}:${messages.length}:${last?.type === "assistant" ? last.parts.length : 0}:${grows}:${last?.error ?? ""}:${flags}:${session.store.status}:${session.store.permissions.length}:${!!session.store.pause}`
-    if (signatures.get(session.key) !== sig) {
-      signatures.set(session.key, sig)
+    const previous = signatures.get(session.key)
+    const tail = messages.at(-1)
+    const fields = [sig, s.sessionID, s.ready, s.fatal, s.model, s.effort, s.mode, session.currentAgent().id, s.pause?.until,
+      s.pause?.reason, last?.id, last?.end, lastPart?.text, lastPart?.output, tail?.id, tail?.text, tail?.output, tail?.running,
+      s.permissions[0]?.id, s.canSteer]
+    if (!previous || fields.some((value, i) => value !== previous[i])) {
+      signatures.set(session.key, fields)
       broadcast("tab", { key: session.key })
     }
   }
@@ -862,7 +860,7 @@ async function remoteApi(request, response, url, parts, who, token) {
     if (!frame) return json(response, 503, { error: "this window's screen is not available" })
     return json(response, 200, Number(url.searchParams.get("have")) === frame.id ? { id: frame.id, same: true } : frame)
   }
-  if (request.method === "GET" && what === "events") return events(request, response, who, url.searchParams.get("screen") !== "0")
+  if (request.method === "GET" && what === "events") return events(request, response, who, url.searchParams.get("screen") !== "0", url.searchParams.get("view") === "terminal")
   if (request.method === "GET" && what === "me") return json(response, 200, { user: who.device?.user, device: who.device?.name, local: !!who.local })
   if (request.method !== "POST") return json(response, 404, { error: "unknown" })
   if (what === "logout") {
@@ -1788,25 +1786,16 @@ function webTiming(s) {
 function webActivity(s) {
   if (!s) return {}
   const spend = sessionUsage(s)
-  const entries = taskEntries(s, indexedChildren(s))
-  const workflow = workflowSnapshot(entries)
-  // Keep the live snapshot small even for sessions with thousands of commands.
-  // The full list remains available in the Work dialog.
-  const recent = recentWork(entries.filter(e => !isWorker(e)), 32)
-  const tasks = [...entries.filter(isWorker), ...recent]
-    .map(({ key, kind, title, detail, running, failed, model, indexed, owner, start, end }) => ({
-      key, kind, title, detail, running, failed, model, owner: owner ?? null, start, end,
-      saved: !!indexed && !end && !running, worker: isWorker({ kind }),
-    }))
-  let heldCount = 0, queuedCount = 0
-  for (const msg of s.messages) {
-    if (msg.type !== "user") continue
-    if (msg.followup === "hold") heldCount++
-    else if (msg.queued) queuedCount++
+  // A one-shot HTTP request does not need subscriptions to every tool.
+  let activity
+  if (signatureTimer) activity = viewFor(s).activity()
+  else {
+    const { tasks, workflow } = taskSnapshot(taskEntries(s, indexedChildren(s)))
+    const { heldCount, queuedCount } = followupSnapshot(s.messages)
+    activity = { tasks, workflow, counts: workflow.counts, heldCount, queuedCount }
   }
-  return { tasks, counts: workflow.counts, workflow, spend: spend && { ...spend, models: undefined },
-    heldCount, queuedCount, canSteer: !!s.canSteer, followupMode: currentFollowupMode() }
-
+  return { ...activity, spend: spend && { ...spend, models: undefined },
+    canSteer: !!s.canSteer, followupMode: currentFollowupMode() }
 }
 
 function webTab(session, full) {
@@ -1826,14 +1815,13 @@ function webTab(session, full) {
     subCost: (s.historySubCost ?? 0) + (s.subCost ?? 0) + (s.liveSubCost ?? 0),
     ...webTiming(s),
     // The sidebar's control rows (Schedules, Resume at, Stop at, Break, the switches, Access).
-    controls: controlRows(s, phoneServerState()).map(({ color, ...row }) => row),
-    ...webActivity(s),
+    ...(full ? { controls: controlRows(s, phoneServerState()).map(({ color, ...row }) => row), ...webActivity(s) } : {}),
     ...(full
       ? {
           messages: webMessages(session),
           todos: (s.todos ?? []).map(({ content, status }) => ({ content, status })),
           permissions: s.permissions.map((item) => ({ id: item.id, tool: item.tool, suppressOnce: item.suppressOnce, suppressAlways: item.suppressAlways, title: item.title ?? item.displayName ?? item.tool, detail: toolTitle({ input: item.input }) })),
-          efforts: modelVariants(s.model) ?? s.models?.find((model) => model.value === s.model)?.supportedEffortLevels ?? [],
+          efforts: s.engine && s.nativeEfforts?.length ? s.nativeEfforts.filter(item => item !== "default") : modelVariants(s.model) ?? s.models?.find((model) => model.value === s.model)?.supportedEffortLevels ?? [],
         }
       : {}),
   }

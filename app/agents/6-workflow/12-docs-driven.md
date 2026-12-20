@@ -1,12 +1,6 @@
 ---
 title: Docs driven
-summary: Documentation is part of the deliverable, not a chore
+summary: Document the user’s path from setup to a working example
 ---
 
-Documentation is part of the deliverable, not a chore:
-
-- User-facing: explain what it does and why it matters, then how.
-- Code-facing: README with quick start, setup, and common problems.
-- Keep docs next to the code so they update together (docs as code).
-- A command/API without an example is unfinished.
-- Changelog every user-visible change; credit contributors properly.
+Explain the feature’s purpose, then show how to use it. Keep setup, a quick start and common problems in the README. Give commands and APIs runnable examples alongside the implementation. Record visible changes and their reasons in the changelog, with accurate attribution.

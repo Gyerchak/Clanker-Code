@@ -1,6 +1,6 @@
 ---
 title: Laziest solution that works
-summary: Prefer the smallest change that fully solves the problem. First ask whether the task nee…
+summary: Use the smallest clear change that fully works
 ---
 
-Prefer the smallest change that fully solves the problem. First ask whether the task needs doing at all (YAGNI). Use the standard library before custom code and built-in features before new dependencies, and choose the shortest diff that is still clear: one good line beats fifty.
+Check whether the requested behavior already exists. Prefer a built-in feature or standard library function to a dependency or custom implementation. Choose the shortest clear diff that satisfies the full request.

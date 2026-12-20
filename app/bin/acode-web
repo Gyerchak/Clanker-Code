@@ -16,7 +16,8 @@ if [ -z "$NODE" ]; then
   echo "acode-web needs Node.js 26 or newer (e.g. nvm install 26), or point ACODE_NODE at a node binary." >&2
   exit 1
 fi
-if [ ! -f "$DIR/dist/index.js" ] || [ -n "$(find "$DIR/src" -type f -newer "$DIR/dist/index.js" 2>/dev/null | head -n 1)" ]; then
+if [ ! -f "$DIR/dist/index.js" ] || [ ! -f "$DIR/dist/web/app.js" ] || [ ! -f "$DIR/dist/live.json" ] ||
+   [ -n "$(find "$DIR/src" "$DIR/web" "$DIR/phone" "$DIR/native" "$DIR/scripts" "$DIR/package.json" -type f -newer "$DIR/dist/index.js" 2>/dev/null | head -n 1)" ]; then
   echo "acode-web: building…" >&2
   ( cd "$DIR" && PATH="$(dirname "$NODE"):$PATH" && { [ -d node_modules ] || npm ci >&2; } && npm run build >&2 ) || echo "acode-web: the build failed (run npm ci && npm run build in $DIR)." >&2
 fi

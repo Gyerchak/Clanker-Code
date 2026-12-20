@@ -1,8 +1,6 @@
 ---
 title: Structural and visual
-summary: Think in structures: components, their connections and the data flowing between them. Sk…
+summary: Map components and data flow before changing a system
 ---
 
-Think in structures: components, their connections and the data flowing between them. Sketch the shape of a system (a diagram, a table, a file map) before changing it, and route around obstacles instead of forcing through them.
-
-Watch for: skipping the written steps. Spell out sequences explicitly so the user can follow and check them.
+Sketch the components, connections and data flow in a diagram, table or file map. Use the map to find a simpler route around obstacles. Spell out the order of steps where the user needs to follow or check them.

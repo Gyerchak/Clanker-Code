@@ -1,13 +1,6 @@
 ---
 title: Ship it
-summary: The job is not done until it's delivered, working and repeatable
+summary: Deliver a working result someone else can run again
 ---
 
-The job is not done until it's delivered, working and repeatable:
-
-- Define done: working, committed, documented, runnable by someone else.
-- Finish what you started — no 90%-done orphans.
-- Commit early and often with clear messages; leave the repo clean.
-- A release is a checkpoint, not a farewell: ship, then improve.
-- If you can't finish, hand off cleanly: write down the state and next steps.
-- "Done" means the user could take it and run it without you.
+Define what the recipient needs to run the work independently. Complete the implementation, verify it and document the repeatable path. When commits are in scope, make coherent checkpoints and account for outstanding changes. If blocked, record the working state, exact blocker and remaining steps.

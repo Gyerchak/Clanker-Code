@@ -64,8 +64,12 @@ function makeSession(from          ) {
   })
 }
 
+// An explicitly named native session is already a workspace even before
+// its first prompt. Keep it through live updates and New session.
+const namedWorkspace = s => !!(s.engine && s.sessionID && config.harnessTitles?.[s.sessionID])
+
 function isPristine(session         ) {
-  return !session.disposed && !session.store.messages.length && session.store.status === "idle" && !session.store.dormant
+  return !session.disposed && !namedWorkspace(session.store) && !session.store.messages.length && session.store.status === "idle" && !session.store.dormant
 }
 
 const tabListeners = new Set                                                               ()
@@ -375,15 +379,33 @@ export function moveTabTo(session, index) {
   persistTabs()
 }
 
-export async function refreshSessions() {
-  let list = []
-  try {
-    list = await listSessions({ dir: app.cwd })
-  } catch (error) {
-    log("listSessions error", error)
+let refreshingSessions
+export function refreshSessions() {
+  // Startup, the session picker and the web client may request the same
+  // directory concurrently. Share only the in-flight enumeration.
+  refreshingSessions ??= (async () => {
+    let list = []
+    try {
+      list = await listSessions({ dir: app.cwd })
+    } catch (error) {
+      log("listSessions error", error)
+    }
+    const all = [...list, ...listHarnessSessions(app.cwd)].sort((a, b) => b.lastModified - a.lastModified)
+    setApp("sessions", reconcile(all))
+  })().finally(() => { refreshingSessions = undefined })
+  return refreshingSessions
+}
+
+// A known native tab already has its engine and ID. Looking up its title
+// should not start the Claude SDK or decompress unrelated DeepSeek chats.
+async function restoreIndex(ids) {
+  if (ids.length && ids.every(id => ["codex", "dsh", "opencode"].includes(config.sessionEngines?.[id]))) {
+    const saved = listHarnessSessions(app.cwd, ids)
+    if (!app.sessions.length) setApp("sessions", saved)
+    return new Map(saved.map(item => [item.sessionId, item]))
   }
-  const all = [...list, ...listHarnessSessions(app.cwd)].sort((a, b) => b.lastModified - a.lastModified)
-  setApp("sessions", reconcile(all))
+  await refreshSessions()
+  return new Map(app.sessions.map(item => [item.sessionId, item]))
 }
 
 export function disposeAll() {
@@ -399,7 +421,7 @@ export function handoffTabs() {
     defaultModel: app.defaultModel,
     tabs: tabs().map(({ key, store: s }) => ({
       key, id: s.sessionID, model: s.model, effort: s.effort, mode: s.mode,
-      empty: !s.dormant && !s.messages.some((m) => m.type === "user"),
+      empty: !s.dormant && !namedWorkspace(s) && !s.messages.some((m) => m.type === "user"),
       unseen: s.unseen, view: s.view, agentMode: s.agentMode, promptMode: s.promptMode,
     })),
   }
@@ -407,13 +429,13 @@ export function handoffTabs() {
 
 export async function restoreHandoff(saved) {
   const first = active()
-  await refreshSessions()
+  const index = await restoreIndex(saved.tabs.filter(item => !item.empty).map(item => item.id))
   const restored = await Promise.all(saved.tabs.map(async (item) => {
     const tab = createSession({
       cwd: app.cwd, windowKey: item.key, model: item.model, effort: item.effort, mode: item.mode,
     })
     if (item.id && !item.empty) {
-      const info = app.sessions.find((s) => s.sessionId === item.id)
+      const info = index.get(item.id)
       const loaded = await tab.load(item.id, info?.customTitle ?? info?.summary, false).catch(() => false)
       if (!loaded) {
         tab.setStore("sessionID", item.id)
@@ -463,7 +485,9 @@ function writeTabs() {
   {
     const mine = tabs()
       // A dormant tab of another harness has no transcript until it is opened: it is still a saved tab.
-      .filter((tab) => tab.store.sessionID && (tab.store.dormant || tab.store.messages.some((m) => m.type === "user")))
+      .filter(({ store }) => store.sessionID && (store.dormant || namedWorkspace(store) ||
+        (store.booting && store.engine && config.sessionEngines?.[store.sessionID]) ||
+        store.messages.some(m => m.type === "user")))
     // Other windows on this folder see this window's tabs; what is saved for the next start is every window's.
     publishTabs(mine.map((tab) => ({ id: tab.store.sessionID, title: tab.store.title })))
     const open = allWindowTabs()
@@ -484,13 +508,13 @@ export async function restoreTabs(options                                       
   if (!saved?.open.length) return false
   const initial = activeTab()
   const skip = options.keepActive ? initial?.store.sessionID : undefined
-  await refreshSessions()
+  const index = await restoreIndex(saved.open)
   // All saved tabs load at once (each only reads its transcript); the order stays the saved one.
   const loaded = await Promise.all(
     saved.open.map(async (id) => {
       if (id === skip) return initial
       const session = makeSession()
-      const info = app.sessions.find((item) => item.sessionId === id)
+      const info = index.get(id)
       const ok = await session.load(id, info?.customTitle ?? info?.summary, false).catch((error) => {
         log("restore error", id, error)
         return false

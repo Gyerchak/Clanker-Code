@@ -376,9 +376,7 @@ function GenericTool(props) {
 // ---------------------------------------------------------------------------
 
 function collapse(text        , maxLines        , maxChars        ) {
-  const lines = text.split("\n")
-  let out = lines.slice(0, maxLines).join("\n")
-  if (out.length > maxChars) out = out.slice(0, maxChars)
+  const out = text.slice(0, maxChars).split("\n", maxLines).join("\n")
   return { text: out, overflow: out.length < text.length }
 }
 
@@ -403,7 +401,7 @@ export function ShellDisplay(props
     return { text, overflow: text.length < output().length }
   })
   const shownOutput = createMemo(() => (expanded() ? output() : collapsedOutput().text))
-  const expandable = createMemo(() => collapsedOutput().overflow || input().split("\n").length > 2)
+  const expandable = createMemo(() => collapsedOutput().overflow || input().split("\n", 3).length > 2)
   return (
     <box border={["left"]} customBorderChars={SplitBorder.customBorderChars} borderColor={theme.background}
       paddingLeft={2} paddingTop={1} paddingBottom={1} gap={1} flexShrink={0} backgroundColor={theme.backgroundPanel}

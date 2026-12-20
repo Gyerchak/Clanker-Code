@@ -1,12 +1,12 @@
+import { quotaNote, quotaReset } from "../../phone/quota.js"
 import { thinkingText } from "../context/usagebreakdown.js"
 import { recentWork, workCounts } from "../context/tasklist"
 import { ControlHint, PlanRow } from "../component/control-row"
 import { TextAttributes } from "@opentui/core"
-import { accessEngineName } from "../context/access"
-import { followupControl, scheduleControls, showFableControls } from "../context/controls"
+import { accessControl, harnessControl, followupControl, scheduleControls, showFableControls } from "../context/controls"
 import os from "node:os"
 import { useTerminalDimensions } from "@opentui/solid"
-import { createMemo, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js"
+import { createMemo, createSignal, For, Index, Match, onCleanup, Show, Switch } from "solid-js"
 import { catalog, planTitle } from "../context/catalog"
 import { providerKind } from "../context/providers"
 import { fableFallback, fableUpgrade, limits, liveWindow, orchestrator, subagentRouting } from "../context/session"
@@ -24,7 +24,7 @@ import { UsageBar } from "../component/prompt"
 import { displayQuota } from "../context/codexusage"
 import { amountText, sessionUsage, tokenText } from "../context/apivalue"
 import { FileTreeSection } from "../component/filetree"
-import { TASK_KINDS, taskEntries } from "./session"
+import { TASK_KINDS, currentPlan, taskEntries } from "./session"
 import { Slot } from "../plugin/slots"
 import { pluginStatus } from "../plugin/runtime"
 
@@ -44,19 +44,6 @@ export function Section(props                                                   
       <Show when={open()}>{props.children}</Show>
     </box>
   )
-}
-
-export function resetsIn(at         ) {
-  if (!at) return ""
-  const ms = at - clock()
-  if (ms <= 0) return "resets now"
-  const minutes = Math.round(ms / 60000)
-  if (minutes < 60) return `resets in ${minutes}m`
-  const hours = Math.floor(minutes / 60)
-  // The day and time as well, so it can be checked against claude.ai's "Resets Wed 00:59".
-  const when = new Date(at).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })
-  if (hours < 24) return `resets in ${hours}h ${minutes % 60}m · ${when}`
-  return `resets ${when} · in ${Math.floor(hours / 24)}d ${hours % 24}h`
 }
 
 // ---------------------------------------------------------------------------
@@ -138,13 +125,16 @@ function Meter(props                                             ) {
       {(w                       ) => (
         <box>
           <UsageBar label={label()} window={w()} width={Math.max(4, Math.min(18, available() - label().length))} reset={false} />
+          <Show when={quotaReset(w().resetsAt, clock(), sidebarLayout(dimensions().width).content)?.sidebar}>
+            {reset => <text fg={theme.text}>{reset()}</text>}
+          </Show>
+          <Show when={quotaNote(w(), clock())}>
+            {note => <text fg={theme.textMuted}>{note()}</text>}
+          </Show>
           <Show when={w().sinceHitTokens != null || w().primary}>
             <text fg={theme.textMuted}>
               {w().sinceHitTokens?.toLocaleString() ?? "—"} tokens{sidebarLayout(dimensions().width).content < 36 ? "\n" : " "}since last limit hit
             </text>
-          </Show>
-          <Show when={!w().resetsAt || w().resetsAt  > clock()}>
-            <text fg={theme.textMuted}>{resetsIn(w().resetsAt)}</text>
           </Show>
         </box>
       )}
@@ -262,8 +252,8 @@ export function McpSection() {
 
 export function TasksSection(props) {
   const entries = createMemo(() => props.entries ?? taskEntries())
-  const running = createMemo(() => entries().filter((entry) => entry.running).length)
   const counts = createMemo(() => workCounts(entries()))
+  const running = () => counts().workers.running + counts().tasks.running
   const visible = createMemo(() => recentWork(entries(), props.full ? 40 : 4))
   const groups = createMemo(() =>
     TASK_KINDS.map((kind) => ({ ...kind, items: visible().filter((entry) => entry.kind === kind.id) })).filter((group) => group.items.length),
@@ -275,51 +265,38 @@ export function TasksSection(props) {
         collapsible={entries().length > 2}
         right={<text fg={running() ? theme.secondary : theme.textMuted}>{counts().workers.running} {counts().workers.running === 1 ? "agent" : "agents"} · {counts().tasks.running} {counts().tasks.running === 1 ? "task" : "tasks"}</text>}
       >
-        <For each={groups()}>
+        <Index each={groups()}>
           {(group) => (
             <>
               <Show when={groups().length > 1}>
-                <text fg={theme.textMuted}>{group.title}</text>
+                <text fg={theme.textMuted}>{group().title}</text>
               </Show>
-              <For each={group.items}>
+              <Index each={group().items}>
                 {(entry) => (
-                  <box flexShrink={0} onMouseUp={() => actions.task(entry)}>
+                  <box flexShrink={0} onMouseUp={() => actions.task(entry())}>
                     <box flexDirection="row" gap={1}>
-                      <Show when={entry.running} fallback={<text flexShrink={0} fg={entry.failed ? theme.error : theme.textMuted}>{entry.failed ? "✗" : entry.indexed && !entry.end ? "◇" : "✓"}</text>}>
-                        <Spinner color={entry.kind === "subagent" || entry.kind === "remote" ? theme.secondary : theme.textMuted} />
+                      <Show when={entry().running} fallback={<text flexShrink={0} fg={entry().failed ? theme.error : theme.textMuted}>{entry().failed ? "✗" : entry().indexed && !entry().end ? "◇" : "✓"}</text>}>
+                        <Spinner color={entry().kind === "subagent" || entry().kind === "remote" ? theme.secondary : theme.textMuted} />
                       </Show>
-                      <text fg={entry.part && entry.part === store.child ? theme.primary : entry.running ? theme.text : theme.textMuted} wrapMode="none" truncate flexShrink={1}>
-                        {entry.title.replace(" Subagent — ", ": ")}
+                      <text fg={entry().part && entry().part === store.child ? theme.primary : entry().running ? theme.text : theme.textMuted} wrapMode="none" truncate flexShrink={1}>
+                        {entry().title.replace(" Subagent — ", ": ")}
                       </text>
                     </box>
-                    <Show when={entry.activity || (props.full && entry.detail)}>
-                      <text fg={theme.textMuted} wrapMode="none" truncate>{"  " + (entry.activity || entry.detail)}</text>
+                    <Show when={entry().activity || (props.full && entry().detail)}>
+                      <text fg={theme.textMuted} wrapMode="none" truncate>{"  " + (entry().activity || entry().detail)}</text>
                     </Show>
                   </box>
                 )}
-              </For>
+              </Index>
             </>
           )}
-        </For>
+        </Index>
         <Show when={visible().length < entries().length}>
           <text fg={theme.primary} onMouseUp={() => runCommand("tasks.all")}>View all work ›</text>
         </Show>
       </Section>
     </Show>
   )
-}
-
-/** Latest plan written in plan mode (ExitPlanMode), like opencode's plan panel. */
-export function latestPlan() {
-  for (let i = store.messages.length - 1; i >= 0; i--) {
-    const message = store.messages[i]
-    if (message.type !== "assistant") continue
-    for (let j = message.parts.length - 1; j >= 0; j--) {
-      const part = message.parts[j]
-      if (part.type === "tool" && part.name === "ExitPlanMode" && typeof part.input.plan === "string") return part
-    }
-  }
-  return undefined
 }
 
 export function PlanDialog(props                  ) {
@@ -342,7 +319,7 @@ export function PlanDialog(props                  ) {
 }
 
 export function PlanSection() {
-  const plan = createMemo(() => latestPlan())
+  const plan = currentPlan
   const title = createMemo(() => {
     const text = String(plan()?.input.plan ?? "")
     const heading = text.match(/^#+\s+(.+)$/m)
@@ -565,8 +542,7 @@ export function RemoteConnectRow() {
 }
 
 export function AccessRow() {
-  return <PlanRow icon="⚙" on color={theme.primary} label={"Access · " + accessEngineName(store)}
-    action="Edit · Ctrl+click copy" click="access.settings" right="access.settings" ctrl="access.sync" />
+  return <PlanRow {...accessControl(store)} color={theme.primary} />
 }
 
 /** The harness the tab's model runs in, with its version when it is known. */
@@ -609,6 +585,7 @@ export function SidebarFooter() {
         {hint()?.() ?? location()}
       </text>
       <AccessRow />
+      <PlanRow {...harnessControl()} color={theme.primary} />
       <Show when={dimensions().height >= 20}>
         {/* This harness and its version; to the right, the harness the tab's model runs in. */}
         <box flexDirection="row" justifyContent="space-between" gap={1}>
@@ -638,14 +615,13 @@ const [sideTab, setSideTab] = createSignal("session")
 export const nextSideTab = () => setSideTab((id) => SIDE_TABS[(SIDE_TABS.findIndex((tab) => tab.id === id) + 1) % SIDE_TABS.length].id)
 
 function SideTabs(props) {
-  const running = createMemo(() => props.entries.filter((entry) => entry.running).length)
   return (
     <box flexShrink={0} flexDirection="row" gap={1} paddingBottom={props.compact ? 0 : 1}>
       <For each={SIDE_TABS}>
         {(tab) => (
           <box paddingLeft={1} paddingRight={1} backgroundColor={sideTab() === tab.id ? theme.backgroundElement : undefined} onMouseUp={() => setSideTab(tab.id)}>
             <text fg={sideTab() === tab.id ? theme.text : theme.textMuted} attributes={sideTab() === tab.id ? TextAttributes.BOLD : undefined}>
-              {tab.title}{tab.id === "work" && running() ? " " + running() : ""}
+              {tab.title}{tab.id === "work" && props.running ? " " + props.running : ""}
             </text>
           </box>
         )}
@@ -656,15 +632,14 @@ function SideTabs(props) {
 
 function WorkflowButton(props) {
   const [hover, setHover] = createSignal(false)
-  const running = createMemo(() => props.entries.filter(entry => entry.running).length)
   return (
     <box flexDirection="row" gap={1} paddingLeft={1} paddingRight={1} flexShrink={0}
       backgroundColor={hover() ? theme.border : theme.backgroundElement}
       onMouseOver={() => setHover(true)} onMouseOut={() => setHover(false)}
       onMouseUp={e => { if (e.button === 0) runCommand("tasks.workflow") }}>
       <text fg={theme.primary} flexGrow={1} wrapMode="none" truncate>⑂  Workflow map</text>
-      <text fg={running() ? theme.secondary : theme.textMuted} flexShrink={0}>
-        {running() ? running() + " live  ›" : "›"}
+      <text fg={props.running ? theme.secondary : theme.textMuted} flexShrink={0}>
+        {props.running ? props.running + " live  ›" : "›"}
       </text>
     </box>
   )
@@ -686,6 +661,15 @@ export function Sidebar(props) {
   const compact = () => dimensions().height <= 32
   const scrollFooter = () => dimensions().height < 25
   const title = createMemo(() => store.title ?? "New session")
+  const running = createMemo(() => {
+    let count = 0
+    // taskEntries puts live calls first.
+    for (const entry of props.entries) {
+      if (!entry.running) break
+      count++
+    }
+    return count
+  })
   return (
     <box
       backgroundColor={theme.backgroundPanel}
@@ -703,8 +687,8 @@ export function Sidebar(props) {
           </text>
         </Slot>
       </box>
-      <SideTabs compact={compact()} entries={props.entries} />
-      <WorkflowButton entries={props.entries} />
+      <SideTabs compact={compact()} running={running()} />
+      <WorkflowButton running={running()} />
       <scrollbox flexGrow={1} minHeight={0} horizontalScrollbarOptions={{ visible: false }} verticalScrollbarOptions={{ visible: false }}>
         <box flexShrink={0} gap={compact() ? 0 : 1} paddingRight={1}>
           <Switch>

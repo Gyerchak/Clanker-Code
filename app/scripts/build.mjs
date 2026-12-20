@@ -7,8 +7,9 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { transformSolidSource, resolveNodeSolidRuntimeImport } from "../node_modules/@opentui/solid/scripts/solid-transform.js"
 
+const startupSources = ["scripts/start.mjs", "scripts/renderer-ffi.cjs"]
 const nativeSources = ["native/Makefile", "native/launcher.cpp", "native/desktop.cpp", "native/transcripts.cpp", "native/spend.hpp"]
-const sharedViews = ["phone/workflow.js", "phone/workflow.css"]
+const sharedViews = ["phone/transcript.js", "phone/quota.js", "phone/tree.js", "phone/workflow.js", "phone/workflow.css"]
 async function rebuildNative() {
   if (process.platform !== "linux" || process.env.ACODE_NATIVE === "0") return
   const targets = []
@@ -37,7 +38,7 @@ const solidPlugin = {
         resolvePath: resolveNodeSolidRuntimeImport,
       })
       const watchFiles = args.path === path.resolve("src/index.jsx")
-        ? ["package.json", "web/index.html", "web/app.js", "web/style.css", "web/icon.svg", ...sharedViews, ...nativeSources].map((file) => path.resolve(file))
+        ? ["package.json", "web/index.html", "web/app.js", "web/style.css", "web/icon.svg", ...sharedViews, ...startupSources, ...nativeSources].map((file) => path.resolve(file))
         : []
       return { contents, loader: "js", watchFiles }
     })
@@ -78,7 +79,7 @@ const release = {
       const entry = result.outputFiles.find((file) => file.path.endsWith("index.js"))
       await rebuildNative()
       const native = await readFile("dist/transcripts.node").catch(() => "")
-      const runtime = digest(entry.contents, version, native)
+      const runtime = digest(entry.contents, version, native, ...await Promise.all(startupSources.map(file => readFile(file))))
       if (!entry.text.includes(marker)) throw new Error("Missing live build identifier")
       const code = entry.text.replaceAll(marker, runtime)
       const info = { runtime, version, page, css, bundle: digest(code) }

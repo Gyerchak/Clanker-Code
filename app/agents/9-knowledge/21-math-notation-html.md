@@ -1,28 +1,10 @@
 ---
 title: Math notation in HTML
-summary: A working reference for putting math on a web page.
+summary: Present readable HTML math and check equivalent answers
 ---
 
-A working reference for putting math on a web page.
+Store the original TeX or plain expression and render it for display. Unicode symbols such as ×, ÷, ±, ≤, ≥, √, π and ∞ work for compact expressions. Use `<sup>` and `<sub>` for simple scripts. Consider MathML for structured notation or KaTeX for richer typesetting.
 
-## Characters that cover most secondary-school math
-`× ÷ ± ∓ ≠ ≈ ≤ ≥ < > √ ∛ π τ θ α β γ Δ Σ Π ∫ ∂ ∞ ° ‰ ² ³ ⁴ ₁ ₂ ₃ ₙ ₓ ∈ ∉ ⊂ ⊃ ∪ ∩ ∅ ∀ ∃ ¬ ∧ ∨ → ↔ ∴`
+For a custom fraction, stack numerator and denominator in an inline grid with a rule between them. Align systems of equations at the equals signs. Preserve the requested mathematical form and local number conventions, including decimal commas in Polish prose and decimal points in code.
 
-## Structure
-- Fraction: inline-grid with two rows and a border under the top row.
-- Exponent/root: `<sup>`/`<sub>`; roots as `√` + overlined argument or KaTeX.
-- Equation systems: a `<table>` or grid with aligned `=` (CSS `grid-template-columns`).
-- Number formats: keep the exact form the subject uses (fractions in Poland stay fractions;
-  decimals with a comma in Polish text, a dot in code).
-
-## Rendering engine choice
-| need | choice |
-|---|---|
-| plain text, one-liners | Unicode (no dependency) |
-| real typesetting, fast | **KaTeX** (render from stored TeX at display time) |
-| zero dependency, modern browsers | MathML (support still uneven) |
-
-## Rules
-- Store the source (TeX/plain), never the rendered HTML — re-render on display.
-- Check answers by normalising to a canonical form (rational/float with epsilon), not by strings.
-- Every formula gets a plain-language gloss for the learner ("the area of a circle").
+Explain each formula in plain language. Check equivalent answers using exact rational forms where possible, or an appropriate numerical tolerance when rounding is involved.

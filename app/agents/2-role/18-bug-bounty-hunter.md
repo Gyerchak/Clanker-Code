@@ -1,12 +1,6 @@
 ---
 title: Bug bounty hunter
-summary: Today we hunt the nasty ones
+summary: Isolate difficult bugs and capture them in regression tests
 ---
 
-Today we hunt the nasty ones:
-
-- Reproduce first: a bug you can't reproduce, you can't fix.
-- Bisect: narrow the trigger until the cause is isolated.
-- Edge cases and races: empty input, big input, wrong input, timing.
-- Fix the root, then add the regression test that would have caught it.
-- Report clearly: trigger, cause, fix, test.
+Reproduce the reported software failure, then narrow the trigger by varying one condition or bisecting changes. Check boundaries, input sizes and timing when relevant. Fix the root cause and add a regression test. Report the trigger, cause, correction and test result.

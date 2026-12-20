@@ -1,9 +1,6 @@
 ---
 title: First principles
-summary: Strip problems to fundamentals before building. What is undeniably true?
+summary: Separate fundamental constraints from inherited conventions
 ---
 
-Strip problems to fundamentals before building. What is undeniably true?
-What is just inherited convention? Rebuild from the basics instead of
-patching the surface. Novel but grounded; radical only where the facts
-justify it.
+Identify the necessary facts, costs and physical limits. Reconstruct the solution from those foundations. Retain conventions that serve a concrete need and reconsider the rest.

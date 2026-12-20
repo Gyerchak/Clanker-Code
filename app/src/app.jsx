@@ -1,3 +1,6 @@
+import { openCodexSkills } from "./component/codex-skills"
+import { sdkDefaults } from "./context/sdkdefaults.js"
+import { codexDefaults } from "./context/codexdefaults.js"
 import { isWorker, recentWork, workCounts, taskOutput } from "./context/tasklist"
 import { openWeekly } from "./component/weekly"
 import { Workflow } from "./component/workflow"
@@ -126,7 +129,9 @@ const EFFORT_HINTS                         = {
 }
 
 /** A model's variants: provider models have their own; Claude models the levels Claude Code reports. */
-const variantsOf = (value        ) => modelVariants(value) ?? store.models.find((item) => item.value === value)?.supportedEffortLevels ?? EFFORTS
+const variantsOf = value => value === store.model && store.engine && store.nativeEfforts?.length
+  ? store.nativeEfforts.filter(level => level !== "default")
+  : modelVariants(value) ?? store.models.find(item => item.value === value)?.supportedEffortLevels ?? EFFORTS
 
 function lastAssistantText() {
   const turn = store.messages.findLast((m)                        => m.type === "assistant")
@@ -1019,11 +1024,136 @@ function DialogStash() {
   )
 }
 
-function DialogSkills() {
+function DialogHarnessSettings() {
+  const owner = active()
+  const engine = nativeEngine()
+  const provider = engine ?? accessEngine(store)
+  const name = accessEngineName(provider)
+  const here = () => active() === owner && nativeEngine() === engine && (engine ?? accessEngine(store)) === provider
+  const options = createMemo(() => {
+    configRevision()
+    const rows = []
+    const add = (value, title, description, footer, category = "This conversation") =>
+      rows.push({ value, title, description, footer, category })
+    if (engine === "codex") {
+      add("skills", "Codex skills", "search, insert, enable or disable", "›", "Codex")
+      for (const setting of codexDefaults) {
+        const selected = setting.options.find(o => o.value === config.codexDefaults?.[setting.key])
+        add("default:" + setting.key, setting.title, setting.description, selected?.name ?? "native", "Codex · next engine start")
+      }
+    }
+    const currentName = option => option?.options.find(item => item.value === option.currentValue)?.name
+    if (engine) {
+      for (const option of store.nativeOptions ?? [])
+        add("native:" + option.id, option.name, option.description, store.nativeOptionPending === option.id ? "saving…" : currentName(option), name + " · live")
+    } else {
+      for (const setting of sdkDefaults)
+        add("sdk:" + setting.key, setting.title, setting.description, config.sdkDefaults?.[provider]?.[setting.key] === false ? "off" : "on",
+          name + " · Claude SDK · next engine start")
+    }
+    add("model.list", "Model", undefined, modelLabel(store.model))
+    if (variantsOf(store.model).length) add("variant.list", "Reasoning and variant", undefined, store.effort ?? store.nativeEffort ?? "default")
+    if (store.speedOption) add("model.fast", "Response speed", "faster tiers may cost more", currentName(store.speedOption))
+    else if (!engine && store.models.some(m => m.value === store.model && m.supportsFastMode))
+      add("model.fast", "Fast mode", "faster tiers may cost more", store.fast ? "on" : "off")
+    if (engine === "codex" && store.approvalOption) add("approval", "Native permissions", "this thread", currentName(store.approvalOption))
+    if (!engine) add("permission.mode.list", "Permission mode", undefined, store.mode)
+    add("agent.list", "Working mode", "Build, Plan or a custom mode", currentAgent().name)
+    add("context.limit", "Context limit", undefined, limitSummary(store))
+    if (store.commands.some(c => engine !== "codex" || !c.name.startsWith("$")) || (!engine && store.skills.length))
+      add("commands", engine === "codex" ? "Other commands" : "Skills and commands", "reported by the active harness")
+    add("access", "Access", "permissions and tool preferences", undefined, name)
+    if (engine === "codex") add("codex.queue", "Follow-ups", "queue, steer or hold", followupMode(currentFollowupMode()).title, name)
+    if (!engine && claudeHosted()) add("mods.list", "Claude Code mods", "configure installed mods", undefined, name)
+    if (!engine || store.mcp?.length) add("mcp.list", "MCP servers", "connections and status", undefined, name)
+    add("orchestrator.settings", "Subagents", "delegation and model selection", undefined, "Agent Code")
+    add("harness.status", "Session details", "engine, usage and local data", undefined, "Agent Code")
+    add("reload-engine", "Restart this engine", "apply saved settings when idle", undefined, "Agent Code")
+    return rows
+  })
+  function configure(row) {
+    if (!here()) return dialog.clear()
+    const id = row.value
+    if (id === "reload-engine") {
+      const blocker = owner.updateBlocker()
+      if (blocker) return toast.show({ variant: "info", message: "Restart after resolving " + blocker })
+      return dialog.push(() => <DialogConfirm title={"Restart " + name + "?"}
+        message="Reconnect this tab with its saved settings and conversation."
+        onConfirm={() => {
+          if (!here() || owner.updateBlocker()) return dialog.pop()
+          dialog.clear()
+          runCommand("session.restart")
+        }} />)
+    }
+    if (id === "skills") return openCodexSkills(true)
+    if (id === "commands") return dialog.push(() => <DialogSkills commandsOnly />)
+    if (id === "approval") return dialog.push(() => <DialogCodexApproval />)
+    if (id === "access") return openAccess(provider, "push")
+    const thread = store.sessionID
+    if (id.startsWith("native:")) {
+      const key = id.slice(7)
+      const option = () => owner.store.nativeOptions.find(item => item.id === key)
+      if (!option() || owner.store.nativeOptionPending) return
+      dialog.push(() => <DialogSelect title={row.title + " · this session"}
+        current={String(option()?.currentValue)}
+        options={(option()?.options ?? []).map(item => ({ title: item.name, description: item.description,
+          category: item.group, value: String(item.value), raw: item.value }))}
+        emptyText="This setting is no longer available"
+        onSelect={async item => {
+          if (!here()) return
+          const opened = dialog.top
+          if (await owner.setNativeOption(key, item.raw, thread) && opened === dialog.top) dialog.pop()
+        }} />)
+      return
+    }
+    if (id.startsWith("default:")) {
+      const setting = codexDefaults.find(item => item.key === id.slice(8))
+      if (!setting) return
+      dialog.push(() => <DialogSelect title={setting.title + " · Agent Code Codex tabs"}
+        current={config.codexDefaults?.[setting.key] ?? "inherit"}
+        options={[{ title: "Use native default", value: "inherit" }, ...setting.options.map(item => ({ title: item.name, value: item.value }))]}
+        onSelect={item => {
+          if (!here()) return
+          const next = { ...config.codexDefaults }
+          if (item.value === "inherit") delete next[setting.key]
+          else next[setting.key] = item.value
+          config.codexDefaults = next
+          saveConfig()
+          dialog.pop()
+          restartHint()
+        }} />)
+      return
+    }
+    if (id.startsWith("sdk:")) {
+      const key = id.slice(4)
+      if (!sdkDefaults.some(item => item.key === key)) return
+      const next = { ...config.sdkDefaults?.[provider] }
+      next[key] = next[key] === false
+      config.sdkDefaults = { ...config.sdkDefaults, [provider]: next }
+      saveConfig()
+      restartHint()
+      return
+    }
+    dialog.clear()
+    runCommand(id)
+  }
+  function restartHint() {
+    toast.show({ variant: "info", message: "Saved for new engine starts. Use /restart on existing tabs when idle.", duration: 5000 })
+  }
+  return <DialogSelect title={"Harness settings · " + name} options={options()} memoryKey={"native:" + provider}
+    onSelect={configure} onRightClick={configure} footer={<text fg={theme.textMuted}>Enter or right-click · configure</text>} />
+}
+
+function DialogSkills(props) {
+  const commands = () => {
+    const listed = store.commands.filter(c => !props.commandsOnly || !c.name.startsWith("$"))
+    const names = new Set(listed.map(c => c.name))
+    return [...listed, ...(!store.engine ? store.skills.filter(name => typeof name === "string" && !names.has(name)).map(name => ({ name })) : [])]
+  }
   return (
     <DialogSelect
       title="Skills and commands"
-      options={store.commands.map((command) => ({
+      options={commands().map((command) => ({
         title: "/" + command.name,
         value: command.name,
         description: command.description?.replace(/\s+/g, " ").slice(0, 90) || undefined,
@@ -1312,10 +1442,10 @@ function DialogSpeed() {
   return (
     <DialogSelect
       title="Response speed · faster tiers may cost more"
-      current={option()?.currentValue}
-      options={(option()?.options ?? []).map((item) => ({ title: item.name ?? item.value, value: item.value, description: item.description }))}
+      current={String(option()?.currentValue)}
+      options={(option()?.options ?? []).map((item) => ({ title: item.name ?? item.value, value: String(item.value), raw: item.value, description: item.description }))}
       onSelect={async (item) => {
-        if (await active().setSpeed(item.value)) dialog.clear()
+        if (await active().setSpeed(item.raw)) dialog.clear()
         else toast.show({ variant: "warning", message: "Speed unchanged" })
       }}
     />
@@ -2497,7 +2627,7 @@ function DialogFind() {
   const [everywhere, setEverywhere] = createSignal(false)
   const [found, setFound] = createSignal([])
   const [busy, setBusy] = createSignal(false)
-  let run = 0
+  let run = 0, indexReady
   const search = async () => {
     const text = query().trim()
     const mine = ++run
@@ -2512,6 +2642,9 @@ function DialogFind() {
     if (!everywhere()) return setFound(here.reverse())
     setFound(here.reverse())
     setBusy(true)
+    indexReady ??= refreshSessions()
+    await indexReady
+    if (mine !== run) return
     const others = []
     for (const info of app.sessions) {
       if (info.sessionId === store.sessionID) continue
@@ -2887,6 +3020,7 @@ function DialogSettings() {
           { key: "box.reset", title: "Box: reset to factory default", description: "back to Agent Code's settings (own copy kept as a backup)", get: () => !ownSettings(), set: () => {} },
         ]
       : []),
+    { key: "harness.settings", title: "Harness settings…", description: "native options and skills for this tab", get: () => true, set: () => {} },
     { key: "access", title: "Access (per harness)…", description: "permission prompts, installing, downloads, web, tests, questions — for each harness on its own", get: () => true, set: () => {} },
     { key: "chatByDefault", title: "New chats start in Chat mode", description: "a plain conversation, no tools unless asked (tab switches to Build or Plan)", get: flag("chatByDefault", true), set: write("chatByDefault") },
     { key: "codexQueue", title: "Codex follow-ups…", description: "messages sent during a turn · /queue", get: () => true, set: () => {} },
@@ -2971,6 +3105,7 @@ function DialogSettings() {
   const configure = (key) => {
     const setting = settings.find((item) => item.key === key)
     const back = () => setTick((value) => value + 1)
+    if (key === "harness.settings" || key === "access") return dialog.push(() => <DialogHarnessSettings />)
     if (setting?.tier) return dialog.push(() => <DialogPriority tier={setting.tier} onClose={back} />)
     if (key === "context.limit" || key === "smallSessions") return openContextLimit(undefined, back)
     if (key === "codexQueue") return dialog.push(() => <DialogCodexQueue />, back, "large")
@@ -3000,7 +3135,7 @@ function DialogSettings() {
       ...(setting.key === "codexQueue" ? { footer: followupMode(currentFollowupMode()).title, gutter: <text fg={theme.textMuted}>{" › "}</text> } : {}),
       ...(setting.key === "context.limit" ? { footer: limitSummary(store), gutter: <text fg={theme.textMuted}>{" › "}</text> } : {}),
       ...(setting.key === "autoResumeMode" ? { footer: config.autoResumeMode === "one" ? "one at a time" : "all at once", gutter: <text fg={theme.textMuted}>{" ⇄ "}</text> } : {}),
-      ...(setting.key === "access" ? { footer: accessEngineName(store), gutter: <text fg={theme.textMuted}>{" › "}</text> } : {}),
+      ...(["access", "harness.settings"].includes(setting.key) ? { footer: accessEngineName(store), gutter: <text fg={theme.textMuted}>{" › "}</text> } : {}),
       ...(setting.key === "orchestrator" ? { footer: `${orchestrator().enabled ? "on" : "off"} · routing ${subagentRouting().enabled ? "on" : "off"}` } : {}),
       ...(setting.key === "settings.save" ? { footer: "save", gutter: <text fg={theme.textMuted}>{" ⇩ "}</text> } : {}),
       ...(setting.key === "settings.restore" ? { footer: `${listSavedSettings().length} saved`, gutter: <text fg={theme.textMuted}>{" ⇧ "}</text> } : {}),
@@ -3021,6 +3156,7 @@ function DialogSettings() {
           return
         }
         if (option.value === "orchestrator") return openOrchestrator(() => setTick((n) => n + 1))
+        if (option.value === "harness.settings") return configure(option.value)
         if (option.value === "access") return openAccess(undefined, "push")
         if (option.value === "context.limit") return configure(option.value)
         if (option.value === "codexQueue") return configure(option.value)
@@ -4131,8 +4267,8 @@ export function App() {
       title: "Skills",
       category: "Prompt",
       slash: "skills",
-      enabled: () => store.commands.length > 0,
-      run: () => dialog.replace(() => <DialogSkills />, undefined, "large"),
+      enabled: () => nativeEngine() === "codex" || store.commands.length > 0 || (!store.engine && store.skills.length > 0),
+      run: () => nativeEngine() === "codex" ? openCodexSkills() : dialog.replace(() => <DialogSkills />, undefined, "large"),
     },
     {
       id: "usage.reset",
@@ -4524,6 +4660,7 @@ export function App() {
       enabled: () => route() === "session" && !refs.prompt?.plainText,
     },
     { id: "session.spend", title: "Session tokens and API value by provider", category: "Session", slash: "spend", run: () => dialog.replace(() => <DialogHarness spend />, undefined, "large") },
+    { id: "harness.settings", title: "Configure harness and provider", category: "Agent", slash: "harness-settings", slashAliases: ["harness-config"], run: () => dialog.replace(() => <DialogHarnessSettings />, undefined, "large") },
     { id: "harness.status", title: "Harness and session details", category: "Agent", slash: "harness", slashAliases: ["codex"], run: () => dialog.replace(() => <DialogHarness />, undefined, "large") },
     { id: "context.limit", title: "Context limit for session or model", category: "Agent", slash: "context-limit", run: () => openContextLimit() },
     { id: "model.list", title: "Switch model", category: "Agent", slash: "models", slashAliases: ["model"], run: () => dialog.replace(() => <DialogModels />, undefined, "large") },

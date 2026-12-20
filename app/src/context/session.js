@@ -1,8 +1,9 @@
+import { TranscriptReplay } from "./replay.js"
 import { breakEnd, nextWeekly, weeklyLabel } from "./weekly"
 import { currentClaudeModels } from "./modelpicker"
 import { pathToFileURL } from "node:url"
 import { acpTools } from "./acptools"
-import { mergeQuota, providerPercent, quotaChannel, quotaLogin } from "./quotasync"
+import { mergeQuota, providerPercent, quotaChannel, quotaLogin, quotaWindows, watchQuotaExpiry } from "./quotasync"
 import { atomicText, linkConversation, memoryEnabled, migrateSelection, openMemories, readConversation, sessionChain, writeConversation } from "./conversations"
 import { pendingMemory, resetMemoryContext, sessionStore } from "../feature-plugins/memorytools"
 import os from "node:os"
@@ -15,14 +16,15 @@ import {
   claudeAvailable, claudeExecutable, claudeSdk,
 } from "./claudesdk"
 import { batch, createSignal } from "solid-js"
-import { createStore, produce, reconcile } from "solid-js/store"
+import { createStore, produce, reconcile, unwrap } from "solid-js/store"
 import { randomUUID } from "node:crypto"
 import { z } from "zod"
-import { execFile, execFileSync } from "node:child_process"
+import { execFile } from "node:child_process"
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs"
 import { diffLines, structuredPatch } from "diff"
 import path from "node:path"
-import { quotaWindows, AcpClient, acpToolProgress, acpToolInput, acpToolName, opencodeApi } from "./acp"
+import { AcpClient, acpToolProgress, acpToolInput, acpToolName, opencodeApi } from "./acp"
+import { nativeOptions, nativeOptionSetter, optionRequest } from "./nativeoptions.js"
 import { attachmentMeta } from "./attachments"
 import { modPlugins, modsShows } from "./mods"
 import { billingLabel, catalog, codexContext, modelMeta, setCatalog, SUBAGENT_TIERS, tierModels } from "./catalog"
@@ -39,7 +41,8 @@ import { ensureHarnessSession, markHarnessSession } from "./harnesshome"
 import { codexStats, harnessSessionEngine, nativeHistory } from "./harnesssessions"
 import { modelVariants } from "./variants"
 import { sessionSpend, spendSnapshot } from "./spendhistory"
-import { accessFor } from "./access"
+import { accessEngine, accessFor } from "./access"
+import { sdkLaunchOptions } from "./sdkdefaults.js"
 import { sharedStateDir, claimResetOffer, fetchPlanUsage, fetchResetOffer, isLimitError, limitResetTime, onSharedPlanUsage, planDetails, publishPlanUsage, spendRate, storeSpendRate } from "./usage"
 import { spendBetween, spendReady, spendTick, startSpendLedger } from "./planspend"
 import { indexedChildren, observeCodexHits, savedCodexTokens, startCodexLedger } from "./codexusage"
@@ -531,16 +534,9 @@ export function agentName(id) {
   return agentList().find((agent) => agent.id === id)?.name ?? (id === "plan" ? "Plan" : "Build")
 }
 
-function readBranch(cwd        ) {
-  try {
-    return execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
-      cwd,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim()
-  } catch {
-    return undefined
-  }
+function readBranch(cwd, done) {
+  execFile("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, timeout: 5000 },
+    (error, output) => done(error ? undefined : output.trim()))
 }
 
 let claudeVersion
@@ -2234,7 +2230,7 @@ function promptChange(sessionId, parts, from, baseline) {
   const changed = parts.filter((part) => !before[part.id] || before[part.id].h !== now[part.id].h)
   const removed = Object.keys(before).filter((id) => !now[id])
   if (!changed.length && !removed.length) return undefined
-  const lines = ["[Agent Code] The user changed Agent Code's settings since this conversation began. Your system prompt may still show the earlier instructions; where they differ, these replace them."]
+  const lines = ["[Agent Code] The following updates replace the corresponding earlier Agent Code settings or context."]
   if (changed.some((part) => part.id === "acode-agents")) lines.push("The working profile below replaces the entire previous profile. Omitted preferences no longer apply.")
   if (changed.length) lines.push("", ...changed.map((part) => part.text))
   if (removed.length) lines.push("", `No longer applies (ignore these parts of your system prompt): ${removed.map((id) => `"${before[id].title || id}"`).join(", ")}.`)
@@ -2523,7 +2519,7 @@ export function createSession(seed             ) {
   // Claude's original prompt stays fixed until compaction. Deliver one change
   // with the next ordinary message, without interrupting or starting a turn.
   function refreshLiveProfile() {
-    const ids = ["acode-agents", "acode-memory", "acode-memory-tools"]
+    const ids = ["acode-agents", "acode-memory", "acode-memory-tools", "acode-tools-prefer"]
     const parts = liveParts.filter((part) => !ids.includes(part.id))
     for (const id of ids) {
       try {
@@ -2558,6 +2554,8 @@ export function createSession(seed             ) {
     effort: seed.effort ?? storedEffort(seed.model ?? config.model ?? DEFAULT_MODEL),
     mode: seed.mode ?? "default",
     models: from ? [...from.models] : [...claudeModels],
+    nativeOptions: [],
+    nativeOptionPending: undefined,
     commands: from ? [...from.commands] : [],
     agents: from ? [...from.agents] : [],
     skills: from ? [...from.skills] : [],
@@ -2696,9 +2694,12 @@ export function createSession(seed             ) {
     if (!previous) return undefined
     if (!own.some((m) => m.type === "user" && !m.unsent)) {
       const mix = config.sessionAgentMix?.[previous]
+      // An edited (even deliberately empty) profile belongs to this tab
+      // before its first message, across engine changes as well.
+      const customized = mix && JSON.stringify(mix) !== JSON.stringify(config.agentMix ?? {})
       if (sessionChain(previous).length || openMemories(previous).length || config.sessionContextLimits?.[previous] ||
         config.sessionDrafts?.[previous] || config.sessionUnsent?.[previous]?.length ||
-        (config.memoryUse !== false && !memoryEnabled(previous)) || mix?.preferencesPaused || mix?.preferenceIntensity) handedFrom = previous
+        (config.memoryUse !== false && !memoryEnabled(previous)) || mix?.preferencesPaused || mix?.preferenceIntensity || customized) handedFrom = previous
       return handedFrom
     }
     writeConversation(previous, store.cwd, store.engine, own.filter((m) => !m.unsent && !m.queued))
@@ -2841,7 +2842,9 @@ export function createSession(seed             ) {
       setStore("permissions", [])
       setStore("questions", [])
       setStore("elicitations", [])
-      setStore("branch", readBranch(store.cwd))
+      readBranch(store.cwd, branch => {
+        if (!disposed && gen === generation) setStore("branch", branch)
+      })
       setStore("fatal", undefined)
       // total_cost_usd restarts with every process.
       setStore("lastResultCost", 0)
@@ -2947,11 +2950,9 @@ export function createSession(seed             ) {
         effort: external ? undefined : store.effort,
         permissionMode: store.mode,
         includePartialMessages: true,
-        promptSuggestions: true,
+        ...sdkLaunchOptions(config.sdkDefaults?.[accessEngine(store)]),
         enableFileCheckpointing: true,
-        agentProgressSummaries: true,
         systemPrompt: { type: "preset", preset: "claude_code", append },
-        thinking: { type: "adaptive", display: "summarized" },
         disallowedTools: disallowed.length ? disallowed : undefined,
         agents: Object.keys(agents).length ? agents : undefined,
         settings: extraSettings(store.model)       ,
@@ -3067,7 +3068,7 @@ export function createSession(seed             ) {
   function saveHistory(target = oc) {
     const id = target?.id ?? store.sessionID
     if (!id || target?.harness !== store.engine || store.sessionID !== id || replaying) return
-    const own = store.messages.filter((m) => !m.fromChain && !m.unsent && !m.queued)
+    const own = unwrap(store.messages).filter((m) => !m.fromChain && !m.unsent && !m.queued)
     if (!own.some((m) => m.type === "user")) return
     // Claude keeps the full tool transcript itself. A compact text fallback
     // avoids duplicating large tool responses and thinking on every turn.
@@ -3110,9 +3111,11 @@ export function createSession(seed             ) {
       disconnectChildren(oc)
       holdWaitingAcp(oc)
       saveHistory()
+      replaying = undefined
       oc.bridge?.close()
       oc.client.close()
       oc = undefined
+      resetNativeOptions()
       ocPrompting = false
       setStore("compacting", false)
       return
@@ -3198,7 +3201,7 @@ export function createSession(seed             ) {
   /** One ACP request in flight per session. Codex consumes follow-ups in FIFO order. */
   const ocQueue                                                                                          = []
   /** session/load replays the stored conversation as updates. */
-  let replaying = false
+  let replaying
 
   async function startAcp(gen        , options              , harness     , model        ) {
     // A conversation of this harness (by the model it was saved with; opencode's own ids start "ses_").
@@ -3275,10 +3278,11 @@ export function createSession(seed             ) {
         baseline = {}
       }
     }
-    let quotaSync, latestQuota = 0
+    let quotaSync, expiry, latestQuota = 0
     const applyQuota = windows => {
       if (gen !== generation || oc?.client !== client || windows === store.quota) return
       if (harness.id === "codex") observeCodexHits(windows)
+      expiry?.update(windows)
       setStore("quota", reconcile(windows, { key: null }))
       if (store.sessionID && !store.booting) checkSchedules()
     }
@@ -3291,11 +3295,18 @@ export function createSession(seed             ) {
       })
       applyQuota(quotaSync.publish(quotaWindows(snapshot, observedAt)))
     }
+    let opening
     client = new AcpClient(store.cwd, {
       quota,
-      update: (sessionId, update) => {
+      update: (sessionId, update) => batch(() => {
         // Subagent (child session) updates carry their own session id.
         if (gen !== generation || oc?.client !== client) return
+        // session/new can be immediately followed by a notification in
+        // the same read. Wait until we know which thread owns the update.
+        if (opening && update.sessionUpdate === "config_option_update") {
+          opening.set(sessionId, update)
+          return
+        }
         // A parallel command or worker can change an earlier row while the last part stays still.
         if (!replaying && ["tool_call", "tool_call_update", "subagent_update", "plan", "plan_update", "plan_removed"].includes(update.sessionUpdate))
           setStore("activityRevision", (value) => (value ?? 0) + 1)
@@ -3308,7 +3319,7 @@ export function createSession(seed             ) {
           if (ocPrompting) oc.progress = true
           else wakeTurn()
         }
-      },
+      }),
       request: (method, params) => acpRequest(gen, method, params),
       exit: (error) => {
         if (gen !== generation) return
@@ -3320,6 +3331,7 @@ export function createSession(seed             ) {
         holdWaitingAcp(was)
         ocPrompting = false
         oc = undefined
+        resetNativeOptions()
         setStore("compacting", false)
         log(`${harness.id} exited`, error)
         batch(() => {
@@ -3338,7 +3350,7 @@ export function createSession(seed             ) {
         }, 500).unref?.()
       },
     }, launch, harness.name)
-    client.proc.once("close", () => { quotaSync?.close(); bridge?.close() })
+    client.proc.once("close", () => { expiry?.close(); quotaSync?.close(); bridge?.close() })
     oc = { client, agents: new Map(), id: resume ?? "", harness: harness.id, caps: {}, tools, bridge, baseline, contextQueue: [], finishedCompactions: new Set() }
     if (harness.id === "codex") oc.contextWindow = launch.contextWindow
     setStore("localTools", bridge ? tools.map((t) => t.name) : [])
@@ -3350,7 +3362,7 @@ export function createSession(seed             ) {
     try {
       const within = (promise, seconds, what) =>
         Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error(`no answer to ${what} in ${seconds} s`)), seconds * 1000).unref?.())])
-      const clientCapabilities = { subagents: {}, session: { compaction: {}, notices: {} } }
+      const clientCapabilities = { subagents: {}, session: { compaction: {}, notices: {}, configOptions: { boolean: {} } } }
       if (harness.id === "codex") {
         clientCapabilities._meta = { terminal_output_delta: true }
         clientCapabilities.plan = {}
@@ -3411,31 +3423,29 @@ export function createSession(seed             ) {
           id = undefined
         }
       } else if (resume) {
-        replaying = true
-        const shown = store.messages
-        batch(() => {
-          setStore("messages", [])
-          setStore("children", {})
-        })
+        const replay = replaying = new TranscriptReplay()
         try {
-          learn(await authed(() => within(client.request("session/load", { sessionId: resume, ...setup }), 180, "session/load")))
+          const loaded = await authed(() => within(client.request("session/load", { sessionId: resume, ...setup }), 180, "session/load"))
+          if (gen !== generation || oc?.client !== client) return
+          learn(loaded)
+          const messages = replay.finish(cleanUserText)
+          // A user can submit while the adapter is still replaying history.
+          // Keep the pending rows separate from the provider's final turn.
+          for (const row of store.messages) if (row.unsent || row.queued) messages.push(row)
+          batch(() => {
+            setStore("children", reconcile(replay.childMessages(), { key: null }))
+            setStore("messages", messages)
+            if (/^\[(Agent Code|Mode )/.test(store.title ?? ""))
+              setStore("title", messages.find(m => m.type === "user")?.text.split("\n")[0].slice(0, 80))
+          })
         } catch (error) {
-          // Not logged in: the tab shows what it showed and waits for the login (the conversation stays this one).
-          if (error?.auth) {
-            setStore("messages", shown)
-            throw error
-          }
-          log(`${harness.id} load error`, error)
-          // What the tab showed stays, as the earlier part the new conversation is given (not lost).
-          setStore("messages", shown)
+          if (gen !== generation || oc?.client !== client) return
+          if (error?.auth) throw error
+          log(harness.id + " load error", error)
           pushNotice(`Could not reopen the ${harness.name} conversation (${errorMessage(error)}); starting a new one.`, "warning")
           id = undefined
         } finally {
-          replaying = false
-          closeReplayTurn()
-          // Replayed prompts arrive in pieces: the notes Agent Code put in front of them come off once whole.
-          setStore("messages", (list) => list.map((m) => (m.type === "user" && /^\[(Agent Code|Mode )/.test(m.text) ? { ...m, text: cleanUserText(m.text) } : m)))
-          if (/^\[(Agent Code|Mode )/.test(store.title ?? "")) setStore("title", store.messages.find((m) => m.type === "user")?.text.split("\n")[0].slice(0, 80))
+          if (replaying === replay) replaying = undefined
         }
       }
       if (resume && id === resume) {
@@ -3454,10 +3464,15 @@ export function createSession(seed             ) {
           handOver(harness.name)
           handedFrom = resume
         }
+        if (gen !== generation || oc?.client !== client) return
+        opening = new Map()
+        resetNativeOptions()
         const created = await authed(() => within(client.request("session/new", setup), 90, "session/new"))
-        if (gen !== generation) return
+        if (gen !== generation || oc?.client !== client) return
         learn(created)
         id = created.sessionId
+        learn(opening.get(id))
+        opening = undefined
         linkSessions(previous ?? handedFrom, id)
         handedFrom = undefined
       }
@@ -3508,8 +3523,14 @@ export function createSession(seed             ) {
       markHarnessSession(harness.id, id)
       // One read subscribes this connection to subsequent quota/status_update events.
       if (caps.quota) {
-        const requestedAt = Date.now()
-        void client.request("quota/status", {}).then(snapshot => quota(snapshot, requestedAt)).catch(error => log("quota unavailable", harness.id, String(error)))
+        const refresh = async () => {
+          if (gen !== generation || oc?.client !== client) return
+          const requestedAt = Date.now()
+          try { quota(await client.request("quota/status", {}, expiry ? 15_000 : 0), requestedAt) }
+          catch (error) { log("quota unavailable", harness.id, String(error)) }
+        }
+        if (harness.id === "codex") expiry = watchQuotaExpiry(refresh)
+        void refresh()
       }
       if (resume === id && harness.id === "opencode") void loadOpencodeInfo()
       if (unsent.length) setTimeout(flushUnsent, 0)
@@ -3522,6 +3543,7 @@ export function createSession(seed             ) {
       } catch {}
       if (oc?.client === client) oc = undefined
       batch(() => {
+        resetNativeOptions()
         setStore("booting", false)
         setStore("ready", false)
         if (error?.auth) {
@@ -3552,8 +3574,28 @@ export function createSession(seed             ) {
     return sessionId
   }
 
+  function resetNativeOptions() {
+    setStore("nativeOptions", [])
+    setStore("nativeOptionPending", undefined)
+    setStore("speedOption", undefined)
+  }
+
+  const setNativeOption = nativeOptionSetter({
+    store, session: () => oc,
+    pending: id => setStore("nativeOptionPending", id),
+    learn: result => batch(() => learnNativeOptions(result)),
+    warn: message => pushNotice(message, "warning"),
+  })
+
   function learnNativeOptions(result) {
     if (!result || !oc) return
+    if (result.configOptions != null) {
+      if (!Array.isArray(result.configOptions)) return
+      const order = oc.client.configOrder.get(result.configOptions)
+      if (order && order < oc.optionOrder) return
+      if (order) oc.optionOrder = order
+      result = { ...result, configOptions: result.configOptions.filter(item => typeof item?.id === "string") }
+    }
     const models = acpModels(result)
     const effort = acpEffort(result)
     oc.caps = { ...oc.caps, models: models ?? oc.caps.models, effort: effort ?? oc.caps.effort, modes: acpModes(result, oc.harness) ?? oc.caps.modes }
@@ -3570,9 +3612,11 @@ export function createSession(seed             ) {
         setStore("approvalOption", reconcile({ id: mode.id, currentValue: mode.currentValue, options: choices }))
       }
     }
-    const option = result.configOptions.find((item) => item.category === "speed" || item.id === "fast-mode")
-    if (option?.options?.length) setStore("speedOption", reconcile(option))
-    else setStore("speedOption", undefined)
+    const { options, speed } = nativeOptions(result.configOptions, [
+      oc.caps.models?.configId, oc.caps.effort?.configId, oc.caps.modes?.configId,
+    ])
+    setStore("nativeOptions", reconcile(options, { key: "id" }))
+    setStore("speedOption", speed ? reconcile(speed) : undefined)
   }
 
   // A native preset belongs to this Codex thread. Never infer it from an
@@ -3596,9 +3640,10 @@ export function createSession(seed             ) {
   async function setSpeed(value) {
     const session = oc
     const option = store.speedOption
-    if (!session?.id || !option?.options.some((item) => item.value === value)) return false
+    const params = optionRequest(session?.id, option, value)
+    if (!params) return false
     try {
-      const result = await session.client.request("session/set_config_option", { sessionId: session.id, configId: option.id, value })
+      const result = await session.client.request("session/set_config_option", params)
       if (oc !== session) return false
       if (result?.configOptions) learnNativeOptions(result)
       else if (store.speedOption) setStore("speedOption", "currentValue", value)
@@ -3671,7 +3716,11 @@ export function createSession(seed             ) {
       modes.via === "set_mode"
         ? session.client.request("session/set_mode", { sessionId: session.id, modeId: value })
         : session.client.request("session/set_config_option", { sessionId: session.id, configId: modes.configId, value })
-    await request.then(() => (session.modeValue = value)).catch((error) => log(`${session.harness} mode error`, error))
+    await request.then(result => {
+      if (session !== oc) return
+      if (result?.configOptions) learnNativeOptions(result)
+      session.modeValue = value
+    }).catch((error) => log(`${session.harness} mode error`, error))
   }
 
   /** Title and revert state of a reopened opencode conversation. */
@@ -3687,27 +3736,6 @@ export function createSession(seed             ) {
     } catch (error) {
       log("opencode info error", error)
     }
-  }
-
-  /** Replayed turns have no timing: mark the open one finished without a duration. */
-  function closeReplayTurn() {
-    const turn = lastTurn()
-    if (!turn || turn.end !== undefined) return
-    setStore(
-      "messages",
-      (m) => m.id === turn.id,
-      produce((m     ) => {
-        m.start = 0
-        m.end = 0
-        for (const part of m.parts) {
-          if (part.type === "text") part.done = true
-          if (part.type === "reasoning") {
-            part.start = 0
-            part.end = 0
-          }
-        }
-      }),
-    )
   }
 
   /** A new part starts: the reasoning or text before it is complete. */
@@ -3801,7 +3829,7 @@ export function createSession(seed             ) {
         part.status = update.state.error || reason === "error" || reason === "cancelled" ? "error" : "completed"
         part.workerUnknown = state === "unknown"
         part.error = part.status === "error" ? update.state.error?.message ?? reason : undefined
-        const messages = store.children[key] ?? []
+        const messages = (replaying ? replaying.children.get(key)?.messages : store.children[key]) ?? []
         part.output = messages.at(-1)?.parts?.filter((p) => p.type === "text").map((p) => p.text).join("\n")
       } else if (state === "running" || state === "requires_action") {
         part.workerUnknown = false
@@ -3835,7 +3863,7 @@ export function createSession(seed             ) {
         return
       }
       settleLastPart(turn)
-      turn.parts.push({ type: "text", id, plan: true, text: plan.content, done: replaying })
+      turn.parts.push({ type: "text", id, plan: true, text: plan.content, done: !!replaying })
     }
     if (key) {
       endWorkerThinking(key)
@@ -3859,7 +3887,8 @@ export function createSession(seed             ) {
     if (indexedViews.has(key) && ["agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan_update"].includes(kind)) {
       // The ACP stream owns the transcript as soon as it is available.
       indexedViews.delete(key)
-      setStore("children", key, [])
+      if (replaying) replaying.children.delete(key)
+      else setStore("children", key, [])
     }
     if (kind === "plan_update" && update.plan?.type === "markdown") return acpPlan(update.plan, key)
     if (kind === "plan" || kind === "plan_update" && update.plan?.type === "items") {
@@ -3887,7 +3916,7 @@ export function createSession(seed             ) {
         if (last?.type === type && !last.plan && (replaying || last.end === undefined)) last.text += text
         else {
           settleLastPart(turn)
-          turn.parts.push({ type, id: randomUUID(), text, start: replaying ? 0 : Date.now(), done: replaying, ...(replaying ? { end: 0 } : {}) })
+          turn.parts.push({ type, id: randomUUID(), text, start: replaying ? 0 : Date.now(), done: !!replaying, ...(replaying ? { end: 0 } : {}) })
           updateTool(key, (parent) => { parent.childTitle = type === "text" ? "Responding" : "Thinking" })
           if (!replaying) setStore("activityRevision", (value) => (value ?? 0) + 1)
         }
@@ -3896,7 +3925,7 @@ export function createSession(seed             ) {
       const toolId = update.toolCallId
       if (!toolId) return
       childTurn(key, (turn) => {
-        let part = turn.parts.find((p) => p.id === toolId)
+        let part = replaying ? replaying.child(key).tools.get(toolId) : turn.parts.findLast(p => p.id === toolId)
         const fresh = !part
         if (fresh) {
           endWorkerThinking(key)
@@ -3928,10 +3957,7 @@ export function createSession(seed             ) {
       case "user_message_chunk": {
         if (!replaying) return
         const text = update.content?.type === "text" ? (update.content.text ?? "") : ""
-        closeReplayTurn()
-        const last = store.messages.at(-1)
-        if (last?.type === "user" && last.id === update.messageId) setStore("messages", store.messages.length - 1, produce((m     ) => (m.text += text)))
-        else setStore("messages", (list) => [...list, { type: "user", id: update.messageId ?? randomUUID(), text, files: [] }                      ])
+        replaying.user(update.messageId ?? randomUUID(), text)
         if (!store.title && text.trim()) setStore("title", text.split("\n")[0].slice(0, 80))
         return
       }
@@ -3958,7 +3984,7 @@ export function createSession(seed             ) {
           const id = `${source}${turn.parts.length}`
           turn.parts.push(
             kind === "text"
-              ? { type: "text", id, text, done: replaying }
+              ? { type: "text", id, text, done: !!replaying }
               : { type: "reasoning", id, text, start: replaying ? 0 : Date.now(), ...(replaying ? { end: 0 } : {}) },
           )
         })
@@ -4084,7 +4110,12 @@ export function createSession(seed             ) {
         return
       }
       case "notice":
-        if (update.title || update.description) pushNotice([update.title, update.description].filter(Boolean).join(": "), update.severity === "error" ? "error" : update.severity === "warning" ? "warning" : "info")
+        if (update.title || update.description) {
+          const text = [update.title, update.description].filter(Boolean).join(": ")
+          const variant = update.severity === "error" ? "error" : update.severity === "warning" ? "warning" : "info"
+          if (replaying) replaying.messages.push({ type: "notice", id: randomUUID(), text, variant })
+          else pushNotice(text, variant)
+        }
         return
       case "config_option_update":
         if (oc && update.configOptions) {
@@ -4098,7 +4129,7 @@ export function createSession(seed             ) {
         }
         return
       case "session_info_update":
-        if (update.title) setStore("title", update.title)
+        if (update.title && !config.harnessTitles?.[store.sessionID]) setStore("title", update.title)
         return
       default:
         return
@@ -4113,7 +4144,8 @@ export function createSession(seed             ) {
     const id = String(call.toolCallId ?? randomUUID())
     if (call.kind === "fetch" && !accessFor(store).web) return { outcome: { outcome: "cancelled" } }
     const child = oc?.agents?.get(params?.sessionId)
-    const known = child ? store.children[child]?.flatMap((m) => m.parts ?? []).find((p) => p.id === id) : findToolPart(id)
+    const known = !child ? findToolPart(id) : replaying ? replaying.children.get(child)?.tools.get(id)
+      : store.children[child]?.flatMap(m => m.parts ?? []).find(p => p.id === id)
     const name = known?.name ?? acpToolName(call.name ?? call.title, call.kind)
     const input = call.rawInput && Object.keys(call.rawInput).length ? acpToolInput(name, call.rawInput) : (known?.input ?? {})
     const options        = params?.options ?? []
@@ -4294,9 +4326,9 @@ export function createSession(seed             ) {
       if (!policy.models || !policy.pick) lines.push("Use the session model for subagents.")
       if (!policy.effort || !policy.pick) lines.push("Use the session reasoning level for subagents.")
       if (rule.enabled) {
-        lines.push("When native subagents are available, coordinate independent subtasks and integrate the results.", ORCH_DELEGATION.find((item) => item.key === rule.delegation).text)
+        lines.push("When native subagents are available, give each a distinct goal, relevant constraints and a way to verify the result. Integrate their work.", ORCH_DELEGATION.find((item) => item.key === rule.delegation).text)
         if (rule.maxAtOnce) lines.push("Maximum concurrent agents: " + rule.maxAtOnce + ".")
-        if (rule.maxAtOnce !== 1) lines.push("Run independent tasks in parallel when useful. Reuse available worker slots for later tasks, respecting the harness limits.")
+        if (rule.maxAtOnce !== 1) lines.push("Parallelize independent work and reuse free slots within harness limits.")
         if (rule.strategy === "model") lines.push("Keep the session reasoning level for native workers.")
         if (rule.strategy === "effort") lines.push("Keep the session model for native workers.")
         else if (policy.models && policy.pick && store.ready) {
@@ -4306,7 +4338,7 @@ export function createSession(seed             ) {
         }
         lines.push("Wait for delegated results before reporting completion. State clearly if delegation was unavailable.")
         if (rule.maxPerMessage) lines.push("Maximum agents per user message: " + rule.maxPerMessage + ".")
-        if (rule.review) lines.push("Review each result before relying on it.")
+        if (rule.review) lines.push("Check each result against the request and resolve gaps before relying on it.")
         if (!rule.higherEffort) lines.push("Do not exceed the session reasoning level.")
         if (!rule.strongerModels) lines.push("Do not use stronger models than the current model.")
       }
@@ -4947,6 +4979,7 @@ export function createSession(seed             ) {
             session.client.close()
           } catch {}
           oc = undefined
+          resetNativeOptions()
           ocPrompting = false
           setStore("compacting", false)
           // Prompts that were waiting go out once the harness runs again (shown as not sent yet).
@@ -5324,6 +5357,7 @@ export function createSession(seed             ) {
     const target = withModel && harnessModel(withModel)?.harness.id
     if (engine) {
       resetTranscript()
+      title = config.harnessTitles?.[id] ?? title
       const used = config.sessionModels?.[id]
       const indexed = !used && engine === "codex" ? codexStats(id, store.cwd) : undefined
       modeNote = undefined
@@ -5818,36 +5852,50 @@ export function createSession(seed             ) {
     return turn
   }
 
-  function updateTurn(fn                                  ) {
-    const turn = ensureTurn()
-    setStore("messages", (m) => m.id === turn.id, produce(fn       ))
-  }
-
-  function findTool(id        )                                              {
-    for (let i = store.messages.length - 1; i >= 0; i--) {
-      const message = store.messages[i]
-      if (message.type !== "assistant") continue
-      const index = message.parts.findIndex((part) => part.type === "tool" && part.id === id)
-      if (index >= 0) return { turn: message.id, index }
+  function updateTurn(fn) {
+    if (replaying) {
+      replaying.update(() => ({
+        type: "assistant", id: randomUUID(), parts: [], agent: currentAgent().id,
+        model: store.modelId ?? store.model, effort: store.effort, start: 0,
+      }), fn)
+      return
     }
-    return undefined
+    const turn = ensureTurn()
+    const index = store.messages.findLastIndex(m => m.id === turn.id)
+    if (index >= 0) setStore("messages", index, produce(fn))
   }
 
-  function findToolPart(id        )                       {
+  // Tool output often arrives in many chunks. Validate the last location
+  // on every hit because queues, rewind and handover can move messages.
+  let recentTool
+  function findTool(id) {
+    if (recentTool && recentTool.id === id) {
+      const part = store.messages[recentTool.row]?.parts?.[recentTool.index]
+      if (part?.type === "tool" && part.id === id) return recentTool
+    }
+    for (let row = store.messages.length - 1; row >= 0; row--) {
+      const message = store.messages[row]
+      if (message.type !== "assistant") continue
+      const index = message.parts.findLastIndex(part => part.type === "tool" && part.id === id)
+      if (index >= 0) return recentTool = { id, row, index }
+    }
+  }
+
+  function findToolPart(id) {
+    if (replaying) return replaying.tools.get(id)
     const found = findTool(id)
-    if (!found) return undefined
-    const turn = store.messages.find((m) => m.id === found.turn)
-    return turn?.parts[found.index]
+    if (found) return store.messages[found.row].parts[found.index]
   }
 
-  function updateTool(id        , fn                          ) {
+  function updateTool(id, fn) {
+    if (replaying) {
+      const part = replaying.tools.get(id)
+      if (part) fn(part)
+      return !!part
+    }
     const found = findTool(id)
     if (!found) return false
-    setStore(
-      "messages",
-      (m) => m.id === found.turn,
-      produce((m     ) => fn(m.parts[found.index])),
-    )
+    setStore("messages", found.row, "parts", found.index, produce(fn))
     return true
   }
 
@@ -6752,7 +6800,14 @@ export function createSession(seed             ) {
   // Subagent transcripts
   // -------------------------------------------------------------------------
 
-  function childTurn(parent        , fn                                  ) {
+  function childTurn(parent, fn) {
+    if (replaying) {
+      replaying.child(parent).update(() => ({
+        type: "assistant", id: randomUUID(), parts: [], agent: "build",
+        model: store.modelId ?? store.model, start: 0,
+      }), fn)
+      return
+    }
     batch(() => {
       if (!store.children[parent]) setStore("children", parent, [])
       const list = store.children[parent]
@@ -6849,7 +6904,16 @@ export function createSession(seed             ) {
     }
   }
 
-  function finishChild(parent        ) {
+  function finishChild(parent) {
+    if (replaying) {
+      const child = replaying.children.get(parent)
+      if (!child?.turn) return
+      for (const part of child.turn.parts) {
+        if (part.type === "tool" && (part.status === "running" || part.status === "pending")) part.status = "completed"
+      }
+      child.closeTurn()
+      return
+    }
     const list = store.children[parent]
     if (!list?.length) return
     setStore(
@@ -7106,6 +7170,7 @@ export function createSession(seed             ) {
     setEffort,
     setFast,
     setSpeed,
+    setNativeOption,
     setApproval,
     forkAcp,
     setMode,

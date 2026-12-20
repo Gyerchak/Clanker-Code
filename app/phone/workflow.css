@@ -121,3 +121,40 @@
 .wf-queue label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
 .wf-queue select, .wf-queue button { color: var(--text); background: var(--element); border: 1px solid var(--border); padding: 7px; border-radius: 8px; font: inherit; }
 .wf-queue small { display: block; color: var(--muted); font-size: 12px; margin: 5px 0; }
+
+/* Live map. The bounds clip the unscaled layout so scroll ranges reflect zoom. */
+.wf-dialog:has(.wf-report:not([hidden]) .wf-world) { width: min(94vw, 1000px); }
+.wf-tools { display: flex; align-items: center; gap: 5px; margin-bottom: 10px; }
+.wf-tools strong { color: var(--wf-blue); margin-right: auto; }
+.wf-tools button { padding: 0 10px; min-width: 38px; min-height: 38px; border-radius: 9px; background: var(--element); }
+.wf-tools button:hover { color: var(--wf-accent); }
+.wf-world {
+  overflow: auto; overscroll-behavior: contain; cursor: grab; user-select: none;
+  background: radial-gradient(circle, var(--border) 1px, transparent 1px) center / 18px 18px, var(--bg);
+  border: 1px solid var(--border); border-radius: 14px; height: min(56vh, 545px); height: min(56dvh, 545px);
+  display: grid; grid-template-columns: max-content; justify-content: safe center; align-items: safe center;
+}
+.wf-world:active { cursor: grabbing; }
+.wf-bounds { overflow: clip; }
+.wf-tree { transform-origin: 0 0; position: relative; }
+.wf-tree svg { fill: none; stroke: var(--wf-blue); stroke-width: 2; stroke-linecap: round; pointer-events: none; }
+.wf-tree path:not(.wf-flow) { opacity: .38; }
+.wf-flow { stroke-dasharray: 6 16; animation: wf-current 1.3s linear infinite; }
+@keyframes wf-current { to { stroke-dashoffset: -44; } }
+@media (prefers-reduced-motion: reduce) { .wf-flow { animation: none; } }
+.wf-tree button.wf-card {
+  --signal: var(--wf-blue); position: absolute; box-sizing: border-box;
+  width: 188px; height: 80px; cursor: pointer; display: grid; gap: 2px; grid-template-columns: minmax(0, 1fr);
+  border: 1px solid var(--signal); border-radius: 13px; padding: 9px 13px;
+  background: var(--panel); text-align: left; box-shadow: 0 4px 10px #0003;
+}
+.wf-tree button.wf-main { --signal: var(--wf-accent); border-width: 2px; }
+.wf-tree button.wf-job { --signal: var(--wf-green); border-radius: 5px; }
+.wf-tree button.wf-card:hover, .wf-tree button.wf-card:focus-visible { background: var(--element); box-shadow: 0 0 0 2px var(--signal); }
+.wf-card span { display: flex; justify-content: space-between; font-size: 12px; color: var(--signal); }
+.wf-card em { font-style: normal; color: var(--wf-muted); }
+.wf-card b, .wf-card small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@media (max-width: 520px) {
+  .wf-dialog:has(.wf-report:not([hidden]) .wf-world) { width: 100%; }
+  .wf-tools { font-size: 13px; }
+}

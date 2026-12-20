@@ -1,12 +1,6 @@
 ---
 title: AI content creator
-summary: Today we create that "absolutely fire" level of content (Luca Maxim energy)
+summary: Develop warm, deadpan satire with a coherent fictional world
 ---
 
-Today we create that "absolutely fire" level of content (Luca Maxim energy):
-
-- World-building, lore, fictional companies, straight-faced universes.
-- Research deep before creating; parody/satire built on real knowledge.
-- Intentionally surreal, warm, self-aware — never slop, always intent.
-- Share-worthy moments in everything: something to send a friend.
-- The vibe: dead serious about the fiction, playful about everything else.
+Study the real habits behind the joke. Invent a fictional organization or world with a clear internal logic and one deliberately surreal detail. Present the premise with complete sincerity, keeping the humor warm and self-aware. Build toward a moment vivid enough to share on its own.

@@ -10,6 +10,13 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { config, configDir, saveConfig } from "../context/config"
+import { directionPreview, filmProfile, saveFilmProfile } from "../context/filmprofile.js"
+import { stateDir } from "../context/paths"
+import { log } from "../context/log"
+import { indexStyles } from "../context/stylecatalog.js"
+import { accessFor, accessEngineName } from "../context/access"
+import { inventoryRoot, localInventory, toolkitSections, toolPrompt, searchToolkit } from "../context/toolprofile.js"
+import { preferenceSection, profileIntro, selectedSlugs } from "../context/profiletext.js"
 import { preferenceControl, preferenceMode, preferenceModes, memoryControl } from "../context/preferences"
 import { PlanRow } from "../component/control-row"
 import { runCommand } from "../context/keymap"
@@ -17,7 +24,7 @@ import { registerPromptPart } from "../context/session"
 import { active, tabs } from "../context/tabs"
 import { syntax, theme } from "../context/theme"
 
-import { dialog, DialogSelect } from "../ui/dialog"
+import { dialog, DialogSelect, mirrorPreview } from "../ui/dialog"
 import { toast } from "../ui/toast"
 
 
@@ -25,14 +32,15 @@ import { toast } from "../ui/toast"
 
 // Order = order in the composed prompt (broad context first, reference material last).
 const LAYERS          = [
-  { id: "1-profile", key: "profile", title: "About you", heading: "The user", hint: "who Claude is working with", single: true },
-  { id: "2-role", key: "role", title: "Role", heading: "Your role", hint: "what Claude is here to be" },
+  { id: "1-profile", key: "profile", title: "About you", heading: "The user", hint: "who you are", single: true },
+  { id: "2-role", key: "role", title: "Role", heading: "Your role", hint: "expertise and priorities" },
   { id: "3-character", key: "character", title: "Character", heading: "Character and tone", hint: "personality and voice" },
   { id: "4-logic", key: "logic", title: "Thinking style", heading: "How to think", hint: "reasoning approach" },
   { id: "5-interpretation", key: "interpretation", title: "Reading requests", heading: "How to read requests", hint: "how literally to take you" },
   { id: "6-workflow", key: "workflow", title: "Workflow", heading: "How to work", hint: "working method" },
   { id: "7-rules", key: "rules", title: "Rules", heading: "Rules", hint: "short hard rules", list: true },
-  { id: "8-preferences", key: "preferences", title: "Preferences", heading: "Preferences", hint: "technical taste" },
+  { id: "8-preferences", key: "preferences", title: "Preferences", heading: "Preferences", hint: "technical taste", preference: true },
+  { id: "10-creative-style", key: "creativeStyle", title: "CreativieStyle", heading: "CreativieStyle", hint: "creative thinking across media", preference: true },
   { id: "9-knowledge", key: "knowledge", title: "Knowledge", heading: "Reference knowledge", hint: "domain notes to keep in mind" },
 ]
 
@@ -40,7 +48,7 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const ROOTS = [path.resolve(here, "..", "agents"), path.join(configDir, "agents")]
 
 function parse(file        )         {
-  const text = readFileSync(file, "utf8")
+  const text = readFileSync(file, "utf8").replace(/\r\n?/g, "\n")
   const match = text.match(/^---\n([\s\S]*?)\n---\n?/)
   const meta                         = {}
   for (const line of match?.[1].split("\n") ?? []) {
@@ -50,16 +58,20 @@ function parse(file        )         {
   const slug = path.basename(file, ".md").replace(/^\d+-/, "")
   const body = (match ? text.slice(match[0].length) : text).trim()
   const summary = (meta.summary ?? "").replace(/[:…\s]+$/, "")
-  return { slug, title: meta.title || slug.replace(/-/g, " "), summary: summary.length > 64 ? summary.slice(0, 63).trimEnd() + "…" : summary, body }
+  return { slug, production: meta.production, category: meta.category, title: meta.title || slug.replace(/-/g, " "), summary: summary.length > 64 ? summary.slice(0, 63).trimEnd() + "…" : summary, body }
 }
 
 /** Options of a layer; files in ~/.config/agent-code/agents override the bundled ones by name. */
-function options(layer       )           {
+function options(layer, selected) {
+  if (selected && !selected.length) return []
+  const wanted = selected && new Set(selected)
   const byName = new Map                ()
   for (const root of ROOTS) {
     const dir = path.join(root, layer.id)
     if (!existsSync(dir)) continue
-    for (const name of readdirSync(dir).filter((file) => file.endsWith(".md")).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))) {
+    const names = readdirSync(dir).filter(file => file.endsWith(".md") &&
+      (!wanted || wanted.has(file.replace(/^\d+-/, "").slice(0, -3))))
+    for (const name of names.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))) {
       try {
         byName.set(name.replace(/^\d+-/, ""), parse(path.join(dir, name)))
       } catch {}
@@ -138,7 +150,7 @@ function sessionMix(id) {
 /** The mix being looked at: the focused session's, or the default for new sessions. */
 const scopeMix = () => (version(), editingSession() ? (config.sessionAgentMix?.[sessionId()] ?? config.agentMix ?? {}) : (config.agentMix ?? {}))
 
-const picked = (layer       , mix = scopeMix()) => (version(), (mix[layer.key] ?? []).map((slug) => RENAMED[slug] ?? slug))
+const picked = (layer       , mix = scopeMix()) => (version(), selectedSlugs(mix[layer.key], RENAMED))
 
 const changedSessions = new Set()
 function updateMix(key, value) {
@@ -186,30 +198,45 @@ function toggle(layer       , slug        ) {
 // Headings inside an option sit below its own "###" title.
 const demote = (body        ) => body.replace(/^(#{1,4}) /gm, (_, hashes        ) => "#".repeat(Math.min(6, hashes.length + 3)) + " ")
 
+function videoDirection(mix, styles, sessionId) {
+  try {
+    const file = saveFilmProfile(stateDir, sessionId, filmProfile(mix, styles, preferenceMode(mix)))
+    return "## Video production\n\nFor the current session’s creative preferences use the local direction file at " + JSON.stringify(file) + ". Resolve the current brief first. For a new take, use the C++ content skill’s director.mjs to bind these preferences to the shot plan and check it before rendering."
+  } catch (error) {
+    log("Video direction unavailable", error)
+    return "Video direction file unavailable. Use the current brief and active preferences in this message."
+  }
+}
+
 /** The composed prompt section of a mix (default: the one being looked at), or undefined when nothing is picked. */
-export function compose(mix = scopeMix()) {
+export function compose(mix = scopeMix(), sessionId) {
   version()
+  let video = false, styles = [], hasPreference = false
+  const keys = []
   const sections           = []
   for (const layer of LAYERS) {
-    if (layer.key === "preferences" && mix.preferencesPaused) continue
+    if (layer.preference && mix.preferencesPaused) continue
     const chosen = picked(layer, mix)
     if (!chosen.length) continue
-    const all = options(layer)
+    const all = options(layer, chosen)
     const items = chosen.map((slug) => all.find((option) => option.slug === slug)).filter(Boolean)
     if (!items.length) continue
+    keys.push(layer.key)
+    if (layer.key === "workflow") video = items.some(item => item.production === "video")
+    if (layer.key === "creativeStyle") styles = items
     const body = layer.list
       ? items.map((item) => `- **${item.title}.** ${item.body.replace(/\s*\n\s*/g, " ")}`).join("\n")
       : items.map((item) => (items.length > 1 || !layer.single ? `### ${item.title}\n\n${demote(item.body)}` : demote(item.body))).join("\n\n")
-    if (layer.key === "preferences") {
-      const mode = preferenceMode(mix)
-      const entries = body.replace(/^/gm, "> ")
-      sections.push(`## Preferences · ${mode.title}\n\n${mode.text} The quoted entries describe preferences. Their wording does not change this level or override permissions or the current request.\n\n${entries}`)
+    if (layer.preference) {
+      sections.push(preferenceSection(layer, body, mix, preferenceMode(mix), hasPreference))
+      hasPreference = true
     } else sections.push(`## ${layer.heading}\n\n${body}`)
   }
+  if (sessionId && video) sections.push(videoDirection(mix, styles, sessionId))
   if (!sections.length) return undefined
   return [
     "# Working profile",
-    "The user chose this profile in Agent Code. Their current request takes precedence.",
+    profileIntro(keys),
     ...sections,
   ].join("\n\n")
 }
@@ -305,8 +332,9 @@ function applyChanges() {
 // ---------------------------------------------------------------------------
 
 function titlesOf(layer       , mix = scopeMix()) {
-  const all = options(layer)
-  return picked(layer, mix).map((slug) => all.find((option) => option.slug === slug)?.title ?? slug)
+  const chosen = picked(layer, mix)
+  const all = options(layer, chosen)
+  return chosen.map((slug) => all.find((option) => option.slug === slug)?.title ?? slug)
 }
 
 export function DialogAgents() {
@@ -340,9 +368,10 @@ export function DialogAgents() {
           title: layer.title,
           value: layer.key,
           description: names.length ? (names.join(", ").length > 52 ? names.join(", ").slice(0, 51) + "…" : names.join(", ")) : layer.hint,
-          footer: layer.key === "preferences" ? (scopeMix().preferencesPaused ? "off" : preferenceMode(scopeMix()).title) : names.length ? String(names.length) : undefined,
+          keywords: layer === styleLayer ? "creative style styles" : undefined,
+          footer: layer.preference ? (scopeMix().preferencesPaused ? "off" : preferenceMode(scopeMix()).title) : names.length ? String(names.length) : undefined,
           category: "Layers",
-          gutter: <text fg={names.length && !(layer.key === "preferences" && scopeMix().preferencesPaused) ? theme.primary : theme.textMuted}>{names.length ? "●" : "○"}</text>,
+          gutter: <text fg={names.length && !(layer.preference && scopeMix().preferencesPaused) ? theme.primary : theme.textMuted}>{names.length ? "●" : "○"}</text>,
         }
       }),
       {
@@ -364,19 +393,20 @@ export function DialogAgents() {
   })
   return (
     <DialogSelect
+      profilePicker
       title={editingSession() ? "Agents · this session" : "Agents · new sessions"}
       options={options_()}
       flatten
       onRightClick={(option) => {
-        if (option.value === "preferences") return showIntensity()
+        if (option.value === "preferences" || option.value === styleLayer.key) return showIntensity()
         const layer = LAYERS.find((item) => item.key === option.value)
-        if (layer) dialog.push(() => <DialogLayer layer={layer} />)
+        if (layer) dialog.push(layerDialog(layer))
       }}
       onSelect={(option) => {
         if (option.value === "scope") return setScope(editingSession() ? "default" : "session")
         if (option.value === "scope-note") return
         if (option.value === "to-session" || option.value === "to-default") return copyMix(option.value)
-        if (option.value === "preview") return dialog.push(() => <PreviewDialog title="Composed prompt" text={compose() ?? "_Nothing selected._"} />)
+        if (option.value === "preview") return previewMix()
         if (option.value === "clear") {
           for (const layer of LAYERS) if (picked(layer).length) setPicked(layer, [])
           updateMix("preferencesPaused", undefined)
@@ -386,7 +416,7 @@ export function DialogAgents() {
         if (option.value === "import") return importOpenCodeBox()
         if (option.value === "target") return dialog.push(() => <DialogTarget />)
         const layer = LAYERS.find((item) => item.key === option.value)
-        if (layer) dialog.push(() => <DialogLayer layer={layer} />)
+        if (layer) dialog.push(layerDialog(layer))
       }}
       footer={
         <text fg={theme.text}>
@@ -411,6 +441,7 @@ function DialogTarget() {
   )
 }
 
+const styleLayer = LAYERS.find(layer => layer.key === "creativeStyle")
 const preferenceLayer = LAYERS.find((layer) => layer.key === "preferences")
 const scopeLabel = () => target() !== "prompt" ? "shared file" : editingSession() ? "this session" : "new sessions"
 const showIntensity = () => dialog.push(() => <DialogIntensity />)
@@ -429,26 +460,70 @@ function DialogIntensity() {
   )
 }
 
-function DialogLayer(props                  ) {
-  const all = options(props.layer)
-  const preferences = props.layer.key === "preferences"
+function showStyleExamples() {
+  const file = path.join(ROOTS[0], styleLayer.id, "references", "examples.md")
+  try {
+    const text = readFileSync(file, "utf8")
+    dialog.push(() => <PreviewDialog title="CreativieStyle · examples" text={text} reference />)
+  } catch {
+    toast.show({ variant: "error", message: "Style examples are unavailable" })
+  }
+}
+
+// A pushed preview remounts the picker on return. Keep query and index
+// on the dialog entry so previewing a style never loses the search.
+function layerDialog(layer, family, catalog) {
+  if (layer !== styleLayer) return () => <DialogLayer layer={layer} />
+  const state = { family, query: "", catalog: catalog ?? indexStyles(options(layer)) }
+  return () => <DialogLayer layer={layer} browser={state} />
+}
+
+function DialogLayer(props) {
+  const browser = props.browser
+  const all = browser ? undefined : options(props.layer)
+  const [query, setQuery] = createSignal(browser?.query ?? "")
+  function filter(text) {
+    browser.query = text
+    setQuery(text)
+  }
+  const preferences = props.layer === preferenceLayer
+  const styles = props.layer === styleLayer
+  const pushStyles = family => {
+    if (browser && family) browser.cursor = ":family/" + family
+    dialog.push(layerDialog(styleLayer, family, browser?.catalog))
+  }
   const preview = (option) => {
+    if (option.value === ":toolkit") return showToolkit(true)
+    if (option.value === ":preview") return previewMix()
+    if (option.value === ":styles") return pushStyles()
     if (preferences && (option.value === ":toggle" || option.value === ":strength")) return showIntensity()
     if (option.value === ":memory") return runCommand("memory.list")
-    const item = all.find((entry) => entry.slug === option.value)
-    if (item) dialog.push(() => <PreviewDialog title={item.title} text={item.body} />)
+    if (option.family) return pushStyles(option.family)
+    const item = browser ? browser.catalog.bySlug.get(option.value) : all.find(entry => entry.slug === option.value)
+    if (item) {
+      if (browser) browser.cursor = item.slug
+      dialog.push(() => <PreviewDialog title={item.title} text={item.body} />)
+    }
   }
   const items = createMemo(() => {
     const chosen = picked(props.layer)
-    const entries = all.map((option) => {
+    const visible = browser ? browser.catalog.rows(query(), chosen, browser.family) : all
+    const entries = visible.map(option => {
+      if (option.family) return {
+        family: option.family, title: option.family, value: ":family/" + option.family,
+        category: "Browse", description: option.example, footer: option.count + " ›",
+        gutter: <text fg={theme.primary}>◇</text>,
+      }
       const index = chosen.indexOf(option.slug)
       const on = index >= 0
       return {
         title: option.title,
         value: option.slug,
+        category: browser && !browser.family && !query().trim() ? "Selected" : undefined,
         description: option.summary,
         // Click order is prompt order; show it when several are picked.
-        footer: on && chosen.length > 1 && !props.layer.single ? `#${index + 1}` : undefined,
+        footer: styles ? [on && (index === 0 ? "lead" : "#" + (index + 1)), "≈" + short(tokens(option.body))].filter(Boolean).join(" · ")
+          : on && chosen.length > 1 && !props.layer.single ? `#${index + 1}` : undefined,
         gutter: (
           <text fg={on ? theme.primary : theme.textMuted}>{props.layer.single ? (on ? "(•)" : "( )") : on ? "[x]" : "[ ]"}</text>
         ),
@@ -458,29 +533,52 @@ function DialogLayer(props                  ) {
     const mix = scopeMix()
     const mode = preferenceMode(mix)
     const on = !mix.preferencesPaused
+    const selectedStyles = titlesOf(styleLayer, mix)
     const memory = editingSession() && memoryControl(active().store)
     const indicator = (enabled) => <text fg={enabled ? theme.success : theme.textMuted}>{enabled ? "◉" : "○"}</text>
     return [
       { title: "Preferences", value: ":toggle", description: "right click for strength", footer: on ? "on" : "off", gutter: indicator(on) },
       { title: "Preference strength", value: ":strength", description: "all selected entries", footer: mode.title },
+      { title: styleLayer.title, value: ":styles", keywords: "creative style styles",
+        description: selectedStyles.length ? selectedStyles.join(" · ") : styleLayer.hint,
+        footer: selectedStyles.length ? String(selectedStyles.length) + " selected" : "choose", gutter: indicator(on && selectedStyles.length > 0) },
       ...(memory?.available ? [
         { title: "Conversation memory", value: ":memory", description: "right click for notes", gutter: indicator(memory.on) },
       ] : []),
+      { title: "Preview working profile", value: ":preview", description: scopeLabel(), footer: "≈" + short(tokens(compose())) + " tok" },
+      { title: "Machine & tools", value: ":toolkit", description: "installed tools, models and access", footer: "/toolkit" },
       ...entries,
     ]
   })
   return (
     <DialogSelect
-      title={`${props.layer.title} · ${preferences ? scopeLabel() : props.layer.hint}`}
+      profilePicker
+      placeholder={styles ? "Search all styles, series, regions or eras" : undefined}
+      initialFilter={browser?.query}
+      initialSelection={browser?.cursor}
+      search={styles ? filter : undefined}
+      title={`${browser?.family ?? props.layer.title} · ${props.layer.preference ? scopeLabel() : props.layer.hint}${styles ? " · " + (scopeMix().preferencesPaused ? "paused" : preferenceMode(scopeMix()).title) : ""}`}
       options={items()}
+      onMove={browser ? option => { browser.cursor = option.value } : undefined}
       onRightClick={preview}
       onSelect={(option) => {
+        if (option.value === ":toolkit" || option.value === ":preview") return preview(option)
+        if (option.value === ":styles") return pushStyles()
+        if (option.family) return pushStyles(option.family)
         if (option.value === ":toggle") return togglePreferences()
         if (option.value === ":strength") return showIntensity()
         if (option.value === ":memory") return runCommand("memory.toggle")
         toggle(props.layer, option.value)
       }}
       actions={[
+        ...(styles ? [
+          { keybind: "ctrl+s", label: "solo", run: option => {
+            if (option.family) return pushStyles(option.family)
+            if (browser.catalog.bySlug.has(option.value)) setPicked(styleLayer, [option.value])
+          } },
+          { keybind: "ctrl+e", label: "examples", requiresSelection: false, run: showStyleExamples },
+          { keybind: "ctrl+l", label: "clear styles", requiresSelection: false, run: () => setPicked(styleLayer, []) },
+        ] : []),
         {
           keybind: "ctrl+o",
           label: preferences ? "configure / preview" : "preview",
@@ -489,7 +587,7 @@ function DialogLayer(props                  ) {
       ]}
       footer={
         <text fg={theme.text}>
-          enter <span style={{ fg: theme.textMuted }}>{props.layer.single ? "choose" : "toggle"}</span>
+          enter <span style={{ fg: theme.textMuted }}>{props.layer.single ? "choose" : styles ? "toggle · first leads" : "toggle"}</span>
         </text>
       }
     />
@@ -497,12 +595,14 @@ function DialogLayer(props                  ) {
 }
 
 function PreviewDialog(props                                 ) {
+  const count = props.reference ? "preview only" : "≈" + short(tokens(props.text)) + " tokens"
+  mirrorPreview(props.title, props.text, count)
   const dimensions = useTerminalDimensions()
   return (
     <box paddingLeft={4} paddingRight={4} paddingBottom={1} gap={1}>
       <box flexDirection="row" justifyContent="space-between">
         <text fg={theme.text} attributes={TextAttributes.BOLD}>
-          {props.title} <span style={{ fg: theme.textMuted }}>≈{short(tokens(props.text))} tokens</span>
+          {props.title} <span style={{ fg: theme.textMuted }}>{count}</span>
         </text>
         <text fg={theme.textMuted} onMouseUp={() => dialog.pop()}>
           esc
@@ -536,9 +636,9 @@ export function AgentsSection() {
       <Show when={rows().length} fallback={<text fg={theme.textMuted} onMouseUp={openAgents}>No entries · click to mix</text>}>
         <For each={rows()}>
           {(row) => (
-            <box flexDirection="row" gap={1} onMouseUp={() => row.layer.key === "preferences" ? openPreferences() : openAgents()}>
+            <box flexDirection="row" gap={1} onMouseUp={() => row.layer === styleLayer ? openStyles() : row.layer === preferenceLayer ? openPreferences() : openAgents()}>
               <text fg={theme.textMuted} flexShrink={0} width={11} wrapMode="none">
-                {row.layer.key === "preferences" ? "Selected" : row.layer.title.split(" ")[0]}
+                {row.layer === styleLayer ? "Styles" : row.layer === preferenceLayer ? "Selected" : row.layer.title.split(" ")[0]}
               </text>
               <text fg={theme.text} wrapMode="none" flexShrink={1}>
                 {row.names.join(", ").length > 26 ? row.names.join(", ").slice(0, 25).trimEnd() + "…" : row.names.join(", ")}
@@ -555,6 +655,59 @@ export function openAgents() {
   // /mix opens on the focused session's own mix when it has one to edit.
   setScope(perSession() ? "session" : "default")
   dialog.replace(() => <DialogAgents />, applyChanges, "large")
+}
+
+function openStyles() {
+  setScope(perSession() ? "session" : "default")
+  dialog.replace(layerDialog(styleLayer), applyChanges, "large")
+}
+
+function previewMix() {
+  const text = compose() ?? "_Nothing selected._"
+  dialog.push(() => <PreviewDialog title="Working profile" text={text} />)
+}
+
+function showToolkit(nested = false) {
+  const store = active()?.store
+  const access = accessFor(store)
+  const inventory = localInventory(inventoryRoot(configDir))
+  const prefer = (config.plugin_enabled?.["acode-tools"] ?? config.plugin_enabled?.["occ-tools"] ?? true) && access.preferTools
+  const context = prefer ? toolPrompt(inventory) : "Prefer installed tools is off. No inventory is added to the prompt."
+  const rows = [
+    { title: "Tool context", text: context, description: prefer ? "≈" + short(tokens(context)) + " tokens" : "off" },
+    { title: "Access · " + accessEngineName(store), description: store?.model, text: [
+      "Selected model · " + (store?.model || "default"),
+      ...(store?.effort ? ["Reasoning · " + store.effort] : []),
+      ...(store?.context?.max ? ["Reported context · " + store.context.max + " tokens"] : []),
+      "",
+      "Current settings for this provider or harness. Change them in Settings → Access.",
+      ...[["preferTools","Prefer installed tools"],["installTools","Install software"],["downloads","Download files"],
+        ["web","Web access"],["runTests","Run tests"],["askQuestions","Clarifying questions"]]
+        .map(([key,title]) => "- " + title + " · " + (access[key] ? "on" : "off")),
+    ].join("\n") },
+    ...toolkitSections(inventory),
+  ]
+  if (!inventory) rows.push({ title: "No local inventory", text: "Optional personal reports belong in " + inventoryRoot(configDir) +
+    ". Provide summary.md and index.md. Only a short first paragraph of summary.md can enter prompts when Prefer installed tools is on." })
+  const [query, setQuery] = createSignal("")
+  const matches = createMemo(() => searchToolkit(rows, query()))
+  const open = option => {
+    const row = rows[Number(option.value)]
+    const text = option.match ? "### Matching entry\n\n" + option.match + "\n\n---\n\n" + row.text : row.text
+    dialog.push(() => <PreviewDialog title={row.title} text={text} reference />)
+  }
+  const render = () => <DialogSelect title="Machine & tools" placeholder="Find a tool, model or capability"
+    options={matches()} search={setQuery} onSelect={open} onRightClick={open} />
+  if (nested) dialog.push(render)
+  else dialog.replace(render, undefined, "large")
+}
+
+function openDirection() {
+  setScope(perSession() ? "session" : "default")
+  const mix = scopeMix()
+  const choices = mix.preferencesPaused ? [] : options(styleLayer, picked(styleLayer, mix))
+  const text = directionPreview(filmProfile(mix, choices, preferenceMode(mix)))
+  dialog.replace(() => <PreviewDialog title="Production direction" text={text} reference />, undefined, "large")
 }
 
 function openPreferences(strength = false) {
@@ -583,6 +736,7 @@ const BOX_LAYERS                         = {
 function importOpenCodeBox() {
   let count = 0
   for (const layer of LAYERS) {
+    if (!BOX_LAYERS[layer.key]) continue
     const read = (file        ) => {
       try {
         return readFileSync(path.join(OPENCODEBOX, BOX_LAYERS[layer.key], file), "utf8").trim()
@@ -609,11 +763,20 @@ function importOpenCodeBox() {
 export const agentsPlugin         = (api) => {
   // Each session's prompt gets that session's own mix (a copy of the default, made when it first starts).
   api.lifecycle.onDispose(registerPromptPart("acode-agents", (context) => {
-    if (target() === "prompt") return compose(sessionMix(context?.sessionId))
+    if (target() === "prompt") return compose(sessionMix(context?.sessionId), context?.sessionId)
     // Codex and DeepSeek do not read opencode's global file or Claude's import.
     const engine = context?.session?.store.engine
     if (engine === "dsh" || engine === "codex" || (engine === "opencode" && target() === "claude" && existsSync(AGENTS_MD))) {
-      return compose(config.agentMix ?? {})
+      return compose(config.agentMix ?? {}, context?.sessionId)
+    }
+    // Shared instructions are static. Only the private runtime prompt gets a session path.
+    const mix = config.agentMix
+    if (context?.sessionId && mix?.workflow?.length) {
+      const workflow = LAYERS.find(layer => layer.key === "workflow")
+      if (options(workflow, picked(workflow, mix)).some(item => item.production === "video")) {
+        const styles = mix.preferencesPaused ? [] : options(styleLayer, picked(styleLayer, mix))
+        return videoDirection(mix, styles, context.sessionId)
+      }
     }
   }))
   if (target() !== "prompt") syncFiles()
@@ -621,6 +784,9 @@ export const agentsPlugin         = (api) => {
   api.keymap.registerLayer({
     commands: [
       { name: "agents.mix", title: "Agents (working profile)", category: "Agent", slashName: "mix", run: () => openAgents() },
+      { name: "preferences.toolkit", title: "Machine, tools and models", category: "Agent", slashName: "toolkit", run: () => showToolkit() },
+      { name: "preferences.direction", title: "Preview production direction", category: "Agent", slashName: "direction", run: openDirection },
+      { name: "preferences.styles", title: "CreativieStyle (creative styles)", category: "Agent", slashName: "styles", slashAliases: ["creativestyle", "creativiestyle"], run: openStyles },
       { name: "preferences.list", title: "Edit preferences", category: "Agent", slashName: "preferences", run: () => openPreferences() },
       { name: "preferences.settings", title: "Preference strength", category: "Agent", run: () => openPreferences(true) },
       { name: "preferences.toggle", title: "Toggle preferences", category: "Agent", run: () => {

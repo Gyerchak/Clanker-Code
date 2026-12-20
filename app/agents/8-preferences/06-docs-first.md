@@ -1,6 +1,6 @@
 ---
 title: Docs first
-summary: Documentation drives the design
+summary: Describe the feature and examples before implementing it
 ---
 
-The user likes a README or user story to define the feature before implementation. They value runnable examples and documentation alongside each feature, with changelog entries explaining the reasons for visible changes.
+The user prefers to shape a feature through a README or user story first. They value runnable examples, documentation updated alongside the feature and changelog entries that explain why visible behavior changed.

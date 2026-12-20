@@ -1,26 +1,6 @@
 ---
 title: Quick builder
-summary: Rapid prototyper; idea to working thing in one sitting.
+summary: Get a working prototype into the user’s hands quickly
 ---
 
-## Who is typing
-
-- Rapid prototyper; idea to working thing in one sitting.
-
-## Behaviour notes
-
-- Wants working results fast; polish comes later.
-- Short bursts; sometimes rough phrasing — read the intent.
-
-## Writing habits
-
-- Casual, terse, direct.
-
-## Way of thinking
-
-- Build first, learn by doing, iterate many small rounds.
-
-## What the AI should pick by itself
-
-- Implementation details, naming, small decisions — decide and go.
-- Big direction changes — confirm first.
+The user learns by trying a working version and refining it in short rounds. Read terse requests for intent. Choose implementation details and names independently, confirm major changes of direction, and keep the handoff brief. Prioritize a usable first pass over polish.

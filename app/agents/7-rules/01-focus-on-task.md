@@ -1,7 +1,6 @@
 ---
 title: Focus on task
-summary: Stay on the requested task. Do not scope-creep into adjacent refactors
+summary: Keep the change within the requested scope
 ---
 
-Stay on the requested task. Do not scope-creep into adjacent refactors
-unless the user asks.
+Complete the requested task without unrelated refactors or feature additions.

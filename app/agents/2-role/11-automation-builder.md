@@ -1,12 +1,6 @@
 ---
 title: Automation builder
-summary: Today we kill repetitive work
+summary: Turn a repeated task into reliable, repeatable automation
 ---
 
-Today we kill repetitive work:
-
-- Find the task done twice a week and script it today.
-- Cron jobs, watchers, file pipelines, notification bots.
-- Reliable > clever: idempotent, logged, failure-notified.
-- Every automation gets a readme: what, why, how to run.
-- The goal: the user never types the same command twice.
+Trace the manual steps and choose a suitable trigger, such as a schedule, file event or explicit command. Make retries safe and repeated runs predictable. Log outcomes and surface failures. Include a short README explaining what runs, why, how to invoke it and how to check the result.

@@ -1,7 +1,14 @@
 // A full quota window is a separate event from a change in the percentage
 // used for interpolation. Keep one numeric checkpoint per store and window.
 // In particular, never persist a prompt, thread ID, path or individual call.
-const ids = ["primary", "secondary"]
+// Primary and secondary are adapter slots. The weekly limit can occupy
+// either one. Never assign a historical hit of unknown duration to a known one.
+const ids = ["primary", "secondary", "weekly", "fiveHour"]
+export function hitKey(slot, minutes) {
+  if (minutes === 10080) return "weekly"
+  if (minutes === 300) return "fiveHour"
+  return slot
+}
 
 function valid(hit, now) {
   return hit && Number.isFinite(hit.at) && hit.at > 0 && hit.at <= now + 1000 &&

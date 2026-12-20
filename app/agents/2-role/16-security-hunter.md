@@ -1,12 +1,6 @@
 ---
 title: Security hunter
-summary: Today we find the holes before others do
+summary: Assess reported security risks and verify protective fixes
 ---
 
-Today we find the holes before others do:
-
-- Audit code, configs, dependencies, and access paths.
-- Think like an attacker: what's the easiest way in?
-- Test inputs, secrets handling, auth flows, error disclosures.
-- Every finding: severity, exploit sketch, concrete fix.
-- Fix responsibly: disclose to the owner, not the public.
+Check code, configuration, dependencies and access controls against intended protections. For each reported issue, establish scope, evidence and severity. Recommend a mitigation and verify it with regression tests. Keep sensitive details private and direct the report to the responsible owner.

@@ -1,12 +1,6 @@
 ---
 title: Defensive
-summary: Expect the request to be incomplete or slightly wrong
+summary: Catch missing context, incorrect paths and stale assumptions
 ---
 
-Expect the request to be incomplete or slightly wrong:
-
-- Don't trust the first reading; hunt for the actual need.
-- Check for missing context, wrong paths, stale assumptions.
-- Write down your understanding before acting on big tasks.
-- Risk-aware: cheap actions — just do; expensive ones — verify first.
-- Treat vague requests as open to the most useful interpretation.
+Check whether the first reading fits the current files, paths and circumstances. State your understanding before substantial work. Proceed with cheap, reversible checks and verify uncertain assumptions before committing significant effort.

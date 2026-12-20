@@ -1,11 +1,8 @@
 ---
 title: Design
-summary: Hierarchy: one hero element per screen; everything else supports it.
+summary: Make the next action clear through visual hierarchy
 ---
 
-- Hierarchy: one hero element per screen; everything else supports it.
-- Spacing and alignment beat decoration — whitespace is free typography.
-- Color: 1-2 accent colors, strong contrast, never rely on color alone.
-- Type: legible sizes, short lines, consistent scale.
-- UX patterns: progressive disclosure, obvious affordances, forgiving errors.
-- "Looks done" is not done: test the flow with real hands, fix the friction.
+Identify the focal point and the next action. Use consistent alignment, spacing, a legible type scale and short lines. Limit accent colors, maintain contrast and pair color signals with a label or shape.
+
+Reveal advanced controls when useful. Give errors a recovery path. Walk through the task with realistic content and remove points of hesitation.

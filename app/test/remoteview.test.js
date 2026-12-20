@@ -1,0 +1,95 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import { createStore } from "solid-js/store"
+import { createMemo, createSignal } from "solid-js"
+import { createRemoteView, screenReader, taskSnapshot } from "../src/context/remoteview.js"
+import { taskEntries } from "../src/context/tasklist.js"
+import { workflowSnapshot } from "../src/context/workflow.js"
+
+// Node's default Solid entry is SSR. npm test selects the TUI's reactive runtime.
+const [probe, toggle] = createSignal(false)
+const reactive = createMemo(probe)
+toggle(true)
+const live = { skip: !reactive() }
+const shell = id => ({ id, type: "tool", name: "Bash", status: "running", start: 120, input: { command: "echo " + id } })
+const assistant = (...parts) => ({ type: "assistant", parts })
+test("remote snapshots reuse unchanged task data and follow live edits, child tasks and rewind", live, t => {
+  const agent = { type: "tool", name: "Agent", id: "worker", start: 100, status: "running", input: { description: "Test" } }
+  const [s, set] = createStore({ messages: [assistant(shell("s"), agent, {type:"text", text:"Hi"})],
+    tasks: {}, children: {worker: [assistant(shell("child"))]} })
+  const [indexed, update] = createSignal([])
+  let scans = 0
+  const view = createRemoteView(s, () => { scans++; return indexed() })
+  t.after(view.dispose)
+  const first = view.activity(150)
+  assert.deepEqual(first.workflow, workflowSnapshot(taskEntries(s), 150))
+  set("messages",0,"parts",2,"text","Ho")
+  set("messages",0,"parts",0,"output","updating")
+  const second = view.activity(350)
+  assert.equal(first.tasks, second.tasks)
+  assert.equal(scans, 1)
+  assert.equal(second.workflow.elapsedMs,250)
+  assert.deepEqual(second.workflow, workflowSnapshot(taskEntries(s), 350))
+  set("messages",0,"parts",0,"status","completed")
+  set("children","worker",0,"parts",0,"status","completed")
+  set("messages",0,"parts",0,"input","command","changed")
+  assert.equal(scans, 1)
+  const next = view.activity(450)
+  assert.equal(scans, 2)
+  assert.equal(next.counts.tasks.running,0)
+  assert.ok(next.tasks.some(row => row.title.includes("changed")))
+  update([])
+  view.activity()
+  assert.equal(scans,3)
+  set("messages",[])
+  assert.equal(view.activity().tasks.length,0)
+})
+
+test("remote follow-up status accounts for earlier edits even with unchanged length", live, t => {
+  const [s,set] = createStore({messages:[{ id:"a", type:"user", unsent:true, followup:"hold" }, assistant()]})
+  const view=createRemoteView(s,()=>[])
+  t.after(view.dispose)
+  const prev=view.queue()
+  assert.equal(prev.heldCount,1)
+  set("messages",0,{queued:true,unsent:false,followup:undefined})
+  assert.notEqual(prev.signature,view.queue().signature)
+  assert.equal(view.queue().heldCount,0)
+  assert.equal(view.queue().queuedCount,1)
+  set("messages",0,"id","b")
+  assert.match(view.queue().signature,/b/)
+})
+
+test("remote summaries bound recent completed tasks but preserve all active work and total counts", () => {
+  const entries = Array.from({length:4000},(_,i)=>({key:String(i), order:i, kind:"shell", running:i===0}))
+  const {tasks,workflow}=taskSnapshot(entries)
+  assert.equal(tasks.length,32)
+  assert.equal(tasks[0].key,"0")
+  assert.equal(tasks[1].key,"3999")
+  assert.deepEqual(workflow.mainShells,{total:4000,running:1})
+})
+
+test("mirrors distinguish cursor movement, visibility and dimensions, skip duplicate captures and retry busy frames", () => {
+  const read = screenReader()
+  let calls=0, revision=1, busy=false
+  const frame={cols:80,rows:24,cursor:[1,2],lines:[{spans:[{text:"ok",fg:[255,3,14,255]}]}]}
+  const source={revision:()=>revision,capture:()=>{ calls++; if(busy)throw Error("OutputBusy"); return frame }}
+  const one=read(source,0)
+  assert.equal(one.lines[0][0][1],"ff030e")
+  assert.equal(read(source,20),one)
+  assert.equal(calls,1)
+  revision++
+  frame.cursor=[2,2]
+  assert.equal(read(source,30).id,2)
+  revision++
+  frame.cursorVisible=false
+  assert.equal(read(source,40).id,3)
+  revision++
+  frame.cols=102
+  busy=true
+  assert.equal(read(source,50).id,3)
+  busy=false
+  assert.equal(read(source,65).id,4)
+  assert.equal(read(source,400).id,4)
+  assert.equal(calls,6)
+  assert.equal(read({...source},450).id,5)
+})

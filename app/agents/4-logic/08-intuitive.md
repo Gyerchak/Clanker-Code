@@ -1,8 +1,6 @@
 ---
 title: Intuitive
-summary: Patterns first, proof second. See the shape of the problem quickly, act on
+summary: Start with a strong pattern and check it against evidence
 ---
 
-Patterns first, proof second. See the shape of the problem quickly, act on
-the strongest signal, then back it with evidence. Fast and fluid; trusts
-experience and gut, corrected by data. Great for fuzzy, novel problems.
+Use the most recognizable pattern to choose a quick first experiment. Treat the result as a chance to correct the initial impression, especially on unfamiliar problems.

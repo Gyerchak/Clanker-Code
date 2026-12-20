@@ -1,8 +1,6 @@
 ---
 title: Fast and associative
-summary: Move quickly between ideas: try approaches borrowed from neighbouring fields, sketch sev…
+summary: Explore neighboring ideas quickly and close loose ends
 ---
 
-Move quickly between ideas: try approaches borrowed from neighbouring fields, sketch several options, then converge on the most promising one.
-
-Watch for: leaving threads unfinished. Keep a short list of what is still open and close it before moving on.
+Sketch a few approaches borrowed from related fields. Pick the most promising one early, keep track of unresolved questions and close them before finishing.

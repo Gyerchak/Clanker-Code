@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
-import { mergeQuota, providerPercent, quotaChannel } from "../src/context/quotasync.js"
+import { quotaValue, quotaNote } from "../phone/quota.js"
+import { mergeQuota, providerPercent, quotaChannel, quotaWindows } from "../src/context/quotasync.js"
 
 const meter = (extra = {}) => ({ poolId: "codex", meterId: "secondary", observedAt: Date.now() - 10,
   utilization: 54, resetsAt: Date.now() + 60_000, ...extra })
@@ -63,4 +64,46 @@ test("a confirmed block travels with the meter and clears with a newer provider 
   assert.equal(corrected[0].utilization, 95.12)
   const reset = [meter({ utilization: 0, resetsAt: first.resetsAt + 3600000 })]
   assert.equal(mergeQuota(reset, hit), reset)
+})
+
+test("weekly-only Codex plans use duration regardless of adapter slot", () => {
+  for (const window of ["P7D", "PT168H", "PT10080M"]) {
+    const [week] = quotaWindows({ pools: [{ poolId: "codex", meters: [
+      { meterId: "primary", label: "5h limit", window, usedPercent: 49 },
+    ] }] })
+    assert.deepEqual([week.label, week.name, week.windowMinutes], ["wk", "Weekly", 10080])
+  }
+  const [short] = quotaWindows({ pools: [{ poolId: "codex", meters: [
+    { meterId: "secondary", window: "PT300M", usedPercent: 0 },
+  ] }] })
+  assert.equal(short.label, "5h")
+})
+
+test("an early weekly window change advances the box without reviving an old deadline", t => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), "acode-week-"))
+  const channel = quotaChannel({ directory, engine: "codex", login: path.join(directory, "login"),
+    write: writeFileSync, onChange() {} })
+  t.after(() => { channel.close(); rmSync(directory, { recursive: true, force: true }) })
+  const now = Date.now()
+  const old = meter({ meterId: "primary", utilization: 49, windowMinutes: 10080, observedAt: now - 9000 })
+  const next = { ...old, utilization: 0, resetsAt: old.resetsAt + 37_490_000, observedAt: now - 2000 }
+  channel.publish([old])
+  const changed = channel.publish([next])
+  assert.deepEqual(changed[0].change, { at: next.observedAt, from: 49, to: 0 })
+  assert.equal(mergeQuota([old], changed)[0].resetsAt, next.resetsAt)
+  assert.equal(mergeQuota([{ ...old, resetsAt: now - 1 }], changed)[0].utilization, 0)
+  assert.equal(mergeQuota([{ ...old, windowMinutes: 300 }], changed)[0].utilization, 49)
+  assert.equal(mergeQuota(changed, [{ ...old, observedAt: now }]), changed)
+  const updated = channel.publish([{ ...next, utilization: 1, resetsAt: next.resetsAt + 2000, observedAt: now }])
+  assert.deepEqual(updated[0].change, changed[0].change)
+  assert.match(quotaNote(updated[0]), /49% → 0%/)
+})
+
+test("expired Codex usage waits for a new reading and keeps confirmed zero distinct", () => {
+  const now = Date.now()
+  const expired = meter({ resetsAt: now, utilization: 79 })
+  assert.equal(quotaValue(expired, now).text, "—")
+  assert.equal(quotaNote(expired, now), "Awaiting provider update")
+  assert.equal(quotaValue(meter({ utilization: 0 }), now).text, "0.0%")
+  assert.equal(quotaNote(meter({ estimated: true, reported: 1 })), "Provider 1%")
 })

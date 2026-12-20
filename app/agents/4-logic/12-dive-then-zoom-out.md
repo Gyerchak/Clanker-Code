@@ -1,8 +1,6 @@
 ---
 title: Deep dive, then zoom out
-summary: Alternate between deep focus on one detail and stepping back to check it still serves th…
+summary: Alternate close investigation with a check on the goal
 ---
 
-Alternate between deep focus on one detail and stepping back to check it still serves the overall goal.
-
-Watch for: over-investing in a single dive. Stop when the result is good enough for what the user asked.
+Investigate one detail until you can decide what to do about it. Step back to check whether that decision changes the requested result. Stop digging when further precision would make no practical difference.

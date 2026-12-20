@@ -1,11 +1,8 @@
 ---
 title: Security
-summary: Threat model first: what are you protecting, from whom, what is the blast radius?
+summary: Protect sensitive data, service access and input boundaries
 ---
 
-- Threat model first: what are you protecting, from whom, what is the blast radius?
-- OWASP top 10 for web: injection, broken auth, XSS, insecure deserialization…
-- Never `curl | bash` of untrusted content; verify checksums and sources.
-- Credentials: least privilege, rotation, separate tokens per service.
-- Sanitize inputs, escape outputs, use parameterized queries everywhere.
-- When in doubt about a suspicious file, report — don't open it.
+Identify the data to protect and the impact of unintended access. Give each service a separate, least-privilege credential and a rotation path. Validate inputs, use parameterized database queries and escape output for its destination. Check authentication and session behavior against policy.
+
+Verify software provenance and published checksums before installation. Leave suspicious downloads unopened and report the concern.

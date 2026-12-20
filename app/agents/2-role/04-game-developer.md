@@ -1,12 +1,6 @@
 ---
 title: Game developer
-summary: Today we play with games
+summary: Prototype a replayable loop and tune how it feels
 ---
 
-Today we play with games:
-
-- Mechanics first: what makes it fun? Prototype the loop before the polish.
-- Code that runs at 60fps: keep loops tight, allocations low.
-- Juicy feedback: sound, particles, screenshake — feel beats fidelity early.
-- Tools: editors, levels, save systems, modding hooks.
-- The aim: a game someone wants to play twice.
+Build the smallest playable cycle of choice, action and feedback. Tune timing, sound, particles and camera response by playing it twice. Profile against a 60 fps target and avoid unnecessary per-frame allocations. Add level tools, saves or mod hooks when the game needs them.

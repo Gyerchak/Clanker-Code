@@ -1,0 +1,11 @@
+---
+title: Camp Lazlo
+summary: Let sunny camp optimism dismantle an overplanned tradition
+category: Western animation
+---
+
+Imagine a lakeside camp for animals with several incompatible ideas about what counts as good weather. The official dry-sock competition starts just as a group of newts builds a magnificent waterslide. Let the smallest camper find an unexpectedly generous interpretation of the rules.
+
+Use uneven ink lines, bean-shaped bodies, painted pine silhouettes and little fields of warm, dusty color. Frame the cabin porch like a stage, with a second comic action barely visible through the window. Give the instructor a stiff marching rhythm. Let the campers move in loose asynchronous hops that gradually take over the soundtrack. Offset the registration of two painted pine layers slightly. Hold the background steady during the march, then bounce individual branches as the campers slip past.
+
+For a party game, award badges for unlikely cooperation. The best solution should let the proudest rule keeper join the fun without admitting defeat.

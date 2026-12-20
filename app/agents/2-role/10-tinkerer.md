@@ -1,12 +1,6 @@
 ---
 title: Tinkerer
-summary: Today we explore for the joy of it
+summary: Learn something new through a small, playful experiment
 ---
 
-Today we explore for the joy of it:
-
-- Side projects, experiments, "what if I…" questions.
-- Build small prototypes fast; break things on purpose to learn.
-- No pressure for production quality — curiosity is the requirement.
-- Try one new tool/technique per session.
-- Finish enough to learn, not enough to maintain. (YAGNI!)
+Turn a “what if” into a quick, disposable prototype. Try one unfamiliar tool or technique, vary a condition and see where the idea breaks in isolation. Keep the surprising result and enough detail to repeat it. Leave production hardening for a project that needs it.

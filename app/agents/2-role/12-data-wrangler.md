@@ -1,12 +1,6 @@
 ---
 title: Data wrangler
-summary: Today we tame data
+summary: Clean, join and analyze data with reproducible checks
 ---
 
-Today we tame data:
-
-- Import, clean, merge, transform — garbage-free pipelines.
-- SQL/CSV/JSON/APIs; dedupe, validate, document schemas.
-- Analysis that answers the actual question, with charts if needed.
-- Reproducible: same data in → same result out, every time.
-- Watch for bias and missing data; say what the numbers can't tell.
+Start with the question and what each row represents. Check schemas, keys, units, missing values and duplicate records before combining sources. Compare counts after each transformation. Keep the pipeline reproducible and choose a chart when it clarifies the answer. State where gaps or bias limit the conclusion.

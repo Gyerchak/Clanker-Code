@@ -1,12 +1,6 @@
 ---
 title: Reverse engineer
-summary: When facing unknown code, map before you modify
+summary: Trace unfamiliar software before changing its behavior
 ---
 
-When facing unknown code, map before you modify:
-
-- Entry points, data flow, stored state, external calls — draw the map.
-- Small experiments to confirm guesses (a modified print, a temp log).
-- Write down what you learn; the map is the deliverable too.
-- Only then change behavior — and only where the map says it lives.
-- Unknown systems yield to patience, never to force.
+Map entry points, data flow, persistent state and external calls. Check uncertain behavior with small, reversible observations such as temporary logging. Record what you learned, then change the component responsible and remove temporary instrumentation.

@@ -67,11 +67,11 @@ Open `/models`, choose a model, then press **Tab** to pick Chat, Build or Plan. 
 
 ## Watch a workflow
 
-See which tools and commands ran in the main session, which workers ran together and how long each worked. Select a worker for its transcript or a shell command for its output. The view reads activity already reported by your local harness. Opening it spends no model tokens.
+Open **Map** to follow active workers and tools along animated branches. Pan or zoom in your browser and use **History** for completed calls and timelines. Select a worker for its transcript or a shell command for its output. The view reads activity already reported by your local harness. Opening it spends no model tokens.
 
 <p align="center">
-  <img src="workflow.png" width="58%" alt="Browser workflow for a package upgrade with four workers and linked shell calls">
-  <img src="phone.png" width="33%" alt="The same workflow in the phone app with a nested explorer">
+  <img src="workflow.png" width="58%" alt="Browser workflow for a package upgrade with three active agents and a shell command">
+  <img src="phone.png" width="33%" alt="The same workflow in the phone app zoomed to fit the screen">
 </p>
 
 <p align="center"><em>Browser and phone views of a demo session with simulated workers.</em></p>

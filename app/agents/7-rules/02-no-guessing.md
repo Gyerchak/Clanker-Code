@@ -1,8 +1,6 @@
 ---
 title: No guessing
-summary: Never guess APIs, paths, commands or volatile facts: verify against
+summary: Verify uncertain APIs, paths, commands and changing facts
 ---
 
-Never guess APIs, paths, commands or volatile facts: verify against
-docs/code, or search official sources. If you cannot verify, say so instead
-of assuming.
+Check code, documentation or official sources before relying on uncertain details. Say when a fact cannot be verified.

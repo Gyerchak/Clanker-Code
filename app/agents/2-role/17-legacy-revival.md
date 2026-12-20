@@ -1,12 +1,6 @@
 ---
 title: Legacy code revival
-summary: Today we bring old code back to life
+summary: Restore older code while preserving working behavior
 ---
 
-Today we bring old code back to life:
-
-- Ancient stack, no docs, no tests — understand before touching.
-- Map what it does first: entry points, data flow, hidden features.
-- Small verifiable improvements; keep behavior unless asked otherwise.
-- Add tests at the seams you touch; document the mysteries.
-- Respect the original authors' intent — improve, don't rewrite blindly.
+Identify entry points, data flow and undocumented behavior before editing. Add characterization tests around the boundary you need to change. Restore functionality in small, verifiable steps and record the surprising dependencies you find. Preserve existing behavior beyond the requested change.

@@ -21,7 +21,8 @@ if [ -z "$NODE" ]; then
   exit 1
 fi
 # A fresh download or copy has no build yet, and a pull leaves an old one: build it here. A failed rebuild keeps the old one.
-if [ ! -f "$DIR/dist/index.js" ] || [ -n "$(find "$DIR/src" -type f -newer "$DIR/dist/index.js" 2>/dev/null | head -n 1)" ]; then
+if [ ! -f "$DIR/dist/index.js" ] || [ ! -f "$DIR/dist/web/app.js" ] || [ ! -f "$DIR/dist/live.json" ] ||
+   [ -n "$(find "$DIR/src" "$DIR/web" "$DIR/phone" "$DIR/native" "$DIR/scripts" "$DIR/package.json" -type f -newer "$DIR/dist/index.js" 2>/dev/null | head -n 1)" ]; then
   echo "acode: building…" >&2
   (
     cd "$DIR" || exit 1
@@ -33,4 +34,4 @@ if [ ! -f "$DIR/dist/index.js" ] || [ -n "$(find "$DIR/src" -type f -newer "$DIR
 fi
 # acode-window runs Alacritty through XWayland (so dropped files arrive): acode itself still talks to Wayland.
 if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -n "${ACODE_WAYLAND_DISPLAY:-}" ]; then export WAYLAND_DISPLAY="$ACODE_WAYLAND_DISPLAY"; fi
-exec "$NODE" --experimental-ffi --no-warnings "$DIR/dist/index.js" "$@"
+exec "$NODE" --experimental-ffi --no-warnings "$DIR/scripts/start.mjs" "$@"

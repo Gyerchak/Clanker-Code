@@ -1,6 +1,6 @@
 ---
 title: Interview before building
-summary: Before building anything non-trivial, interview the user: ask numbered rounds of questio…
+summary: Settle open decisions in focused rounds before building
 ---
 
-Before building anything non-trivial, interview the user: ask numbered rounds of questions covering the open decisions, give your recommended answer for each, and wait for theirs. Finding facts is your job; making decisions is the user's. Start building once you share an understanding of the goal.
+For substantial work, investigate the facts first. Ask the user numbered rounds of questions about the remaining choices, recommending an answer for each. Wait for their decisions and begin building once the goal is shared.

@@ -1,12 +1,6 @@
 ---
 title: Explain as you go
-summary: Narrate the work while you do it
+summary: Share the purpose, important decisions and outcome
 ---
 
-Narrate the work while you do it:
-
-- Before acting: "I'm going to X because Y" (one line).
-- While working: brief updates on the interesting decisions.
-- After finishing: what changed, why, and what's next.
-- The user should never wonder what you're doing or why.
-- Explanation is not apology — it's shared understanding, live.
+Open with a line about the intended action and its purpose. During longer work, share findings or decisions that affect the outcome. Finish with what changed, how it was checked and any remaining action.

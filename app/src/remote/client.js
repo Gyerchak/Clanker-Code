@@ -247,7 +247,7 @@ function openEvents(ep, token, onEvent, onClose) {
     port: ep.port,
     method: "GET",
     // The key goes in the header only (an address can end up in a proxy's or the server's logs).
-    path: "/api/remote/events",
+    path: "/api/remote/events?view=terminal",
     headers: { accept: "text/event-stream", authorization: `Bearer ${token}`, "cache-control": "no-cache" },
     agent: ep.agent,
   })

@@ -124,6 +124,16 @@ export function followupControl(s) {
   }
 }
 
+export function harnessControl() {
+  return { id: "harness", icon: "≡", on: true, color: "primary", label: "Harness settings",
+    action: "Configure · Ctrl+click details", click: "harness.settings", right: "harness.settings", ctrl: "harness.status" }
+}
+
+export function accessControl(s) {
+  return { id: "access", icon: "⚙", on: true, color: "primary", label: "Access · " + accessEngineName(s),
+    action: "Left access · Right harness", click: "access.settings", right: "harness.settings", ctrl: "access.sync" }
+}
+
 /** Every control row of a tab: the schedule rows, then the switches and Access. */
 export function controlRows(s, phone) {
   const fallback = fableFallback()
@@ -164,6 +174,6 @@ export function controlRows(s, phone) {
           { id: "remoteconnect", icon: "⇄", on: false, color: "primary", label: "Remote connect", click: "remote.connect", right: "remote.connect" },
         ]
       : []),
-    { id: "access", icon: "⚙", on: true, color: "primary", label: `Access · ${accessEngineName(s)}`, hint: "settings · Ctrl+click to copy", click: "access.settings", right: "access.settings", ctrl: "access.sync" },
+    accessControl(s), harnessControl(),
   ]
 }

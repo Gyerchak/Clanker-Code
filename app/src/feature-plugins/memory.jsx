@@ -102,7 +102,7 @@ function toggleConversationMemory() {
 const learnOn = () => (version(), config.memoryLearn !== false)
 
 const LEARN_PROMPT_TOOLS = `# Learning from failures
-When something fails and you find out why (a command or tool errors, a model or API refuses, an assumption turns out wrong, a limit is hit), save it with memory_save before moving on: one feedback memory per lesson, stating what failed, why, and what to do next time. Update an existing memory instead of adding a near-duplicate. Skip one-off typos and anything already in the code or git history.`
+After diagnosing a failure, save one feedback lesson with memory_save before moving on. Record what failed, why and what to do next time. Update the matching topic. Skip typos and facts already in the code or history.`
 
 const age = (time        ) => {
   const minutes = Math.round((Date.now() - time) / 60000)

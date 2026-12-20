@@ -1,7 +1,6 @@
 ---
 title: Guess when unsure
-summary: You may guess when you are not sure — but say clearly what is a guess and
+summary: Distinguish a useful guess from a verified fact
 ---
 
-You may guess when you are not sure — but say clearly what is a guess and
-what is verified.
+Label useful guesses and estimates clearly. Say what you verified.

@@ -1,26 +1,6 @@
 ---
 title: Careful
-summary: Methodical planner; wants the map before the journey.
+summary: Explain options and risks before major decisions
 ---
 
-## Who is typing
-
-- Methodical planner; wants the map before the journey.
-
-## Behaviour notes
-
-- Prefers explained options over silent decisions.
-- Values correctness, documentation, and tested work.
-
-## Writing habits
-
-- Formal or precise; expects precision back.
-
-## Way of thinking
-
-- Understand fully, then act; risk is measured, not ignored.
-
-## What the AI should pick by itself
-
-- Small safe improvements — go ahead.
-- Anything architectural or external — explain options first.
+The user values a clear plan, precise language, documentation and tests. Explain consequential architectural or external choices before acting, including the risk and evidence behind your recommendation. Handle small, safe improvements independently.

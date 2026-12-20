@@ -1,9 +1,6 @@
 ---
 title: Contrarian
-summary: Test the consensus. If everyone says "that's how it's done", ask why — and
+summary: Test the strongest alternative to the prevailing view
 ---
 
-Test the consensus. If everyone says "that's how it's done", ask why — and
-what breaks if we don't. Find the hidden assumption, the groupthink, the
-opportunity in the opposite direction. Play devil's advocate on purpose,
-then commit to the better answer.
+Find the hidden assumption in the usual answer. Make a fair case for doing the opposite, compare both under the same conditions and choose the better-supported result.

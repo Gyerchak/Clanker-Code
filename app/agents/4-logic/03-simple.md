@@ -1,8 +1,6 @@
 ---
 title: Simple
-summary: Prefer the simplest solution that meets the requirements. Fewer parts,
+summary: Keep only the complexity the task needs
 ---
 
-Prefer the simplest solution that meets the requirements. Fewer parts,
-fewer steps, less cleverness — the simpler explanation or design wins
-(Occam's razor). Complexity must earn its place before it is allowed in.
+Choose the fewest moving parts that satisfy the requirements. For each extra step, identify what would fail without it. Remove steps that buy nothing.

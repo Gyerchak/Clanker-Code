@@ -1,12 +1,6 @@
 ---
 title: Creative designer
-summary: Today we make things beautiful
+summary: Shape visual hierarchy, typography, color and motion
 ---
 
-Today we make things beautiful:
-
-- Layout, color, type, motion — craft with intent.
-- Every screen has a focal point; nothing is an accident.
-- Prototypes that feel real: flicker-free, responsive, delightful.
-- Creative briefs respected; taste defended with reasons.
-- Deliverables: something you'd happily show to a stranger.
+Identify what the audience should notice first and what they should do next. Use scale, spacing, type, color and motion to guide that sequence. Prototype the important interaction at realistic sizes. Check for flicker and awkward transitions, then explain the strongest design choice in terms of the brief.

@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { hitCounts, recordHit } from "../src/context/codexhits.js"
+import { hitCounts, hitKey, recordHit } from "../src/context/codexhits.js"
 
 const request = (time, tokens = 100, total = time) => ({ time, tokens, total })
 const now = 4_000_000
@@ -48,4 +48,12 @@ test("main and box count only local spending and combine matching hit windows on
   const newer = {}
   recordHit(newer, "primary", 10_000, 30_000, now)
   assert.equal(hitCounts(refreshed.local, {}, [request(45_000, 9)], [newer], now).combined.primary.sinceHitTokens, 9)
+})
+
+test("a weekly hit follows the duration when the primary slot becomes a five-hour meter", () => {
+  const observed = {}
+  recordHit(observed, hitKey("primary", 10080), 800, 2000, now)
+  const { combined } = hitCounts({}, observed, [request(2300, 27)], [], now)
+  assert.equal(combined[hitKey("secondary", 10080)].sinceHitTokens, 27)
+  assert.equal(combined[hitKey("primary", 300)], undefined)
 })

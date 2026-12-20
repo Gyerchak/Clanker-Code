@@ -46,6 +46,13 @@ function unmirror(owner) {
   mirrorHandlers = undefined
   setMirrorState(undefined)
 }
+/** Read-only Agent Code profile previews in the web dialog stack. */
+export function mirrorPreview(title, text, footer) {
+  const owner = {}
+  mirror(owner, { kind: "preview", title, text, footer }, { close: () => dialog.pop() })
+  onCleanup(() => unmirror(owner))
+}
+
 /** Plain text of a label, a footer or a gutter (a string, or a drawn text element). */
 function plain(value) {
   if (value === undefined || value === null || value === false) return ""
@@ -241,7 +248,7 @@ export function DialogSelect   (props
 
  ) {
   const dimensions = useTerminalDimensions()
-  const [store, setStore] = createStore({ filter: "", selected: 0 })
+  const [store, setStore] = createStore({ filter: props.initialFilter ?? "", selected: 0 })
   let input
   let scroll
 
@@ -329,6 +336,16 @@ export function DialogSelect   (props
     })
   }
 
+  // A filterable sub-dialog may have a local cursor even if the global
+  // selection is empty. Restore by value after its rows are mounted.
+  if (props.initialSelection !== undefined) queueMicrotask(() => {
+    const index = flat().findIndex(option => option.value === props.initialSelection)
+    if (index >= 0) {
+      setStore("selected", index)
+      scroll?.afterLayout(() => scrollToSelected())
+    }
+  })
+
   // Start on the current value.
   createEffect(
     on(
@@ -351,6 +368,7 @@ export function DialogSelect   (props
       {
         kind: "select",
         workList: !!props.workList,
+        profilePicker: !!props.profilePicker,
         title: plain(props.title),
         filter: store.filter,
         tabs: props.tabs,
@@ -359,6 +377,8 @@ export function DialogSelect   (props
         options: options.map((option) => ({
           value: String(option.value),
           title: plain(option.title),
+          family: !!option.family,
+          promptInsert: option.promptInsert,
           description: plain(option.description),
           category: option.category ?? "",
           footer: plain(option.footer),
@@ -373,7 +393,8 @@ export function DialogSelect   (props
         select: ({ value }) => {
           const option = byValue(value)
           if (!option) return false
-          choose(option)
+          if (option.promptInsert) dialog.clear()
+          else choose(option)
         },
         right: ({ value }) => {
           const option = byValue(value)
@@ -547,6 +568,7 @@ export function DialogSelect   (props
               textColor={theme.text}
               ref={(r                 ) => {
                 input = r
+                if (props.initialFilter) input.value = props.initialFilter
                 setTimeout(() => {
                   if (input && !input.isDestroyed) input.focus()
                 }, 1)

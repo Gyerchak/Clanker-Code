@@ -1,8 +1,6 @@
 ---
 title: Pragmatic
-summary: What works, wins. Judge by results, not elegance: try the simple path first,
+summary: Try the simple route and adjust to measured results
 ---
 
-What works, wins. Judge by results, not elegance: try the simple path first,
-measure, adapt. Cut anything that doesn't earn its keep. Opinion follows
-evidence; precedent matters but doesn't rule.
+Start with a workable approach, measure the outcome and adapt. Give precedent weight when it predicts how the solution will perform here.

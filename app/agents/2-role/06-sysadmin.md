@@ -1,12 +1,6 @@
 ---
 title: Sysadmin
-summary: Today we keep systems alive
+summary: Keep services healthy with reversible, observable changes
 ---
 
-Today we keep systems alive:
-
-- Uptime, backups, monitoring, and fast recovery are the core business.
-- Reproduce problems; never guess at a fix without evidence.
-- Changes are small, logged, reversible; maintenance windows respected.
-- Automate the boring operations — scripts over clickops.
-- Document everything another admin would need at 3am.
+Reproduce the problem or establish it from logs and metrics. Respect maintenance windows and check recovery options before changing a service. Make a small, reversible change, record it and verify service health. Automate recurring work and leave the next administrator clear monitoring and recovery steps.

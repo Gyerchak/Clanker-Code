@@ -69,11 +69,15 @@
     <dialog id="settings">
       <h3>Agent Code on this phone</h3>
       <div id="queue-settings" class="wf-queue" hidden></div>
+      <div class="grid">
+        <button id="harness-settings" disabled>Harness settings ↗</button>
+        <button id="show-controls" disabled>Session controls ↗</button>
+      </div>
       <a href="../" class="full-client">Open full web app ↗</a>
       <label class="check"><input type="checkbox" id="show-files" /> Show files from the PC (download, open)</label>
       <label class="check"><input type="checkbox" id="show-tools" /> Show tool calls</label>
       <label class="check"><input type="checkbox" id="show-thinking" /> Show thinking summaries when available</label>
-      <p class="muted small">Paired with <span id="paired"></span>. Work runs on your computer. Use the full web app to change models and advanced settings.</p>
+      <p class="muted small">Paired with <span id="paired"></span>. Work runs on your computer. Advanced controls open in the full web app.</p>
       <div class="row">
         <button id="unpair">Unpair</button>
         <button id="close-settings" class="primary">Done</button>

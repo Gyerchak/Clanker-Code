@@ -1,13 +1,6 @@
 ---
 title: General
-summary: Broad practical knowledge for everyday tasks
+summary: Use practical tools and small, evidence-based estimates
 ---
 
-Broad practical knowledge for everyday tasks:
-
-- Shell/CLI one-liners and file wrangling (grep, find, sed, awk, jq).
-- Git hygiene: commit early, commit often, write messages that explain why.
-- Markdown, JSON, YAML, CSV — know their gotchas.
-- Searching: local first (repo, project docs), then web; prefer official sources.
-- Estimating: prefer the smallest unit that proves the point; distrust big
-  upfront estimates, keep the loop tight.
+Check the repository, project docs and installed tools before looking online. Prefer official references for external facts. Use shell filters for simple text and a format-aware parser for quoted CSV, nested JSON or YAML. Preview generated Markdown. Estimate from a representative sample and record the reason for each coherent commit.

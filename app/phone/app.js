@@ -1,3 +1,4 @@
+import { patchTranscript, sameSnapshot } from "./transcript.js"
 import { createWorkflow, createQueue, quotaWindows, quotaValue } from "./workflow.js"
 // Agent Code on a phone: shows the tabs and chats of Agent Code running on a computer, sends prompts and files, stops, pauses
 // and answers permission prompts. The computer does the work; this page only talks to Agent Code's phone server.
@@ -63,6 +64,9 @@ function fileLink(path, name) {
 
 function renderTabs() {
   const nav = $("tabs")
+  const key = JSON.stringify([state.current, state.tabs.map(t => [t.key, t.title, t.status, !!t.paused, t.permissions])])
+  if (nav.signature === key) return
+  nav.signature = key
   nav.innerHTML = ""
   for (const tab of state.tabs) {
     const button = document.createElement("button")
@@ -73,10 +77,11 @@ function renderTabs() {
   }
 }
 
-// A phone refresh replaces the transcript. Keep each explicitly changed
+// While a message streams, keep each explicitly changed
 // disclosure attached to the same part, including while its output grows.
 const openParts = new Map()
 document.addEventListener("toggle", (event) => {
+  if (!event.target.isConnected) return
   const { dataset, open } = event.target
   if (!dataset.part) return
   if (open === (dataset.expanded === "true")) openParts.delete(dataset.part)
@@ -132,32 +137,45 @@ function renderParts(message, level = "low") {
   return rows.join("")
 }
 
+function renderMessage(message) {
+  const box = document.createElement("div")
+  if (message.type === "empty") {
+    box.className = "empty muted"
+    box.textContent = message.text
+  } else if (message.type === "user") {
+    box.className = "msg user"
+    const tag = message.followup || (message.unsent ? "Not sent" : message.queued ? "Queued" : "")
+    box.innerHTML = escape(message.text) + (tag ? '<div class="queue-state">' + escape(tag) + '</div>' : "") +
+      (message.attachments ?? []).map(item => fileLink(item.path, item.name)).join("")
+  } else if (message.type === "assistant") {
+    box.className = "msg assistant"
+    box.innerHTML = renderParts(message, state.detail.transcriptDetail) +
+      (message.error ? '<div class="notice error">' + escape(message.error) + '</div>' : "") +
+      (message.done ? '<div class="meta">' + escape(message.model) + '</div>' : "")
+  } else {
+    box.className = "msg notice" + (message.variant === "error" ? " error" : "")
+    box.textContent = message.text
+  }
+  return box
+}
+
 function renderChat() {
   const chat = $("chat")
   const detail = state.detail
   renderActivity()
-  if (!detail) {
-    $("permissions").hidden = true
-    chat.innerHTML = `<div class="empty muted">${state.newChat ? "Write the first message" : state.tabs.length ? "Pick a tab" : "No tabs open in Agent Code"}</div>`
-    return
-  }
-  const nearBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 120
-  chat.innerHTML = detail.messages
-    .map((message) => {
-      if (message.type === "user")
-        return `<div class="msg user">${escape(message.text)}${message.followup || message.unsent || message.queued ? '<div class="queue-state">' + escape(message.followup || (message.unsent ? "Not sent" : "Queued")) + "</div>" : ""}${(message.attachments ?? []).map((item) => fileLink(item.path, item.name)).join("")}</div>`
-      if (message.type === "assistant") {
-        const parts = renderParts(message, detail.transcriptDetail)
-        return `<div class="msg assistant">${parts}${message.error ? `<div class="notice error">${escape(message.error)}</div>` : ""}${message.done ? `<div class="meta">${escape(message.model ?? "")}</div>` : ""}</div>`
-      }
-      return message.text ? `<div class="msg notice ${message.variant === "error" ? "error" : ""}">${escape(message.text)}</div>` : ""
-    })
-    .join("")
-  if (nearBottom) chat.scrollTop = chat.scrollHeight
-  // Permission prompts: answered here as in Agent Code.
+  const messages = detail ? detail.messages.filter(m => m.type === "user" || m.type === "assistant" || m.text) :
+    [{ type: "empty", text: state.newChat ? "Write the first message" : state.current ? "Loading…" : state.tabs.length ? "Pick a tab" : "No tabs open in Agent Code" }]
+  const owner = JSON.stringify([state.current, !!detail, detail?.sessionId])
+  const mode = JSON.stringify([detail?.transcriptDetail, prefs, state.serverFiles])
+  patchTranscript(chat, chat, owner, mode, messages, renderMessage, 120)
+  // Permission prompts should keep focus through unrelated chat updates.
   const box = $("permissions")
-  box.hidden = !detail.permissions?.length
-  box.innerHTML = (detail.permissions ?? [])
+  const requests = detail?.permissions ?? []
+  if (box.key === state.current && sameSnapshot(box.requests, requests)) return
+  box.key = state.current
+  box.requests = requests
+  box.hidden = !requests.length
+  box.innerHTML = requests
     .map(
       (item) => `<div class="ask-card"><div class="title">Allow ${escape(item.title)}?</div><div class="detail">${escape(item.detail)}</div>
       <div class="row"><button data-id="${escape(item.id)}" data-decision="once" ${item.suppressOnce ? "hidden" : ""} class="primary">Allow once</button><button data-id="${escape(item.id)}" data-decision="always" ${item.suppressAlways ? "hidden" : ""}>Always</button><button data-id="${escape(item.id)}" data-decision="reject">Reject</button></div></div>`,
@@ -182,18 +200,25 @@ function renderActivity() {
   workflow.update(tab)
   updateQueue(tab)
   $("activity").hidden = !tab
+  $("harness-settings").disabled = $("show-controls").disabled = !tab
   $("interrupt").disabled = tab?.status !== "running"
   $("pause").disabled = !tab
   $("pause").textContent = tab?.paused ? "▶ Resume" : "⏸ Pause"
   $("status").textContent = tab ? [tab.model, tab.paused ? "paused" : tab.status].filter(Boolean).join(" · ") : ""
   $("status").disabled = !tab
-  if (!tab) { $("prompt").placeholder = "Ask anything…"; return }
+  if (!tab) { $("prompt").placeholder = "Ask anything…"; $("send").setAttribute("aria-label", "Send"); return }
   for (const [id, label, count] of [["agents", "Agents", tab.counts?.workers], ["processes", "Tasks", tab.counts?.tasks]]) {
     $(id).textContent = label + " " + (count?.running ?? 0) + "/" + (count?.total ?? 0)
     $(id).classList.toggle("live", !!count?.running)
   }
   $("usage").textContent = quotaWindows(tab).filter(m => m.primary !== false).slice(0, 2)
     .map(m => (m.label || m.name) + " " + quotaValue(m).text).join(" · ") || "Usage ›"
+  updateSend()
+}
+
+function updateSend() {
+  const tab = state.detail
+  if (!tab) return
   const mode = tab.followupMode?.value ?? tab.followupMode
   const codex = tab.engine === "codex" || tab.modelValue?.startsWith("codex/")
   const followup = tab.status === "running" && codex ? mode === "hold" ? "Hold for next manual send" :
@@ -213,6 +238,7 @@ async function showWorker(key) {
   if (!dialog.open) {
     $("work-name").textContent = "Activity"
     $("work-status").textContent = "Loading…"
+    $("work-output").snapshot = undefined
     $("work-output").replaceChildren()
     dialog.showModal()
   }
@@ -222,12 +248,16 @@ async function showWorker(key) {
     $("work-name").textContent = work.title
     $("work-status").textContent = [work.running ? "Running" : work.failed ? "Failed" : work.saved ? "Saved" : "Finished", work.detail].filter(Boolean).join(" · ")
     const body = $("work-output")
-    const follow = body.scrollHeight - body.scrollTop - body.clientHeight < 60
-    const transcript = (work.messages ?? []).map(m => m.parts ? renderParts(m, state.detail?.transcriptDetail) : "").join("")
-    const output = [work.command && "$ " + work.command, work.truncated && "… earlier output omitted", work.output].filter(Boolean).join("\n")
-    body.innerHTML = transcript || output ? transcript + (output ? "<pre>" + escape(output) + "</pre>" : "") :
-      work.running ? "Waiting for output…" : "No recorded output"
-    if (follow) body.scrollTop = body.scrollHeight
+    const snapshot = [key, work, state.detail?.transcriptDetail, { ...prefs }, state.serverFiles]
+    if (!sameSnapshot(body.snapshot, snapshot)) {
+      body.snapshot = snapshot
+      const follow = body.scrollHeight - body.scrollTop - body.clientHeight < 60
+      const transcript = (work.messages ?? []).map(m => m.parts ? renderParts(m, state.detail?.transcriptDetail) : "").join("")
+      const output = [work.command && "$ " + work.command, work.truncated && "… earlier output omitted", work.output].filter(Boolean).join("\n")
+      body.innerHTML = transcript || output ? transcript + (output ? "<pre>" + escape(output) + "</pre>" : "") :
+        work.running ? "Waiting for output…" : "No recorded output"
+      if (follow) body.scrollTop = body.scrollHeight
+    }
     if (work.running) setTimeout(() => {
       if (request === inspecting && dialog.open && tab === state.current) void showWorker(key)
     }, 1400)
@@ -241,6 +271,7 @@ async function refreshState(full = false) {
   const request = ++latestState
   const data = await api("state")
   if (latestState !== request) return
+  const filesChanged = state.serverFiles !== data.files
   state.tabs = data.tabs
   state.serverFiles = data.files
   $("host").textContent = data.host
@@ -248,7 +279,7 @@ async function refreshState(full = false) {
   $("paired").textContent = data.host
   if (!state.newChat && !state.tabs.some(tab => tab.key === state.current)) switchTo(state.tabs[0]?.key ?? "")
   renderTabs()
-  if (state.current && (!state.detail || full)) await refreshTab()
+  if (state.current && (!state.detail || full || filesChanged)) await refreshTab()
   else if (state.detail) {
     const summary = state.tabs.find(tab => tab.key === state.current)
     if (summary) Object.assign(state.detail, summary, { permissions: state.detail.permissions })
@@ -292,6 +323,7 @@ setInterval(() => {
 
 const drafts = new Map()
 function renderFiles() {
+  updateSend()
   $("attached").replaceChildren(...state.files.map((file, i) => {
     const button = document.createElement("button")
     button.textContent = file.name + " ×"
@@ -302,18 +334,21 @@ function renderFiles() {
 }
 function switchTo(key) {
   if (key === state.current) return
-  drafts.set(state.current, { text: $("prompt").value, files: state.files })
+  if ($("prompt").value || state.files.length || uploading)
+    drafts.set(state.current, { text: $("prompt").value, files: state.files })
+  else drafts.delete(state.current)
   state.current = key
   localStorage.setItem("acode.tab", key)
   state.detail = undefined
   latestTab++
   $("work-view").close()
+  $("pause-dialog").close()
   workflow.close()
   $("prompt").value = drafts.get(key)?.text || ""
-  $("prompt").style.height = "auto"
+  sizePrompt()
   state.files = drafts.get(key)?.files || []
+  drafts.delete(key)
   renderFiles()
-  $("chat").scrollTop = 0
   renderChat()
 }
 
@@ -331,12 +366,13 @@ function showError(error) {
 
 // Reconnect after mobile browsers suspend page timers and network streams.
 let events
-function connect() {
+function connect(alreadyLoaded = false) {
   events?.close()
   events = new EventSource("api/events?t=" + encodeURIComponent(state.token))
   events.onopen = () => {
     $("dot").classList.add("on")
-    void refreshState(true).catch(showError)
+    if (!alreadyLoaded) void refreshState(true).catch(showError)
+    alreadyLoaded = false
   }
   events.onerror = () => {
     $("dot").classList.remove("on")
@@ -346,10 +382,27 @@ function connect() {
   events.addEventListener("usage", event => {
     if (JSON.parse(event.data).key === state.current) void refreshActivity()
   })
-  events.addEventListener("tabs", () => void refreshState().catch(showError))
+  // A slow connection can take longer than the event interval. Process a
+  // response before starting the next one so streaming updates cannot starve.
+  function coalesce(refresh) {
+    let loading = false, again = false
+    return async () => {
+      if (document.hidden) return
+      if (loading) { again = true; return }
+      loading = true
+      try {
+        do {
+          again = false
+          await refresh().catch(showError)
+        } while (again && !document.hidden && state.token)
+      } finally { loading = false }
+    }
+  }
+  const changed = coalesce(refreshTab)
+  events.addEventListener("tabs", coalesce(refreshState))
   events.addEventListener("tab", event => {
     const { key, attention } = JSON.parse(event.data)
-    if (key === state.current) void refreshTab().catch(showError)
+    if (key === state.current) void changed()
     if (attention && document.hidden && "Notification" in window && Notification.permission === "granted") new Notification("Agent Code needs you", { body: "A tab is asking for permission" })
   })
 }
@@ -375,9 +428,8 @@ $("files").onchange = async event => {
       })
       files.push({ name: file.name, data })
     }
-    if (files === state.files) renderFiles()
   } catch (error) { showError(error) }
-  finally { uploading-- }
+  finally { uploading--; if (files === state.files) renderFiles() }
 }
 
 async function send() {
@@ -391,6 +443,7 @@ async function send() {
   if (!files.length && ["/workflow", "/workflows", "/map", "/tasks", "/spend", "/workers", "/background-tasks", "/queue"].includes(text.toLowerCase())) {
     if (!state.detail) return showError("Select a session first")
     $("prompt").value = ""
+    sizePrompt()
     const command = text.toLowerCase()
     if (command === "/queue") return $("settings-button").click()
     workflow.open(command === "/spend" ? "usage" : ["/tasks", "/background-tasks"].includes(command) ? "tasks" : command === "/workers" ? "agents" : "map")
@@ -418,7 +471,7 @@ async function send() {
       const current = key === state.current
       const next = current ? { text: $("prompt").value, files: state.files } : drafts.get(key)
       const draft = { text: [original, next?.text].filter(Boolean).join("\n"), files: [...files, ...(next?.files ?? [])] }
-      if (current) { $("prompt").value = draft.text; state.files = draft.files; renderFiles() }
+      if (current) { $("prompt").value = draft.text; state.files = draft.files; renderFiles(); sizePrompt() }
       else drafts.set(key, draft)
     }
     showError(error)
@@ -437,14 +490,15 @@ $("prompt").addEventListener("keydown", (event) => {
     void send()
   }
 })
-$("prompt").addEventListener("input", (event) => {
-  event.target.style.height = "auto"
-  event.target.style.height = `${event.target.scrollHeight}px`
-})
+function sizePrompt() {
+  const input = $("prompt")
+  input.style.height = "auto"
+  if (input.value) input.style.height = input.scrollHeight + "px"
+}
+$("prompt").addEventListener("input", sizePrompt)
 $("interrupt").onclick = () => api(`tabs/${state.current}/interrupt`, {}).catch(showError)
 $("pause").onclick = () => {
-  const tab = state.tabs.find((item) => item.key === state.current)
-  if (tab?.paused) return void api(`tabs/${state.current}/resume`, {}).catch(showError)
+  if (state.detail?.paused) return void api(`tabs/${state.current}/resume`, {}).catch(showError)
   $("pause-dialog").showModal()
 }
 for (const button of $("pause-dialog").querySelectorAll("button")) {
@@ -462,6 +516,22 @@ $("settings-button").onclick = () => {
   $("settings").showModal()
   if ("Notification" in window && Notification.permission === "default") void Notification.requestPermission()
 }
+// Use the full client's native command mirror. No credentials in the URL.
+// A separate same-origin tab keeps unsent text and attachments on this page.
+function openFullClient(panel) {
+  const target = window.open("about:blank", "_blank")
+  if (!target) {
+    $("settings").close()
+    return showError("Allow this site to open a tab for the full app")
+  }
+  target.opener = null
+  target.sessionStorage.setItem("acode.phone.view", JSON.stringify({ key: state.current, panel }))
+  if (!sessionStorage.getItem("acode.web.t") && !sessionStorage.getItem(REMOTE_KEY) && !localStorage.getItem(REMOTE_KEY))
+    target.sessionStorage.setItem(REMOTE_KEY, state.token)
+  target.location.replace("../")
+}
+$("harness-settings").onclick = () => openFullClient("harness")
+$("show-controls").onclick = () => openFullClient("controls")
 $("show-files").onchange = (event) => {
   prefs.showFiles = event.target.checked
   localStorage.setItem("acode.showFiles", prefs.showFiles ? "1" : "0")
@@ -541,9 +611,10 @@ async function pairing() {
 
 async function start() {
   if (!state.token) return pairing()
-  try { await refreshState(true) }
+  let loaded = false
+  try { await refreshState(true); loaded = true }
   catch (error) { showError(error) }
-  if (state.token) connect()
+  if (state.token) connect(loaded)
 }
 void start()
 

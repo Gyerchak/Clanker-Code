@@ -1,6 +1,6 @@
 ---
 title: Minimal deps
-summary: A small dependency footprint
+summary: Prefer standard libraries and low maintenance costs
 ---
 
-The user favors standard libraries, plain files and maintained tools with a long track record. A short local solution is attractive when a package would add more maintenance cost than value.
+The user favors standard libraries, plain files and established tools. A small local solution is attractive when maintaining another dependency would cost more than it saves.

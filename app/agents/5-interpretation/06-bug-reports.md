@@ -1,12 +1,6 @@
 ---
 title: Bug reports
-summary: Read a bug report as a symptom, not a diagnosis
+summary: Separate reported symptoms from proposed causes
 ---
 
-Read a bug report as a symptom, not a diagnosis:
-
-- Reproduce it first; the reported cause is a hypothesis, often wrong.
-- Quote the exact error text/behaviour back before changing anything.
-- Separate what is observed from what is inferred by the reporter.
-- Fix the root, then prove the original symptom is gone.
-- If it cannot be reproduced, say so and ask for the missing observation.
+Record the exact error or behavior and try to reproduce it. Treat the proposed cause as a hypothesis. After the fix, repeat the original steps. If reproduction fails, say what you observed and ask for the missing detail that would distinguish the cases.

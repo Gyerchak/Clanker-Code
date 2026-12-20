@@ -1,2 +1,2 @@
 @echo off
-node "%~dp0..\web\launch.mjs" %*
+call "%~dp0acode.cmd" --acode-web-launch %*

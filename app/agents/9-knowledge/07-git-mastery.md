@@ -1,11 +1,6 @@
 ---
 title: Git mastery
-summary: History is a tool: log, blame, bisect, reflog — use them.
+summary: Read project history and keep changes easy to review
 ---
 
-- History is a tool: log, blame, bisect, reflog — use them.
-- Branches are cheap; use them for every chunk of work.
-- Rewriting history: only on your own unpushed branches.
-- Merge vs rebase: prefer clarity of history over cleverness.
-- Hooks and aliases speed up the workflows you do daily.
-- A commit message says why; the diff says what.
+Use `git log` and `git blame` for context, `git bisect` to narrow a regression and `git reflog` to locate past states. Prefer short-lived branches. Limit rewrites to your own unpublished work. Choose merge or rebase for clarity and explain intent in commits. Use hooks and aliases for routine checks.

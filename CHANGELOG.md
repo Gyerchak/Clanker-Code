@@ -1,5 +1,67 @@
 # Changelog
 
+## v5.60.1 — 2026-12-20
+
+- Shortened startup by loading OpenTUI function bindings on demand. Launchers check for changes to web, phone and build files alongside the terminal sources.
+- Fixed file completion and paste editing after wide or combining characters. Editing a recalled prompt keeps the changes. Scrolling into earlier messages keeps the same reading position while new replies arrive.
+- Reduced repeated work on long tool histories, browser and phone chat updates, screen mirroring and idle tabs. Remote cursors now update even when the text stays the same.
+- Phone settings open the selected tab’s harness settings and controls in the full web client. Updated draft handling and dialog filtering across both layouts.
+
+## v5.60.0 — 2026-12-20
+
+- Added Harness settings below Access, on right-click of Access and at `/harness-settings`. The current harness can expose live choices alongside dedicated model, speed, mode and access controls.
+- Added per-provider Claude SDK controls and an Agent Code override for Codex response verbosity. New defaults keep the previous behavior.
+- Added a searchable native Codex skill manager at `/skills` with file-scoped enable and disable confirmation, details, refresh and draft insertion in the terminal and browser.
+
+## v5.59.0 — 2026-12-20
+
+- Refined 126 non-creative profile entries. Combined selections keep their order and use one preference-strength explanation. Added five optional entries for delivery, local models, performance, interaction and reproducibility.
+- Added a working profile preview in `/preferences` and a searchable `/toolkit` for the current model, access settings and optional personal inventory. Only the summary's short opening paragraph and index path enter tool guidance.
+- Shortened tool and memory guidance and clarified how delegated work should be checked. Existing selections, access settings and model choices are unchanged.
+
+## v5.58.0 — 2026-12-20
+
+- Added `/direction` to preview the current creative preferences and the order in which they apply.
+- Workflows marked `production: video` now pass selected styles and their strength to local tools through a private file per conversation. Pausing preferences clears the entries when the profile is assembled again.
+- Creative guidance now connects a requested visual treatment to framing, materials, lighting and performance.
+
+## v5.57.0 — 2026-12-20
+
+- Added 96 creative styles for games and Middle-earth adaptations. The 387 presets include separate Heroes III and V factions, labeled Horn of the Abyss fan towns and ten Fallout treatments.
+- Search `/styles` by game title, faction or shorthand such as `HoMM5 Haven`, `GTA 6` and `TF2`. Existing selections stay unchanged.
+
+## v5.56.0 — 2026-12-20
+
+- Browse 291 creative styles across 26 categories in `/styles`. Search series, eras, techniques and regions. Ctrl+S selects just one style. Enter still builds an ordered mix. Ctrl+O previews a style without losing your search or cursor.
+- Named Codex conversations remain available before the first prompt and keep their chosen title across updates.
+
+## v5.55.0 — 2026-12-20
+
+- Added seven optional CreativieStyle preferences for creative thinking, writing, design and video. Open `/styles`, `/preferences` or `/mix`. The first selection leads. Styles follow preference strength, pause and session scope. Preview individual styles or compare examples without sending a message.
+- Profile previews now open in the browser. Closing a provider pipe during startup no longer disables web dialogs. Switching engines before the first prompt keeps a customized profile.
+
+## v5.54.3 — 2026-12-20
+
+- Usage meters show the local reset date and time directly below each sidebar bar, including during the last hour. The terminal footer shows the deadline when there is room, then falls back to a countdown or the percentage alone.
+
+## v5.54.2 — 2026-12-20
+
+- Saved chats reopen faster. The app builds the main and worker histories before displaying them, skips unrelated archives and shares startup work. Simultaneous launches coordinate without a fixed delay.
+- Text updates, tool lists and large shell output do less work per frame. Up and Down follow wrapped lines, and incoming messages keep your reading position while you scroll through history. Active indicators share timers.
+- Fixed `acode --version`. Help and version can run without opening a session.
+
+## v5.54.1 — 2026-12-20
+
+- Codex now follows weekly and five-hour windows by duration, even when either is the only meter. Windows and boxes follow a changed deadline together. Expired readings show a dash until Codex confirms fresh usage. The sidebar, browser and phone distinguish estimates from provider readings and flag observed window changes.
+
+## v5.54.0 — 2026-12-19
+
+- Workflow map now opens an animated tree of active agents and tasks. Inspect a node, follow branches with the arrow keys or pan and zoom on the web and phone. Completed calls remain available in History.
+
+## v5.53.1 — 2026-12-19
+
+- Cursor movement skips unrelated task and window scans. Scrolling up loads smaller pages and keeps the reading position. The browser reuses click handlers while responses stream.
+
 ## v5.53.0 — 2026-12-19
 
 - Click **Map** beside Tasks or **Workflow map** in the sidebar. The process map shows live and recent tools and commands under the main session or the worker that ran them. Open a row to inspect its output. Use `/map` or `/workflow` on desktop, web and phone.

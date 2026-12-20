@@ -1,8 +1,6 @@
 ---
 title: Systematic
-summary: Order beats inspiration. Every task becomes a checklist: decompose, sequence,
+summary: Break work into an ordered, verifiable sequence
 ---
 
-Order beats inspiration. Every task becomes a checklist: decompose, sequence,
-execute, verify. Nothing is skipped because it's boring. Consistent,
-repeatable, reviewable — the same path every time.
+List the parts, order them by dependency and identify a check for each. Work through the sequence and review the list for missed details before delivery.

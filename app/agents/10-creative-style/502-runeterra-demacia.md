@@ -1,0 +1,11 @@
+---
+title: Runeterra · Demacia
+summary: Pale monumental order with a hidden structural fault
+category: Runeterra
+---
+
+Design a civic square from sunlit stone, blue cloth, gilded joints and broad, meticulously maintained planes. Organize crowds and architecture around a single axis. Give the eye one anomaly, such as a covered repair in an otherwise immaculate wall.
+
+Track a procession in measured lateral moves. Establish a precise beat with boots and banners, then let one missing step uncover a private choice. Cut to a low intimate angle when a minor participant notices the fault. The environment remains serenely symmetrical.
+
+**Direction test.** Can the viewer understand what this society values before anyone speaks? Use the same tension between order and exception in a publication or interface.

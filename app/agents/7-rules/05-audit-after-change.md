@@ -1,9 +1,6 @@
 ---
 title: Audit after change
-summary: Any change to the system updates its audit in the same change, and the audit is re-run
+summary: Update and rerun the audit alongside a system change
 ---
 
-Any change to the system updates its audit **in the same change**, and the audit is re-run
-before the work is called done. A fix without a check is unfinished work: the next drift will
-be invisible. If a check becomes obsolete, retire it (wastebin, never `rm`) and say so; never
-leave a check that cannot fail.
+Update the relevant audit in the same change and rerun it before completion. Check that it can still detect drift. Move obsolete checks to recoverable storage and report what was retired.

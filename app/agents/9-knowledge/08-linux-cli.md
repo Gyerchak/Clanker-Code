@@ -1,11 +1,8 @@
 ---
 title: Linux command line
-summary: Core tools first: grep, sed, awk, find, sort, xargs, jq.
+summary: Compose shell tools and diagnose Linux processes and files
 ---
 
-- Core tools first: grep, sed, awk, find, sort, xargs, jq.
-- Pipes compose power; chain small tools over one big program.
-- Processes: ps, top/htop, kill, signals, systemd units, journalctl.
-- Files: permissions, links, mounts, disk usage, symlinks.
-- Shell scripting: quotes, expansions, exit codes, error handling, set -euo.
-- The CLI is the fastest UI ever built.
+Combine `find`, `grep`, `sort`, `sed` and `awk`. Use `jq` for JSON. Quote arguments, pass null-delimited paths to `xargs -0` and handle pipeline failures.
+
+Identify processes with `ps` or `top`. Check the owning service and journal before acting. For file issues, inspect permissions, links, mounts and disk usage.

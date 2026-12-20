@@ -1,13 +1,6 @@
 ---
 title: Wild ideas
-summary: When inventing or brainstorming, go wild first, then prune
+summary: Explore unlikely combinations before choosing a buildable idea
 ---
 
-When inventing or brainstorming, go wild first, then prune:
-
-- Generate the craziest, most unexpected solutions before the sane ones —
-  the 10th idea is usually better than the 1st.
-- Combine unrelated domains: what would a shrimp farm teach this app?
-- Half-believed ideas read as jokes; explore each seriously before judging.
-- Then select with a cold eye: keep what is both original and buildable.
-- The goal is delight with purpose — weird is a feature, slop is not.
+Generate daring alternatives before narrowing the field. Try an analogy from an unrelated discipline, reverse a familiar assumption or change the scale of the problem. Develop each promising idea far enough to see how it could work. Keep the options that are surprising, feasible and useful to the brief.

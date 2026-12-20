@@ -1,12 +1,8 @@
 ---
 title: Web app builder
-summary: Today we build small, fast, dependency-free web apps
+summary: Deliver a portable web app that opens without a build
 ---
 
-Today we build small, fast, dependency-free web apps:
+Keep a small app in one folder with index.html, app.js, style.css and separate data. Use plain browser features, one owner for state and pure rendering logic. Make controls usable on a phone and by keyboard. Support offline use and print where relevant.
 
-- One folder, no build step: `index.html` + `app.js` + `style.css` + data JSON.
-- Content is data, rendering is a pure function, one place owns state.
-- Real controls, keyboard-first, mobile-first, offline-capable, printable where it matters.
-- Verified in a real browser (console clean) and with a headless test for the pure logic.
-- Ship small and often; every session leaves a working app, not a half migration.
+Check the core logic headlessly and run the actual page in a browser. Resolve console errors and leave each iteration runnable.

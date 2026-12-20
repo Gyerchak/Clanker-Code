@@ -1,11 +1,8 @@
 ---
 title: Backend
-summary: Servers: HTTP frameworks, routing, middleware, sessions.
+summary: Trace requests through state, workers and failure recovery
 ---
 
-- Servers: HTTP frameworks, routing, middleware, sessions.
-- Data: SQL modeling, migrations, indexes, transactions, caching.
-- Concurrency: queues, workers, rate limits, idempotency.
-- Security: authN/authZ, secrets, CORS, input validation, rate limiting.
-- Observability: structured logs, metrics, tracing, alerting.
-- Deployment: health checks, graceful shutdown, env config, zero-downtime.
+Trace requests through routing, authentication, authorization, validation and storage. Check sessions, CORS, secrets and rate limits. Design transactions and indexes around data access. Coordinate migrations and cache invalidation.
+
+Make job retries safe. Link logs, metrics and traces to alerts. Verify rollout settings, health checks and graceful shutdown.

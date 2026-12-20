@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { taskEntries, taskOutput, workCounts } from "../src/context/tasklist.js"
+import { liveTree } from "../phone/tree.js"
 import { processMap, timelineSegment, workflowSnapshot } from "../src/context/workflow.js"
 
 const tool = (id, name, fields) => ({ id, type: "tool", name, status: "running", ...fields })
@@ -80,4 +81,27 @@ test("live map preserves the chain to an active command under an idle worker", (
   assert.equal(map.nodes.at(-1).worker, false)
   assert.equal(map.nodes.at(-1).branch, "    └─")
   assert.equal(entries[0].branch, undefined)
+})
+
+test("live tree lays out active branches, retaining only necessary idle ancestors", () => {
+  const agents = [worker("owner", 1, 2), worker("reader", 1, 2, "owner"), worker("done", 2, 4), worker("tester", 2)]
+  const tree = liveTree(workflowSnapshot(agents, 10).nodes, [
+    { key: "t1", running: true, owner: "reader" }, { key: "t2", running: true, owner: "reader" },
+    { key: "t3", running: false, owner: "tester" }, { key: "t4", running: true },
+  ])
+  assert.equal(tree.lanes, 4)
+  assert.equal(tree.levels, 4)
+  assert.deepEqual(tree.nodes.map(n => [n.key, n.level, n.lane]), [
+    [null, 0, 1.5], ["owner", 1, .5], ["reader", 2, .5], ["t1", 3, 0], ["t2", 3, 1], ["tester", 1, 2], ["t4", 1, 3],
+  ])
+  assert.deepEqual(tree.nodes[2].children.map(n => n.key), ["t1", "t2"])
+  assert.equal(liveTree(agents.map(n => ({ ...n, running: false })), []).nodes.length, 1)
+})
+
+test("live tree exposes active tasks without a worker and never guesses a missing owner", () => {
+  const input = [{ key: "job", owner: "missing", running: true }]
+  const tree = liveTree([], input)
+  assert.equal(tree.nodes[1].unlinked, true)
+  assert.equal(tree.nodes[1].from, null)
+  assert.equal(input[0].level, undefined)
 })

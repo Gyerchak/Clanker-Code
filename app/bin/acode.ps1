@@ -24,10 +24,11 @@ if (-not $Node) {
 
 # A fresh copy has no build yet, and an update leaves an old one: build here.
 $dist = Join-Path $Dir "dist\index.js"
-$stale = -not (Test-Path $dist)
+$stale = -not (Test-Path $dist) -or -not (Test-Path (Join-Path $Dir "dist/web/app.js")) -or -not (Test-Path (Join-Path $Dir "dist/live.json"))
 if (-not $stale) {
   $built = (Get-Item $dist).LastWriteTime
-  $stale = [bool](Get-ChildItem (Join-Path $Dir "src") -Recurse -File | Where-Object { $_.LastWriteTime -gt $built } | Select-Object -First 1)
+  $inputs = @("src","web","phone","native","scripts","package.json") | ForEach-Object { Join-Path $Dir $_ }
+  $stale = [bool](Get-ChildItem -LiteralPath $inputs -Recurse -File | Where-Object { $_.LastWriteTime -gt $built } | Select-Object -First 1)
 }
 if ($stale) {
   Write-Host "acode: building..."
@@ -40,5 +41,10 @@ if ($stale) {
   if (-not (Test-Path $dist)) { Write-Host "acode: the build failed (run npm ci; npm run build in $Dir)." -ForegroundColor Red; exit 1 }
 }
 
-& $Node --experimental-ffi --no-warnings $dist @args
+if ($args.Count -gt 0 -and $args[0] -eq "--acode-web-launch") {
+  $webArgs = @($args | Select-Object -Skip 1)
+  & $Node (Join-Path $Dir "web/launch.mjs") @webArgs
+} else {
+  & $Node --experimental-ffi --no-warnings (Join-Path $Dir "scripts/start.mjs") @args
+}
 exit $LASTEXITCODE

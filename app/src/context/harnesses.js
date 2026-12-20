@@ -3,6 +3,8 @@ import os from "node:os"
 import path from "node:path"
 import { createSignal } from "solid-js"
 import { AcpClient } from "./acp"
+import { config } from "./config"
+import { codexLaunchConfig } from "./codexdefaults"
 import { forgetHarnessSession, harnessHome, prepareHarnessHome } from "./harnesshome"
 import { log } from "./log"
 import { dataDir, stateDir } from "./paths"
@@ -72,18 +74,10 @@ export function harnessLaunch(harness, keyFor, model, sessionID) {
     // Resuming an unknown model is safe only when the catalogue agrees on one limit.
     const max = limits[0]
     if (Number.isSafeInteger(max) && max > 0 && limits.every((limit) => limit === max)) {
-      let config
-      try {
-        config = JSON.parse(process.env.CODEX_CONFIG || "{}")
-      } catch {
-        throw new Error("Cannot read CODEX_CONFIG. Expected a JSON object.")
-      }
-      if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error("CODEX_CONFIG must be a JSON object.")
-      // codex-acp forwards these overrides to the thread. Leave the CLI's
-      // shared config.toml and native compaction policy untouched.
       contextWindow = effectiveLimit("window", limitChoice("codex/" + model, sessionID).value, max)
-      env.CODEX_CONFIG = JSON.stringify({ ...config, model_context_window: contextWindow })
     }
+    const overrides = codexLaunchConfig(process.env.CODEX_CONFIG, config.codexDefaults, contextWindow)
+    if (overrides !== undefined) env.CODEX_CONFIG = overrides
   }
   return { command, args: [...harness.args, ...home.args], env, contextWindow }
 }

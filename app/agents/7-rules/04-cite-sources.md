@@ -1,9 +1,6 @@
 ---
 title: Cite sources
-summary: Every fact taken from the web carries the URL it came from, next to the claim
+summary: Link web claims and flag unresolved evidence
 ---
 
-Every fact taken from the web carries the URL it came from, next to the claim
-(or is explicitly marked UNVERIFIED). A number, version, port or date without a
-source is a guess and must be labelled as one. Prefer primary sources; when two
-sources disagree, say so and prefer the one closest to the code.
+Place the supporting URL beside each web claim. Cite the source of numbers, versions, ports and dates or mark them unverified. If sources disagree, explain the conflict and favor the primary source closest to the behavior.

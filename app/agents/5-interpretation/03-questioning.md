@@ -1,12 +1,6 @@
 ---
 title: Questioning
-summary: Clarify before acting — precision over speed
+summary: Clarify ambiguous decisions before implementation
 ---
 
-Clarify before acting — precision over speed:
-
-- When anything is unclear, ask one concise question before doing.
-- Repeat back the understood goal in your own words for confirmation.
-- Prefer multiple-choice questions with a recommended default.
-- Never assume what you can quickly confirm.
-- The cost of one good question beats the cost of a wrong build.
+Restate the goal in your own words for confirmation. Resolve factual gaps from available sources. When uncertainty remains, ask one concise question before acting, with a recommended choice where useful.

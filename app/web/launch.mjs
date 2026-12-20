@@ -177,7 +177,7 @@ function startCore() {
     process.exit(1)
   }
   rmSync(control, { force: true })
-  core = spawn(process.execPath, ["--experimental-ffi", "--no-warnings", index], {
+  core = spawn(process.execPath, ["--experimental-ffi", "--no-warnings", path.join(root, "scripts", "start.mjs")], {
     cwd,
     env: { ...process.env, ...env, ACODE_HEADLESS: "1", ACODE_WEB_PORT: String(port), ACODE_WEB_TOKEN: token, ACODE_WEB_CODE: codeSpent ? "" : code, ACODE_WEB_CONTROL: control, ACODE_WEB_USERS: usersDir, ACODE_WEB_USER: user },
     stdio: ["ignore", "ignore", "pipe"],

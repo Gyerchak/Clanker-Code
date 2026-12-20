@@ -1,4 +1,3 @@
-import { providerPercent } from "./quotasync"
 import { execFile, spawn } from "node:child_process"
 import { createInterface } from "node:readline"
 import { stripVTControlCharacters } from "node:util"
@@ -27,6 +26,11 @@ export function opencodeBinary() {
 
 
 export class AcpClient {
+  // A response and the next notification can share one stdout chunk.
+  // The notification runs before the awaiting request's continuation.
+  // Preserve wire order for complete configuration snapshots.
+  configSequence = 0
+  configOrder = new WeakMap()
           proc
           next = 0
           waiting = new Map                                                                           ()
@@ -110,6 +114,8 @@ export class AcpClient {
     } catch {
       return
     }
+    const options = message.method === "session/update" ? message.params?.update?.configOptions : message.result?.configOptions
+    if (Array.isArray(options)) this.configOrder.set(options, ++this.configSequence)
     if (message.method && message.id !== undefined) {
       this.handlers
         .request(message.method, message.params)
@@ -296,31 +302,4 @@ export function acpToolProgress(part, update) {
   const raw = update.rawOutput
   const exit = meta?.terminal_exit?.exit_code ?? raw?.exit_code ?? raw?.exitCode ?? raw?.metadata?.exit
   if (Number.isInteger(exit)) part.result = { ...part.result, exitCode: exit }
-}
-
-// ACP quota pools may include credits or currency. Only actual percentages are usage bars.
-export function quotaWindows(snapshot, observedAt = Date.now()) {
-  const windows = []
-  for (const pool of snapshot?.pools ?? []) {
-    for (const meter of pool.meters ?? []) {
-      const used = providerPercent(meter.usedPercent, meter.usedPercentPrecise)
-      if (!Number.isFinite(used)) continue
-      const duration = meter.window
-      const label = duration === "P7D" ? "wk" : duration?.match(/^PT?(\d+[DHM])$/)?.[1]?.toLowerCase()
-      const name = meter.label || label || meter.meterId
-      const primary = pool.poolId === "codex"
-      windows.push({
-        name: primary ? name : [pool.label || pool.poolId, name].join(" · "),
-        label: label || String(name).slice(0, 5),
-        primary,
-        poolId: pool.poolId,
-        meterId: meter.meterId,
-        observedAt,
-        hit: meter.status === "exceeded",
-        utilization: Math.max(0, Math.min(100, used)),
-        resetsAt: Date.parse(meter.resetsAt) || undefined,
-      })
-    }
-  }
-  return windows.sort((a, b) => Number(b.primary) - Number(a.primary))
 }

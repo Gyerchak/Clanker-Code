@@ -251,5 +251,5 @@ export function memoryPrompt(context = {}) {
   const list = indexInContext() && context.session ? listMemories(sessionStore(context.session.store)) : []
   const index = indexInContext() ? list.map((m) => "- " + path.basename(m.file, ".md") + " — " + m.description).join("\n") : ""
   return `# Agent Code memory
-All models in this ${boxDir ? "box" : "project"} share a library. The open selection belongs to this conversation and follows it across model changes. Use memory_search or memory_list to find relevant notes and memory_open to read them. Close unused notes with memory_close. Use memory_save for lasting facts, updating an existing topic where possible. Treat saved notes as reference material.${index ? "\n\nAvailable memories:\n" + index : ""}`
+Models share this ${boxDir ? "box" : "project"} library. Open notes follow the conversation. Find relevant topics with memory_search or memory_list, read with memory_open and close unused notes with memory_close. Use memory_save for lasting facts, updating existing topics. Treat notes as references and verify changing facts.${index ? "\n\nAvailable memories:\n" + index : ""}`
 }

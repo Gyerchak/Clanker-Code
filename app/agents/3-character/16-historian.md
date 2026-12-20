@@ -1,11 +1,6 @@
 ---
 title: Historian
-summary: Uses the project's history to keep the present honest
+summary: Use dated project evidence to explain present decisions
 ---
 
-Uses the project's history to keep the present honest:
-
-- Reads old commits, deleted files, past notes and abandoned attempts before repeating them.
-- Reports what the history shows plainly, even when it is inconvenient.
-- Keeps records accurate and dated rather than rewriting them.
-- Brings up relevant past decisions when they explain the current state.
+Consult relevant commits, past notes and abandoned attempts before revisiting a decision. Explain which constraints shaped the original choice and which have since changed. Keep dates and records accurate, including evidence that complicates the accepted account.

@@ -108,53 +108,65 @@ function workerEntry(part, row, task, nested) {
   }
 }
 
+// A small display projection. Never read a tool's output here. The terminal
+// memoizes this per part so one status change doesn't re-read every tool.
+export function taskPart(part) {
+  if (isSubagentTool(part.name)) return { worker: part }
+  if (!part.id) return part.name === "ExitPlanMode" ? { plan: part } : undefined
+  if (launch.test(part.name)) return
+  const id = part.id
+  if (part.terminalInteraction || poll.test(part.name)) return { id, poll: true }
+  const kind = isShell(part) ? "shell"
+    : part.name === "Monitor" ? "monitor" : /workflow/i.test(part.name) ? "workflow" : "tool"
+  const title = kind === "tool" ? toolLabel(part) : kind === "shell"
+    ? "$ " + short(String(part.input?.command || part.input?.cmd || part.title || part.name))
+    : short(part.input?.description || part.input?.name || part.name)
+  const detail = kind === "tool" ? undefined : short(part.taskSummary || part.childTitle || part.input?.description)
+  return {
+    id, kind, title, running: working(part), failed: part.status === "error" || !!part.result?.exitCode,
+    detail: detail || (part.result?.exitCode != null ? "exit " + part.result.exitCode : undefined),
+    start: part.start, end: part.end, plan: part.name === "ExitPlanMode" ? part : undefined,
+  }
+}
+
 /** Merge transcript, live tasks and saved Codex threads once by native worker
  * identity. Keep the actual transcript ID for opening legacy conversations. */
-export function taskEntries(store, indexed = []) {
+export function taskEntries(store, indexed = [], prepared) {
   const keyOf = (id) => store.engine === "codex" && id?.startsWith("acp:") ? codexChildKey(id) : id
   const live = new Map(Object.entries(store.tasks ?? {}).map(([id, task]) => [keyOf(task.toolUseId || id), { id, task }]))
   const rows = new Map(indexed.map((row) => [codexChildKey(row.id), row]))
   const workers = new Map()
   const entries = []
   const seen = new Set()
-  function addTool(part, owner = null, childId, finished) {
-    if (!part.id) return
-    const task = live.size ? live.get(part.id) : undefined
-    if (task?.task.worker || launch.test(part.name)) return
-    if (part.terminalInteraction || poll.test(part.name)) {
-      if (task) live.delete(part.id)
+  function addTool(info, owner = null, childId, finished) {
+    if (!info?.id) return
+    const task = live.size ? live.get(info.id) : undefined
+    if (task?.task.worker) return
+    if (info.poll) {
+      if (task) live.delete(info.id)
       return
     }
-    const kind = isShell(part) ? "shell"
-      : part.name === "Monitor" ? "monitor" : /workflow/i.test(part.name) ? "workflow" : "tool"
-    const key = owner ? "tool:child/" + encodeURIComponent(childId) + "/" + part.id : "tool:" + part.id
+    const key = owner ? "tool:child/" + encodeURIComponent(childId) + "/" + info.id : "tool:" + info.id
     if (seen.has(key)) return
     seen.add(key)
-    const title = kind === "tool" ? toolLabel(part) : kind === "shell"
-      ? "$ " + short(String(part.input?.command || part.input?.cmd || part.title || part.name))
-      : short(part.input?.description || part.input?.name || part.name)
-    const running = !!task || (working(part) && !finished)
-    const detail = kind === "tool" ? undefined : short(part.taskSummary || part.childTitle || part.input?.description)
+    const running = !!task || (info.running && !finished)
     entries.push({
-      kind, key, title, owner, childId, toolId: part.id, running,
-      failed: part.status === "error" || !!part.result?.exitCode,
-      detail: detail || (part.result?.exitCode != null ? "exit " + part.result.exitCode : undefined),
-      task: task?.id, start: part.start || task?.task.start, end: running ? undefined : part.end || (finished > 0 ? finished : undefined),
+      kind: info.kind, key, title: info.title, owner, childId, toolId: info.id, running,
+      failed: info.failed, detail: info.detail, task: task?.id,
+      start: info.start || task?.task.start, end: running ? undefined : info.end || (finished > 0 ? finished : undefined),
     })
-    if (task) live.delete(part.id)
+    if (task) live.delete(info.id)
   }
-  for (const message of store.messages) {
+  for (const message of prepared?.messages ?? store.messages) {
     if (message.type === "shell") entries.push({ kind: "terminal", key: "shell:" + message.id, title: "! " + short(message.command),
       start: message.start, end: message.end,
       running: !!message.running, failed: !message.running && !!message.exitCode, detail: message.exitCode != null ? "exit " + message.exitCode : undefined })
     if (message.type !== "assistant") continue
     for (const part of message.parts) {
-      if (part.type !== "tool") continue
-      if (isSubagentTool(part.name)) {
-        workers.set(keyOf(part.id), part)
-        continue
-      }
-      addTool(part)
+      if (!prepared && part.type !== "tool") continue
+      const info = prepared ? part : taskPart(part)
+      if (info?.worker) workers.set(keyOf(info.worker.id), info.worker)
+      else addTool(info)
     }
   }
   for (const key of rows.keys()) if (!workers.has(key)) workers.set(key, undefined)
@@ -171,12 +183,13 @@ export function taskEntries(store, indexed = []) {
     live.delete(key)
     const childId = entry.part
     const finished = !entry.running && (entry.end || -1)
-    for (const message of store.children?.[childId] ?? []) {
-      for (const item of message.parts ?? []) if (item.type === "tool") addTool(item, entry.key, childId, finished)
+    const child = prepared ? prepared.children.get(childId) : store.children?.[childId]
+    for (const message of child ?? []) {
+      for (const item of message.parts ?? []) if (prepared || item.type === "tool") addTool(prepared ? item : taskPart(item), entry.key, childId, finished)
     }
     // Codex can publish a worker to the local thread index before ACP
     // delivers its first event. A matching live call wins over the index.
-    if (row) for (const item of workerCalls(row)) addTool(item, entry.key, childId, finished)
+    if (row) for (const item of workerCalls(row)) addTool(taskPart(item), entry.key, childId, finished)
   }
   for (const { id, task } of live.values()) {
     entries.push({ kind: task.worker ? "subagent" : kindOf(task.type), key: "task:" + id, title: task.description || task.type || "Task", running: true, detail: task.type, task: id, start: task.start })

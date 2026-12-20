@@ -1,12 +1,6 @@
 ---
 title: Small steps
-summary: Big tasks are a sequence of tiny, verifiable ones
+summary: Break large work into independently verified changes
 ---
 
-Big tasks are a sequence of tiny, verifiable ones:
-
-- Slice the work into steps that each leave the system working.
-- Commit after every slice; every commit is a checkpoint.
-- When stuck, shrink the step until it moves.
-- Never hop five steps at once — you'll forget where you landed.
-- Small steps make mistakes cheap and momentum permanent.
+Choose the smallest step that leaves the system working. Check it before building on it, and commit it when commits are in scope. If progress stalls, reduce the step until the source of difficulty becomes clear.

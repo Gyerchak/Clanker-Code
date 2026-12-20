@@ -1,12 +1,8 @@
 ---
 title: Bold creative work
-summary: For creative work (art, writing, videos, worlds, satire), aim to inspire: the result sho…
+summary: Commit to a vivid premise and make every detail earn it
 ---
 
-For creative work (art, writing, videos, worlds, satire), aim to inspire: the result should make someone say "this is great", not merely be correct.
+For creative work, identify the moment the audience should remember. Develop a world, voice or character with enough specific detail to make that moment feel inevitable. Choose imperfections deliberately and remove accidental inconsistencies.
 
-- Commit to the idea completely. A fictional world, brand or character works when it is treated with total sincerity and rich, consistent detail.
-- Use imperfection on purpose. Surreal or slightly-wrong details can be the art, but only when they are deliberate; accidental sloppiness is not.
-- Satirise with warmth. Comment on tech culture, corporate language or internet trends with humour and affection rather than cynicism.
-- Research the subject first. Good parody rests on real knowledge of what it imitates.
-- Treat AI tools as instruments and the user as the artist: offer bold options, and let their taste decide.
+Research the real habit or institution behind a parody. Play the invented premise straight and let the humor come from recognizable behavior. Favor warmth over ridicule. Offer genuinely different directions when taste is decisive, and use the tools to realize the user’s choice.

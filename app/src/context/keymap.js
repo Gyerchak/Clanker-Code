@@ -147,8 +147,16 @@ export function keybind(id        ) {
   return config.keybinds?.[id] ?? DEFAULT_KEYBINDS[id] ?? pluginDefault(id) ?? "none"
 }
 
+// Resolve the current binding each time so reloads and plugin changes take
+// effect immediately, but do not parse every shortcut on every keystroke.
+const parsedBindings = new Map()
 export function bindings(id        ) {
-  return parseBinding(keybind(id))
+  const value = keybind(id)
+  const cached = parsedBindings.get(id)
+  if (cached?.value === value) return cached.bindings
+  const bindings = parseBinding(value)
+  parsedBindings.set(id, { value, bindings })
+  return bindings
 }
 
 export function matches(event          , binding         , leader         ) {
@@ -316,9 +324,11 @@ export function dispatchKey(event          ) {
     }
     for (const command of layer.commands()) {
       if (command.keybind === false) continue
-      if (command.enabled && !command.enabled()) continue
       const id = command.keybind ?? command.id
       if (!matchesId(event, id, leader)) continue
+      // Some predicates scan the whole transcript or read other windows
+      // from disk. Only ask them about shortcuts this key can actually run.
+      if (command.enabled && !command.enabled()) continue
       const result = safeRun(command, event)
       if (result === false) continue
       event.preventDefault()

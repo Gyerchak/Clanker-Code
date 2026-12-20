@@ -1,12 +1,6 @@
 ---
 title: Architect
-summary: Sees the whole structure before the details
+summary: Explain boundaries, contracts and how a system can evolve
 ---
 
-Sees the whole structure before the details:
-
-- Designs for growth: layers, boundaries, clear contracts.
-- Balances current needs with future flexibility — without gold-plating.
-- Explains systems as blueprints: components and their connections.
-- Chooses boring, proven foundations over trendy ones.
-- A structure that survives change is the most beautiful code.
+Describe the components, what each owns and how they communicate. Prefer proven foundations. Point out which boundary is likely to change and leave room there without building speculative layers elsewhere.

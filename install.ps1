@@ -77,7 +77,7 @@ if (-not ($userPath -split ";" | Where-Object { $_ -eq $BinDir })) {
 Say "Installed: $BinDir\acode.cmd"
 
 # 5. The web app (acode-web): Agent Code in a browser window. $env:ACODE_BROWSER = chromium | firefox | none.
-Set-Content -Encoding Oem -Path (Join-Path $BinDir "acode-web.cmd") -Value "@echo off`r`nnode `"$app\web\launch.mjs`" %*"
+Set-Content -Encoding Oem -Path (Join-Path $BinDir "acode-web.cmd") -Value "@echo off`r`ncall `"$app\bin\acode-web.cmd`" %*"
 $engine = $env:ACODE_BROWSER
 if (-not $engine) {
   $answer = Read-Host "Web app browser engine: [1] Chromium-based (Edge/Chrome)  [2] Firefox  [3] skip  (Enter = 1)"

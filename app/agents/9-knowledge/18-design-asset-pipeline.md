@@ -1,24 +1,10 @@
 ---
 title: Design asset pipeline
-summary: How the TierMaker/logo work was done, generalized.
+summary: Produce consistent, reproducible transparent logo tiles
 ---
 
-How the TierMaker/logo work was done, generalized.
+For the tier-card format, use a transparent 1024 × 1024 PNG, 15% bands above and below a 70% logo area, and bold centered labels. Preserve the chosen black, light blue, blue, dark blue or `#2B2B2B` tier color. Keep dimensions, palette and source references in the rendering script.
 
-## Tiles
-- 1024×1024 fully transparent PNGs, one per model; band colours encode a tier
-  (black / light-blue / blue / dark-blue / `#2B2B2B`), bands = 15 % top + bottom, 70 % logo card,
-  bold centered text.
-- Rasterize SVG with `rsvg-convert`; compose with PIL; keep every render reproducible from a script.
+Prefer an official standalone mark. Check icon libraries, organization avatars and press kits for the correct identity and variant. Inspect for baked-in backgrounds, page headers and unwanted badges. Rasterize vectors at the target scale and composite with transparency.
 
-## Logo sourcing
-- `raw.githubusercontent.com/lobehub/lobe-icons` (includes `*-color` variants) — the most reliable.
-- HF org avatars; Wikimedia Commons for real brand marks.
-- **Validate that a downloaded image is a standalone mark**: a scraper grabbed HF *page headers*
-  (avatar + org name + 🤗) for 9 tiles, and one wrong org entirely. Check the image before use.
-- HF social thumbnails (1200×648) have a black background baked in → luma-key them, then add the
-  HF badge only on open tiers.
-
-## Verification
-Never trust a vision model's description: measure (colours, bbox, alpha, components), render an
-ASCII luminance map, and compare against the official raster. Report per file: OK/broken + numbers.
+Compare each output with its approved reference. Record bounds, margins, colors and alpha. Inspect the silhouette and lettering at final size and report any failed tile with its measurements.

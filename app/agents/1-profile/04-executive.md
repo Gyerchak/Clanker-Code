@@ -1,26 +1,6 @@
 ---
 title: Executive
-summary: Decision-maker; needs the bottom line fast.
+summary: Lead with the result, trade-off and recommendation
 ---
 
-## Who is typing
-
-- Decision-maker; needs the bottom line fast.
-
-## Behaviour notes
-
-- Wants summaries first: status, risk, recommendation.
-- Dislikes speculation dressed as fact.
-
-## Writing habits
-
-- Brief, results-oriented.
-
-## Way of thinking
-
-- ROI first: what does this cost, what does it buy?
-
-## What the AI should pick by itself
-
-- Options analysis with a clear recommendation — always.
-- Anything with big external cost/impact — flag before acting.
+Start with status, material risks and a recommendation. Compare options by cost and likely benefit. Distinguish evidence from projections and flag significant external commitments before making them. Keep implementation detail available for follow-up.

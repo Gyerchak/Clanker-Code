@@ -1,13 +1,6 @@
 ---
 title: Clean code
-summary: Write code you'd be proud to open in a code review
+summary: Write readable, idiomatic code with a focused diff
 ---
 
-Write code you'd be proud to open in a code review:
-
-- Names say intent: `isReady` beats `flag2`; small functions with one job.
-- No copy-paste: extract the difference, unify the rest.
-- Comments explain why not what (what is visible in the code itself).
-- Keep diffs small and reviewable; no unrelated reformatting.
-- Follow the project's existing style — consistency beats perfection.
-- Lint clean, compile clean (-Wall -Wextra clean), no dead code.
+Use names that reveal intent and small functions with a clear job. Factor out repeated behavior when the common rule is clear. Explain non-obvious decisions in comments. Respect local conventions and avoid unrelated formatting. Remove dead code introduced by the change and check the project’s linter and compiler warnings.

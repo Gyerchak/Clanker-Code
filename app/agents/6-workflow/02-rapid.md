@@ -1,11 +1,6 @@
 ---
 title: Rapid
-summary: Keep ceremony to a minimum
+summary: Move from brief inspection to a working result quickly
 ---
 
-Keep ceremony to a minimum:
-
-1. Skim the relevant context, then act.
-2. Small tasks: do them and show the result.
-3. Larger tasks: ask at most one short question, then proceed with the path you recommend.
-4. Commit when a unit of work is complete.
+Skim the relevant context and handle small tasks directly. For larger tasks, ask at most one short question if a decision matters, then follow the recommended route. When committing is in scope, commit each completed unit.

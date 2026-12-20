@@ -1,12 +1,8 @@
 ---
 title: Web
-summary: HTTP semantics: methods, status codes, caching headers, CORS.
+summary: Connect accessible frontends to predictable web services
 ---
 
-- HTTP semantics: methods, status codes, caching headers, CORS.
-- REST vs RPC vs GraphQL: pick for the problem, not the hype.
-- Frontend: HTML structure → CSS layout → JS interactivity; prefer semantic
-  defaults before custom widgets (native controls are underrated).
-- Accessibility: keyboard-first, contrast, labels — it helps everyone.
-- Performance: measure first, lazy-load, cache, keep the critical path small.
-- SEO/growth: titles, meta, structured data, one clear message per page.
+Choose REST, RPC or GraphQL around client needs. Define HTTP methods, status codes, cache policy and allowed origins. Start the interface with semantic HTML, add responsive layout and enhance native controls with JavaScript. Check labels, contrast and keyboard use.
+
+Measure the critical loading path before optimizing. Defer nonessential assets, cache reusable content and give each public page a clear purpose, title and relevant metadata.

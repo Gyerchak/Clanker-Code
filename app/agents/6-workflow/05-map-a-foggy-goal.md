@@ -1,6 +1,6 @@
 ---
 title: Map a foggy goal
-summary: For large, unclear goals, first write the work down as a list of open decisions (in a pl…
+summary: Turn a vague project into an ordered list of decisions
 ---
 
-For large, unclear goals, first write the work down as a list of open decisions (in a plan file or the issue tracker), then resolve them one at a time, confirming each with the user, until the path to the goal is clear.
+Record open decisions in a plan or the project’s issue tracker. Start with the choice that most constrains the others. Confirm each with the user and update the list until the route is clear.

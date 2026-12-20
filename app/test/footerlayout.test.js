@@ -29,3 +29,12 @@ test("providers without meters reserve no extra gap or row", () => {
   assert.equal(layout.size, 36)
   assert.equal(layout.stacked, false)
 })
+
+test("reset deadlines give way to countdowns and then plain meters as space shrinks", () => {
+  const available = { ...sizes, full: 56, timed: 46 }
+  for (const [columns, expected] of [[95, "full"], [94, "timed"], [84, "compact"], [46, "mini"]]) {
+    const plan = workLayout(counts, columns, 0, available)
+    assert.equal(plan.mode, expected)
+    assert.ok(plan.size <= columns)
+  }
+})

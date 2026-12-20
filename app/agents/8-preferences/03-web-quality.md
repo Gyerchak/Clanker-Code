@@ -1,13 +1,13 @@
 ---
 title: Web quality
-summary: Accessible, responsive web pages with offline support
+summary: Prioritize portable, accessible web pages and offline use
 ---
 
-The user's web priorities in descending order are
+The user ranks these web priorities from highest to lowest.
 
-1. A self-contained folder with an index.html that opens directly and has no runtime dependencies.
-2. Semantic, accessible markup with native controls, labels, keyboard navigation and live regions for results.
-3. Stable layouts from 320 px without horizontal scrolling and print styles for printable material.
-4. Light and dark themes following prefers-color-scheme with a saved override.
+1. A self-contained folder with an index.html that opens directly without runtime dependencies.
+2. Semantic markup, native controls, labels, keyboard navigation and live announcements of results.
+3. Layouts that fit from 320 px without sideways scrolling, plus print styles for printable material.
+4. Light and dark themes following prefers-color-scheme, with a saved override.
 5. Offline access, versioned localStorage and data import and export.
-6. Evidence from permitted browser and headless checks, including console output and measurements.
+6. Browser and headless checks with console results and measurements.

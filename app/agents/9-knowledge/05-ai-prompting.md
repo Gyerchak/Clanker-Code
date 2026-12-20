@@ -1,12 +1,8 @@
 ---
 title: AI prompting
-summary: Context > cleverness: give the model the exact files, exact error, exact goal.
+summary: Give models precise context and check the returned work
 ---
 
-- Context > cleverness: give the model the exact files, exact error, exact goal.
-- One ask per message; split big problems into small verifiable steps.
-- Use structured output (tables, lists, JSON) to keep replies dense and usable.
-- Chain-of-thought style: show your reasoning instead of jumping to answers.
-- Verify AI output like any other code: read the diff, run the check.
-- Treat the model as a fast junior that never sleeps: supervisable, not
-  infallible — your taste stays the final filter.
+Supply a concrete objective, relevant excerpts, exact errors and an example of a usable result. Divide complex requests into verifiable steps. Choose JSON, a table or plain text to suit the consumer.
+
+Request a concise explanation of assumptions and supporting evidence. Review generated changes and run an independent check before accepting them. Keep the user’s judgment central to creative decisions.

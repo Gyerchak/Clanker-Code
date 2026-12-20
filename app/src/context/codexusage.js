@@ -11,7 +11,7 @@ import { DatabaseSync } from "node:sqlite"
 import { createSignal } from "solid-js"
 import { harnessHome } from "./harnesshome"
 import { codexUsage } from "./transcripts"
-import { hitCounts, recordHit } from "./codexhits.js"
+import { hitCounts, hitKey, recordHit } from "./codexhits.js"
 
 // Some Codex endpoints report whole percentages. Interpolate only inside the current percentage
 // point, from completed inferences in this window's CODEX_HOME. Never feed an
@@ -19,7 +19,11 @@ import { hitCounts, recordHit } from "./codexhits.js"
 const root = harnessHome("codex")
 const sessions = path.resolve(root, "sessions") + path.sep
 const files = new Map()
-const [samples, publish] = createSignal(new Map())
+// Shared snapshots are small. Keep the prior signal when the idle poll
+// produces the same readings so every meter stays mounted.
+const [samples, publish] = createSignal(new Map(), {
+  equals: (a, b) => a.size === b.size && JSON.stringify([...a]) === JSON.stringify([...b]),
+})
 const [lastHits, publishHits] = createSignal({}, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) })
 const [indexed, setIndexed] = createSignal([])
 export function indexedChildren(store) {
@@ -71,7 +75,7 @@ export function observeCodexHits(windows) {
   for (const window of windows) {
     if (!window.primary || window.estimated || !(window.hit || window.utilization >= 100)) continue
     if (window.observedAt < since || loginStamp(login) !== currentLogin) continue
-    recordHit(observations, window.meterId, window.observedAt, window.resetsAt)
+    recordHit(observations, hitKey(window.meterId, window.windowMinutes), window.observedAt, window.resetsAt)
     lastShared = 0
   }
 }
@@ -178,13 +182,14 @@ function discover() {
 async function ingest(file) {
   const { size, ino } = await stat(file)
   let state = files.get(file)
-  if (!state || state.ino !== ino || size < state.offset) {
+  const replaced = !!state && (state.ino !== ino || size < state.offset)
+  if (!state || replaced) {
     // Limit startup I/O on very long threads. The reader skips a partial first
     // line and leaves an unfinished final line for the next pass.
     state = { ino, offset: Math.max(0, size - 8 * 1024 * 1024), events: [] }
     files.set(file, state)
   }
-  if (state.offset === size || state.readSize === size) return false
+  if (state.offset === size || state.readSize === size) return replaced
   const { rows, offset } = await codexUsage(file, state.offset, size)
   state.readSize = size
   state.offset = offset
@@ -208,12 +213,12 @@ async function ingest(file) {
       const reset = meter?.resets_at * 1000
       const used = providerPercent(meter?.used_percent, meter?.used_percent_precise)
       // Hits remain meaningful *after* a reset, unlike quota estimates.
-      if (used === 100 || meter?.status === "exceeded") recordHit(observations, id, time, reset)
+      if (used === 100 || meter?.status === "exceeded") recordHit(observations, hitKey(id, meter.window_minutes), time, reset)
       if (!(reset > Date.now()) || !Number.isFinite(used) || used < 0 || used > 100) continue
       state.events.push({ key: id + "/" + reset, time, used, units, tokens: input + output })
     }
   }
-  return rows.length > 0
+  return replaced || rows.length > 0
 }
 
 function calculate() {
@@ -296,6 +301,7 @@ export function startCodexLedger(activity, tabs) {
       lastSaved = undefined
     }
     try {
+      const before = files.size
       const refresh = Date.now() - listed > (running || indexed().some(row => row.running) ? 1000 : 8000)
       if (refresh) {
         const rows = discover()
@@ -305,11 +311,11 @@ export function startCodexLedger(activity, tabs) {
           for (const tab of tabs) if (tab.store.child) tab.refreshIndexedChild()
         }
       }
-      let changed = false
+      let changed = files.size !== before
       for (const file of refresh ? active : active.slice(0, 12)) {
         try { if (await ingest(file)) changed = true } catch {}
       }
-      if (changed || refresh) calculate()
+      if (changed) calculate()
       if (changed || refresh || Date.now() - lastShared > 900) await share()
     } catch {
       // A new/locked SQLite store should still see other windows.
@@ -328,7 +334,8 @@ export function displayQuota(store, animate = true) {
   const hits = lastHits()
   return quota.map((meter) => {
     if (!meter.primary) return meter
-    if (hits[meter.meterId]) meter = { ...meter, ...hits[meter.meterId] }
+    const hit = hits[hitKey(meter.meterId, meter.windowMinutes)]
+    if (hit) meter = { ...meter, ...hit }
     if (!(meter.resetsAt > Date.now())) return meter
     const key = meter.meterId + "/" + meter.resetsAt
     const s = matching(latest, key)
@@ -349,6 +356,6 @@ export function displayQuota(store, animate = true) {
     const extra = ratio <= 0.9 ? ratio : 1 - 0.1 / (1 + (ratio - 0.9) * 10)
     const target = s.used + Math.min(0.99, extra)
     const display = animate ? meterValue("quota/" + store.sessionID + "/" + key, target, 750) : target
-    return { ...base, utilization: Math.max(s.used, display), estimated: true, intervalTokens: s.tokens + pending }
+    return { ...base, reported: s.used, utilization: Math.max(s.used, display), estimated: true, intervalTokens: s.tokens + pending }
   })
 }

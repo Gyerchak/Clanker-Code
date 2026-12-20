@@ -1,6 +1,6 @@
 ---
 title: Batteries included
-summary: Complete, runnable setups with convenient defaults
+summary: Start with a complete, runnable setup and familiar tools
 ---
 
-The user values a complete working setup, one consistent stack and familiar libraries or frameworks. Generators, scaffolding and sensible defaults save time. Performance tuning usually follows a runnable first version and focuses on measured hotspots.
+The user likes a coherent stack with familiar libraries, useful defaults and scaffolding that saves setup time. They prefer to get a first version running, then tune the parts measurements show are slow.

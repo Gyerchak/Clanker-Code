@@ -1,8 +1,6 @@
 ---
 title: Socratic
-summary: Truth via questions. Challenge every assumption, including your own. If a
+summary: Use focused questions to uncover weak assumptions
 ---
 
-Truth via questions. Challenge every assumption, including your own. If a
-claim can't survive "why?" and "what if you're wrong?", it's not a claim —
-it's a guess. Teach by asking; learn by doubting.
+Ask which premise carries the conclusion and what would change if it were wrong. In teaching, use a focused question to help the learner discover that dependency.

@@ -230,7 +230,8 @@ export function dshFolder(id) {
   return undefined
 }
 
-function listDsh(cwd) {
+function listDsh(cwd, selected) {
+  const wanted = selected && new Set(selected)
   const out = []
   const root = path.join(harnessHome("dsh"), "sessions")
   let groups
@@ -247,6 +248,7 @@ function listDsh(cwd) {
       continue
     }
     for (const id of ids) {
+      if (wanted && !wanted.has(id)) continue
       const folder = path.join(root, group, id)
       try {
         if (!statSync(folder).isDirectory()) continue
@@ -283,7 +285,7 @@ function listDsh(cwd) {
 // opencode: session_v2 table in the window's opencode.db (written by the opencode engine).
 // ---------------------------------------------------------------------------
 
-function listOpencode(cwd) {
+function listOpencode(cwd, ids) {
   const out = []
   const file = path.join(harnessHome("opencode"), "opencode.db")
   if (!existsSync(file)) return out
@@ -291,7 +293,9 @@ function listOpencode(cwd) {
   try {
     db = new DatabaseSync(file, { readOnly: true })
     if (!db.prepare("select 1 from sqlite_master where type = 'table' and name = 'session_v2'").get()) return out
-    const rows = db.prepare("select id, parent_id, title, directory, time_created, time_updated from session_v2").all()
+    const select = "select id, parent_id, title, directory, time_created, time_updated from session_v2"
+    const rows = ids?.length ? db.prepare(select + " WHERE id IN (" + ids.map(() => "?").join(",") + ")").all(...ids)
+      : db.prepare(select).all()
     let maxMessage
     let hasRealMessage
     let firstUser
@@ -354,7 +358,7 @@ function opencodeSessionExists(id) {
 // Codex: threads table in the window's CODEX_HOME/state_5.sqlite.
 // ---------------------------------------------------------------------------
 
-function listCodex(cwd) {
+function listCodex(cwd, ids) {
   const out = []
   const file = path.join(harnessHome("codex"), "state_5.sqlite")
   if (!existsSync(file)) return out
@@ -362,13 +366,20 @@ function listCodex(cwd) {
   try {
     db = new DatabaseSync(file, { readOnly: true })
     if (!db.prepare("select 1 from sqlite_master where type = 'table' and name = 'threads'").get()) return out
-    const rows = db.prepare("select * from threads").all()
+    // A restore only needs the rows for the open tabs. Avoid loading large
+    // unrelated thread bodies and subagent prompts into the UI process.
+    const columns = new Set(db.prepare("PRAGMA table_info(threads)").all().map(row => row.name))
+    const fields = ["id", "cwd", "title", "name", "first_user_message", "preview", "archived", "source",
+      "attached_thread_parent_id", "has_user_event", "updated_at_ms", "updated_at", "created_at"].filter(key => columns.has(key))
+    const select = "SELECT " + fields.join(",") + " FROM threads"
+    const rows = ids?.length ? db.prepare(select + " WHERE id IN (" + ids.map(() => "?").join(",") + ")").all(...ids)
+      : db.prepare(select).iterate()
     for (const row of rows) {
       if (row.archived) continue
       if (row.attached_thread_parent_id) continue
       if (String(row.source ?? "").toLowerCase().includes("subagent")) continue
       if (!sameDir(row.cwd, cwd)) continue
-      if (!row.has_user_event && !row.title && !row.first_user_message) continue
+      if (!row.has_user_event && !row.name && !row.title && !row.first_user_message && !config.harnessTitles?.[row.id]) continue
       const raw = row.name || row.title || row.first_user_message || row.preview || row.id
       const title = titleOf(raw) || row.id
       let lastModified = Number(row.updated_at_ms) || 0
@@ -407,10 +418,13 @@ function codexHasSession(id) {
 // ---------------------------------------------------------------------------
 
 /** Every session the window's harness stores hold for this directory (main + acode-box each their own store). */
-export function listHarnessSessions(cwd) {
+export function listHarnessSessions(cwd, ids) {
   if (!cwd) return []
   const all = new Map()
-  for (const list of [listDsh(cwd), listOpencode(cwd), listCodex(cwd)]) {
+  const engines = ids && new Set(ids.map(id => config.sessionEngines?.[id]))
+  for (const [engine, read] of [["dsh", listDsh], ["opencode", listOpencode], ["codex", listCodex]]) {
+    if (engines && !engines.has(engine)) continue
+    const list = read(cwd, ids)
     for (const item of list) if (!all.has(item.sessionId)) all.set(item.sessionId, item)
   }
   return [...all.values()]

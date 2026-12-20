@@ -1,4 +1,6 @@
-import { createWorkflow, quotaValue, renderSpend, sinceHitLabel } from "./phone/workflow.js"
+import { patchTranscript, sameSnapshot } from "./phone/transcript.js"
+import { quotaReset } from "./phone/quota.js"
+import { createWorkflow, quotaNote, quotaValue, renderSpend, sinceHitLabel } from "./phone/workflow.js"
 // Agent Code web app: the browser side. It talks to an Agent Code window: the one on this computer (acode-web's
 // server on 127.0.0.1, with the launcher's one-time code in the address, #c=…), or any window's Remote server from
 // another device (signed in with a pairing code or a login; #pair=… / #user=… fill the sign-in in). Chats live in
@@ -10,7 +12,7 @@ const hashArgs = new URLSearchParams(location.hash.slice(1))
 let token = sessionStorage.getItem("acode.web.t") || ""
 let tokenKind = token ? "web" : ""
 if (!token) {
-  token = localStorage.getItem(REMOTE_KEY) || sessionStorage.getItem(REMOTE_KEY) || ""
+  token = sessionStorage.getItem(REMOTE_KEY) || localStorage.getItem(REMOTE_KEY) || ""
   if (token) tokenKind = "remote"
 }
 const onThisComputer = ["127.0.0.1", "localhost", "[::1]", "::1"].includes(location.hostname)
@@ -419,103 +421,89 @@ function messageTime(ms) {
 function renderMessages() {
   const tab = state.tab
   const box = $("messages")
-  const chat = $("chat")
-  const switched = box.tabKey !== state.active
-  const atBottom = switched || chat.scrollTop + chat.clientHeight >= chat.scrollHeight - 40
-  box.tabKey = state.active
-  const messages = (tab?.messages ?? []).filter((m) => m.type === "assistant" || m.type === "user" || m.text?.trim())
-  const empty = !messages.length
-  $("app").classList.toggle("fresh", empty)
-  $("empty").classList.toggle("hidden", !empty)
-  // Keep the unchanged prefix in the DOM while the final answer streams.
-  const keys = messages.map((message) => JSON.stringify([tab.sessionId, tab.transcriptDetail, message]))
-  let first = 0
-  if (!switched) while (first < keys.length && keys[first] === box.keys?.[first]) first++
-  if (!switched && first === keys.length && first === box.keys?.length) return
-  box.keys = keys
-  while (box.childElementCount > first) box.lastElementChild.remove()
-  for (const message of messages.slice(first)) {
-    if (message.type === "user") {
-      const div = document.createElement("div")
-      div.className = `msg-user${message.unsent && !message.followup ? " unsent" : ""}`
-      div.textContent = message.text
-      for (const file of message.attachments ?? []) {
-        const label = document.createElement("span")
-        label.className = "msg-file"
-        label.textContent = file.name
-        div.append(label)
-      }
-      if (message.time) {
-        const when = document.createElement("span")
-        when.className = "time"
-        when.textContent = messageTime(message.time)
-        div.append(when)
-      }
-      if (message.unsent || message.queued || message.followup) {
-        const tag = document.createElement("span")
-        tag.className = "tag"
-        tag.textContent = message.followup ?? (message.unsent ? "not sent yet · goes out when the engine is up" : "queued")
-        div.append(tag)
-      }
-      box.append(div)
-    } else if (message.type === "assistant") {
-      const div = document.createElement("div")
-      div.className = "msg-assistant"
-      div.append(...renderParts(message))
-      if (message.error) {
-        const error = document.createElement("div")
-        error.className = "error-line"
-        error.textContent = `Error: ${message.error}`
-        div.append(error)
-      }
-      if (message.done) {
-        const foot = document.createElement("div")
-        foot.className = "foot"
-        foot.innerHTML = `<b>${escape(agentName(message.agent))}</b> · ${escape(prettyModel(message.model))}${message.ms ? ` · ${(message.ms / 1000).toFixed(1)}s` : ""}${message.time ? ` · ${messageTime(message.time)}` : ""}`
-        const copy = document.createElement("button")
-        copy.className = "copy-answer"
-        copy.textContent = "Copy reply"
-        copy.onclick = async () => {
-          const text = message.parts.filter((p) => p.type === "text").map((p) => p.text).join("\n")
-          try { await navigator.clipboard.writeText(text); toast("Reply copied") }
-          catch { toast("Clipboard unavailable") }
-        }
-        foot.append(copy)
-        div.append(foot)
-      } else if (!message.parts.length) {
-        const wait = document.createElement("div")
-        wait.className = "foot"
-        wait.textContent = "…"
-        div.append(wait)
-      }
-      div.hidden = !div.childNodes.length
-      box.append(div)
-    } else {
-      const div = document.createElement("div")
-      div.className = `msg-notice ${message.variant ?? ""}`
-      div.hidden = !message.text?.trim()
-      div.textContent = message.text ?? ""
-      box.append(div)
+  if (box.source === tab?.messages && box.ownerKey === state.active && box.renderedLevel === tab?.transcriptDetail && box.initialized) return
+  box.initialized = true
+  box.source = tab?.messages
+  box.ownerKey = state.active
+  box.renderedLevel = tab?.transcriptDetail
+  const messages = (tab?.messages ?? []).filter(m => m.type === "assistant" || m.type === "user" || m.text?.trim())
+  $("app").classList.toggle("fresh", !messages.length)
+  $("empty").classList.toggle("hidden", !!messages.length)
+  const owner = JSON.stringify([state.active, tab?.sessionId])
+  patchTranscript(box, $("chat"), owner, tab?.transcriptDetail, messages, renderMessage)
+}
+
+function renderMessage(message) {
+  if (message.type === "user") {
+    const div = document.createElement("div")
+    div.className = `msg-user${message.unsent && !message.followup ? " unsent" : ""}`
+    div.textContent = message.text
+    for (const file of message.attachments ?? []) {
+      const label = document.createElement("span")
+      label.className = "msg-file"
+      label.textContent = file.name
+      div.append(label)
     }
-  }
-  // On this computer a link opens in its browser through Agent Code; a remote device opens it itself.
-  if (tokenKind === "web") {
-    for (const link of box.querySelectorAll("a[href^='http']"))
-      link.onclick = (event) => {
-        event.preventDefault()
-        void post("web/openurl", { url: link.href }).catch((error) => toast(error.message))
-      }
-  }
-  for (const button of box.querySelectorAll(".copy"))
-    button.onclick = () => {
-      void navigator.clipboard.writeText(button.nextElementSibling.textContent)
-      toast("Copied")
+    if (message.time) {
+      const when = document.createElement("span")
+      when.className = "time"
+      when.textContent = messageTime(message.time)
+      div.append(when)
     }
-  if (atBottom) chat.scrollTop = chat.scrollHeight
+    if (message.unsent || message.queued || message.followup) {
+      const tag = document.createElement("span")
+      tag.className = "tag"
+      tag.textContent = message.followup ?? (message.unsent ? "not sent yet · goes out when the engine is up" : "queued")
+      div.append(tag)
+    }
+    return div
+  } else if (message.type === "assistant") {
+    const div = document.createElement("div")
+    div.className = "msg-assistant"
+    div.append(...renderParts(message))
+    if (message.error) {
+      const error = document.createElement("div")
+      error.className = "error-line"
+      error.textContent = `Error: ${message.error}`
+      div.append(error)
+    }
+    if (message.done) {
+      const foot = document.createElement("div")
+      foot.className = "foot"
+      foot.innerHTML = `<b>${escape(agentName(message.agent))}</b> · ${escape(prettyModel(message.model))}${message.ms ? ` · ${(message.ms / 1000).toFixed(1)}s` : ""}${message.time ? ` · ${messageTime(message.time)}` : ""}`
+      const copy = document.createElement("button")
+      copy.className = "copy-answer"
+      copy.textContent = "Copy reply"
+      copy.onclick = async () => {
+        const text = message.parts.filter((p) => p.type === "text").map((p) => p.text).join("\n")
+        try { await navigator.clipboard.writeText(text); toast("Reply copied") }
+        catch { toast("Clipboard unavailable") }
+      }
+      foot.append(copy)
+      div.append(foot)
+    } else if (!message.parts.length) {
+      const wait = document.createElement("div")
+      wait.className = "foot"
+      wait.textContent = "…"
+      div.append(wait)
+    }
+    div.hidden = !div.childNodes.length
+    return div
+  } else {
+    const div = document.createElement("div")
+    div.className = `msg-notice ${message.variant ?? ""}`
+    div.hidden = !message.text?.trim()
+    div.textContent = message.text ?? ""
+    return div
+  }
 }
 
 function renderPermissions() {
   const box = $("permissions")
+  const requests = state.tab?.permissions ?? []
+  if (box.key === state.active && sameSnapshot(box.requests, requests)) return
+  box.key = state.active
+  box.requests = requests
   box.innerHTML = ""
   for (const request of state.tab?.permissions ?? []) {
     const card = document.createElement("div")
@@ -559,13 +547,17 @@ function renderContext() {
     context.push(mark + tokens.toLocaleString() + limit + " tokens")
     if (tokens && (max || percent != null)) context.push(mark + (max ? (100 * tokens / max).toFixed(2) : percent) + "% used")
   }
-  $("context").innerHTML = context.map((line) => `<div>${escape(line)}</div>`).join("") || "<div>—</div>"
+  const box = $("context")
+  const html = context.map((line) => `<div>${escape(line)}</div>`).join("") || "<div>—</div>"
+  if (box.content !== html) box.innerHTML = box.content = html
 }
 
 const workerStatus = (task) => task.running ? "Running" : task.failed ? "Failed" : task.saved ? "Saved" : "Finished"
 function renderTasks() {
   const tasks = state.tab?.tasks ?? []
   const box = $("tasks")
+  if (sameSnapshot(box.work, [tasks, state.tab?.counts])) return
+  box.work = [tasks, state.tab?.counts]
   const group = (worker) => {
     const entries = tasks.filter((entry) => !!entry.worker === worker)
     return { total: entries.length, running: entries.filter((entry) => entry.running).length }
@@ -599,6 +591,7 @@ async function showWorker(key) {
   if (!dialog.open) {
     $("worker-title").textContent = "Activity"
     $("worker-status").textContent = "Loading…"
+    body.snapshot = undefined
     body.replaceChildren()
     dialog.showModal()
   }
@@ -607,15 +600,19 @@ async function showWorker(key) {
     if (workerRequest !== request || !dialog.open || tab !== state.active) return
     $("worker-title").textContent = worker.command ? "Shell process" : worker.title
     $("worker-status").textContent = [workerStatus(worker), worker.detail].filter(Boolean).join(" · ")
-    const follow = body.scrollHeight - body.scrollTop - body.clientHeight < 48
-    const parts = worker.messages.flatMap((message) => message.parts ? renderParts(message, key) : [])
-    if (worker.command || worker.output) {
-      const detail = document.createElement("pre")
-      detail.textContent = [worker.command && "$ " + worker.command, worker.truncated && "… earlier output omitted", worker.output].filter(Boolean).join("\n")
-      parts.push(detail)
+    const snapshot = [key, worker, state.tab?.transcriptDetail]
+    if (!sameSnapshot(body.snapshot, snapshot)) {
+      body.snapshot = snapshot
+      const follow = body.scrollHeight - body.scrollTop - body.clientHeight < 48
+      const parts = worker.messages.flatMap((message) => message.parts ? renderParts(message, key) : [])
+      if (worker.command || worker.output) {
+        const detail = document.createElement("pre")
+        detail.textContent = [worker.command && "$ " + worker.command, worker.truncated && "… earlier output omitted", worker.output].filter(Boolean).join("\n")
+        parts.push(detail)
+      }
+      body.replaceChildren(...(parts.length ? parts : [worker.running ? "Waiting for output…" : "No recorded output"]))
+      if (follow) body.scrollTop = body.scrollHeight
     }
-    body.replaceChildren(...(parts.length ? parts : [worker.running ? "Waiting for output…" : "No recorded output"]))
-    if (follow) body.scrollTop = body.scrollHeight
     if (worker.running) setTimeout(() => {
       if (workerRequest === request && dialog.open && tab === state.active) void showWorker(key)
     }, 1400)
@@ -631,6 +628,8 @@ function renderPanels() {
   renderUsage()
   renderTasks()
   const todos = tab?.todos ?? []
+  if (sameSnapshot($("checklist").items, todos)) return
+  $("checklist").items = todos
   $("checklist-panel").hidden = !todos.length
   $("checklist").innerHTML = todos.map((item) => {
     const mark = item.status === "completed" ? "✓" : item.status === "in_progress" ? "●" : "○"
@@ -648,17 +647,15 @@ function renderUsage() {
   const claude = state.tab && !state.tab.modelValue?.includes("/")
   const bar = (label, window) => {
     if (!window) return ""
-    const expired = window.resetsAt && window.resetsAt <= Date.now()
     const { used, text } = quotaValue(window)
-    const percent = text.slice(0, -1)
     const color = used >= 90 ? "bad" : used >= 75 ? "warn" : ""
     if (compact.length < 2 && window.primary !== false) {
       const short = window.label || (label === "5-hour" ? "5h" : label === "Weekly" ? "wk" : label)
-      compact.push(`<span class="${color}">${escape(short)} ${percent}%</span>`)
+      compact.push(`<span class="${color}">${escape(short)} ${text}</span>`)
     }
     const sinceHit = sinceHitLabel(window)
-    const reset = window.resetsAt ? new Date(window.resetsAt).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" }) : ""
-    return `<div>${escape(label)} ${percent}%</div><div class="bar"><i class="${color}" style="width:${Math.min(100, used)}%"></i></div><div class="small">${[sinceHit, reset && !expired && `resets ${escape(reset)}`].filter(Boolean).join(" · ")}</div>`
+    const reset = quotaReset(window.resetsAt)?.sidebar
+    return `<div>${escape(label)} ${text}</div><div class="bar"><i class="${color}" style="width:${Math.min(100, used)}%"></i></div><div class="small">${[reset, escape(quotaNote(window)), sinceHit].filter(Boolean).join(" · ")}</div>`
   }
   const meters = quota ?? (claude ? [
     limits.fiveHour && { ...limits.fiveHour, name: "5-hour" },
@@ -674,6 +671,8 @@ function renderUsage() {
   }
   if (quota) {
     const key = JSON.stringify([state.active, ...quota.map((meter) => [meter.name, meter.resetsAt])])
+    if (box.dataset.meters === key && box.view === html) return
+    box.view = html
     if (box.dataset.meters !== key) {
       box.dataset.meters = key
       box.innerHTML = html
@@ -691,7 +690,7 @@ function renderUsage() {
     return
   }
   delete box.dataset.meters
-  box.innerHTML = html
+  if (box.view !== html) box.innerHTML = box.view = html
 }
 // The engine can swap under the same port. CSS swaps independently, and
 // the browser only reloads changed code once every local draft is clear.
@@ -726,7 +725,7 @@ function followBuild(release) {
     lastInteraction = Date.now()
     return
   }
-  if ((release.waiting && tokenKind === "web") || Date.now() - lastInteraction < 6000 || state.sending || state.uploads || state.dialog || term.open ||
+  if (document.querySelector("dialog[open]") || (release.waiting && tokenKind === "web") || Date.now() - lastInteraction < 6000 || state.sending || state.uploads || state.dialog || term.open ||
       state.tab?.status === "running" || state.tab?.permissions?.length || $("input").value || state.files.length ||
       document.querySelector(".overlay:not(.hidden)") || window.getSelection()?.toString()) return
   for (const [key, draft] of drafts) if (key !== state.active && (draft.text || draft.files.length)) return
@@ -763,13 +762,13 @@ let pendingLimits = false
 async function refreshLimits() {
   if (readingLimits || !state.boot || document.visibilityState !== "visible") return
   if (!workflow.visible() && state.tab?.status !== "running" && !state.tab?.thinkingNow && Date.now() < nextLimits) return
-  const key = state.active
+  const key = state.active, tab = state.tab
   readingLimits = true
   try {
     const limits = await get(`web/limits?tab=${encodeURIComponent(key ?? "")}`)
     if (key !== state.active) return
     state.boot.limits = limits
-    if (state.tab && state.tab.key === key && limits.model === state.tab.modelValue) {
+    if (tab && tab === state.tab && state.tab.key === key && limits.model === state.tab.modelValue) {
       state.tab.quota = limits.quota
       state.tab.context = limits.context
       state.tab.spend = limits.spend
@@ -778,6 +777,7 @@ async function refreshLimits() {
       for (const key of ["workflow", "followupMode", "canSteer", "heldCount", "queuedCount"])
         if (key in limits) state.tab[key] = limits[key]
       renderTasks()
+      renderSend()
       state.tab.thinkingMs = limits.thinkingMs
       state.tab.subThinkingMs = limits.subThinkingMs
       state.tab.thinkingNow = limits.thinkingNow
@@ -796,9 +796,11 @@ setInterval(refreshLimits, 500)
 /** The terminal sidebar's control rows: a click, a right click and ctrl+click run the same commands as there. */
 function renderControls() {
   const box = $("controls")
-  if (!box) return
+  const rows = state.tab?.controls ?? []
+  if (!box || sameSnapshot(box.rowsSnapshot, rows)) return
+  box.rowsSnapshot = rows
   box.innerHTML = ""
-  for (const row of state.tab?.controls ?? []) {
+  for (const row of rows) {
     const div = document.createElement("div")
     div.className = `ctl${row.on ? "" : " off"}${row.highlight ? " lit" : ""}`
     div.title = row.action || row.hint || row.label
@@ -845,17 +847,20 @@ async function runCommandId(id) {
 
 // --- The terminal's dialog, drawn here ----------------------------------------------------------------------------
 // A filter typed here goes out after a short pause; it is kept so Enter can send it first.
-let filterTimer
+let filterTimer, filterRequest
+let dialogRequest = 0
 async function refreshDialog() {
+  const request = ++dialogRequest
   const before = state.dialog?.seq
   try {
     const { open, dialog } = await get("web/dialog")
+    if (request !== dialogRequest) return
     state.dialog = open ? (dialog ?? { kind: "other" }) : undefined
-  } catch {
-    state.dialog = undefined
-  }
+  } catch { return }
   // Another dialog now: a filter typed for the old one must not go to it.
   if (state.dialog?.seq !== before) {
+    filterRequest = undefined
+    $("dlg-filter").value = state.dialog?.filter ?? ""
     clearTimeout(filterTimer)
     filterTimer = undefined
   }
@@ -869,8 +874,19 @@ const dialogAct = (op, args = {}) => {
     return showWorker(args.value)
   // Going from Queue to Steer and back can complete within one status tick.
   // Refresh after choosing a delivery mode even if no tab event fires.
+  const insert = op === "select" && state.dialog?.options?.find(item => item.value === args.value)?.promptInsert
+  const destination = state.active
   const delivery = op === "select" && ["queue", "steer", "hold", "release"].includes(args.value)
   return post("web/dialog", { op, seq: state.dialog?.seq, ...args })
+    .then(() => {
+      if (!insert || destination !== state.active) return
+      const input = $("input")
+      const pos = input.selectionStart ?? input.value.length
+      const pad = pos && !/\s/.test(input.value[pos-1]) ? " " : ""
+      input.setRangeText(pad + insert, pos, pos, "end")
+      input.dispatchEvent(new Event("input"))
+      input.focus()
+    })
     .catch((error) => toast(error.message))
     .then(() => delivery ? Promise.all([refreshDialog(), refreshTab()]) : refreshDialog())
 }
@@ -880,15 +896,26 @@ function renderDialog() {
   const d = state.dialog
   // In the terminal view the same dialog is on its screen already.
   box.classList.toggle("hidden", !d || !$("terminal").classList.contains("hidden"))
+  if (sameSnapshot(box.snapshot, d)) return
+  box.snapshot = d
   if (!d) return
   $("dlg-title").textContent = d.title || (d.kind === "other" ? "A dialog is open" : "")
   const list = $("dlg-list")
+  list.classList.toggle("profile-picker", !!d.profilePicker)
   const filter = $("dlg-filter")
   const tabsRow = $("dlg-tabs")
   list.innerHTML = ""
   tabsRow.innerHTML = ""
   filter.classList.toggle("hidden", d.kind !== "select")
   $("dlg-foot").textContent = d.footer ?? ""
+  if (d.kind === "preview") {
+    const preview = document.createElement("div")
+    preview.className = "dlg-preview"
+    preview.textContent = d.text
+    list.append(preview)
+    list.scrollTop = 0
+    return
+  }
   if (d.kind === "other") {
     list.innerHTML = `<div class="dlg-prompt">This dialog is only in the terminal view. <button id="dlg-term">Open the terminal view</button></div>`
     $("dlg-term").onclick = () => openTerminal?.()
@@ -953,7 +980,7 @@ function renderDialog() {
       chips.append(button)
     }
     if (option.side) chip(option.side, () => void dialogAct("side", { value: option.value }))
-    for (const action of d.actions ?? []) if (action.requiresSelection !== false) chip(action.label, () => void dialogAct("action", { value: option.value, keybind: action.keybind }))
+    for (const action of d.actions ?? []) if (action.requiresSelection !== false && !option.family) chip(action.label, () => void dialogAct("action", { value: option.value, keybind: action.keybind }))
     row.onclick = () => void dialogAct("select", { value: option.value })
     row.oncontextmenu = (event) => {
       event.preventDefault()
@@ -1000,19 +1027,27 @@ function renderCommands() {
   }
 }
 
-function renderComposer() {
+function renderSend() {
   const tab = state.tab
   const codex = tab?.engine === "codex" || tab?.modelValue?.startsWith("codex/")
   const delivery = tab?.followupMode?.value ?? tab?.followupMode
   const followup = tab?.status === "running" && codex ? delivery === "hold" ? "Hold until the next manual send"
     : delivery === "steer" && tab.canSteer && !state.files.length ? "Steer the current turn" : "Queue for the next turn" : ""
-  $("input").placeholder = followup ? followup + "…" : "Ask anything, drop files or type / for commands"
   const running = tab?.status === "running" && !$("input").value.trim() && !state.files.length
   const send = $("send")
+  if (send.running === running && send.followup === followup) return
+  send.running = running
+  send.followup = followup
+  $("input").placeholder = followup ? followup + "…" : "Ask anything, drop files or type / for commands"
   send.textContent = running ? "■" : "↑"
   send.classList.toggle("stop", running)
   send.title = running ? "Stop" : followup || "Send (Enter to send, Shift+Enter for a new line)"
   send.setAttribute("aria-label", running ? "Stop" : followup || "Send")
+}
+
+function renderComposer() {
+  renderSend()
+  const tab = state.tab
   const mode = $("mode")
   // Lists are rebuilt only when they change (a rebuild closes a list that is open, while a reply streams).
   const modes = (state.boot?.agents ?? []).map((agent) => `<option value="${escape(agent.id)}">${escape(agent.name)}</option>`).join("")
@@ -1023,8 +1058,8 @@ function renderComposer() {
   if (document.activeElement !== mode) mode.value = tab?.agent ?? state.newAgent ?? state.boot?.defaultAgent ?? "chat"
   mode.classList.toggle("mode-chat", mode.value === "chat")
   const model = $("model")
-  const choices = JSON.stringify([state.boot?.models, tab?.modelValue])
-  if (model.dataset.list !== choices && document.activeElement !== model) {
+  const choices = [state.boot?.models, tab?.modelValue]
+  if (document.activeElement !== model && !sameSnapshot(model.choices, choices)) {
     const groups = Object.create(null)
     for (const item of state.boot?.models ?? []) (groups[item.group] ??= []).push(item)
     model.innerHTML = Object.entries(groups)
@@ -1036,7 +1071,7 @@ function renderComposer() {
       historical.disabled = true
       model.add(historical)
     }
-    model.dataset.list = choices
+    model.choices = choices
   }
   if (document.activeElement !== model) {
     model.value = tab?.modelValue ?? state.newModel ?? state.boot?.defaultModel ?? ""
@@ -1135,12 +1170,22 @@ async function closeTab(key) {
 }
 
 /** The id of the terminal command a typed "/name" stands for (its name, then an alias), if it is one. */
+async function loadCommands() {
+  if (state.commands) return state.commands
+  const pending = state.loadingCommands ??= get("web/commands")
+  try {
+    const { commands } = await pending
+    if (pending === state.loadingCommands) state.commands = commands
+    return commands
+  } catch { return [] }
+  finally { if (pending === state.loadingCommands) state.loadingCommands = undefined }
+}
 async function slashCommandId(text) {
   const match = text.match(/^\/([^\s]+)$/)
   if (!match) return undefined
   const name = match[1].toLowerCase()
-  if (!state.commands) state.commands = (await get("web/commands").catch(() => ({ commands: [] }))).commands
-  const found = state.commands.find((item) => item.slash?.toLowerCase() === name) ?? state.commands.find((item) => item.aliases?.some((alias) => alias.toLowerCase() === name))
+  const commands = await loadCommands()
+  const found = commands.find((item) => item.slash?.toLowerCase() === name) ?? commands.find((item) => item.aliases?.some((alias) => alias.toLowerCase() === name))
   return found?.id
 }
 
@@ -1179,7 +1224,8 @@ async function sendMessage() {
       if (state.active === undefined) {
         state.newModel = state.newAgent = undefined
         state.composingNew = false
-        activate(destination)
+        // Draft text entered during web/new belongs to the new conversation.
+        activate(destination, true)
       }
       await post(`tabs/${destination}/send`, { text, attachments })
     } else await post(`tabs/${destination}/send`, { text, attachments })
@@ -1205,6 +1251,7 @@ async function sendMessage() {
 }
 
 function renderFiles() {
+  renderSend()
   const box = $("files")
   box.innerHTML = ""
   state.files.forEach((file, index) => {
@@ -1252,7 +1299,7 @@ function autosize() {
 }
 
 // ---------------------------------------------------------------------------------------------------- terminal view
-const term = { open: false, timer: undefined, frame: 0, cols: 0, rows: 0, escapes: 0 }
+const term = { generation: 0, open: false, timer: undefined, frame: 0, cols: 0, rows: 0, escapes: 0 }
 function cellSize() {
   // A row as the screen draws it (its height is the line spacing, not the font's box).
   const line = document.createElement("div")
@@ -1281,7 +1328,9 @@ async function fitTerminal() {
 }
 window.addEventListener("resize", () => term.open && void fitTerminal())
 async function openTerminal() {
+  const generation = ++term.generation
   term.open = true
+  term.escapes = 0
   $("terminal").classList.remove("hidden")
   // The terminal view shows the dialog itself: hide ours.
   renderDialog()
@@ -1289,8 +1338,9 @@ async function openTerminal() {
   // After a restart (another user) Agent Code is back at its own size: always send it.
   term.cols = term.rows = 0
   await fitTerminal()
+  if (!term.open || term.generation !== generation) return
   term.frame = 0
-  pollScreen()
+  pollScreen(generation)
 }
 function closeTerminal() {
   term.open = false
@@ -1307,10 +1357,11 @@ function closeTerminal() {
     })
     .then(refreshTab)
 }
-async function pollScreen() {
-  if (!term.open) return
+async function pollScreen(generation) {
+  if (!term.open || term.generation !== generation) return
   try {
     const frame = await get(`web/screen?have=${term.frame}`)
+    if (!term.open || term.generation !== generation) return
     if (!frame.same) {
       term.frame = frame.id
       const html = frame.lines
@@ -1323,7 +1374,7 @@ async function pollScreen() {
               if (bg) style += `background:#${bg};`
               if (attrs & 1) style += "font-weight:700;"
               if (attrs & 4) style += "text-decoration:underline;"
-              const at = frame.cursor && frame.cursor[1] === y && frame.cursor[0] >= x && frame.cursor[0] < x + text.length ? frame.cursor[0] - x : -1
+              const at = frame.cursorVisible !== false && frame.cursor && frame.cursor[1] === y && frame.cursor[0] >= x && frame.cursor[0] < x + text.length ? frame.cursor[0] - x : -1
               x += text.length
               // The cursor marks one cell, not the whole run of text it sits in.
               if (at < 0) return `<span style="${style}">${escape(text)}</span>`
@@ -1336,14 +1387,19 @@ async function pollScreen() {
       $("screen").innerHTML = html
     }
   } catch {}
-  term.timer = setTimeout(pollScreen, 90)
+  if (term.open && term.generation === generation) term.timer = setTimeout(() => pollScreen(generation), 90)
 }
 const KEYS = { Enter: "RETURN", Backspace: "BACKSPACE", Tab: "TAB", Escape: "ESCAPE", ArrowUp: "ARROW_UP", ArrowDown: "ARROW_DOWN", ArrowLeft: "ARROW_LEFT", ArrowRight: "ARROW_RIGHT", Delete: "DELETE", Home: "HOME", End: "END", PageUp: "\u001b[5~", PageDown: "\u001b[6~", F1: "F1", F2: "F2", F3: "F3", F4: "F4", F5: "F5", F6: "F6", F7: "F7", F8: "F8", F9: "F9", F10: "F10", F11: "F11", F12: "F12" }
 function screenKey(event) {
   if (!term.open) return
   // Esc twice quickly leaves the terminal view.
   if (event.key === "Escape") {
-    if (Date.now() - term.escapes < 450) return closeTerminal()
+    if (Date.now() - term.escapes < 450) {
+      // Closing here must not also interrupt the chat underneath.
+      event.preventDefault()
+      event.stopPropagation()
+      return closeTerminal()
+    }
     term.escapes = Date.now()
   }
   const named = KEYS[event.key]
@@ -1400,7 +1456,8 @@ function renderSettings() {
 }
 async function switchUser(name, create = false) {
   toast(`Switching to ${name}…`, 6000)
-  await post("web/user", { name, action: create ? "new" : "switch" }).catch((error) => toast(error.message))
+  try { await post("web/user", { name, action: create ? "new" : "switch" }) }
+  catch (error) { return toast(error.message) }
   setTimeout(waitForRestart, 1200)
 }
 async function waitForRestart() {
@@ -1484,16 +1541,18 @@ function toggleTheme() {
 
 // Drafts and pending uploads are local to this page and tab, never browser storage.
 const drafts = new Map()
-function activate(key) {
+function activate(key, carryDraft = false) {
   if (state.active === key) return
   $("worker-view").close()
   const input = $("input")
-  if (input.value || state.files.length) drafts.set(state.active, { text: input.value, files: state.files })
+  if (!carryDraft && (input.value || state.files.length)) drafts.set(state.active, { text: input.value, files: state.files })
   else drafts.delete(state.active)
-  const next = drafts.get(key)
+  const next = carryDraft ? { text: input.value, files: state.files } : drafts.get(key)
+  drafts.delete(key)
   state.active = key
   state.tab = undefined
   state.commands = undefined
+  state.loadingCommands = undefined
   state.files = next?.files ?? []
   input.value = next?.text ?? ""
   renderFiles()
@@ -1510,6 +1569,20 @@ function layout(part, hidden) {
 }
 
 function wire() {
+  // Delegate once. A streaming reply should never walk the entire transcript
+  // to rebind every old code block and link.
+  $("messages").addEventListener("click", event => {
+    const link = event.target.closest("a[href^='http']")
+    if (link && tokenKind === "web") {
+      event.preventDefault()
+      void post("web/openurl", { url: link.href }).catch(error => toast(error.message))
+    }
+    const button = event.target.closest("button.copy")
+    if (button) {
+      void navigator.clipboard.writeText(button.nextElementSibling.textContent)
+      toast("Copied")
+    }
+  })
   $("open-map").onclick = () => workflow.open()
   $("all-work").onclick = () => void runCommandId("tasks.all")
   $("first-worker").onclick = () => {
@@ -1553,21 +1626,27 @@ function wire() {
     }
   }
   $("dlg-close").onclick = () => void dialogAct("close")
+  function applyFilter() {
+    clearTimeout(filterTimer)
+    filterTimer = undefined
+    const request = dialogAct("filter", { text: $("dlg-filter").value })
+    filterRequest = request
+    request.finally(() => { if (filterRequest === request) filterRequest = undefined })
+    return request
+  }
   $("dlg-filter").oninput = () => {
     clearTimeout(filterTimer)
-    filterTimer = setTimeout(() => {
-      filterTimer = undefined
-      void dialogAct("filter", { text: $("dlg-filter").value })
-    }, 150)
+    filterTimer = setTimeout(applyFilter, 150)
   }
   $("dlg-filter").onkeydown = async (event) => {
-    if (event.key !== "Enter") return
-    // A filter still waiting is sent now, and the choice is made on what it left.
-    const pending = filterTimer !== undefined
+    if (event.key !== "Enter" || event.isComposing || event.repeat) return
+    event.preventDefault()
+    const seq = state.dialog?.seq
+    const query = $("dlg-filter").value
+    const pending = filterTimer !== undefined || !!filterRequest
     if (pending) {
-      clearTimeout(filterTimer)
-      filterTimer = undefined
-      await dialogAct("filter", { text: $("dlg-filter").value })
+      await (filterTimer !== undefined ? applyFilter() : filterRequest)
+      if (state.dialog?.seq !== seq || state.dialog?.filter !== query || $("dlg-filter").value !== query) return
     }
     const options = state.dialog?.options
     if (options?.length) void dialogAct("select", { value: pending ? options[0].value : (state.dialog.selected ?? options[0].value) })
@@ -1588,12 +1667,12 @@ function wire() {
       } else if (!$("settings").classList.contains("hidden")) {
         event.preventDefault()
         $("settings").classList.add("hidden")
-      } else if (narrow() && (!$("app").classList.contains("left-hidden") || !$("app").classList.contains("right-hidden"))) {
-        event.preventDefault()
-        $("scrim").click()
       } else if (state.dialog && $("terminal").classList.contains("hidden")) {
         event.preventDefault()
         void dialogAct("close")
+      } else if (narrow() && (!$("app").classList.contains("left-hidden") || !$("app").classList.contains("right-hidden"))) {
+        event.preventDefault()
+        $("scrim").click()
       }
     }
   })
@@ -1619,9 +1698,11 @@ function wire() {
   const showSlash = async () => {
     const text = input.value
     if (!/^\/[^\s]*$/.test(text)) return slashBox.classList.add("hidden")
-    if (!state.commands) state.commands = (await get("web/commands").catch(() => ({ commands: [] }))).commands
+    const key = state.active
+    const commands = await loadCommands()
+    if (key !== state.active || text !== input.value) return
     const query = text.slice(1).toLowerCase()
-    const hits = state.commands.filter((item) => item.slash && item.slash.toLowerCase().includes(query)).sort((a, b) => (b.slash.toLowerCase().startsWith(query) ? 1 : 0) - (a.slash.toLowerCase().startsWith(query) ? 1 : 0)).slice(0, 8)
+    const hits = commands.filter((item) => item.slash && item.slash.toLowerCase().includes(query)).sort((a, b) => (b.slash.toLowerCase().startsWith(query) ? 1 : 0) - (a.slash.toLowerCase().startsWith(query) ? 1 : 0)).slice(0, 8)
     slashBox.innerHTML = hits.map((item) => `<div class="dlg-row" data-slash="${escape(item.slash)}"><b>/${escape(item.slash)}</b><span class="desc">${escape(item.title)}</span></div>`).join("")
     slashBox.classList.toggle("hidden", !hits.length)
     for (const row of slashBox.querySelectorAll(".dlg-row"))
@@ -1633,7 +1714,7 @@ function wire() {
   }
   input.oninput = () => {
     autosize()
-    if (state.tab?.status === "running") renderComposer()
+    if (state.tab?.status === "running") renderSend()
     void showSlash()
   }
   input.onkeydown = (event) => {
@@ -1820,8 +1901,13 @@ function listen() {
         void refreshLimits()
       }
     },
-    tab: (data) => data.key === state.active && later("tab", refreshTab),
-    tabs: () => later("tabs", () => refreshBoot().then(render)),
+    tab: (data) => !document.hidden && data.key === state.active && later("tab", refreshTab),
+    tabs: () => !document.hidden && later("tabs", async () => {
+      const current = state.active
+      await refreshBoot()
+      if (current !== state.active) await refreshTab()
+      else render()
+    }),
     dialog: () => later("dialog", refreshDialog),
     // Signed out on the server, or another device took the single account.
     kicked: (data) => signedOut(data.reason),
@@ -1838,7 +1924,11 @@ function listen() {
   })
   // Limits and costs change without chat events too.
   // (the open chat too: its control rows have times in them.)
-  setInterval(() => refreshBoot().then(() => refreshTab()).catch(() => {}), 15000)
+  const syncVisible = () => {
+    if (!document.hidden) void refreshBoot().then(refreshTab).catch(() => {})
+  }
+  setInterval(syncVisible, 15000)
+  document.addEventListener("visibilitychange", syncVisible)
 }
 
 async function main() {
@@ -1854,18 +1944,33 @@ async function main() {
       $("remote-who").textContent = `${info.name} · ${info.folder}`
     }
     await refreshBoot()
-    const view = restoreView()
+    const handoff = sessionStorage.getItem("acode.phone.view")
+    sessionStorage.removeItem("acode.phone.view")
+    let target
+    try { if (handoff) target = JSON.parse(handoff) } catch {}
+    const view = !target && restoreView()
+    if (target?.key && state.boot.tabs.some(tab => tab.key === target.key)) {
+      if (target.key !== state.active) {
+        activate(target.key)
+        await refreshBoot()
+      }
+    } else if (target) {
+      toast("The selected phone tab has closed")
+      target = undefined
+    }
     await refreshTab()
     if (view) {
       const chat = $("chat")
       chat.scrollTop = chat.scrollHeight - chat.clientHeight - view.bottom
     }
-    await refreshSessions()
-    await refreshDialog()
+    if (target?.panel === "controls") layout("right", false)
+    if (target?.panel === "harness" && state.active === target.key) await runCommandId("harness.settings")
+    else await refreshDialog()
     listen()
+    void refreshSessions()
   } catch (error) {
     $("messages").innerHTML = `<div class="msg-notice error">${escape(error.message)}</div>`
   }
-  $("input").focus()
+  if (!state.dialog && !narrow()) $("input").focus()
 }
 void main()

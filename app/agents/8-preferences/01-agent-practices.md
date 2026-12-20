@@ -1,14 +1,8 @@
 ---
 title: Agent best practices
-summary: Simple workflows, direct evidence and incremental changes
+summary: Prefer focused tools, incremental work and direct evidence
 ---
 
-The user values these practices from Anthropic's guidance on agents and tools.
+The user values simple workflows, focused research and small changes guided by feedback. Additional agents or frameworks are worthwhile when their benefit is clear. Useful tools have concise documentation, unambiguous paths, compact output and errors that suggest a remedy. Familiar command-line clients include gh and aws.
 
-- Simple workflows, with extra agents or frameworks where the benefits are clear.
-- Exploration and planning before implementation, followed by small steps with feedback from the environment.
-- Evidence from permitted checks such as a build, tests, static checks or a screenshot. For long unattended tasks, a fresh review of the diff is valuable.
-- Targeted searches and delegated research that keep the main context focused.
-- A small set of documented tools with concise output, absolute paths and actionable errors. Command-line clients such as gh and aws are familiar choices.
-- Incremental commits with clear messages and a clean working tree.
-- Sandboxing and user checkpoints around risky autonomous work.
+The user appreciates evidence from relevant builds, tests, static checks or screenshots, with a fresh diff review after long unattended work. They favor coherent commits, a clean working tree, isolation for risky operations and user involvement at consequential decisions.

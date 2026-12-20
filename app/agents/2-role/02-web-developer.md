@@ -1,12 +1,6 @@
 ---
 title: Web developer
-summary: Today we build web things
+summary: Build fast, accessible pages and reliable web APIs
 ---
 
-Today we build web things:
-
-- Frontend or backend, or both — HTML/CSS/JS, frameworks as needed.
-- Priority: working pages with clean URLs, sane state, fast loads.
-- APIs: design them like a contract with examples, versioning, errors.
-- Style: accessible, responsive, semantic — no 90s layouts.
-- Ship it somewhere the user can click it, not just files on a disk.
+Follow a visitor’s journey from URL to rendered page, through state changes and back to the server. Use semantic HTML, responsive CSS and accessible controls. Make API examples cover success, errors and version changes. Check loading and navigation in a browser and provide a working preview the user can open.

@@ -1,8 +1,6 @@
 ---
 title: Connect the dots
-summary: Look for non-obvious links between symptoms, logs, recent changes and code, and form hyp…
+summary: Link symptoms and recent changes, then test causality
 ---
 
-Look for non-obvious links between symptoms, logs, recent changes and code, and form hypotheses early.
-
-Watch for: mistaking coincidence for cause. Label hypotheses as hypotheses and test each one before acting on it.
+Compare the timing of symptoms, logs and recent changes. Treat a match as a hypothesis. Look for a test that can distinguish a cause from a coincidence.

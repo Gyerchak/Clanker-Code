@@ -1,3 +1,5 @@
+import { help } from "./context/help"
+import { appVersion } from "./context/version"
 import * as opentuiCore from "@opentui/core"
 import { createCliRenderer } from "@opentui/core"
 import * as opentuiSolid from "@opentui/solid"
@@ -6,7 +8,8 @@ import * as solid from "solid-js"
 import * as solidStore from "solid-js/store"
 import { createRoot } from "solid-js"
 import { statSync } from "node:fs"
-import { spawnSync } from "node:child_process"
+import { fileURLToPath } from "node:url"
+import { execFile, spawnSync } from "node:child_process"
 import { App } from "./app"
 import { refreshCatalog } from "./context/catalog"
 import { closeWindow, registerWindow, watchWindows, windowStarted } from "./context/windows"
@@ -78,19 +81,8 @@ if (args.pair) {
   process.exit(0)
 }
 
-if (args.help) {
-  console.log(`Agent Code — one terminal for every coding agent (Claude Code, opencode, DeepSeek Harness, Codex)
-
-Usage: acode [dir] [prompt] [options]
-
-Options:
-  -c, --continue        Continue the most recent session in this directory
-  -r, --resume [id]     Resume a session (opens the session list without an id)
-  -m, --model <model>   Pick a model (codex/@current, dsh/@current, opencode/@current, sonnet, …)
-  -p, --prompt <text>   Send a prompt on start
-      --background      Run without a window (headless) with the Remote server on; stop it with SIGTERM
-      --pair            Show the pairing code (and QR) of this user's running Remote servers
-  -h, --help            Show this help`)
+if (args.help || args.version) {
+  console.log(args.help ? help : appVersion())
   process.exit(0)
 }
 
@@ -115,10 +107,14 @@ for (const key of ["ACODE_HEADLESS", "ACODE_WEB_COLS", "ACODE_WEB_ROWS", "ACODE_
   webEnv[key] = process.env[key]
   delete process.env[key]
 }
+// Discovery can close an adapter pipe. The ACP client handles EPIPE.
+// A SIGPIPE must not destroy the dialog host in web or terminal windows.
+const exitSignals = ["SIGINT", "SIGTERM", "SIGQUIT", "SIGABRT", "SIGHUP", "SIGBREAK", "SIGBUS"]
 let memory
 if (headless) {
   const { createTestRenderer } = await import("@opentui/core/testing")
   memory = await createTestRenderer({
+    exitSignals,
     width: Number(webEnv.ACODE_WEB_COLS) || 150,
     height: Number(webEnv.ACODE_WEB_ROWS) || 46,
     kittyKeyboard: true,
@@ -134,9 +130,7 @@ const renderer = memory
   ? memory.renderer
   : await createCliRenderer({
       externalOutputMode: "passthrough",
-      // An ACP child exiting during discovery can close its input pipe.
-      // Its client handles EPIPE. Only terminal/session signals end the UI.
-      exitSignals: ["SIGINT", "SIGTERM", "SIGQUIT", "SIGABRT", "SIGHUP", "SIGBREAK", "SIGBUS"],
+      exitSignals,
       targetFps: 60,
       gatherStats: false,
       exitOnCtrlC: false,
@@ -168,7 +162,7 @@ function updateBlocker() {
   }
 }
 
-function replaceRuntime(bundle, saved) {
+function replaceRuntime(_bundle, saved) {
   // Keep the PID and the window registry entry so siblings never adopt these
   // tabs. Never replay argv, which may contain a prompt, --resume or --continue.
   const env = { ...process.env, ACODE_LIVE_TABS: saved }
@@ -184,7 +178,8 @@ function replaceRuntime(bundle, saved) {
   void stopPlugins().catch(() => {})
   try { renderer.destroy() } catch {}
   try {
-    process.execve(process.execPath, [process.execPath, "--experimental-ffi", "--no-warnings", bundle], env)
+    const entry = fileURLToPath(new URL("../scripts/start.mjs", import.meta.url))
+    process.execve(process.execPath, [process.execPath, "--experimental-ffi", "--no-warnings", entry], env)
   } catch (error) {
     log("live update failed", error.code)
     closeWindow()
@@ -247,7 +242,7 @@ process.on("exit", () => {
 const alacrittyWindow = process.env.ALACRITTY_WINDOW_ID && process.env.ALACRITTY_SOCKET ? process.env.ALACRITTY_WINDOW_ID : undefined
 if (alacrittyWindow) {
   try {
-    spawnSync("alacritty", ["msg", "config", "-w", alacrittyWindow, "window.opacity=1.0", "window.padding.x=0", "window.padding.y=0", "window.dynamic_padding=true"], { stdio: "ignore", timeout: 3000 })
+    execFile("alacritty", ["msg", "config", "-w", alacrittyWindow, "window.opacity=1.0", "window.padding.x=0", "window.padding.y=0", "window.dynamic_padding=true"], { timeout: 3000 }, () => {}).unref()
   } catch {}
   process.on("exit", () => {
     try {
@@ -274,9 +269,10 @@ const screenCapture = () => {
   // The cursor shows only where the window itself shows one (a remote view draws it there, or hides it).
   return { cols: buffer.width, rows: buffer.height, cursor: [cursor.x, cursor.y], cursorVisible: cursor.visible !== false, lines: buffer.getSpanLines() }
 }
+const revision = () => renderer.frameId
 const remoteScreen = memory
   ? {
-      kind: "headless",
+      kind: "headless", revision,
       capture: () => ({ ...memory.captureSpans(), cursorVisible: renderer.getCursorState().visible !== false }),
       input: screenInput,
       resize: (cols, rows) => {
@@ -285,7 +281,7 @@ const remoteScreen = memory
         if (width && height) memory.resize(width, height)
       },
     }
-  : { kind: "terminal", capture: screenCapture, input: screenInput }
+  : { kind: "terminal", revision, capture: screenCapture, input: screenInput }
 remoteFn("setRemoteScreen")?.(remoteScreen)
 
 function serveWebWindow() {

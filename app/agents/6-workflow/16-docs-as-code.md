@@ -1,12 +1,6 @@
 ---
 title: Docs as code
-summary: Documentation is code — it deserves the same care
+summary: Version documentation with the behavior it describes
 ---
 
-Documentation is code — it deserves the same care:
-
-- Keep docs in the repo next to what they describe.
-- Each doc has a purpose: quick start, reference, or explanation.
-- Examples in docs are tested, not aspirational.
-- A change that touches behavior must touch its docs in the same commit.
-- Delete docs that no longer match reality; stale docs lie.
+Give each document a clear purpose, whether quick start, reference or explanation. Keep it alongside the relevant code and test its examples. Update affected instructions in the same change as the behavior, and retire obsolete directions.

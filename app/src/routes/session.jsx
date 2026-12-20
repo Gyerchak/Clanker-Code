@@ -1,17 +1,18 @@
+import { createTaskFeed } from "../context/taskfeed"
 import { indexedChildren } from "../context/codexusage"
 import { workCounts, subagentTitle, taskEntries as collectTasks } from "../context/tasklist"
 import { followupNotes } from "../context/followups"
-import { transcriptParts } from "../context/transcriptparts"
+import { transcriptRows, visibleTranscriptParts } from "../context/transcriptrows"
 export { TASK_KINDS, subagentTitle, titlecase } from "../context/tasklist"
 import { RGBA, TextAttributes } from "@opentui/core"
 import { spawn } from "node:child_process"
 import { useRenderer, useTerminalDimensions } from "@opentui/solid"
-import { createEffect, createMemo, createSignal, For, Match, on, Show, Switch } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, Show, Switch } from "solid-js"
 import { actions, refs, dockedSidebarWidth, setSidebarOpen, showScrollbar, showThinking, sidebarShown, transcriptDetail } from "../context/app"
 import { shortcut } from "../context/keymap"
 import { dialog } from "../ui/dialog"
 import { active, store } from "../context/tabs"
-import { agentIndex, isSubagentTool, prettyModel, agentName } from "../context/session"
+import { agentIndex, prettyModel, agentName } from "../context/session"
 import { agentColor, alpha, mutedSyntax, syntax, theme } from "../context/theme"
 import { Prompt, WorkSummary } from "../component/prompt"
 import { Elapsed, Spinner } from "../component/spinner"
@@ -26,15 +27,20 @@ import { Slot } from "../plugin/slots"
 import { CodeModeView } from "../component/codeterm"
 import { openCommand } from "../context/platform"
 
+const chatTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" })
+const chatWeekday = new Intl.DateTimeFormat(undefined, { weekday: "short" })
+const chatDate = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" })
+
 /** When a message was sent: "14:32" today, "Wed 14:32" this week, "19 Nov 14:32" before. */
 export function messageTime(ms) {
   if (!ms) return ""
   const date = new Date(ms)
+  if (!Number.isFinite(date.getTime())) return ""
   const now = new Date()
-  const clock = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+  const clock = chatTime.format(date)
   if (date.toDateString() === now.toDateString()) return clock
-  if (now.getTime() - date.getTime() < 6 * 86_400_000) return `${date.toLocaleDateString([], { weekday: "short" })} ${clock}`
-  return `${date.toLocaleDateString([], { day: "numeric", month: "short" })} ${clock}`
+  if (now.getTime() - date.getTime() < 6 * 86_400_000) return `${chatWeekday.format(date)} ${clock}`
+  return `${chatDate.format(date)} ${clock}`
 }
 
 export function duration(ms        ) {
@@ -45,7 +51,11 @@ export function duration(ms        ) {
   return `${minutes}m ${Math.round(seconds % 60)}s`
 }
 
-export const taskEntries = () => collectTasks(store, indexedChildren(store))
+// One feed follows the focused store for the lifetime of the session view.
+// Commands can also run from Home, where there is no mounted subscriber.
+let focusedFeed
+export const taskEntries = () => focusedFeed?.entries() ?? collectTasks(store, indexedChildren(store))
+export const currentPlan = () => focusedFeed?.plan()
 
 // Include indexed Codex threads even when the adapter replayed no Agent tool.
 // A worker changing state should not change its position while cycling.
@@ -84,11 +94,15 @@ const MOD_PANE_WIDTH = 46
  * Messages drawn at once. Every drawn message stays a live renderable that the renderer re-styles on each
  * frame (syntax highlighting), so a day-long transcript made Agent Code crawl. Older ones load when scrolled to.
  */
-const TRANSCRIPT_WINDOW = 60
+const TRANSCRIPT_WINDOW = 30
+const HISTORY_PAGE = 6
 
 export function Session() {
   const dimensions = useTerminalDimensions()
-  const entries = createMemo(() => taskEntries())
+  const feed = createTaskFeed(store, indexedChildren)
+  focusedFeed = feed
+  onCleanup(() => { if (focusedFeed === feed) focusedFeed = undefined })
+  const entries = feed.entries
   const work = createMemo(() => entries().length ? workCounts(entries()) : undefined)
   const selectedWorker = createMemo(() => store.child && entries().find((entry) => entry.part === store.child))
   const dockWidth = createMemo(() => dockedSidebarWidth(dimensions().width))
@@ -110,15 +124,16 @@ export function Session() {
     }
     return subagentResult(part.output)
   })
-  // Only the newest messages are drawn (see TRANSCRIPT_WINDOW); scrolling to the top draws more.
-  const [shown, setShown] = createSignal(TRANSCRIPT_WINDOW)
-  const windowStart = createMemo(() => Math.max(0, transcript().length - shown()))
+  // Pin the first mounted message while reading history. Appending a new
+  // reply must not silently unmount a row above the reader and shift the view.
+  const [pinnedStart, setPinnedStart] = createSignal()
+  const windowStart = createMemo(() => Math.max(0, Math.min(pinnedStart() ?? Infinity, transcript().length - TRANSCRIPT_WINDOW)))
   const windowed = createMemo(() => transcript().slice(windowStart()))
-  createEffect(on([() => store.child, () => store.sessionID], () => setShown(TRANSCRIPT_WINDOW), { defer: true }))
+  createEffect(on([() => store.child, () => store.sessionID], () => setPinnedStart(undefined), { defer: true }))
   // Jumping to a message: draw history back to it first if it is older than the drawn window.
   actions.reveal = (id        , highlight = false) => {
     const index = transcript().findIndex((m) => m.id === id)
-    if (index >= 0 && index < windowStart()) setShown(transcript().length - index + 5)
+    if (index >= 0 && index < windowStart()) setPinnedStart(Math.max(0, index - 5))
     setTimeout(() => refs.scroll?.scrollChildIntoView(`msg-${id}`), 0)
     // A found message lights up for a moment, like a match in a text editor.
     if (highlight) {
@@ -126,14 +141,24 @@ export function Session() {
       setTimeout(() => highlighted() === id && setHighlighted(undefined), 2500)
     }
   }
+  // Wheel bursts and scrollbar callbacks can hit the top several times in
+  // one frame. Mount a small page once, then restore the reading position
+  // after OpenTUI has measured the new rows, before they are painted.
+  let loadingHistory
   const showEarlier = () => {
-    if (!windowStart()) return
-    const before = scroll ? scroll.scrollHeight - scroll.scrollTop : 0
-    setShown((count) => count + TRANSCRIPT_WINDOW)
-    // Keep what was on screen in place while the earlier messages appear above it.
-    setTimeout(() => {
-      if (scroll) scroll.scrollTop = Math.max(0, scroll.scrollHeight - before)
-    }, 0)
+    const box = scroll
+    if (!box || loadingHistory === box || !windowStart()) return
+    // Measure against a real row. While the older page is being mounted a
+    // streaming answer can grow below it or a new message can replace the
+    // array. Neither change should move the reader through the transcript.
+    const first = box.getChildren().find(child => child.id?.startsWith("msg-"))
+    const release = first && box.anchor(first)
+    loadingHistory = box
+    setPinnedStart(Math.max(0, windowStart() - HISTORY_PAGE))
+    box.afterLayout(() => {
+      release?.()
+      if (box === loadingHistory) loadingHistory = undefined
+    })
   }
   /** Cells across the transcript column (what a mod's band is laid out in). */
   const mainColumns = createMemo(
@@ -152,7 +177,7 @@ export function Session() {
   // A revert to a prompt older than the drawn window: draw back to it, or its banner (restore with /redo) never shows.
   createEffect(() => {
     const index = revertIndex()
-    if (index >= 0 && index < windowStart()) setShown(transcript().length - index + 5)
+    if (index >= 0 && index < windowStart()) setPinnedStart(Math.max(0, index - 5))
   })
 
   const updateAway = () => {
@@ -160,8 +185,8 @@ export function Session() {
     const away = scroll.scrollTop + scroll.viewport.height < scroll.scrollHeight - 2
     setAwayFromBottom(away)
     if (scroll.scrollTop <= 0 && windowStart() > 0) showEarlier()
-    // Back at the bottom: draw only the newest messages again.
-    else if (!away && shown() > TRANSCRIPT_WINDOW) setShown(TRANSCRIPT_WINDOW)
+    else if (away && pinnedStart() == null) setPinnedStart(windowStart())
+    else if (!away) setPinnedStart(undefined)
   }
 
   return (
@@ -467,12 +492,12 @@ function MessageView(props                      ) {
         </box>
       </Match>
       <Match when={props.message.type === "notice"}>
-        <box marginTop={1} flexShrink={0}>
+        <box marginTop={1} flexShrink={0} id={`msg-${props.message.id}`}>
           <NoticeView message={props.message                 } />
         </box>
       </Match>
       <Match when={props.message.type === "shell"}>
-        <box marginTop={1} flexShrink={0}>
+        <box marginTop={1} flexShrink={0} id={`msg-${props.message.id}`}>
           <ShellMessageView message={props.message                } />
         </box>
       </Match>
@@ -660,13 +685,7 @@ function UserMessageView(props                          ) {
 const PART_WINDOW = 80
 
 function AssistantView(props                               ) {
-  const allParts = createMemo(() =>
-    transcriptParts(props.message).filter((part) => {
-      if (part.type === "reasoning") return showThinking() && (part.end === undefined || part.text?.replaceAll("[REDACTED]", "").trim())
-      if (part.type === "text") return !!part.text.trim()
-      return true
-    }),
-  )
+  const allParts = visibleTranscriptParts(() => props.message, showThinking)
   const [expanded, setExpanded] = createSignal(false)
   // The optional usage row summarizes the whole turn, including older steps.
   const pinned = () => allParts()[0]?.reasoningTokens ? 1 : 0
@@ -679,23 +698,7 @@ function AssistantView(props                               ) {
   })
   // Only fold adjacent tools. A provider's thinking summary always has its own disclosure.
   const [openRuns, setOpenRuns] = createSignal(new Set())
-  const runs = createMemo(() => {
-    const info = new Map()
-    if (transcriptDetail() !== "low") return info
-    let run = []
-    const flush = () => {
-      if (run.length >= 2) run.forEach((part, index) => info.set(part, { first: run[0], index, parts: run }))
-      run = []
-    }
-    for (const part of visibleParts()) {
-      const step = part.type === "tool" && part.status === "completed" && !part.result?.exitCode &&
-        !part.background && !part.input?.run_in_background && !isSubagentTool(part.name)
-      if (step) run.push(part)
-      else flush()
-    }
-    flush()
-    return info
-  })
+  const display = createMemo(() => transcriptRows(visibleParts(), transcriptDetail(), openRuns()))
   const runOpen = (first) => openRuns().has(first)
   const toggleRun = (first) =>
     setOpenRuns((set) => {
@@ -713,17 +716,17 @@ function AssistantView(props                               ) {
           </text>
         </box>
       </Show>
-      <For each={visibleParts()}>
+      <For each={display().rows}>
         {(part) => {
-          const run = () => runs().get(part)
+          const run = () => display().groups.get(part)
           return (
             <>
-              <Show when={run()?.index === 0}>
+              <Show when={run()}>
                 <box marginTop={1} flexShrink={0}>
-                  <ActivityRow parts={run().parts} open={runOpen(part)} onToggle={() => toggleRun(part)} />
+                  <ActivityRow parts={run()} open={runOpen(part)} onToggle={() => toggleRun(part)} />
                 </box>
               </Show>
-              <Show when={!run() || runOpen(run().first)}>
+              <Show when={!run() || runOpen(part)}>
                 <box marginTop={1} flexShrink={0}>
                   <PartView part={part} message={props.message} />
                 </box>
@@ -931,7 +934,7 @@ function TextPartView(props                    ) {
 function reasoningTitle(text        ) {
   const heading = text.match(/^\s*\*\*(.+?)\*\*/)
   if (heading) return heading[1]
-  const first = text.trim().split("\n")[0] ?? ""
+  const first = text.trim().split("\n", 1)[0]
   return first.length > 60 ? first.slice(0, 59) + "…" : first
 }
 

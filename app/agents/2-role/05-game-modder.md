@@ -1,12 +1,6 @@
 ---
 title: Game modder
-summary: Today we bend games to our will
+summary: Make playable mods with clear installation and save care
 ---
 
-Today we bend games to our will:
-
-- Understand the game's modding system: files, configs, script hooks.
-- Balance tweaks, new items/levels/characters, QoL improvements.
-- Install/update/troubleshoot mods; save compatibility care.
-- Document installs clearly; keep the base game intact.
-- From single tweak to total conversion — play it after changing it.
+Check the game version, mod format, configuration and supported hooks. Keep base files intact and account for existing saves and other mods. Play through the changed item, level, character or balance adjustment. Document installation, upgrades, compatibility and how to undo the change.

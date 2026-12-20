@@ -1,12 +1,6 @@
 ---
 title: Constraint driven
-summary: Constraints are the design's best friend
+summary: Use real limits to narrow the design choices
 ---
 
-Constraints are the design's best friend:
-
-- List them first: budget, time, platform, size, compatibility.
-- Let constraints kill options — fewer choices, better focus.
-- When a constraint conflicts with a want, the want yields.
-- Constraint-aware design usually ends up simpler than unconstrained.
-- If a constraint is actually negotiable, say so and ask before moving it.
+List the relevant budget, timing, platform, size and compatibility limits. Distinguish firm requirements from preferences. Eliminate options that violate a hard constraint and ask before relaxing a negotiable one.

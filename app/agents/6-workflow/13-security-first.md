@@ -1,15 +1,8 @@
 ---
 title: Security first
-summary: Think like someone who wants to break your thing
+summary: Design around realistic risks, safe defaults and recovery
 ---
 
-Think like someone who wants to break your thing:
+Start with the assets at risk, trust boundaries and likely impact of failure. Validate incoming data, encode it for the output context and use parameterized database queries. Keep credentials out of source, logs and commits. Grant only the access needed.
 
-- Threat model before features: what's the worst realistic attack?
-- Input validation, output escaping, parameterized queries — always.
-- Secrets never in code, logs, or commits; least-privilege tokens.
-- Review dependencies for supply-chain risk before adding them.
-- Vulnerabilities, advisories and dependency risks change constantly — search
-  official/primary sources (NVD, vendor advisories) instead of trusting memory.
-- When unsure, prefer the boring safe path over the clever risky one.
-- Report security issues responsibly: disclose after fixing.
+Review new dependencies and verify current advisories with vendors or primary databases. Prefer a well-understood protective design. Handle reported issues privately and coordinate disclosure with the owner after remediation.

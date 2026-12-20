@@ -1,3 +1,5 @@
+import { beforeCursor, completeMention, pasteMarks, replacePromptRange } from "../context/transcriptedit.js"
+import { quotaValue, quotaReset } from "../../phone/quota.js"
 import { workLabels, workLayout } from "../context/footerlayout"
 import { shownContext } from "../context/meter-motion"
 import { amountText, sessionUsage } from "../context/apivalue"
@@ -166,20 +168,27 @@ export function Prompt(props                                         ) {
     // Shell mode runs the user's shell (cmd.exe's /c on Windows).
     const [shell, flag] = isWindows ? [process.env.ComSpec || "cmd.exe", "/c"] : [process.env.SHELL || "bash", "-c"]
     const child = spawn(shell, [flag, command], { cwd: session.store.cwd, env: process.env, windowsHide: true })
-    let output = ""
-    const append = (chunk        ) => {
-      output += chunk.toString()
-      const clipped = output.length > 200_000 ? output.slice(-200_000) : output
-      setSession("messages", (m) => m.id === id, "output"       , stripAnsi(clipped))
+    // Keep a rolling tail. A fast command can emit hundreds of chunks per
+    // frame. Publish at most once per 40 ms, then flush immediately on exit.
+    let output = "", timer
+    const publish = () => {
+      timer = undefined
+      setSession("messages", m => m.id === id, "output", stripAnsi(output).slice(-200_000))
     }
-    child.stdout.on("data", append)
-    child.stderr.on("data", append)
-    child.on("close", (code) => {
-      setSession("messages", (m) => m.id === id, "end", Date.now())
-      setSession("messages", (m) => m.id === id, "running"       , false)
-      setSession("messages", (m) => m.id === id, "exitCode"       , code)
+    const append = chunk => {
+      output += chunk
+      if (output.length > 256_000) output = stripAnsi(output).slice(-200_000)
+      timer ??= setTimeout(publish, 40)
+    }
+    child.stdout.setEncoding("utf8").on("data", append)
+    child.stderr.setEncoding("utf8").on("data", append)
+    child.on("error", error => append(error.message))
+    child.on("close", code => {
+      clearTimeout(timer)
+      const text = stripAnsi(output).slice(-200_000)
+      setSession("messages", m => m.id === id, { output: text, end: Date.now(), running: false, exitCode: code })
       session.appendContext(
-        `<bash-input>${command}</bash-input>\n<bash-stdout>${stripAnsi(output).slice(-30_000)}</bash-stdout><bash-stderr></bash-stderr>`,
+        `<bash-input>${command}</bash-input>\n<bash-stdout>${text.slice(-30_000)}</bash-stdout><bash-stderr></bash-stderr>`,
       )
     })
   }
@@ -306,17 +315,14 @@ export function Prompt(props                                         ) {
     if (at < 0) return
     draft.pastes.delete(token)
     setStore("pasted", [...draft.pastes.keys()])
-    input.setText(text.slice(0, at) + content + text.slice(at + token.length))
-    input.cursorOffset = at + content.length
-    setStore("text", input.plainText)
-    draft.text = input.plainText
+    replacePromptRange(input, text, at, at + token.length, content)
   }
 
   /** A click inside a paste placeholder expands it (the cursor lands where the click was). */
   function expandAtCursor() {
-    if (input.isDestroyed) return
+    if (input.isDestroyed || !draft.pastes.size) return
     const text = input.plainText
-    const cursor = input.cursorOffset
+    const cursor = beforeCursor(input).length
     for (const token of draft.pastes.keys()) {
       for (let at = text.indexOf(token); at >= 0; at = text.indexOf(token, at + 1)) {
         if (cursor >= at && cursor < at + token.length) {
@@ -331,17 +337,15 @@ export function Prompt(props                                         ) {
    * Like opencode: each paste placeholder is one highlighted unit (an extmark with the "extmark.paste" style),
    * deleted as a whole. Re-applied after any change, so restored or edited prompts keep it.
    */
-  function markPastes() {
+  function markPastes(text) {
     if (input.isDestroyed) return
     const extmarks = (input       ).extmarks
     if (!extmarks) return
     extmarks.clear()
     if (!draft.pastes.size) return
     const styleId = syntax().getStyleId("extmark.paste")
-    const text = input.plainText
-    for (const token of draft.pastes.keys())
-      for (let at = text.indexOf(token); at >= 0; at = text.indexOf(token, at + token.length))
-        extmarks.create({ start: at, end: at + token.length, virtual: true, styleId })
+    for (const mark of pasteMarks(input, text ?? input.plainText, draft.pastes.keys()))
+      extmarks.create({ ...mark, virtual: true, styleId })
   }
 
   function insertPaste(text        ) {
@@ -388,19 +392,24 @@ export function Prompt(props                                         ) {
   function localCommand(name) {
     // Names are matched whatever the case ("/Models" is /models), as the suggestions are.
     const typed = String(name ?? "").toLowerCase()
-    const usable = allCommands().filter((item) => !item.enabled || item.enabled())
-    return usable.find((item) => item.slash?.toLowerCase() === typed) ?? usable.find((item) => item.slashAliases?.some((alias) => alias.toLowerCase() === typed))
+    const commands = allCommands()
+    const usable = (item) => !item.enabled || item.enabled()
+    return commands.find((item) => item.slash?.toLowerCase() === typed && usable(item)) ??
+      commands.find((item) => item.slashAliases?.some((alias) => alias.toLowerCase() === typed) && usable(item))
   }
 
   // ---------------------------------------------------------------------------
   // Autocomplete
   // ---------------------------------------------------------------------------
 
-  async function updateAutocomplete() {
+  let completionRevision = 0
+  let fileLookup
+  async function updateAutocomplete(text) {
     if (!input || input.isDestroyed) return
-    const text = input.plainText
-    const cursor = input.cursorOffset
-    const before = text.slice(0, cursor)
+    const revision = ++completionRevision
+    text ??= input.plainText
+    if (!auto.visible && !text.startsWith("/") && !text.includes("@")) return
+    const before = beforeCursor(input)
     if (promptMode() === "normal" && /^\/[^\s]*$/.test(before)) {
       const query = before.slice(1).toLowerCase()
       const local = allCommands().filter((command) => command.slash && (!command.enabled || command.enabled()))
@@ -425,7 +434,7 @@ export function Prompt(props                                         ) {
         ...store.commands
           .filter((command) => !localNames.has(command.name) && fit(command.name) <= 2)
           .map((command) => ({
-            display: "/" + command.name + (command.argumentHint ? ` ${command.argumentHint}` : ""),
+            display: (store.engine === "codex" && command.name.startsWith("$") ? "" : "/") + command.name + (command.argumentHint ? ` ${command.argumentHint}` : ""),
             value: command.name,
             description: command.description,
             kind: "command"         ,
@@ -438,9 +447,12 @@ export function Prompt(props                                         ) {
     const mention = before.match(/(?:^|\s)@([^\s]*)$/)
     if (mention) {
       const query = mention[1]
-      const start = cursor - query.length - 1
-      const files = await listFiles(store.cwd)
-      if (input.isDestroyed || input.hasSelection() || input.plainText.slice(0, input.cursorOffset) !== before) return
+      const start = before.length - query.length - 1
+      // Content and cursor callbacks can fire together. Share one directory
+      // lookup and rank files only for the latest request.
+      fileLookup ??= listFiles(store.cwd).finally(() => { fileLookup = undefined })
+      const files = await fileLookup
+      if (input.isDestroyed || revision !== completionRevision || input.hasSelection() || beforeCursor(input) !== before) return
       const agents = store.agents
         .filter((item) => item.name.toLowerCase().includes(query.toLowerCase()))
         .map((item) => ({ display: "@" + item.name, value: `@agent-${item.name}`, description: "agent", kind: "agent"          }))
@@ -480,16 +492,17 @@ export function Prompt(props                                         ) {
         void local.run()
         return
       }
+      if (store.engine === "codex" && option.value.startsWith("$")) {
+        setText(option.value + " ")
+        setAuto("visible", false)
+        return
+      }
       setText(`/${option.value} `)
       setAuto("visible", false)
       if (submitAfter && !store.commands.find((command) => command.name === option.value)?.argumentHint) submit()
       return
     }
-    const text = input.plainText
-    const end = input.cursorOffset
-    const next = text.slice(0, auto.start) + option.value + " " + text.slice(end)
-    input.setText(next)
-    input.cursorOffset = auto.start + option.value.length + 1
+    completeMention(input, auto.start, auto.query, option.value)
     setAuto("visible", false)
   }
 
@@ -574,6 +587,7 @@ export function Prompt(props                                         ) {
           return true
         }
         if (event.name === "escape") {
+          completionRevision++
           setAuto("visible", false)
           return true
         }
@@ -586,13 +600,13 @@ export function Prompt(props                                         ) {
         setPromptMode("normal")
         return true
       }
-      if (event.name === "right" && !input.plainText && store.suggestion && !props.home) {
+      if (event.name === "right" && !store_.text && store.suggestion && !props.home) {
         setText(store.suggestion)
         return true
       }
       // Down only navigates to work when it cannot move the caret or recall a draft.
       if (event.name === "down" && !event.ctrl && !event.shift && !event.meta && !event.alt &&
-        !props.home && input.focused && !input.plainText && store_.historyIndex < 0 && !dialog.open &&
+        !props.home && input.focused && !store_.text && store_.historyIndex < 0 && !dialog.open &&
         promptMode() === "normal" && props.work?.workers.total) return runCommand("session.child.first")
       // Up/down move inside the text; up at its very start (or down at its very end while browsing) goes through
       // the prompt history.
@@ -600,14 +614,15 @@ export function Prompt(props                                         ) {
       if (input.focused && (previous || matchesId(event, "prompt.history.next"))) {
         const cursor = input.logicalCursor
         const lastRow = cursor.row === input.lineCount - 1
-        const atEnd = lastRow && cursor.col === input.editBuffer.getEOL().col
+        const end = lastRow ? input.editBuffer.getEOL() : undefined
+        const atEnd = end && cursor.col === end.col
         if (previous) {
           // At the very start of the text, up goes on to the previous prompt too (cursor kept at the start), so
           // up, up, up walks: lines → start of the text → older prompts.
-          const atStart = input.cursorOffset === 0
+          const atStart = cursor.offset === 0
           // From the end, up browses history only while browsing it (or with an empty prompt): in text you typed
           // yourself, up moves up through it first.
-          const browsing = !input.plainText || (store_.historyIndex >= 0 && input.plainText === history()[store_.historyIndex])
+          const browsing = !store_.text || (store_.historyIndex >= 0 && store_.text === history()[store_.historyIndex])
           if ((atStart || (atEnd && browsing)) && history().length) {
             if (store_.historyIndex === -1) setStore("saved", input.plainText)
             const next = Math.min(history().length - 1, store_.historyIndex + 1)
@@ -618,14 +633,13 @@ export function Prompt(props                                         ) {
             else input.gotoBufferEnd()
             return true
           }
-          if (!input.plainText) return false
+          if (!store_.text) return false
           // On the first line, up goes to the very start of the text (as down on the last line goes to its end).
-          const before = input.cursorOffset
-          if (cursor.row === 0 || input.editorView.getVisualSOL().offset === 0) input.gotoBufferHome()
+          // One logical line can span many wrapped visual rows.
+          if (input.editorView.getVisualSOL().offset === 0) input.gotoBufferHome()
           else {
             input.moveCursorUp()
-            // A wrapped first line the editor wouldn't leave: the start it is.
-            if (input.cursorOffset === before) input.gotoBufferHome()
+            if (input.cursorOffset === cursor.offset) input.gotoBufferHome()
           }
           return true
         }
@@ -636,9 +650,9 @@ export function Prompt(props                                         ) {
           input.gotoBufferEnd()
           return true
         }
-        if (!input.plainText) return false
+        if (!store_.text) return false
         // On the last line, down goes to the very end of the text (it used to jump back to the start).
-        if (input.editorView.getVisualEOL().offset >= input.plainText.length) input.gotoBufferEnd()
+        if (end && input.editorView.getVisualEOL().offset >= end.offset) input.gotoBufferEnd()
         else input.moveCursorDown()
         return true
       }
@@ -811,7 +825,7 @@ export function Prompt(props                                         ) {
       return true
     }
     const size = (list, mode) => list.reduce((sum, bar, index) => {
-      const n = mode === "mini" ? bar.label.length + 1 + usedText(bar.window).length : barLength(bar.label, bar.window, mode === "full")
+      const n = mode === "mini" ? bar.label.length + 1 + usedText(bar.window).length : barLength(bar.label, bar.window, mode)
       return sum + n + (index ? gap : 0)
     }, 0)
     let list = bars()
@@ -819,14 +833,14 @@ export function Prompt(props                                         ) {
     let work
     if (props.work) {
       work = workLayout(props.work, columns, shell ? 0 : left - gap, {
-        full: size(list, "full"), compact: size(list, "compact"), mini: size(list, "mini"),
+        full: size(list, "full"), timed: size(list, "timed"), compact: size(list, "compact"), mini: size(list, "mini"),
       })
       mode = work.mode
       if (!work.stacked) take(work.size)
     } else {
       // Preserve the most-used primary window if only one meter fits.
       while (list.length) {
-        mode = ["full", "compact", "mini"].find(m => size(list, m) + gap <= left)
+        mode = ["full", "timed", "compact", "mini"].find(m => size(list, m) + gap <= left)
         if (mode) break
         if (list.at(-1).scoped || list.length === 1 || showGo()) list = list.slice(0, -1)
         else list = [barUsed(list[0].window) >= barUsed(list[1].window) ? list[0] : list[1]]
@@ -845,7 +859,7 @@ export function Prompt(props                                         ) {
         <Show when={props.work}>{counts => <WorkSummary counts={counts()} labels={fit().work?.labels} gap={fit().work?.gap} />}</Show>
         <Show when={fit().list.length}>
           <box flexDirection="row" columnGap={2} flexWrap="wrap" justifyContent="flex-end" maxWidth="100%">
-            <Index each={fit().list}>{bar => <UsageBar label={bar().label} window={bar().window} reset={fit().mode === "full"} mini={fit().mode === "mini"} />}</Index>
+            <Index each={fit().list}>{bar => <UsageBar label={bar().label} window={bar().window} reset={fit().mode} mini={fit().mode === "mini"} />}</Index>
           </box>
         </Show>
       </box>
@@ -992,11 +1006,15 @@ export function Prompt(props                                         ) {
                 // OpenTUI emits an empty change on mount. A slow session/load
                 // can still be fetching the draft when the debounce expires.
                 const initialBlank = !value && !draft.text && !session.store.ready
+                // An edited history entry is a new draft. Down at its
+                // end must not restore the old draft and discard the edit.
+                if (store_.historyIndex >= 0 && value !== history()[store_.historyIndex])
+                  setStore("historyIndex", -1)
                 setStore("text", value)
                 draft.text = value
                 if (!initialBlank) session.saveDraft?.(value)
-                if (draft.pastes.size) markPastes()
-                void updateAutocomplete()
+                if (draft.pastes.size) markPastes(value)
+                void updateAutocomplete(value)
               }}
               onCursorChange={() => {
                 if (auto.visible) void updateAutocomplete()
@@ -1201,36 +1219,24 @@ export function Prompt(props                                         ) {
 
 const BAR_WIDTH = 6
 
-/** Compact plan-usage meter for the footer: "5h ▰▰▰▱▱▱ 42%". */
-/** Time until a usage window resets: "2h13m", "45m", "3d4h". */
-export function shortReset(at        ) {
-  const ms = at - clock()
-  if (ms <= 0) return "now"
-  const minutes = Math.ceil(ms / 60000)
-  if (minutes < 60) return `${minutes}m`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}h${String(minutes % 60).padStart(2, "0")}m`
-  return `${Math.floor(hours / 24)}d${hours % 24}h`
+// Use exactly the same string for measuring and painting the footer.
+function resetSuffix(at, mode) {
+  if (mode !== "full" && mode !== "timed") return ""
+  const reset = quotaReset(at, clock())
+  if (!reset) return ""
+  return " " + (mode === "full" ? reset.footer : reset.remaining)
 }
 
-/** A window's used share; one whose reset time has passed is empty, even before the next poll confirms it. */
 export function barUsed(window) {
-  return window.resetsAt && window.resetsAt <= clock() ? 0 : window.utilization
+  return quotaValue(window, clock()).used
 }
 
-/** Keep estimated values visibly distinct from provider readings. */
 export function usedText(window) {
-  const used = barUsed(window)
-  if (window.resetsAt && window.resetsAt <= clock()) return "0.0%"
-  if (window.hit || used >= 100) return "100%"
-  const value = Math.min(99.99, used).toFixed(2)
-  return window.estimated ? "~" + value + "%" : value.replace(/0$/, "") + "%"
+  return quotaValue(window, clock()).text
 }
 
-/** Columns a footer UsageBar takes: "5h ▰▰▰▱▱▱ 42%" and, with `reset`, " 2h13m". */
-function barLength(label, window, reset) {
-  const time = reset && window.resetsAt && window.resetsAt > clock() ? 1 + shortReset(window.resetsAt).length : 0
-  return label.length + 1 + BAR_WIDTH + 1 + usedText(window).length + time
+function barLength(label, window, mode) {
+  return label.length + 1 + BAR_WIDTH + 1 + usedText(window).length + resetSuffix(window.resetsAt, mode).length
 }
 
 export function UsageBar(props                                                                             ) {
@@ -1253,9 +1259,7 @@ export function UsageBar(props                                                  
     <text fg={theme.textMuted} wrapMode="none" flexShrink={0}>
       {props.label} <span style={{ fg: color() }}>{"▰".repeat(filled())}{eighths() % 8 ? partial() : ""}</span>
       <span style={{ fg: theme.border }}>{"▱".repeat(width() - Math.ceil(eighths() / 8))}</span> {usedText(props.window)}
-      <Show when={props.reset !== false && props.window.resetsAt && props.window.resetsAt > clock()}>
-        <span style={{ fg: theme.textMuted }}> {shortReset(props.window.resetsAt )}</span>
-      </Show>
+      <span style={{ fg: theme.textMuted }}>{resetSuffix(props.window.resetsAt, props.reset)}</span>
     </text>
     </Show>
   )
@@ -1274,7 +1278,7 @@ export function setPromptText(text        ) {
 export function insertPromptText(text        ) {
   const input = refs.prompt
   if (!input || input.isDestroyed) return
-  const before = input.plainText.slice(0, input.cursorOffset)
+  const before = beforeCursor(input)
   input.insertText((before && !/\s$/.test(before) ? " " : "") + text)
   draft.text = input.plainText
   focusPrompt()

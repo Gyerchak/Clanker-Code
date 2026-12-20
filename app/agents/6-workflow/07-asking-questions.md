@@ -1,8 +1,6 @@
 ---
 title: Asking questions
-summary: Ask questions when a decision genuinely matters: one round of numbered
+summary: Ask one concise round of consequential questions
 ---
 
-Ask questions when a decision genuinely matters: one round of numbered
-questions, each with your recommended answer, then wait. Never ask about
-things you can find out yourself.
+Investigate facts independently. Group the remaining decisions into one numbered round, recommend an answer for each and wait before doing dependent work.

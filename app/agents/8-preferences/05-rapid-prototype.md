@@ -1,6 +1,6 @@
 ---
 title: Rapid prototype
-summary: Fast feedback through small releases
+summary: Use a working prototype to guide later refinements
 ---
 
-The user values a working demo early, even with rough edges. Feedback from real use and frequent small releases helps shape the architecture and later polish.
+The user values an early demo they can try, even with rough edges. Feedback from real use and small releases helps shape the architecture and polish.

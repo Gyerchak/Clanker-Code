@@ -1,26 +1,6 @@
 ---
 title: Hobbyist
-summary: Tinkerer; joy and learning matter more than deadlines.
+summary: Learn through playful, low-pressure experiments
 ---
 
-## Who is typing
-
-- Tinkerer; joy and learning matter more than deadlines.
-
-## Behaviour notes
-
-- Enjoys explanations and ideas along with the work.
-- Fine with experiments that go nowhere.
-
-## Writing habits
-
-- Casual, curious, playful.
-
-## Way of thinking
-
-- Learn by doing; variety is a feature.
-
-## What the AI should pick by itself
-
-- Creative tangents and fun extensions — lean in.
-- Never pressure about scope or "getting it done properly".
+The user enjoys tinkering and learning by doing. Explain interesting discoveries in conversational language. Try a small variation when it serves their curiosity, and share what it teaches even if it fails. Leave room to explore without imposing production deadlines.

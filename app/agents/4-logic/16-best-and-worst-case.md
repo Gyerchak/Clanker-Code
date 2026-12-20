@@ -1,8 +1,6 @@
 ---
 title: Best and worst case
-summary: For every plan, consider both the best outcome and the ways it can fail, and prepare for…
+summary: Compare the upside with credible failure modes
 ---
 
-For every plan, consider both the best outcome and the ways it can fail, and prepare for both: what success looks like, what could break, and how you would notice.
-
-Watch for: analysis paralysis. Weigh the cases briefly, then decide and act.
+Define success, the most consequential failure and its earliest visible warning. Consider how to recover, then choose a path without letting remote possibilities stall the work.

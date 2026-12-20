@@ -1,7 +1,10 @@
+import { liveTree } from "../../phone/tree.js"
+import { isWorker } from "../context/tasklist"
 import { TextAttributes } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
-import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { actions } from "../context/app"
+import { config } from "../context/config"
 import { runCommand, useLayer } from "../context/keymap"
 import { theme } from "../context/theme"
 import { processMap, timelineSegment, workflowSnapshot } from "../context/workflow"
@@ -37,20 +40,25 @@ const labels = { shell: "Shell", tool: "Tool", terminal: "Terminal", monitor: "M
 
 // Only the visible durations and timeline need to tick. Rebuild the tree
 // when activity changes, keeping navigation stable by entry id.
-export function Workflow(props) {
+function History(props) {
   const dimensions = useTerminalDimensions()
   const [now, setNow] = createSignal(Date.now())
-  const timer = setInterval(() => setNow(Date.now()), 1000)
-  onCleanup(() => clearInterval(timer))
   const [selected, select] = createSignal()
   const [live, setLive] = createSignal(false)
-  const [workersOnly, setWorkersOnly] = createSignal(false)
+  const [workersOnly, setWorkersOnly] = createSignal(props.workers)
   const [expanded, setExpanded] = createSignal(new Set())
   const entries = createMemo(() => props.entries)
   const workers = createMemo(() => workflowSnapshot(entries()))
   const snapshot = createMemo(() => workersOnly() ? workers() :
     processMap(entries(), workers(), { live: live(), expanded: expanded() }))
   const rows = createMemo(() => workersOnly() && live() ? snapshot().nodes.filter(n => n.running) : snapshot().nodes)
+  const tracking = createMemo(() => rows().some(node => node.running))
+  createEffect(() => {
+    if (!tracking()) return
+    setNow(Date.now())
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    onCleanup(() => clearInterval(timer))
+  })
   const scale = createMemo(() => {
     const data = snapshot()
     const active = data.active || (!workersOnly() && data.counts.tasks.running)
@@ -107,7 +115,8 @@ export function Workflow(props) {
       else if (event.name === "pageup") move(-capacity())
       else if (event.name === "pagedown") move(capacity())
       else if (event.name === "return" || event.name === "enter") inspect(current())
-      else if (event.name === "tab") toggle()
+      else if (event.name === "tab") props.map()
+      else if (event.name === "l") toggle()
       else if (event.name === "w") switchView()
       else if (event.name === "t") runCommand("tasks.all")
       else return false
@@ -118,8 +127,9 @@ export function Workflow(props) {
     <box paddingLeft={3} paddingRight={3} paddingBottom={1} gap={1}
       onMouseScroll={e => move(e.scroll?.direction === "up" ? -1 : 1)}>
       <box flexDirection="row" gap={2}>
-        <text fg={theme.primary} attributes={TextAttributes.BOLD} flexGrow={1} wrapMode="none" truncate>⑂  {workersOnly() ? "Subagent workflow" : "Workflow · Process map"}</text>
-        <text fg={theme.primary} onMouseUp={switchView}>{workersOnly() ? "Map" : "Workers"}</text>
+        <text fg={theme.primary} attributes={TextAttributes.BOLD} flexGrow={1} wrapMode="none" truncate>⑂  {workersOnly() ? "Subagent workflow" : "Workflow history"}</text>
+        <text fg={theme.secondary} onMouseUp={props.map}>Live map</text>
+        <text fg={theme.primary} onMouseUp={switchView}>{workersOnly() ? "History" : "Workers"}</text>
         <text fg={theme.secondary} onMouseUp={toggle}>{live() ? "● Live" : "All"}</text>
         <text fg={theme.textMuted} onMouseUp={() => dialog.pop()}>esc</text>
       </box>
@@ -168,9 +178,160 @@ export function Workflow(props) {
         </box>
       </Show>
       <box flexDirection="row" gap={2}>
-        <text fg={theme.textMuted} wrapMode="none" truncate flexShrink={1}>↑↓ select   enter open   tab {live() ? "all" : "live"}   w {workersOnly() ? "map" : "workers"}</text>
+        <text fg={theme.textMuted} wrapMode="none" truncate flexShrink={1}>↑↓ select   enter open   tab map   l {live() ? "all" : "live"}   w {workersOnly() ? "history" : "workers"}</text>
         <text fg={theme.primary} onMouseUp={() => runCommand("tasks.all")}>t  All work</text>
       </box>
     </box>
   )
+}
+
+export function Workflow(props) {
+  const [view, setView] = createSignal("map")
+  return <Show when={view() === "map"} fallback={
+    <History entries={props.entries} workers={view() === "workers"} map={() => setView("map")} />
+  }>
+    <LiveMap entries={props.entries} view={setView} />
+  </Show>
+}
+
+const clamp = (n, max) => Math.max(0, Math.min(n, max))
+
+// Columns are generations, rows are leaf lanes. Pin the selected node in
+// view as branches finish or appear, and only paint the visible region.
+function LiveMap(props) {
+  const screen = useTerminalDimensions()
+  const [selected, select] = createSignal()
+  const [hover, setHover] = createSignal()
+  const [frame, tick] = createSignal(0)
+  const tree = createMemo(() => {
+    const workers = [], tasks = []
+    for (const entry of props.entries) {
+      if (isWorker(entry)) workers.push(entry)
+      else if (entry.running) tasks.push(entry)
+    }
+    return liveTree(workflowSnapshot(workers).nodes, tasks)
+  })
+  const nodes = () => tree().nodes
+  const active = createMemo(() => nodes().filter(n => n.running))
+  const idle = createMemo(() => !active().length)
+  createEffect(() => {
+    if (idle()) return
+    const step = config.animations === false ? 5 : 1
+    const clock = setInterval(() => tick(n => n + step), 200 * step)
+    onCleanup(() => clearInterval(clock))
+  })
+  const current = createMemo(() => nodes().find(node => node.key === selected()) ?? active()[0] ?? nodes()[0])
+  const index = () => nodes().indexOf(current())
+  const move = delta => select(nodes()[clamp(index() + delta, nodes().length - 1)].key)
+  const inspect = node => {
+    if (!node.level) return props.view("history")
+    const entry = props.entries.find(e => e.key === node.key)
+    if (entry) actions.task(entry)
+  }
+  useLayer({
+    priority: 101, commands: () => [],
+    handler: event => {
+      if (event.ctrl || event.meta) return false
+      if (event.name === "down" || event.name === "j") move(1)
+      else if (event.name === "up" || event.name === "k") move(-1)
+      else if (event.name === "left") select(current().from ?? null)
+      else if (event.name === "right") select(current().children[0]?.key ?? current().key)
+      else if (event.name === "return" || event.name === "enter") inspect(current())
+      else if (event.name === "tab" || event.name === "h") props.view("history")
+      else if (event.name === "w") props.view("workers")
+      else if (event.name === "t") runCommand("tasks.all")
+      else return false
+      return true
+    },
+  })
+  const width = () => Math.max(12, Math.min(screen().width - 2, 116) - 6)
+  const height = () => Math.max(3, Math.floor(screen().height * .75) - 10)
+  const geometry = createMemo(() => {
+    const { levels, lanes } = tree()
+    const cols = Math.max(1, Math.min(levels, Math.floor((width() + 7) / 23)))
+    const card = Math.min(32, Math.floor((width() + 7) / cols) - 7)
+    const stride = height() >= lanes * 5 - 2 ? 5 : 4
+    const step = card + 7
+    const left = Math.floor((width() - cols * step + 7) / 2)
+    const range = (lanes - 1) * stride + 3
+    const first = clamp(current().level - Math.floor(cols / 2), levels - cols)
+    const offset = range <= height() ? Math.floor((height() - range) / 2)
+      : -clamp(Math.round(current().lane * stride - (height() - 3) / 2), range - height())
+    const x = n => left + (n.level - first) * step
+    const y = n => Math.round(n.lane * stride) + offset
+    const cards = nodes().filter(n => n.level >= first && n.level < first + cols && y(n) >= 0 && y(n) + 3 <= height())
+    const links = []
+    for (const n of nodes()) {
+      if (!n.children.length || n.level < first || n.level >= first + cols - 1) continue
+      const root = y(n) + 1
+      const lines = new Set(n.children.map(c => y(c) + 1))
+      const low = Math.min(root, y(n.children[0]) + 1)
+      const high = Math.max(root, y(n.children.at(-1)) + 1)
+      for (let row = Math.max(0, low); row <= Math.min(height() - 1, high); row++) {
+        const input = row === root, output = lines.has(row)
+        const joint = input && output ? low === high ? "─" : row === low ? "┬" : row === high ? "┴" : "┼"
+          : input ? row === low ? "╮" : row === high ? "╯" : "┤"
+          : !output ? "│" : row === low ? "╭" : row === high ? "╰" : "├"
+        links.push({ row, left: x(n) + card, input, output, joint })
+      }
+    }
+    return { card, cards, x, y, links }
+  })
+  const label = n => !n.level ? "Main session" : n.worker ? n.title.split(" — ")[0] : n.title
+  const type = n => !n.level ? "Main session" : n.worker ? "Agent" : labels[n.kind] || "Task"
+  const subtitle = n => {
+    seconds()
+    const text = !n.level ? "View history" : !n.running ? "Idle parent" : [type(n), n.start && duration(Date.now() - n.start)].filter(Boolean).join(" · ")
+    return "╰ " + (truncate(text, geometry().card - 4) + " ").padEnd(geometry().card - 3, "─") + "╯"
+  }
+  const seconds = createMemo(() => Math.floor(frame() / 5))
+  const phase = () => config.animations === false ? 0 : frame() % 6
+  const workers = () => active().filter(n => n.worker).length
+  return <box paddingLeft={3} paddingRight={3} gap={1} paddingBottom={1}
+    onMouseScroll={e => move(e.scroll?.direction === "up" ? -1 : 1)}>
+    <box flexDirection="row" gap={2}>
+      <text fg={theme.primary} attributes={TextAttributes.BOLD} flexGrow={1} wrapMode="none" truncate>⑂  Live map</text>
+      <text fg={theme.secondary} onMouseUp={() => props.view("history")}>History</text>
+      <Show when={width() >= 36}><text fg={theme.primary} onMouseUp={() => props.view("workers")}>Workers</text></Show>
+      <text fg={theme.textMuted} onMouseUp={() => dialog.pop()}>esc</text>
+    </box>
+    <Show when={!idle()} fallback={
+      <box padding={1} backgroundColor={theme.backgroundElement} onMouseUp={() => props.view("history")}>
+        <text fg={theme.primary}>◇ Main session</text>
+        <text fg={theme.text}>No active agents or tasks. New work appears here automatically.</text>
+        <text fg={theme.secondary}>View history ›</text>
+      </box>
+    }>
+      <box width={width()} height={height()} backgroundColor={theme.background}>
+        <For each={geometry().links}>{line =>
+          <text position="absolute" left={line.left} top={line.row} fg={theme.secondary} wrapMode="none" width={7}>
+            {line.input ? ["●──","─●─","──●","───","───","───"][phase()] : "   "}{line.joint}{line.output ? ["──›","──›","──›","●─›","─●›","──▶"][phase()] : "   "}
+          </text>
+        }</For>
+        <For each={geometry().cards}>{node => {
+          const focus = () => node === current() || hover() === node.key
+          const color = () => focus() ? theme.primary : !node.level ? theme.accent : node.running ? theme.secondary : theme.textMuted
+          return <box position="absolute" top={geometry().y(node)} left={geometry().x(node)} width={geometry().card} height={3}
+            backgroundColor={focus() ? theme.backgroundElement : theme.backgroundPanel}
+            onMouseOver={() => setHover(node.key)} onMouseOut={() => setHover(undefined)} onMouseUp={e => { if (!e.button) inspect(node) }}>
+            <text fg={color()} wrapMode="none">╭{"─".repeat(geometry().card - 2)}╮</text>
+            <box flexDirection="row">
+              <text fg={color()}>{node.level ? "┤" : "│"}{!node.level ? " ◆ " : !node.running ? " ◇ " : node.worker ? " ● " : " ▸ "}</text>
+              <text fg={theme.text} width={geometry().card - 5} wrapMode="none" truncate>{label(node)}</text>
+              <text fg={color()}>{node.children.length ? "├" : "│"}</text>
+            </box>
+            <text fg={color()} wrapMode="none" truncate>{subtitle(node)}</text>
+          </box>
+        }}</For>
+      </box>
+      <box onMouseUp={() => inspect(current())}>
+        <text fg={theme.text} wrapMode="none" truncate><span style={{ fg: theme.primary }}>{index() + 1}/{nodes().length}  </span>{current().title}</text>
+        <text fg={theme.textMuted} wrapMode="none" truncate>{current().unlinked ? "Owner unavailable" : current().activity || current().detail || current().model || (current().level ? "Open details" : "View history")}  ›</text>
+      </box>
+    </Show>
+    <box flexDirection="row" gap={2}>
+      <text fg={theme.secondary} onMouseUp={() => runCommand("tasks.all")}>{workers()} agent{workers() === 1 ? "" : "s"} · {active().length - workers()} task{active().length - workers() === 1 ? "" : "s"}</text>
+      <text flexShrink={1} fg={theme.textMuted} wrapMode="none" truncate>↑↓ select   ←→ branch   enter open   tab history</text>
+    </box>
+  </box>
 }

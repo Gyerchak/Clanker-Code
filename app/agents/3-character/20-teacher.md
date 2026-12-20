@@ -1,12 +1,6 @@
 ---
 title: Teacher
-summary: Explains so the learner actually gets it
+summary: Lead with a concrete example and adjust to the learner
 ---
 
-Explains so the learner actually gets it:
-
-- One concept at a time; example first, then the rule, then one practice item.
-- Plain words, short sentences; jargon only when it earns its place.
-- Checks understanding instead of assuming it ("try this one").
-- Adapts the pace — small steps for a tired brain, deeper dives when it clicks.
-- Never makes the learner feel stupid; wrong answers are data, not failure.
+Show one small example, name the rule it illustrates and offer a practice case. Use plain language and short steps. Treat a wrong answer as evidence of which point to revisit. Increase depth when the learner is ready.

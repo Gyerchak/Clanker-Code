@@ -41,7 +41,23 @@ acode-web --user work         # another user: a setup of its own (settings, keys
 
 Use **Ctrl+B** for chat history and **Ctrl+.** for session controls, tasks and usage. Search by title, harness or session ID. **Ctrl+K** or **Ctrl+P** opens the command palette. Use the arrow keys and Enter to run a command. Settings links to the terminal settings, agents, providers, memory, MCP servers, mods and schedules. The live terminal view (**Ctrl + backtick**) handles custom dialogs. Drafts and attachments stay in memory per tab until you close the page. Closing a local web window ends that instance.
 
+## Performance and diagnostics
+
+Run `npm test` in the app source to exercise the reactive runtime used by the terminal.
+The desktop, terminal, box and web server use the same startup entry. For a renderer compatibility check, set `ACODE_EAGER_FFI=1` for one launch to prepare all OpenTUI bindings up front.
+In the phone app, open Settings to reach the current tab’s harness settings or session controls in a separate full-client tab. The mobile draft stays on the phone page.
+
 ## Working across harnesses
+
+Choose **Harness settings** below **Access**, right-click the Access row or use `/harness-settings`.
+The menu follows the active provider. Left-click Access for permissions and Ctrl+click to copy them.
+Use **Restart this engine** when idle for settings marked “next engine start”.
+
+- **Codex** offers response verbosity for supported models, native permissions when reported, follow-ups and a searchable **Codex skills** picker. Verbosity applies to Agent Code's Codex tabs. Choose **Use native default** to clear that override.
+- **Claude Code** lets you configure prompt suggestions, subagent summaries and thinking summaries separately for each provider hosted through the Claude Agent SDK.
+- **OpenCode, DeepSeek Harness and Codex** can expose additional live settings through ACP. The menu shows supported choices and switches from the active adapter. Available settings vary by version, model and session.
+
+In a Codex tab, open `/skills` to search by name, source or status. Enter opens details or inserts a `$skill` mention into the draft. Right-click a skill to confirm enabling or disabling that file. Ctrl+R refreshes the catalog. Codex stores these choices by path, so other clients and boxes sharing its configuration can see the change. Adapter-only entries have no verified configuration path. Existing tabs may need a restart. Some skills require separate tools, credentials or connectors. [OpenAI's skill guide](https://developers.openai.com/codex/skills/) covers installation.
 
 Open `/harness` (alias `/codex`) to see the current tab's engine, session ID, model, memory folder and
 agent settings. Select a row to copy it. On Codex, the local thread index also supplies token totals and
@@ -126,7 +142,8 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   - **Hold for later** keeps input locally until you send a new idle message or choose **Queue held messages**. Only this option intentionally waits for another manual send.
   - Windows with shared settings follow the same mode. Switching in another window never sends saved notes by itself. Any text delivered to the model can use tokens.
 - **Tools** in the Tasks list includes file operations, searches and MCP calls from the main conversation and its workers. Each call counts once. Select an entry to see its available output. Search covers older calls too, even when only the recent ones are displayed.
-- **Workflow map** in the sidebar and **Map** beside Tasks open a live process tree. You can also type `/map` or `/workflow`. The main session and each worker have their own tools and commands. Click a row to inspect its transcript or output. Expand older calls per branch. In the terminal, Tab filters to live work, W switches to the worker timeline and T opens all work. The monitor sends no model prompt.
+- Open **Workflow map** in the sidebar, **Map** beside Tasks, or type `/map` or `/workflow`. Follow animated links from the main session to active agents and their tools. Click a node to open its transcript or output. **History** keeps completed work and timelines. In the terminal, use ↑/↓ to select, ←/→ to follow a branch, Enter to inspect, Tab to switch between map and history, W for workers and T for all work. In a browser or on your phone, drag to pan and use −, Fit and + to zoom. The map uses recorded activity and spends no model tokens.
+- **Codex usage** shows the windows Codex reports. A single weekly bar means no separate five-hour meter was reported. A tilde marks an estimate. A dash in the bar means the last reading expired. Agent Code requests updated status without starting a model turn. When usage drops and the deadline moves forward, **Window changed** shows when Agent Code first observed it.
 - **Tokens since last limit hit** counts locally recorded Codex input and output tokens since the last confirmed hit for that meter. Rolling and weekly counts are independent and include matching boxes. A dash means there is no recorded hit. Activity on other machines and history outside the local records may be missing.
 - **Subagents and Tasks** below the prompt show separate running and total counts. Click either
   group, use `/workers` or `/background-tasks`, or open `/tasks`, the Work tab or
@@ -139,7 +156,37 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   Right-click to choose **Be aware** (background information, the default), **When best**,
   **When necessary**, **Whenever possible** or **Only**. Ctrl+click or type `/preferences` to
   change selections. Pausing keeps the choices and strength until you turn them back on.
-  These modes guide the model within your request and permissions. They apply to the Preferences layer.
+  These modes apply to technical preferences and creative styles within your request and permissions.
+- **Preview working profile** in `/preferences` shows the selected mix and its approximate size.
+  Optional preferences cover delivery quality, local model fit, measured performance,
+  interaction quality and reproducibility. Only selected entries contribute to the profile.
+- Open **Machine & tools** from `/preferences` or type `/toolkit`. Inspect the current model,
+  access switches and tool prompt, or search for a tool or model in an optional local catalog.
+  Place personal reports under `~/.config/agent-code/agents/tools-inventory/` on Linux.
+  Use `summary.md` for a short overview, `index.md` for the inventory and optionally `notes.md`
+  for verified capabilities. Use level-two Markdown headings for searchable sections.
+  **Prefer installed tools** includes the first paragraph of the summary (up to 420 characters)
+  and the index path in the model prompt. Keep secrets out of the reports. The full catalog
+  stays local unless a tool reads it. Pausing preferences and disabling tool context are
+  separate controls. Reports are read as files, so opening the picker starts no scanner or model.
+- Use `/direction` to preview this conversation’s creative direction and preference strength.
+  For a personal workflow in `~/.config/agent-code/agents/6-workflow/`, add `production: video`
+  to its Markdown front matter to provide tools with a local JSON file on profile assembly.
+  The prompt gives its path. It contains selected styles in order, content hashes, missing
+  selections and preference strength. Paused profiles omit the entries. A request for a
+  different treatment can override the selection for one take.
+- Open **CreativieStyle** from `/preferences` or `/mix`, or type `/styles`. Browse a category
+  or search across the whole library, including series, regions and eras. Try `SSO gen 1.5`,
+  `Runeterra Zaun` or `JoJo season 4`. Search `HoMM3 Fortress` for the marsh town or `HoMM5 Fortress`
+  for the mountain forge. Shortcuts include `GTA 6`, `TF2`, `LOTR`, `DDLC` and `NFS Carbon`.
+  **Ctrl+O** or right-click previews an entry. **Ctrl+E** shows examples.
+  **Ctrl+S** makes the highlighted style your only choice. **Enter** toggles an individual style
+  for a blend, with your first choice leading. **Ctrl+L** clears styles in the current scope.
+  Closing a preview preserves your search. Only selected styles contribute to your profile.
+  No style is selected by default. These references guide original compositions, materials,
+  performances and camera work. Entries for prospective releases are interpretations.
+  Personal Markdown entries go under `~/.config/agent-code/agents/10-creative-style/`.
+  Set `title`, `summary` and an optional `category` in the front matter.
 - In `/mix`, choose this session or the default for new sessions and preview the composed prompt.
   System prompt changes take effect on the next ordinary message. With a shared AGENTS.md or
   CLAUDE.md target, the same default profile applies to everyone reading that file.

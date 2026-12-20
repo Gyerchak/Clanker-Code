@@ -3,7 +3,7 @@
 // one that stays (in order: the older window's tabs first), a tab can be moved to another window or into a new one.
 // Each window keeps a small file in <state>/windows/; an acode-box has its own state folder, so boxes and the main
 // Agent Code never mix.
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { createSignal } from "solid-js"
 import { log } from "./log"
@@ -46,7 +46,9 @@ function readAll() {
 function write() {
   try {
     mkdirSync(dir, { recursive: true })
-    writeFileSync(mine, JSON.stringify(me))
+    const temp = mine + ".tmp"
+    writeFileSync(temp, JSON.stringify(me))
+    renameSync(temp, mine)
   } catch (error) {
     log("windows", error)
   }
@@ -68,11 +70,44 @@ export async function registerWindow(cwd, handoff) {
     me.started = handoff.started
     me.tabs = handoff.tabs.filter((t) => t.id && !t.empty).map(({ id }) => ({ id }))
   }
-  registered = true
-  write()
-  // Two windows starting together both see none: the younger one waits a moment and looks again.
-  await new Promise((resolve) => setTimeout(resolve, 250))
-  return otherWindows().filter((item) => item.started <= me.started)
+  // Serialize only the short registration step. With simultaneous launches
+  // exactly one window restores the saved tabs, even in the same millisecond.
+  const lock = path.join(dir, ".register")
+  let acquired = false
+  try {
+    mkdirSync(dir, { recursive: true })
+    for (let retry = 0; ; retry++) {
+      try {
+        writeFileSync(lock, String(process.pid), { flag: "wx" })
+        acquired = true
+        break
+      } catch (error) {
+        if (error.code !== "EEXIST" || retry >= 25) throw error
+        // A killed process may leave a marker. Wait out the tiny interval
+        // between creation and writing the PID before checking its owner.
+        if (retry === 4) {
+          try {
+            const pid = Number(readFileSync(lock, "utf8"))
+            if (!pid || !alive(pid)) rmSync(lock, { force: true })
+          } catch {}
+        }
+        await new Promise(resolve => setTimeout(resolve, 10))
+      }
+    }
+    const others = otherWindows()
+    if (!handoff) me.started = Math.max(Date.now(), ...others.map(item => item.started + 1))
+    registered = true
+    write()
+    return others.filter(item => item.started <= me.started)
+  } catch (error) {
+    // A read-only directory or a lock left behind by a crash must not block launch.
+    log("window registration", error)
+    registered = true
+    write()
+    return otherWindows().filter(item => item.started < me.started || item.started === me.started && item.pid < me.pid)
+  } finally {
+    if (acquired) try { rmSync(lock, { force: true }) } catch {}
+  }
 }
 
 const [offset, setOffset] = createSignal(0)

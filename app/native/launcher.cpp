@@ -30,9 +30,14 @@ bool current(const fs::path &root, const fs::path &runtime,
       fs::last_write_time(runtime) > fs::last_write_time(stamp))
     return false;
   const auto built = fs::last_write_time(bundle);
-  for (const auto &entry : fs::recursive_directory_iterator(root / "src"))
-    if (entry.is_regular_file() && entry.last_write_time() > built)
-      return false;
+  if (!fs::is_regular_file(root / "dist/web/app.js") ||
+      !fs::is_regular_file(root / "dist/live.json") ||
+      fs::last_write_time(root / "package.json") > built)
+    return false;
+  for (const auto *dir : {"src", "web", "phone", "native", "scripts"})
+    for (const auto &entry : fs::recursive_directory_iterator(root / dir))
+      if (entry.is_regular_file() && entry.last_write_time() > built)
+        return false;
   return true;
 }
 } // namespace
@@ -60,7 +65,7 @@ int main(int argc, char **argv) {
           setenv("WAYLAND_DISPLAY", saved, 1);
         run(runtime,
             {runtime, "--experimental-ffi", "--no-warnings",
-             (root / "dist/index.js").string()},
+             (root / "scripts/start.mjs").string()},
             argc - 3, argv + 3);
       }
     }

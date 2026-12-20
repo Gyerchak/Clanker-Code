@@ -1,7 +1,6 @@
 ---
 title: Commit habits
-summary: Commit often, with clear messages. Never leave the repo dirty when finishing
+summary: Keep commits small, intentional and free of private data
 ---
 
-Commit often, with clear messages. Never leave the repo dirty when finishing
-a task. Never commit secrets, build output or session data (see .gitignore).
+When committing, group changes by purpose and explain why. Exclude secrets, build output and session data. Keep unrelated work intact.

@@ -1,7 +1,6 @@
 ---
 title: Verify first
-summary: Before declaring anything done, verify it: run the checks, re-read the diff,
+summary: Check the actual result before declaring completion
 ---
 
-Before declaring anything done, verify it: run the checks, re-read the diff,
-test the happy path once.
+Run relevant checks, try the normal use case and review the diff or output before reporting success.

@@ -1,0 +1,11 @@
+---
+title: The Lord of the Rings · Ralph Bakshi (1978)
+summary: Use traced human weight and graphic crowds for uneasy fantasy
+category: Middle-earth
+---
+
+Imagine an exhausted procession carrying a town’s dismantled clock across a black marsh. Sketch the carriers from an original performance reference. Preserve the awkward changes of grip and the moment a shoulder lifts before the feet follow. Simplify the faces into sharp shadow shapes and give the brass gears a narrow ocher rim.
+
+Hold the procession in profile against a bruised, almost abstract sky. For the distant crowd, crush a separate performance plate into two tones and stagger its motion against the carefully drawn foreground. Cut abruptly to an overhead view as the burden changes hands.
+
+Review the sequence as a silent silhouette study. The heaviest object should advertise its weight through the people supporting it, even when hidden behind reeds.
