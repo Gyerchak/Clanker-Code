@@ -34,10 +34,24 @@ const char *field(yyjson_val *obj, const char *name) {
   return yyjson_get_str(yyjson_obj_get(obj, name));
 }
 
+// Direct usage records may arrive before the corresponding quota event.
+// Project numeric counters only, without any surrounding request data.
+void add_usage(yyjson_mut_doc *doc, yyjson_mut_val *row, yyjson_val *usage) {
+  auto *counts = yyjson_mut_obj(doc);
+  for (auto key : {"input_tokens", "cached_input_tokens", "output_tokens",
+                   "reasoning_output_tokens", "total_tokens"}) {
+    auto *value = yyjson_obj_get(usage, key);
+    if (yyjson_is_num(value))
+      yyjson_mut_obj_add_val(doc, counts, key, yyjson_val_mut_copy(doc, value));
+  }
+  yyjson_mut_arr_append(row, counts);
+}
+
 void record(yyjson_mut_doc *doc, yyjson_mut_val *rows, std::string_view line,
             bool codex) {
   if (codex
-          ? !line.contains("\"token_count\""sv)
+          ? !line.contains("\"token_count\""sv) &&
+                !line.contains("\"token_usage_record\""sv)
           : !line.contains("\"usage\""sv) || !line.contains("\"assistant\""sv))
     return;
   Document in(yyjson_read(line.data(), line.size(), 0), yyjson_doc_free);
@@ -46,9 +60,27 @@ void record(yyjson_mut_doc *doc, yyjson_mut_val *rows, std::string_view line,
   auto *entry = yyjson_doc_get_root(in.get());
   if (codex) {
     auto *payload = yyjson_obj_get(entry, "payload");
+    auto type = field(entry, "type");
+    if (type && type == "token_usage_record"sv) {
+      auto *thread = yyjson_obj_get(payload, "thread_id");
+      auto *stamp = yyjson_obj_get(entry, "timestamp");
+      auto *total = yyjson_obj_get(payload, "thread_token_usage");
+      auto *last = yyjson_obj_get(payload, "usage");
+      if (!yyjson_is_str(thread) || !yyjson_get_len(thread) ||
+          !yyjson_is_str(stamp) || !yyjson_is_obj(total) || !yyjson_is_obj(last))
+        return;
+      auto *row = yyjson_mut_arr(doc);
+      yyjson_mut_arr_append(rows, row);
+      yyjson_mut_arr_append(row, yyjson_val_mut_copy(doc, stamp));
+      add_usage(doc, row, total);
+      add_usage(doc, row, last);
+      yyjson_mut_arr_add_null(doc, row);
+      yyjson_mut_arr_add_null(doc, row);
+      yyjson_mut_arr_append(row, yyjson_val_mut_copy(doc, thread));
+      return;
+    }
     auto *limits = yyjson_obj_get(payload, "rate_limits");
     auto *info = yyjson_obj_get(payload, "info");
-    auto type = field(entry, "type");
     auto event = field(payload, "type");
     auto pool = field(limits, "limit_id");
     if (!type || type != "event_msg"sv || !event || event != "token_count"sv ||

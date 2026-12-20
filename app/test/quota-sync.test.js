@@ -107,3 +107,22 @@ test("expired Codex usage waits for a new reading and keeps confirmed zero disti
   assert.equal(quotaValue(meter({ utilization: 0 }), now).text, "0.0%")
   assert.equal(quotaNote(meter({ estimated: true, reported: 1 })), "Provider 1%")
 })
+
+test("weekly and five-hour readings follow their duration across Codex slot changes", () => {
+  const latest = Date.now()
+  const main = meter({ meterId:"primary", windowMinutes:10080, utilization:20 })
+  const box = meter({ meterId:"secondary", windowMinutes:10080, utilization:21.75, observedAt:latest })
+  const short = meter({ meterId:"primary", windowMinutes:300, utilization:77, observedAt:latest })
+  const [next] = mergeQuota([main],[short, box])
+  assert.equal(next.meterId,"primary")
+  assert.equal(next.utilization,21.75)
+  assert.equal(mergeQuota([main],[short])[0],main)
+  assert.equal(mergeQuota([main],[{...box,poolId:"other"}])[0],main)
+})
+
+test("simultaneous provider callbacks converge regardless of sender order", () => {
+  const a=meter({utilization:42}), b={...a,utilization:41.85}
+  for(const [x,y] of [[a,b],[b,a]]) assert.equal(mergeQuota([x],[y])[0].utilization,b.utilization)
+  const c={...a,utilization:43}
+  for(const [x,y] of [[a,c],[c,a]]) assert.equal(mergeQuota([x],[y])[0].utilization,43)
+})

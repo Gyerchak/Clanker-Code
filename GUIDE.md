@@ -152,8 +152,16 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   Missed events older than two minutes are skipped. A recurring resume never delays a limit reset.
 - **Codex usage** shows confirmed percentages and local estimates such as `~4.12%`. A tilde also
   marks approximate context counts between usage reports. Estimates require calibration and may
-  change when the provider reports usage. Windows and boxes share aggregate meter data by reset
-  time. Chat records stay in each store. Codex percentage stops rely on confirmed readings.
+  change when the provider reports usage. Windows and boxes with the same login combine
+  main and subagent usage by reset window before measuring how much work corresponds to
+  one percentage point. An idle window can briefly trail a busy one. Open `/harness` and
+  search for **estimate** to see the shared token breakdown. `/spend` stays specific to
+  this conversation. Codex percentage stops use confirmed readings. Estimates use local
+  records and short-lived streaming totals. Activity on other machines becomes visible
+  through provider updates.
+- **Claude plan estimates** use confirmed main and worker requests from the shared Claude
+  project store. Duplicate copies count once. The estimate adds only spending after the
+  last provider reading. The billing formula remains an approximation.
 - **Codex permissions** are under `/access` in a connected Codex thread. The adapter supplies the
   available sandbox and approval presets. Changing a preset requires confirmation. Syncing Agent
   Code preferences leaves the native preset alone. Install, download, test and question settings

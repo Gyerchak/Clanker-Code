@@ -47,9 +47,9 @@ export function hitCounts(previous, observed, requests, siblings, now = Date.now
     }
     const cutoff = hit.through
     const seen = new Set()
-    for (const { time, tokens, total } of requests) {
+    for (const { time, tokens, total, direct, owner } of requests) {
       if (!(time > cutoff && time <= now + 1000) || !Number.isSafeInteger(tokens) || tokens <= 0) continue
-      const fingerprint = [time, total, tokens].join("/")
+      const fingerprint = [time, total, tokens, direct ? owner : ""].join("/")
       if (seen.has(fingerprint)) continue
       seen.add(fingerprint)
       hit.tokens += tokens

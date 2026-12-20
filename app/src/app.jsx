@@ -1486,6 +1486,14 @@ function DialogHarness(props) {
     add("Context", ctx?.tokens != null ? (ctx.estimated ? "~" : "") + ctx.tokens.toLocaleString() + " / " + (ctx.maxEstimated ? "~" : "") + (ctx.max?.toLocaleString() ?? "unknown") : undefined)
     if (store.engine === "codex") add("Maximum context", (ctx?.fullMax ?? modelMeta(store.model).context)?.toLocaleString())
     add("Context limit", limitSummary(store) + (store.pendingContextWindow ? " · waiting for idle" : ""))
+    for (const meter of displayQuota(store)) {
+      add(meter.name, usedText(meter) + " used" + (meter.resetsAt ? " · resets " + new Date(meter.resetsAt).toLocaleString() : ""), "Usage")
+      if (meter.estimated && meter.intervalTokens > 0) {
+        const workers = meter.subagentTokens ?? 0
+        add(meter.name + " estimate", "Provider " + meter.reported + "% · shared across windows and boxes", "Usage")
+        add(meter.name + " estimate tokens", (meter.intervalTokens - workers).toLocaleString() + " main · " + workers.toLocaleString() + " subagents", "Usage")
+      }
+    }
     spendDetails(view, add)
     if (stats) {
       add("Thread tokens", stats.tokens_used?.toLocaleString(), "Codex index")
@@ -1498,7 +1506,6 @@ function DialogHarness(props) {
       add("Approval mode", stats.approval_mode, "Codex index")
       add("Branch", stats.git_branch, "Codex index")
     }
-    for (const meter of displayQuota(store)) add(meter.name, usedText(meter) + " used" + (meter.resetsAt ? " · resets " + new Date(meter.resetsAt).toLocaleString() : ""), "Usage")
     add("Memory folder", memory.dir, "Local data")
     add("Memories", !memoryEnabled(store.sessionID) ? "off" : listMemories(memory).length + " saved · " + openMemories(store.sessionID).length + " open", "Local data")
     if (store.engine) add("Local tools offered", tools.join(", ") || "none", "Local data")

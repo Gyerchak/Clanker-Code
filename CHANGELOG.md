@@ -1,5 +1,12 @@
 # Changelog
 
+## v5.61.1 — 2026-12-20
+
+- Codex windows and boxes sharing a login now measure usage together before calculating the rate per percentage point. Main and nested worker usage, including archived workers, contributes to the estimate. Separate windows reading one store count its confirmed work once.
+- Preserved spending from workers that report a lagging integer percentage. Short-lived stream estimates retire when that thread reports usage. Provider corrections and reset windows remain separate from estimates.
+- Search for **estimate** in `/harness` to see the Codex provider reading and the split between main and subagent tokens. Session-specific costs remain separate.
+- Claude windows deduplicate repeated requests, share login-specific rates and exclude post-reading spend from calibration.
+
 ## v5.61.0 — 2026-12-20
 
 - Added `acode --doctor` to check Node.js, npm, the build and harness commands without opening a chat. Source checkouts can use `npm run setup` and `npm run doctor`.

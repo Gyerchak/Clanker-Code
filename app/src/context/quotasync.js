@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { readFileSync, statSync, watchFile, unwatchFile } from "node:fs"
+import { readFileSync, realpathSync, statSync, watchFile, unwatchFile } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 
@@ -8,7 +8,10 @@ import path from "node:path"
 // new login's readings. A channel never opens the credential file.
 export function loginStamp(file) {
   let stamp
-  try { stamp = statSync(file, { bigint: true }) } catch {}
+  try {
+    stamp = statSync(file, { bigint: true })
+    file = realpathSync(file)
+  } catch {}
   return createHash("sha256").update([file, stamp?.dev, stamp?.ino, stamp?.mtimeNs].join("/")).digest("hex").slice(0, 20)
 }
 
@@ -88,17 +91,29 @@ function rememberChange(m, prior) {
 // stale snapshot cannot recreate a removed meter or survive a window reset.
 export function mergeQuota(local, shared) {
   if (!Array.isArray(shared) || !shared.length) return local
-  const byId = new Map(shared.filter(valid).map(m => [keyOf(m), m]))
+  const available = shared.filter(valid)
+  const byId = new Map(available.map(m => [keyOf(m), m]))
   let changed = false
   const next = local.map(m => {
-    const other = byId.get(keyOf(m))
+    // Codex can put a weekly-only plan in primary. Match a moved
+    // slot only when both sides identify one unambiguous period.
+    const options = m.poolId === "codex" && [300,10080].includes(m.windowMinutes)
+      ? available.filter(item => samePeriod(m, item) && item.poolId === m.poolId) : []
+    const other = options.length === 1 && local.filter(item => samePeriod(m, item) && item.poolId === m.poolId).length === 1
+      ? options[0] : byId.get(keyOf(m))
     if (!other || !reading(m)) return m
     if (m.windowMinutes && other.windowMinutes && m.windowMinutes !== other.windowMinutes) return m
     const rollover = Math.abs(m.resetsAt - other.resetsAt) > 5000
     // A replacement must identify the same duration, advance the deadline
     // and be strictly newer. Old clients lacking durations only sync in-window.
     if (rollover && (!samePeriod(m, other) || other.resetsAt <= m.resetsAt || other.observedAt <= m.observedAt)) return m
-    if (other.observedAt < m.observedAt || (other.observedAt === m.observedAt && Number.isInteger(other.utilization))) return m
+    if (other.observedAt < m.observedAt) return m
+    if (other.observedAt === m.observedAt) {
+      // Break simultaneous callbacks identically in every process.
+      const priority = item => item.hit || item.utilization === 100 ? 2 : Number.isInteger(item.utilization) ? 0 : 1
+      const diff = priority(other) - priority(m)
+      if (diff < 0 || (!diff && other.utilization <= m.utilization)) return m
+    }
     if (!rollover && other.observedAt === m.observedAt && other.utilization === m.utilization && !!other.hit === !!m.hit) return m
     changed = true
     return { ...m, utilization: other.utilization, observedAt: other.observedAt, hit: other.hit === true,

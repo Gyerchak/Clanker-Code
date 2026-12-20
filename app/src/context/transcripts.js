@@ -53,19 +53,34 @@ function parseLine(bytes, rows) {
     u.cache_read_input_tokens ?? 0, u.cache_creation_input_tokens ?? 0])
 }
 
+// Keep the direct usage projection identical to native/transcripts.cpp.
+const usageFields = ["input_tokens", "cached_input_tokens", "output_tokens", "reasoning_output_tokens", "total_tokens"]
+function usageCounts(usage) {
+  if (!usage || typeof usage !== "object" || Array.isArray(usage)) return
+  const counts = {}
+  for (const field of usageFields) if (Number.isFinite(usage[field])) counts[field] = usage[field]
+  return counts
+}
+
 export async function codexUsage(file, start, end) {
   if (native?.codex) {
     try { return JSON.parse(await native.codex(file, start, end, false)) }
     catch (error) { log("native Codex usage", String(error)) }
   }
   return portableRead(file, start, end, false, (bytes, rows) => {
-    if (!bytes.includes('"token_count"')) return
+    if (!bytes.includes('"token_count"') && !bytes.includes('"token_usage_record"')) return
     let entry
     try { entry = JSON.parse(bytes.toString("utf8")) } catch { return }
     const p = entry?.payload
+    if (entry?.type === "token_usage_record") {
+      if (typeof entry.timestamp !== "string" || typeof p?.thread_id !== "string" || !p.thread_id) return
+      const total = usageCounts(p.thread_token_usage), last = usageCounts(p.usage)
+      if (total && last) rows.push([entry.timestamp, total, last, null, null, p.thread_id])
+      return
+    }
     const limits = p?.rate_limits
     if (entry?.type === "event_msg" && p?.type === "token_count" && limits?.limit_id === "codex")
-      rows.push([entry.timestamp, p.info?.total_token_usage, p.info?.last_token_usage, limits.primary, limits.secondary])
+      rows.push([entry.timestamp ?? null, p.info?.total_token_usage ?? null, p.info?.last_token_usage ?? null, limits.primary ?? null, limits.secondary ?? null])
   })
 }
 

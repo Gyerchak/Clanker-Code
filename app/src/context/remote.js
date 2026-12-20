@@ -1770,7 +1770,7 @@ function webQuota(s) {
   const go = s.model?.startsWith("opencode-go/") && !s.engine
   return go
     ? ["rolling", "weekly", "monthly"].filter((key) => catalog.go?.[key]).map((key) => ({ name: key, ...catalog.go[key] }))
-    : s.engine ? displayQuota(s, false) : undefined
+    : s.engine ? displayQuota(s) : undefined
 }
 
 function webTiming(s) {

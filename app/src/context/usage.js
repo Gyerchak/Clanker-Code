@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, unwatchFile, watchFile, writeFileSync } from "node:fs"
+import { readFileSync, unwatchFile, watchFile } from "node:fs"
 import { readFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -7,6 +7,7 @@ import { log } from "./log"
 import { stateDir } from "./paths"
 import { atomicText } from "./conversations"
 import { loginStamp, providerPercent } from "./quotasync"
+import { mergePlanUsage, WEEK } from "./claudeplan.js"
 
 // ---------------------------------------------------------------------------
 // Exact plan usage from Anthropic (the same endpoint Claude Code's /usage reads).
@@ -27,7 +28,8 @@ import { loginStamp, providerPercent } from "./quotasync"
  * every Agent Code window. Undefined for API-key logins.
  */
 export async function planDetails() {
-  const shared = readProfileCache()
+  const stamp = claudeLoginStamp()
+  const shared = readProfileCache(stamp)
   if (shared?.plan && Date.now() - shared.time < 30 * 60_000) return shared.plan
   const token = await accessToken()
   if (token) {
@@ -42,7 +44,8 @@ export async function planDetails() {
         const type = String(org.organization_type ?? "").replace(/^claude_/, "") || (body?.account?.has_claude_max ? "max" : body?.account?.has_claude_pro ? "pro" : undefined)
         const multiple = String(org.rate_limit_tier ?? "").match(/(\d+)x$/)?.[1]
         const plan = type ? { type, label: planLabel(type, multiple), status: org.subscription_status, org: org.uuid } : undefined
-        writeProfileCache(plan)
+        if (stamp !== claudeLoginStamp()) return
+        writeProfileCache(plan, stamp)
         return plan
       }
     } catch (error) {
@@ -52,6 +55,7 @@ export async function planDetails() {
   // Fallback: what Claude Code stored at login.
   try {
     const data = JSON.parse(await readFile(credentialsFile(), "utf8"))
+    if (stamp !== claudeLoginStamp()) return
     const type = data?.claudeAiOauth?.subscriptionType
     if (!type) return undefined
     // The credentials have no multiple ("Max", not "Max 5×"): the last profile reading of the same plan keeps its label.
@@ -73,9 +77,10 @@ function planLabel(type, multiple) {
   return multiple && multiple !== "1" ? `${name} ${multiple}×` : name
 }
 
-function readProfileCache() {
+function readProfileCache(stamp) {
   try {
-    return JSON.parse(readFileSync(path.join(sharedDir, "plan-profile.json"), "utf8"))
+    const cached = JSON.parse(readFileSync(path.join(claudeStateDir, "plan-profile.json"), "utf8"))
+    if (cached?.stamp === stamp) return cached
   } catch {
     return undefined
   }
@@ -85,10 +90,9 @@ export function forgetPlan() {
   writeProfileCache(undefined)
 }
 
-function writeProfileCache(plan) {
+function writeProfileCache(plan, stamp = claudeLoginStamp()) {
   try {
-    mkdirSync(sharedDir, { recursive: true })
-    writeFileSync(path.join(sharedDir, "plan-profile.json"), JSON.stringify({ time: Date.now(), plan }))
+    atomicText(path.join(claudeStateDir, "plan-profile.json"), JSON.stringify({ stamp, time: Date.now(), plan }))
   } catch {}
 }
 
@@ -109,12 +113,25 @@ function extra(body     )                         {
 const USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 
 // The endpoint rate-limits frequent callers (HTTP 429): back off, honouring Retry-After.
+let backoffStamp
 let pausedUntil = 0
 let backoff = 0
 
 function credentialsFile() {
-  const dir = process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), ".claude")
-  return path.join(dir, ".credentials.json")
+  return path.join(configRoot, ".credentials.json")
+}
+
+// Metadata only, including the credential path. No OAuth values enter an estimate.
+export const claudeLoginStamp = () => loginStamp(credentialsFile())
+// Several views read the same account synchronously. Keep metadata only
+// through this turn, so an idle login switch is visible on the next one.
+let turnStamp
+export function currentPlanStamp() {
+  if (!turnStamp) {
+    turnStamp = claudeLoginStamp()
+    queueMicrotask(() => { turnStamp = undefined })
+  }
+  return turnStamp
 }
 
 /** OAuth access token from Claude Code's credential store (Linux/Windows file; macOS keeps it in the Keychain). */
@@ -145,58 +162,70 @@ function window(raw, observedAt) {
 const sharedDir =
   process.env.ACODE_SHARED_STATE ||
   (process.env.ACODE_BOX_DIR ? path.join(process.env.ACODE_MAIN_STATE || path.join(os.homedir(), ".local", "state"), "agent-code") : stateDir)
-const sharedFile = path.join(sharedDir, "plan-usage.json")
+// Alternate Claude roots may use different accounts on the same machine.
+// Keep their files separate even when they share the Agent Code state root.
+const defaultRoot = path.resolve(os.homedir(), ".claude")
+const configRoot = path.resolve(process.env.CLAUDE_CONFIG_DIR || defaultRoot)
+export const claudeStateDir = configRoot === defaultRoot ? sharedDir :
+  path.join(sharedDir, "claude-meters", crypto.createHash("sha256").update(configRoot).digest("hex").slice(0,20))
+const sharedFile = path.join(claudeStateDir, "plan-usage.json")
 /** The state folder every Agent Code window shares (an acode-box gets the main one). */
 export const sharedStateDir = sharedDir
 
-function readShared()         {
+function readShared(stamp = claudeLoginStamp()) {
   try {
     const data = JSON.parse(readFileSync(sharedFile, "utf8"))
-    return data.stamp === loginStamp(credentialsFile()) ? data : {}
+    return data.stamp === stamp ? data : {}
   } catch {
     return {}
   }
 }
-function writeShared(shared        ) {
+function writeShared(shared, stamp) {
+  if (stamp !== claudeLoginStamp()) return
   try {
-    atomicText(sharedFile, JSON.stringify({ ...shared, stamp: loginStamp(credentialsFile()) }))
+    atomicText(sharedFile, JSON.stringify({ ...shared, stamp }))
   } catch {}
 }
 
-/** `force`: skip the shared 100 s cache (after a limit hit the cached reading is out of date). */
 /** Share numbers this window learned some other way (a live reading, a refused request) with the others. */
 // `time` is when the shared numbers last changed (other windows pick them up); `fetched` is when they last came from
 // Anthropic. Only `fetched` makes a reading fresh: windows republishing their own live numbers used to keep the
 // cache "fresh" for good, so after a reset (a new weekly date) nobody asked Anthropic again.
-export function publishPlanUsage(usage           ) {
-  const shared = readShared()
-  // The last 5-hour reset stays in the file (a window that hasn't heard of it yet must not drop it for the others).
-  const resetAt = Math.max(usage.resetAt ?? 0, shared.usage?.resetAt ?? 0) || undefined
-  const next = { ...usage, resetAt }
-  // An unrelated live event (e.g. weekly usage) cannot roll back a newer
-  // reading of the other meter written by a different window.
-  for (const key of ["fiveHour", "week"]) {
-    const prior = shared.usage?.[key]
-    if (prior?.observedAt > (next[key]?.observedAt ?? 0) && prior.resetsAt > Date.now() &&
-        !next[key]?.hit && !(key === "fiveHour" && usage.resetAt > (shared.usage?.resetAt ?? 0))) next[key] = prior
-  }
-  writeShared({ ...shared, time: Math.max(Date.now(), (shared.time ?? 0) + 1), usage: next })
+export function publishPlanUsage(usage) {
+  const stamp = claudeLoginStamp()
+  const shared = readShared(stamp)
+  const now = Date.now()
+  const next = mergePlanUsage(shared.usage, usage, now)
+  writeShared({ ...shared, time: Math.max(now, (shared.time ?? 0) + 1), usage: next }, stamp)
 }
 
-/**
- * Call `fn` whenever another Agent Code window writes new numbers to the shared file (checked every 250 ms), so every
- * window shows the same usage within seconds instead of at its own next 2-minute poll.
- */
-export function onSharedPlanUsage(fn                            ) {
-  let seen = readShared().time ?? 0
+/** Observe shared readings and login changes without making provider requests. */
+export function onSharedPlanUsage(fn, onLoginChange) {
+  let stamp = claudeLoginStamp()
+  let seen = 0, closed = false
   const changed = () => {
-    const shared = readShared()
-    if (!shared.usage || !shared.time || shared.time === seen) return
+    if (closed) return
+    const next = claudeLoginStamp()
+    if (next !== stamp) {
+      stamp = next
+      seen = 0
+      onLoginChange?.()
+    }
+    const shared = readShared(stamp)
+    if (!shared.usage || !shared.time || shared.time <= seen || Date.now() - shared.time > 15 * 60_000) return
     seen = shared.time
-    fn(shared.usage)
+    fn(mergePlanUsage(undefined, shared.usage, Date.now()))
   }
-  watchFile(sharedFile, { interval: 250, persistent: false }, changed)
-  return () => unwatchFile(sharedFile, changed)
+  const opts = { interval: 250, persistent: false }
+  watchFile(sharedFile, opts, changed)
+  watchFile(credentialsFile(), opts, changed)
+  // SDK-only readings can predate this subscriber and have no HTTP fetch time.
+  queueMicrotask(changed)
+  return () => {
+    closed = true
+    unwatchFile(sharedFile, changed)
+    unwatchFile(credentialsFile(), changed)
+  }
 }
 
 /** A window in the shared reading has reset since Anthropic was last asked: its numbers and next date are new. */
@@ -205,16 +234,20 @@ function passedReset(shared) {
   return windows.some((w) => w?.resetsAt && w.resetsAt <= Date.now() && w.resetsAt > (shared.fetched ?? 0))
 }
 
-/** `maxAge`: how old a shared reading may be (shorter while work is running, so the meters move as it is used). */
+/** Force bypasses the shared freshness check but still respects rate limiting. */
 export async function fetchPlanUsage(force = false, maxAge = 100_000)                                 {
-  const shared = readShared()
+  const stamp = claudeLoginStamp()
+  if (stamp !== backoffStamp) {
+    backoffStamp = stamp
+    pausedUntil = backoff = 0
+  }
+  const shared = readShared(stamp)
   const fresh = !force && shared.usage && shared.fetched && Date.now() - shared.fetched < maxAge && !passedReset(shared)
   if (fresh) return shared.usage
   if (Date.now() < Math.max(pausedUntil, shared.pausedUntil ?? 0)) {
     // Backing off: a result up to 15 minutes old is still better than the partial stream events.
-    return shared.usage && shared.time && Date.now() - shared.time < 15 * 60_000 ? shared.usage : undefined
+    return shared.usage && !passedReset(shared) && Date.now() - (shared.fetched || shared.time) < 15 * 60_000 ? shared.usage : undefined
   }
-  const stamp = loginStamp(credentialsFile())
   const token = await accessToken()
   if (!token) return undefined
   try {
@@ -222,16 +255,16 @@ export async function fetchPlanUsage(force = false, maxAge = 100_000)           
       headers: { Authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20", "Content-Type": "application/json" },
       signal: AbortSignal.timeout(15_000),
     })
-    if (stamp !== loginStamp(credentialsFile())) return undefined
+    if (stamp !== claudeLoginStamp()) return undefined
     if (response.status === 429) {
       const retry = Number(response.headers.get("retry-after"))
       backoff = Math.min(15 * 60_000, backoff ? backoff * 2 : 2 * 60_000)
       pausedUntil = Date.now() + (retry > 0 ? retry * 1000 : backoff)
       log("plan usage rate limited until", new Date(pausedUntil).toISOString())
       // Read again: the token and the request took a while, another window may have written newer numbers.
-      const latest = readShared()
-      writeShared({ ...latest, pausedUntil })
-      return latest.usage && latest.time && Date.now() - latest.time < 15 * 60_000 ? latest.usage : undefined
+      const latest = readShared(stamp)
+      writeShared({ ...latest, pausedUntil }, stamp)
+      return latest.usage && !passedReset(latest) && Date.now() - (latest.fetched || latest.time) < 15 * 60_000 ? latest.usage : undefined
     }
     if (!response.ok) {
       log("plan usage http", response.status)
@@ -239,7 +272,7 @@ export async function fetchPlanUsage(force = false, maxAge = 100_000)           
     }
     backoff = 0
     const body      = await response.json()
-    if (stamp !== loginStamp(credentialsFile())) return undefined
+    if (stamp !== claudeLoginStamp()) return undefined
     const observedAt = Date.now()
     const all               = []
     for (const [key, raw] of Object.entries     (body ?? {})) {
@@ -270,10 +303,10 @@ export async function fetchPlanUsage(force = false, maxAge = 100_000)           
     const rolling = !!body.five_hour || (body?.limits ?? []).some((item) => item?.kind === "session") ? true : undefined
     const usage = { fiveHour: window(body.five_hour, observedAt), week: window(body.seven_day, observedAt), extra: extra(body), all, scoped, rolling }
     // A 5-hour reset published meanwhile stays (the other windows may not have read it yet).
-    const previous = readShared()
-    const resetAt = previous.usage?.resetAt
-    writeShared({ time: Math.max(observedAt, (previous.time ?? 0) + 1), fetched: observedAt, usage: resetAt ? { ...usage, resetAt } : usage })
-    return usage
+    const previous = readShared(stamp)
+    const next = mergePlanUsage(previous.usage, usage, observedAt)
+    writeShared({ time: Math.max(observedAt, (previous.time ?? 0) + 1), fetched: observedAt, usage: next }, stamp)
+    return next
   } catch (error) {
     log("plan usage error", error)
     return undefined
@@ -283,58 +316,57 @@ export async function fetchPlanUsage(force = false, maxAge = 100_000)           
 // ---------------------------------------------------------------------------
 // What the plan is worth: API dollars per 1 % of the 5-hour and of the weekly window, measured from Claude Code's
 // transcripts (every Claude request on this computer in the window, at API prices) against Anthropic's reading of
-// that window (see planspend.js and liveWindow in session.js). Shared by every Agent Code window. Work done
+// that window (see liveWindow in planspend.js). Shared by every Agent Code window. Work done
 // elsewhere (claude.ai, another computer) also moves the meters, so the numbers err on the cheap side.
-// (Format 2: the earlier format summed turn totals, which counted resumed sessions' old costs again and came out
-// 50-100 times too high; it is ignored.)
-// ---------------------------------------------------------------------------
-
-const rateFile = () => path.join(sharedDir, "plan-rate.json")
-let rateCache
-function readRate() {
-  if (rateCache && Date.now() - rateCache.read < 10_000) return rateCache.rate
-  let rate = {}
+// Format 3 scopes the two independent calibrations to a login and records
+// the provider timestamp so the same poll in two windows counts once.
+const rateFile = () => path.join(claudeStateDir, "plan-rate.json")
+export function readSpendRates(stamp = claudeLoginStamp()) {
   try {
-    rate = JSON.parse(readFileSync(rateFile(), "utf8")) ?? {}
+    const rate = JSON.parse(readFileSync(rateFile(), "utf8"))
+    if (rate?.v === 3 && rate.stamp === stamp) return rate
   } catch {}
-  if (rate.v !== 2) rate = { v: 2 }
-  rateCache = { read: Date.now(), rate }
-  return rate
+  return { v: 3, stamp }
 }
 
-/** The last measured API dollars per 1 % of a window ("fiveHour" | "week"), from any window on this computer. */
-export function spendRate(kind) {
-  return readRate()[kind]
-}
-
-/** A new measurement of a window's dollars per 1 %. */
-export function storeSpendRate(kind, value) {
-  if (!(value > 0)) return
-  const rate = { ...readRate(), v: 2, [kind]: value, time: Date.now() }
-  rate.samples = (rate.samples ?? 0) + (kind === "week" ? 1 : 0)
-  rateCache = { read: Date.now(), rate }
-  try {
-    mkdirSync(sharedDir, { recursive: true })
-    writeFileSync(rateFile(), JSON.stringify(rate))
-  } catch {}
+export function storeSpendRates(stamp, readings) {
+  const rate = readSpendRates(stamp)
+  if (stamp !== claudeLoginStamp()) return
+  let changed = false
+  for (const kind of ["fiveHour", "week"]) {
+    const item = readings[kind], prior = rate[kind]
+    if (!(item?.value > 0) || !Number.isFinite(item.value) || !Number.isFinite(item.observedAt)) continue
+    if (prior?.observedAt > item.observedAt || (prior?.observedAt === item.observedAt && prior.value >= item.value)) continue
+    if (kind === "week" && prior?.observedAt !== item.observedAt) rate.samples = (rate.samples ?? 0) + 1
+    rate[kind] = item
+    changed = true
+  }
+  if (changed) {
+    try { atomicText(rateFile(), JSON.stringify(rate)) } catch {}
+  }
 }
 
 // Monthly list prices of the claude.ai plans (USD); `planPrice` in the config overrides them.
 const PLAN_PRICES = { pro: 20, "max 5×": 100, "max 20×": 200, max: 100 }
 
+let pickerRates
 /**
  * The measured worth of the plan: `perPercent` (API $ per 1 % of the weekly limit), `monthly` (API $ the plan
  * covers in a month at full use) and `factor` (what a plan token costs as a share of its API price), or
  * undefined until there is a measurement.
  */
 export function planRate(label, price) {
-  const rate = readRate()
-  if (!rate.week) return undefined
-  const monthly = rate.week * 100 * (30.44 / 7)
+  if (!pickerRates) {
+    pickerRates = readSpendRates(currentPlanStamp())
+    queueMicrotask(() => { pickerRates = undefined })
+  }
+  const rate = pickerRates
+  if (!(rate.week?.value > 0) || rate.week.observedAt <= Date.now() - WEEK) return undefined
+  const monthly = rate.week.value * 100 * (30.44 / 7)
   const cost = price ?? PLAN_PRICES[String(label ?? "").toLowerCase()]
   // Shown only once it is believable: a plan that comes out cheaper than the API.
   const factor = cost && cost / monthly < 1 ? cost / monthly : undefined
-  return { perPercent: rate.week, monthly, factor, samples: rate.samples ?? 1 }
+  return { perPercent: rate.week.value, monthly, factor, samples: rate.samples ?? 1 }
 }
 
 // ---------------------------------------------------------------------------
@@ -343,11 +375,18 @@ export function planRate(label, price) {
 // request Claude Code's /limit-reset makes. Agent Code only shows what Anthropic says is available to it.
 // ---------------------------------------------------------------------------
 
+let offerStamp
 let offerLast = 0
 let offerCached
 
 /** The reset offer available right now, or undefined. Throttled to one read a minute unless forced. */
 export async function fetchResetOffer(force = false) {
+  const stamp = claudeLoginStamp()
+  if (stamp !== offerStamp) {
+    offerStamp = stamp
+    offerLast = 0
+    offerCached = undefined
+  }
   if (!force && Date.now() - offerLast < 60_000) return offerCached
   offerLast = Date.now()
   const token = await accessToken()
@@ -357,8 +396,11 @@ export async function fetchResetOffer(force = false) {
       headers: { Authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20", "Content-Type": "application/json" },
       signal: AbortSignal.timeout(15_000),
     })
+    if (stamp !== claudeLoginStamp()) return undefined
     if (!response.ok) return offerCached
-    return (offerCached = readOffer(await response.json()))
+    const result = readOffer(await response.json())
+    if (stamp !== claudeLoginStamp()) return undefined
+    return (offerCached = result)
   } catch (error) {
     log("reset offer error", String(error))
     return offerCached

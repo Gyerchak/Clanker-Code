@@ -57,3 +57,13 @@ test("a weekly hit follows the duration when the primary slot becomes a five-hou
   assert.equal(combined[hitKey("secondary", 10080)].sinceHitTokens, 27)
   assert.equal(combined[hitKey("primary", 300)], undefined)
 })
+
+test("equally sized simultaneous direct worker calls have different owners", () => {
+  const hits={}
+  recordHit(hits,"weekly",800,2000,now)
+  const one={...request(1100), direct:true, owner:"a"}
+  const two={...one, owner:"b"}
+  const result=hitCounts({},hits,[one,two,one],[],now)
+  assert.equal(result.combined.weekly.sinceHitTokens,200)
+  assert.equal(JSON.stringify(result.local).includes("owner"),false)
+})

@@ -43,9 +43,9 @@ import { modelVariants } from "./variants"
 import { sessionSpend, spendSnapshot } from "./spendhistory"
 import { accessEngine, accessFor } from "./access"
 import { sdkLaunchOptions } from "./sdkdefaults.js"
-import { sharedStateDir, claimResetOffer, fetchPlanUsage, fetchResetOffer, isLimitError, limitResetTime, onSharedPlanUsage, planDetails, publishPlanUsage, spendRate, storeSpendRate } from "./usage"
-import { spendBetween, spendReady, spendTick, startSpendLedger } from "./planspend"
-import { indexedChildren, observeCodexHits, savedCodexTokens, startCodexLedger } from "./codexusage"
+import { sharedStateDir, claimResetOffer, fetchPlanUsage, fetchResetOffer, isLimitError, limitResetTime, onSharedPlanUsage, planDetails, publishPlanUsage } from "./usage"
+import { liveWindow, startSpendLedger } from "./planspend"
+import { indexedChildren, observeCodexHits, savedCodexTokens, startCodexLedger, workerStream } from "./codexusage"
 import { codexChildKey, workerTranscript } from "./codexworkers"
 import { isSubagentTool } from "./tasklist"
 import { nextPromptBatch, steerText, supportsSteering } from "./followups"
@@ -760,6 +760,12 @@ const windowKey = (type                    ) => (type === "five_hour" ? "fiveHou
 /** A request was refused by a plan limit: show that window full (until it resets) and re-read the real numbers. */
 export function markLimitHit(type         , resetsAt         ) {
   let key = windowKey(type)
+  if (type && !key) {
+    // A named model allowance has its own deadline. Never turn it into
+    // a plan-wide refusal by guessing the fuller of the two main meters.
+    void pollPlanUsage(true)
+    return type
+  }
   if (!key) {
     // Unknown window (e.g. only an error text): the fuller of the two.
     key = limits.fiveHour && (limits.fiveHour.utilization ?? 0) >= (limits.week?.utilization ?? 0) ? "fiveHour" : "week"
@@ -767,7 +773,7 @@ export function markLimitHit(type         , resetsAt         ) {
   // A plan without a rolling limit (Ultra) can only be stopped by a weekly one.
   if (key === "fiveHour" && limits.rolling === false) key = "week"
   const current = limits[key                       ]
-  setLimits(key                       , { utilization: 100, resetsAt: resetsAt ?? current?.resetsAt, hit: true })
+  setLimits(key                       , { utilization: 100, resetsAt: resetsAt ?? current?.resetsAt, hit: true, observedAt: Date.now() })
   setLimits("available", true)
   shareLimits()
   void pollPlanUsage(true)
@@ -852,55 +858,8 @@ function shareLimits() {
   publishPlanUsage({ fiveHour: limits.fiveHour, week: limits.week, all: limits.all, scoped: limits.scoped, rolling: limits.rolling, extra: limits.extra, offer: limits.offer ?? null, resetAt: lastReset || undefined })
 }
 
-/**
- * Take a reading from Anthropic (or another Agent Code window). A plan without a rolling window (Ultra) has no 5-hour
- * meter at all; a weekly window missing from one reading keeps its last value instead of vanishing.
- */
-// The plan meters between readings: what every Claude session on this computer spent since the reading last changed
-// (main chats, subagents, background agents, other windows; from Claude Code's transcripts, see planspend.js), turned
-// into percent with the dollars per 1 % measured from the same transcripts against the reading itself. Readings
-// come about once a minute (faster polling gets refused); this keeps the meters moving every few seconds in
-// between, and each new reading starts the estimate over from the real number.
-const readingBase = {}
-const measuredPer = {}
-function calibrate(kind, window) {
-  // The whole window's spend over its reading (measured again at every change, so an early, rough one is soon
-  // replaced); an empty or full window says nothing.
-  const span = kind === "fiveHour" ? 5 * 3_600_000 : 7 * 86_400_000
-  if (!window.resetsAt || window.utilization < 1 || window.utilization >= 100) return
-  const dollars = spendBetween(window.resetsAt - span)
-  if (!(dollars > 0)) return
-  measuredPer[kind] = dollars / window.utilization
-  const five = measuredPer.fiveHour
-  const week = measuredPer.week
-  queueMicrotask(() => {
-    storeSpendRate(kind, measuredPer[kind])
-    // How the two windows compare, for a 5-hour window too young to measure (just after a reset).
-    if (five && week) storeSpendRate("ratio", five / week)
-  })
-}
-/** Dollars per 1 % of a window: measured now, else the last measurement, else (5-hour) the weekly one scaled. */
-function perPercentOf(kind) {
-  const own = measuredPer[kind] ?? spendRate(kind)
-  if (own || kind !== "fiveHour") return own
-  const week = measuredPer.week ?? spendRate("week")
-  // 0.12: what one 5-hour percent was worth in weekly ones on a Max 5x plan (Dec 2026), until this account measures it.
-  return week ? week * (spendRate("ratio") ?? 0.12) : undefined
-}
-/** A plan window with the estimate since the last reading added (`estimated` set); the reading itself otherwise. */
-export function liveWindow(window, kind) {
-  spendTick()
-  if (!window || window.hit || window.utilization >= 100 || (window.resetsAt && window.resetsAt <= Date.now()) || !spendReady()) return window
-  let base = readingBase[kind]
-  if (!base || base.utilization !== window.utilization || base.resetsAt !== window.resetsAt || base.observedAt !== window.observedAt) {
-    base = readingBase[kind] = { utilization: window.utilization, resetsAt: window.resetsAt, observedAt: window.observedAt, at: window.observedAt ?? Date.now() }
-    calibrate(kind, window)
-  }
-  const per = perPercentOf(kind)
-  const extra = per ? spendBetween(base.at) / per : 0
-  if (!(extra > 0)) return window
-  return { ...window, utilization: Math.min(99.999, (window.utilization ?? 0) + extra), estimated: true }
-}
+// The shared ledger adds work since each confirmed observation for display.
+export { liveWindow }
 
 function applyUsage(usage) {
   // Only an Ultra plan has no rolling limit. A reading without the 5-hour window (the API leaves it out now and then,
@@ -1218,7 +1177,7 @@ function markFableHit(resetsAt) {
   const list = [...(limits.scoped ?? [])]
   const index = list.findIndex((w) => /fable/i.test(w.name))
   const until = resetsAt ?? list[index]?.resetsAt
-  const full = { ...(list[index] ?? { name: "Fable" }), utilization: 100, hit: true, resetsAt: until }
+  const full = { ...(list[index] ?? { name: "Fable" }), utilization: 100, hit: true, resetsAt: until, observedAt: Date.now() }
   if (index >= 0) list[index] = full
   else list.push(full)
   setLimits("scoped", list)
@@ -1270,7 +1229,11 @@ function releasePlanPoll() {
 }
 function startPlanPoll() {
   if (planUsers++) return releasePlanPoll
-  stopWatching = onSharedPlanUsage(applySharedUsage)
+  stopWatching = onSharedPlanUsage(applySharedUsage, () => {
+    planExact = false
+    planLast = lastReset = 0
+    setLimits(reconcile({ available: false }))
+  })
   stopLedger = startSpendLedger(working)
   void pollPlanUsage()
   // Not forced: forcing skips the shared cache, so every open window hit the endpoint itself and earned 429s.
@@ -3078,6 +3041,7 @@ export function createSession(seed             ) {
   }
 
   function disconnectChildren(session) {
+    workerStream(store)
     thinkingEnds()
     for (const key of subThinking.keys()) if (key.startsWith("acp:")) endWorkerThinking(key)
     saveThinking()
@@ -3816,7 +3780,10 @@ export function createSession(seed             ) {
     }
     const state = update.state?.state === "idle" && update.state.background?.length ? "running" : update.state?.state
     if (state === "idle" || state === "requires_action" || state === "unknown") endWorkerThinking(key)
-    if (state === "idle" || state === "unknown") finishChild(key)
+    if (state === "idle" || state === "unknown") {
+      workerStream(store, key)
+      finishChild(key)
+    }
     updateTool(key, (part) => {
       if (parent && parent !== oc.id) part.parentAgent = parent
       if (update.title) part.input.subagent_type = update.title
@@ -3897,6 +3864,7 @@ export function createSession(seed             ) {
       return
     }
     if (kind === "usage_update" && Number.isFinite(update.used)) {
+      workerStream(store, key)
       updateTool(key, (part) => { part.childTokens = update.used })
       return
     }
@@ -3905,6 +3873,7 @@ export function createSession(seed             ) {
       if (!text) return
       const type = kind === "agent_message_chunk" ? "text" : "reasoning"
       if (!replaying) {
+        workerStream(store, key, text.length)
         if (type === "text") endWorkerThinking(key)
         else if (!subThinking.has(key)) {
           subThinking.set(key, { at: Date.now(), provider: timingProvider(findToolPart(key)?.input?.model) })
@@ -6118,6 +6087,7 @@ export function createSession(seed             ) {
         setStore("suggestion", message.suggestion)
         return
       case "rate_limit_event"       : {
+        if (splitModel(store.model)) return
         lastWork = Date.now()
         const info = (message       ).rate_limit_info
         if (!info) return
@@ -6130,7 +6100,7 @@ export function createSession(seed             ) {
             return markFableHit(resetsAt)
           }
           const hit = markLimitHit(info.rateLimitType, resetsAt)
-          // A per-model window (seven_day_opus, …) is its own: not the 5-hour one markLimitHit shows full.
+          // Keep the named per-model window separate for auto-resume.
           limitWindow = windowKey(info.rateLimitType) ? hit : info.rateLimitType || undefined
           return
         }
@@ -6233,7 +6203,7 @@ export function createSession(seed             ) {
         // SDK 0.3.348: unattended retry mode (CLAUDE_CODE_RETRY_WATCHDOG) waits for a usage limit to reset.
         const wait = message.usage_limit
         const until = wait?.resets_at ? wait.resets_at * (wait.resets_at < 1e12 ? 1000 : 1) : undefined
-        if (until && !isFableLimit(wait.rate_limit_type)) markLimitHit(wait.rate_limit_type, until)
+        if (until && !splitModel(store.model) && !isFableLimit(wait.rate_limit_type)) markLimitHit(wait.rate_limit_type, until)
         updateTurn((turn) => {
           turn.retry = {
             attempt: message.attempt,
@@ -7100,7 +7070,7 @@ export function createSession(seed             ) {
     }
     // Only Claude's own refusals count against the Claude plan (other providers answer 429 too).
     let refusedKey = refusedBy
-    if (refusal && !splitModel(store.model)) {
+    if (refusal && !refusedBy && !splitModel(store.model)) {
       const type = /weekly|7.?day/i.test(refusal) ? "seven_day" : /session|5.?hour/i.test(refusal) ? "five_hour" : undefined
       const shown = markLimitHit(type, resetsAt)
       // Only a window the text names: a guess is left to the reset time (see waitsForFiveHour).
