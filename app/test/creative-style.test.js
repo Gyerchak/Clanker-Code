@@ -113,3 +113,16 @@ test("game styles can be found by title, abbreviation and alternate spellings", 
   assert.match(library.rows("Cyberpunk Netflix", [])[0].title, /Edgerunners/)
   assert.match(library.rows("GTA6", [])[0].title, /Grand Theft Auto VI/)
 })
+
+test("the three game camera styles are searchable across families", () => {
+  for (const [query, slug, category] of [
+    ["Metin2", "metin2-martial-fantasy", "Role-playing games"],
+    ["Metin 2", "metin2-martial-fantasy", "Role-playing games"],
+    ["Terraria", "terraria-underground-cutaway", "Sandbox games"],
+    ["Margonem", "margonem-pixel-fantasy", "Role-playing games"],
+  ]) {
+    const match = library.rows(query, [], "Realism")[0]
+    assert.equal(match?.slug, slug, query)
+    assert.equal(match.category, category)
+  }
+})

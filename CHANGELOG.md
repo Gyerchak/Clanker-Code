@@ -1,5 +1,9 @@
 # Changelog
 
+## v5.62.0 — 2026-12-20
+
+- Added Metin2 and Margonem to Role-playing games and Terraria to Sandbox games in `/styles`. Each preset includes a camera setup, an original scene and a visual check. Existing selections stay unchanged.
+
 ## v5.61.1 — 2026-12-20
 
 - Codex windows and boxes sharing a login now measure usage together before calculating the rate per percentage point. Main and nested worker usage, including archived workers, contributes to the estimate. Separate windows reading one store count its confirmed work once.

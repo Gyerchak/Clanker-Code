@@ -1,6 +1,6 @@
 # CreativieStyle
 
-Agent Code includes 387 styles in 38 categories. In `/styles`, type any part of a name, use **Ctrl+O** to preview or **Ctrl+S** to select only that style. **Enter** builds a mix in selection order. The first entry leads.
+Agent Code includes 390 styles in 38 categories. In `/styles`, type any part of a name, use **Ctrl+O** to preview or **Ctrl+S** to select only that style. **Enter** builds a mix in selection order. The first entry leads.
 
 These are creative interpretations for original work. Season and generation entries describe distinct approaches to staging, artwork and timing. They are not a patch history. Prospective designs are identified as concepts or interpretations.
 
@@ -313,7 +313,7 @@ These are creative interpretations for original work. Season and generation entr
 | [Architectural realism](../agents/10-creative-style/017-architectural-realism.md) | Turn scale, daylight and human circulation into drama |
 | [Analog memory realism](../agents/10-creative-style/018-analog-memory-realism.md) | Make the camera itself feel like part of the memory |
 
-## Role-playing games (13)
+## Role-playing games (15)
 
 | Style | Direction |
 | --- | --- |
@@ -330,6 +330,8 @@ These are creative interpretations for original work. Season and generation entr
 | [World of Warcraft · Character cinematic](../agents/10-creative-style/841-world-of-warcraft-character-cinematic.md) | Expressive faces and monumental ceremonial scale |
 | [Genshin Impact · Open-world fantasy](../agents/10-creative-style/842-genshin-impact-open-world-fantasy.md) | Cel-shaded travelers against luminous painterly distance |
 | [Genshin Impact · Character showcase](../agents/10-creative-style/843-genshin-impact-character-showcase.md) | Graphic transitions, elastic combat poses and musical reveals |
+| [Metin2 · Martial fantasy](../agents/10-creative-style/844-metin2-martial-fantasy.md) | Tiled village gates, elevated pursuit and sweeping mounted blows |
+| [Margonem · Pixel fantasy](../agents/10-creative-style/845-margonem-pixel-fantasy.md) | Timber towns, winding forest paths and small directional sprites |
 
 ## Runeterra (14)
 
@@ -350,7 +352,7 @@ These are creative interpretations for original work. Season and generation entr
 | [Runeterra · Zaun](../agents/10-creative-style/512-runeterra-zaun.md) | Vertical industry, stained glass and improvised repairs |
 | [Runeterra · Camavor](../agents/10-creative-style/513-runeterra-camavor.md) | Faded royal splendor and a coast before catastrophe |
 
-## Sandbox games (9)
+## Sandbox games (10)
 
 | Style | Direction |
 | --- | --- |
@@ -362,6 +364,7 @@ These are creative interpretations for original work. Season and generation entr
 | [LEGO · Feature-scale brick cinema](../agents/10-creative-style/805-lego-feature-scale-brick-cinema.md) | Grand camera moves with the tactile logic of a tabletop |
 | [Fortnite · Island adventure](../agents/10-creative-style/806-fortnite-island-adventure.md) | Chunky silhouettes, bright terrain and sudden construction |
 | [Fortnite · Live event spectacle](../agents/10-creative-style/807-fortnite-live-event-spectacle.md) | A shared horizon becomes a stage for the entire crowd |
+| [Terraria · Underground cutaway](../agents/10-creative-style/808-terraria-underground-cutaway.md) | Side-view pixel caverns, moving light and a changing waterline |
 | [LEGO · Co-op game comedy](../agents/10-creative-style/875-lego-co-op-game-comedy.md) | Shared-camera puzzles and gleeful brick reconstruction |
 
 ## Star Stable Online (9)
@@ -588,6 +591,8 @@ For the Heroes presets, compare the [Heroes III town list](https://heroes3.everg
 The [Middle-earth film guide](https://www.middleearth.com/films) covers the theatrical tradition. The library also includes animated adaptations, television and a labeled fan film. Compare [Bethesda’s Fallout timeline](https://fallout.bethesda.net/en-US/news/fallout25-presents-the-fallout-timeline) with the [Prime Video production stills](https://www.aboutamazon.com/news/entertainment/fallout-series-photos) for the change in medium.
 
 Game art references include [Valve’s Dota 2 character art guide](https://help.steampowered.com/en/faqs/view/0688-7692-4D5A-1935), [Rockstar’s Grand Theft Auto VI trailer](https://www.rockstargames.com/VI/trailer-1), the [SMITE 2 FAQ](https://www.smite2.com/faqs) and [Netflix’s Edgerunners preview](https://www.netflix.com/tudum/articles/cyberpunk-edgerunners-trailer).
+
+Compare the elevated riding view in [Metin2](https://gameforge.com/en-GB/play/metin2/), the side view in [Terraria](https://store.steampowered.com/app/105600/Terraria/) and the overhead maps in [Margonem](https://apps.apple.com/us/app/margonem/id6759262292).
 
 The [JoJo animation portal](https://jojo-portal.com/en/anime/) and [Steel Ball Run schedule](https://jojo-portal.com/en/anime/sbr/streaming/) informed the part and stage groupings. The [Clone Wars episode guide](https://www.starwars.com/news/star-wars-the-clone-wars-chronological-episodeorder/) and [Visions overview](https://www.starwars.com/series/star-wars-visions) distinguish seasons, shorts and anthologies.
 
