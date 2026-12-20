@@ -1,5 +1,12 @@
 # Changelog
 
+## v5.63.0 — 2026-12-20
+
+- Added **Studio workflows** in Preferences, the sidebar and the paired phone client. Open `/studio` to browse 19 workflows, inspect local requirements and select methods per session. **Ctrl+T** on a technical preference shows related workflows.
+- Added local tools for style studies, MIDI and stem exports, the FL Studio Piano roll, native audio effects, OpenUtau, narration and person replacement with selected media. The tools also cover documents, data, local model discovery, web checks and software projects.
+- Added picture, music, voice and review guidance to style previews. The three newest game styles include framing and detail adjustments from visual studies. Projects keep their own brief, editable sources and review files.
+- New boxes include a tools folder for private recipes and a shared launcher. Selecting a workflow never installs extensions or runs a production job. Optional external applications, models and plug-ins are separate.
+
 ## v5.62.0 — 2026-12-20
 
 - Added Metin2 and Margonem to Role-playing games and Terraria to Sandbox games in `/styles`. Each preset includes a camera setup, an original scene and a visual check. Existing selections stay unchanged.

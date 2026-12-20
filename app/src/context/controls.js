@@ -4,7 +4,7 @@ import { breakEnd } from "./weekly"
 // ctrl are command ids (a click, a right click, ctrl+click).
 import { accessEngineName } from "./access"
 import { catalog } from "./catalog"
-import { preferenceControl, memoryControl } from "./preferences"
+import { preferenceControl, studioControl, memoryControl } from "./preferences"
 import { config } from "./config"
 import { currentFollowupMode } from "./queueconfig"
 import { providerKind } from "./providers"
@@ -143,7 +143,7 @@ export function controlRows(s, phone) {
   const resumeOn = config.autoResume !== false
   return [
     ...scheduleControls(s),
-    ...[preferenceControl(s), memoryControl(s)].filter((row) => row.available),
+    ...[preferenceControl(s), studioControl(s), memoryControl(s)].filter((row) => row.available),
     ...[followupControl(s)].filter(Boolean),
     {
       id: "autoresume",

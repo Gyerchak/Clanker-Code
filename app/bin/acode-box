@@ -123,6 +123,12 @@ mkdir "$box"
 (shopt -u dotglob; cp -r "$TEMPLATE"/* "$box/")
 find "$box" -name .keep -delete
 mkdir -p "$box/sessions/state" "$box/cfg/agent-code"
+if [ -f "$ACODE_DIR/tools/studio.mjs" ]; then
+  # Reference shortcuts are optional on filesystems without symbolic links.
+  ln -s "$ACODE_DIR/tools/workflows" "$box/tools/library" || true
+  ln -s "$ACODE_DIR/tools/replacement/picker.html" "$box/tools/Replace person.html" || true
+  ln -s "$ACODE_DIR/tools/README.md" "$box/tools/Studio guide.md" || true
+fi
 fill "$box/AGENTS.md" "$name"
 fill "$box/README.md" "$name"
 [ -f "$PERSONAL/TOOLS.md" ] && cp "$PERSONAL/TOOLS.md" "$box/TOOLS.md"

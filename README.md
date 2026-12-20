@@ -73,6 +73,7 @@ Codex needs both `codex` and `codex-acp`. The ACP adapter connects the CLI to Ag
 | Watch agents and tools, then inspect output | `/map` for live work and history, `/tasks` for the list |
 | Queue messages or steer a running Codex turn | `/queue` or **Follow-ups** |
 | Change harness settings and manage Codex skills | Right-click **Access**, or use `/harness-settings` and `/skills` |
+| [Studio workflows](app/tools/README.md) for film, sound, voice and local files | `/studio`, `/direction` |
 | Set preferences and check local tools | `/preferences`, `/styles`, `/toolkit` |
 | Compare main and subagent usage | `/spend` |
 | Find any other command | **Ctrl+P** |

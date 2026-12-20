@@ -1,0 +1,99 @@
+#!/usr/bin/env node
+import {sketch,vocal} from "./studio/arrange.mjs"
+import {spawnSync} from "node:child_process"
+import {homedir} from "node:os"
+import {join, resolve} from "node:path"
+import {parseArgs} from "node:util"
+import {existsSync,mkdirSync,readFileSync,writeFileSync} from "node:fs"
+import {toolRoot, readWorkflows, workflowRoots, readiness, previewWorkflow} from "./catalog.mjs"
+import {plan, styles, resolveDirection} from "./studio/direction.mjs"
+
+const help = `Agent Code Studio · all file arguments are relative to your working directory
+  list [term] | doctor [ID] | show ID | styles [term]
+  plan ID [ID …] --brief TEXT --out NEW_FOLDER [--reference FILE …]
+       [--direction SESSION.json [--apply] | --style LEAD [--style SUPPORT --job PURPOSE]]
+  compose --out NEW_FOLDER [--style NAME | --direction SESSION.json] [--bars 8 --seed 42]
+  vocal SCORE.json --lyrics "SYLLABLES" --singer ID [--phonemizer NAME] --out NEW.ustx
+  compare --reference FILE --candidate FILE --out NEW_FOLDER
+  audio | vst | voice | replace | utility | film  …     pass --help for tool options
+  No installs, account changes or uploads occur when browsing. See tools/README.md.`
+const config=join(process.env.XDG_CONFIG_HOME || join(homedir(),".config"),"agent-code")
+function launch(cmd,file,args) {
+  const env={...process.env,PYTHONDONTWRITEBYTECODE:"1"}
+  const tessdata=join(homedir(),".local/share/agent-code/tools/tessdata")
+  if(file.endsWith("utility/run.mjs") && !env.TESSDATA_PREFIX && existsSync(join(tessdata,"pol.traineddata")))env.TESSDATA_PREFIX=tessdata
+  if(env.ACODE_BOX_SCRATCH) {
+    mkdirSync(env.ACODE_BOX_SCRATCH,{recursive:true})
+    env.TMPDIR=env.ACODE_BOX_SCRATCH
+    env.XDG_CACHE_HOME=join(env.ACODE_BOX_SCRATCH,"studio-cache")
+    env.DOTNET_CLI_HOME=join(env.ACODE_BOX_SCRATCH,"studio-dotnet")
+  }
+  const proc=spawnSync(cmd,[file,...args],{stdio:"inherit",env})
+  if(proc.error)throw proc.error
+  process.exitCode=proc.status??1
+}
+
+async function run([command,...args]) {
+  const js=process.execPath, py=process.env.ACODE_PYTHON||"python3"
+  const local=process.env.ACODE_AUDIO_HOME||join(homedir(),".local/share/agent-code/tools/audio")
+  const commands={
+    voice:[js,"voice/voice.mjs"],audio:[js,"audio/audio.js"],replace:[py,"replacement/replace.py"],
+    compare:[py,"visual/compare.py"],utility:[js,"utility/run.mjs"],vst:[join(local,"venv/bin/python"),"fl/render.py"]
+  }
+  if(Object.hasOwn(commands,command)){
+    const [cmd,file]=commands[command]
+    return launch(cmd,join(toolRoot,file),args)
+  }
+  if(command==="vocal"){
+    const str={type:"string"}
+    const {values:v,positionals:files}=parseArgs({args,allowPositionals:true,options:{singer:str,lyrics:str,phonemizer:str,out:str,transpose:str}})
+    if(files.length!==1 || !v.out?.endsWith(".ustx"))throw Error("Use vocal SCORE.json --singer ID --lyrics TEXT --out NEW.ustx")
+    const project=vocal(JSON.parse(readFileSync(files[0],"utf8")),{...v,transpose:Number(v.transpose??0)})
+    const manifest=v.out+".json"
+    if(existsSync(v.out))throw Error("Use a fresh output")
+    writeFileSync(manifest,JSON.stringify(project,null,2)+"\n",{flag:"wx"})
+    return launch(js,join(toolRoot,"voice/voice.mjs"),["project",manifest,v.out])
+  }
+  if(command==="film"){
+    const [tool,...rest]=args
+    const names=["director","board","motion","vulkan-take","look"]
+    if(!tool||tool==="--help")return console.log("film "+names.join(" | ")+" …")
+    if(!names.includes(tool))throw Error("Unknown film command")
+    const file=join(homedir(),".codex/skills",tool==="look"?"cpp-content-creation-local":"cpp-content-creation","scripts",tool+".mjs")
+    if(!existsSync(file))throw Error("Install the optional film skill or use the Blender and FFmpeg routes")
+    return launch(js,file,rest)
+  }
+  if(!command||["help","--help","-h"].includes(command))return console.log(help)
+  const filter=row=>!args.length||JSON.stringify(row).toLowerCase().includes(args.join(" ").toLowerCase())
+  if(command==="styles")return styles(config).filter(filter).forEach(s=>console.log(s.slug+" · "+s.title))
+  const at=workflowRoots(config)
+  const rows=readWorkflows(at,undefined,(file,message)=>console.error("Skipped",file,message))
+  const card=id=>{ const item=rows.find(r=>r.slug===id); if(!item)throw Error("Unknown workflow "+id);return item }
+  if(command==="list")return rows.filter(filter).forEach(r=>console.log(r.slug+" · "+r.category+" · "+r.title))
+  if(command==="doctor"){
+    const cache=new Map()
+    return console.log(JSON.stringify((args.length?args.map(card):rows).map(r=>({id:r.slug,...readiness(r,cache)})),null,2))
+  }
+  if(command==="show"){
+    const r=card(args[0]);return console.log(previewWorkflow(r,readiness(r)))
+  }
+  if(!["plan","compose"].includes(command))throw Error(help)
+  const multi={type:"string",multiple:true,default:[]},str={type:"string"}
+  const {values:v,positionals:ids}=parseArgs({args,allowPositionals:true,options:{
+    style:multi,job:multi,reference:multi,brief:str,out:str,direction:str,apply:{type:"boolean"},seed:str,bars:str,bpm:str,key:str,
+  }})
+  if(!v.out)throw Error("Choose a new --out folder")
+  if(new Set(ids).size!==ids.length)throw Error("Duplicate workflow selection")
+  const profile=resolveDirection(v,config)
+  if(command==="compose" && (ids.length||v.style?.length>1||v.job.length||v.reference.length||v.brief))throw Error("Use compose with a single lead style. Use plan for blends and reference files.")
+  if(command==="plan" && [v.seed,v.bars,v.key,v.bpm].some(value=>value!==undefined))throw Error("Use compose to set bars, seed, key or tempo")
+  if(command==="compose"){
+    const options=Object.fromEntries(["bars","bpm","seed"].filter(k=>v[k]!==undefined).map(k=>[k, Number(v[k])]))
+    const score=sketch(profile[0],{...options,key:v.key})
+    const {exportSong}=await import("./audio/export.mjs")
+    console.log(JSON.stringify(exportSong(v.out,score),null,2))
+    return
+  }
+  console.log(plan({brief:v.brief,out:v.out,entries:ids.map(card),profile,references:v.reference,jobs:v.job}))
+}
+try {await run(process.argv.slice(2))}catch(e){console.error(e.message);process.exitCode=1}

@@ -13,11 +13,13 @@ import { config, configDir, saveConfig } from "../context/config"
 import { directionPreview, filmProfile, saveFilmProfile } from "../context/filmprofile.js"
 import { stateDir } from "../context/paths"
 import { log } from "../context/log"
+import { mediumPreview } from "../../tools/studio/medium.mjs"
+import { readWorkflows, workflowRoots, readiness, previewWorkflow, workflowPrompt } from "../../tools/catalog.mjs"
 import { indexStyles } from "../context/stylecatalog.js"
 import { accessFor, accessEngineName } from "../context/access"
 import { inventoryRoot, localInventory, toolkitSections, toolPrompt, searchToolkit } from "../context/toolprofile.js"
 import { preferenceSection, profileIntro, selectedSlugs } from "../context/profiletext.js"
-import { preferenceControl, preferenceMode, preferenceModes, memoryControl } from "../context/preferences"
+import { studioControl, preferenceControl, preferenceMode, preferenceModes, memoryControl } from "../context/preferences"
 import { PlanRow } from "../component/control-row"
 import { runCommand } from "../context/keymap"
 import { registerPromptPart } from "../context/session"
@@ -40,6 +42,7 @@ const LAYERS          = [
   { id: "6-workflow", key: "workflow", title: "Workflow", heading: "How to work", hint: "working method" },
   { id: "7-rules", key: "rules", title: "Rules", heading: "Rules", hint: "short hard rules", list: true },
   { id: "8-preferences", key: "preferences", title: "Preferences", heading: "Preferences", hint: "technical taste", preference: true },
+  { id: "tools", key: "toolWorkflows", title: "Studio workflows", heading: "Studio workflows", hint: "ready tools and production methods", preference: true },
   { id: "10-creative-style", key: "creativeStyle", title: "CreativieStyle", heading: "CreativieStyle", hint: "creative thinking across media", preference: true },
   { id: "9-knowledge", key: "knowledge", title: "Knowledge", heading: "Reference knowledge", hint: "domain notes to keep in mind" },
 ]
@@ -64,6 +67,7 @@ function parse(file        )         {
 /** Options of a layer; files in ~/.config/agent-code/agents override the bundled ones by name. */
 function options(layer, selected) {
   if (selected && !selected.length) return []
+  if (layer.key === "toolWorkflows") return readWorkflows(workflowRoots(configDir), selected, (file, message) => log("Workflow skipped", file, message))
   const wanted = selected && new Set(selected)
   const byName = new Map                ()
   for (const root of ROOTS) {
@@ -198,9 +202,10 @@ function toggle(layer       , slug        ) {
 // Headings inside an option sit below its own "###" title.
 const demote = (body        ) => body.replace(/^(#{1,4}) /gm, (_, hashes        ) => "#".repeat(Math.min(6, hashes.length + 3)) + " ")
 
-function videoDirection(mix, styles, sessionId) {
+function videoDirection(mix, styles, sessionId, video = true) {
   try {
     const file = saveFilmProfile(stateDir, sessionId, filmProfile(mix, styles, preferenceMode(mix)))
+    if (!video) return "## Studio direction\n\nFor relevant media tasks, pass --direction " + JSON.stringify(file) + " to the studio plan command. Keep the requested subject and use the selected strengths. The direction file contains only style choices."
     return "## Video production\n\nFor the current session’s creative preferences use the local direction file at " + JSON.stringify(file) + ". Resolve the current brief first. For a new take, use the C++ content skill’s director.mjs to bind these preferences to the shot plan and check it before rendering."
   } catch (error) {
     log("Video direction unavailable", error)
@@ -211,7 +216,7 @@ function videoDirection(mix, styles, sessionId) {
 /** The composed prompt section of a mix (default: the one being looked at), or undefined when nothing is picked. */
 export function compose(mix = scopeMix(), sessionId) {
   version()
-  let video = false, styles = [], hasPreference = false
+  let video = false, media = false, styles = [], hasPreference = false
   const keys = []
   const sections           = []
   for (const layer of LAYERS) {
@@ -224,7 +229,8 @@ export function compose(mix = scopeMix(), sessionId) {
     keys.push(layer.key)
     if (layer.key === "workflow") video = items.some(item => item.production === "video")
     if (layer.key === "creativeStyle") styles = items
-    const body = layer.list
+    if (layer.key === "toolWorkflows") media = items.some(item => item.medium)
+    const body = layer.key === "toolWorkflows" ? workflowPrompt(items) : layer.list
       ? items.map((item) => `- **${item.title}.** ${item.body.replace(/\s*\n\s*/g, " ")}`).join("\n")
       : items.map((item) => (items.length > 1 || !layer.single ? `### ${item.title}\n\n${demote(item.body)}` : demote(item.body))).join("\n\n")
     if (layer.preference) {
@@ -232,7 +238,7 @@ export function compose(mix = scopeMix(), sessionId) {
       hasPreference = true
     } else sections.push(`## ${layer.heading}\n\n${body}`)
   }
-  if (sessionId && video) sections.push(videoDirection(mix, styles, sessionId))
+  if (sessionId && (video || media)) sections.push(videoDirection(mix, styles, sessionId, video))
   if (!sections.length) return undefined
   return [
     "# Working profile",
@@ -441,6 +447,7 @@ function DialogTarget() {
   )
 }
 
+const studioLayer = LAYERS.find(layer => layer.key === "toolWorkflows")
 const styleLayer = LAYERS.find(layer => layer.key === "creativeStyle")
 const preferenceLayer = LAYERS.find((layer) => layer.key === "preferences")
 const scopeLabel = () => target() !== "prompt" ? "shared file" : editingSession() ? "this session" : "new sessions"
@@ -472,10 +479,60 @@ function showStyleExamples() {
 
 // A pushed preview remounts the picker on return. Keep query and index
 // on the dialog entry so previewing a style never loses the search.
-function layerDialog(layer, family, catalog) {
+function layerDialog(layer, family, catalog, preference) {
+  if (layer === studioLayer) {
+    const all = options(layer)
+    const entries = preference ? all.filter(item => item.technical.includes(preference)) : all
+    const cache = new Map()
+    const rows = entries.map(item => ({ ...item, state: readiness(item, cache) }))
+    const state = { query: "", rows, preference }
+    return () => <StudioPicker state={state} />
+  }
   if (layer !== styleLayer) return () => <DialogLayer layer={layer} />
   const state = { family, query: "", catalog: catalog ?? indexStyles(options(layer)) }
   return () => <DialogLayer layer={layer} browser={state} />
+}
+
+function StudioPicker({ state }) {
+  const [query, setQuery] = createSignal(state.query)
+  const chosen = () => picked(studioLayer)
+  const items = createMemo(() => {
+    const selected = chosen()
+    const terms = query().toLowerCase().trim().split(/\s+/)
+    const match = row => {
+      const text = [row.title,row.summary,row.category,row.slug,row.keywords,...row.tools,...row.optional].join(" ").toLowerCase()
+      return terms.every(t => text.includes(t))
+    }
+    const rows = state.rows.filter(match)
+    return rows.sort((a,b) => {
+      const i = selected.indexOf(a.slug), j = selected.indexOf(b.slug)
+      if (i >= 0 || j >= 0) return (i < 0 ? Infinity : i) - (j < 0 ? Infinity : j)
+      return a.category.localeCompare(b.category) || a.title.localeCompare(b.title)
+    }).map(item => {
+      const i = selected.indexOf(item.slug)
+      return { title: item.title, value: item.slug, category: i >= 0 ? "Selected" : item.category,
+        description: item.summary, footer: (i >= 0 ? "#" + (i+1) + " · " : "") + item.state.label,
+        gutter: <text fg={i >= 0 ? theme.primary : item.state.missing.length ? theme.warning : theme.textMuted}>{i >= 0 ? "[x]" : "[ ]"}</text> }
+    })
+  })
+  const preview = option => {
+    const entry = state.rows.find(row => row.slug === option.value)
+    if (!entry) return
+    state.cursor = option.value
+    const text = previewWorkflow(entry, entry.state, scopeMix().preferencesPaused ? [] : titlesOf(styleLayer))
+    dialog.push(() => <PreviewDialog title={entry.title} text={text} reference />)
+  }
+  return <DialogSelect profilePicker title={"Studio workflows · " + (state.preference ?? scopeLabel()) + " · " + (scopeMix().preferencesPaused ? "paused" : preferenceMode(scopeMix()).title)}
+    placeholder="Search output, instrument, method or tool" options={items()}
+    initialFilter={state.query} initialSelection={state.cursor} search={text => { state.query = text; setQuery(text) }}
+    onMove={option => { state.cursor = option.value }} onRightClick={preview}
+    onSelect={option => toggle(studioLayer,option.value)}
+    actions={[
+      { keybind: "ctrl+o", label: "guide", run: preview },
+      { keybind: "ctrl+s", label: "solo", run: option => setPicked(studioLayer,[option.value]) },
+      { keybind: "ctrl+l", label: "clear workflows", requiresSelection: false, run: () => setPicked(studioLayer,[]) },
+      { keybind: "ctrl+e", label: "styles", requiresSelection: false, run: () => dialog.push(layerDialog(styleLayer)) },
+    ]} footer={<text fg={theme.text}>enter <span style={{fg:theme.textMuted}}>toggle</span></text>} />
 }
 
 function DialogLayer(props) {
@@ -495,6 +552,7 @@ function DialogLayer(props) {
   const preview = (option) => {
     if (option.value === ":toolkit") return showToolkit(true)
     if (option.value === ":preview") return previewMix()
+    if (option.value === ":studio") return dialog.push(layerDialog(studioLayer))
     if (option.value === ":styles") return pushStyles()
     if (preferences && (option.value === ":toggle" || option.value === ":strength")) return showIntensity()
     if (option.value === ":memory") return runCommand("memory.list")
@@ -502,7 +560,10 @@ function DialogLayer(props) {
     const item = browser ? browser.catalog.bySlug.get(option.value) : all.find(entry => entry.slug === option.value)
     if (item) {
       if (browser) browser.cursor = item.slug
-      dialog.push(() => <PreviewDialog title={item.title} text={item.body} />)
+      const extra = styles ? mediumPreview(item) : preferences
+        ? options(studioLayer).filter(row => row.technical.includes(item.slug)).map(row => "- **"+row.title+"** · "+row.summary).join("\n") : ""
+      const text = item.body + (extra ? "\n\n" + (styles ? "" : "## Related Studio workflows · Ctrl+T\n\n") + extra : "")
+      dialog.push(() => <PreviewDialog title={item.title} text={text} reference={!!extra} />)
     }
   }
   const items = createMemo(() => {
@@ -534,11 +595,15 @@ function DialogLayer(props) {
     const mode = preferenceMode(mix)
     const on = !mix.preferencesPaused
     const selectedStyles = titlesOf(styleLayer, mix)
+    const recipes = titlesOf(studioLayer, mix)
     const memory = editingSession() && memoryControl(active().store)
     const indicator = (enabled) => <text fg={enabled ? theme.success : theme.textMuted}>{enabled ? "◉" : "○"}</text>
     return [
       { title: "Preferences", value: ":toggle", description: "right click for strength", footer: on ? "on" : "off", gutter: indicator(on) },
       { title: "Preference strength", value: ":strength", description: "all selected entries", footer: mode.title },
+      { title: studioLayer.title, value: ":studio", keywords: "studio tools workflows music voice video photos FL Studio OpenUtau",
+        description: recipes.length ? recipes.join(" · ") : "browse ready tools and check setup",
+        footer: recipes.length ? recipes.length + " selected" : "/studio", gutter: indicator(on && recipes.length > 0) },
       { title: styleLayer.title, value: ":styles", keywords: "creative style styles",
         description: selectedStyles.length ? selectedStyles.join(" · ") : styleLayer.hint,
         footer: selectedStyles.length ? String(selectedStyles.length) + " selected" : "choose", gutter: indicator(on && selectedStyles.length > 0) },
@@ -563,6 +628,7 @@ function DialogLayer(props) {
       onRightClick={preview}
       onSelect={(option) => {
         if (option.value === ":toolkit" || option.value === ":preview") return preview(option)
+        if (option.value === ":studio") return dialog.push(layerDialog(studioLayer))
         if (option.value === ":styles") return pushStyles()
         if (option.family) return pushStyles(option.family)
         if (option.value === ":toggle") return togglePreferences()
@@ -571,6 +637,10 @@ function DialogLayer(props) {
         toggle(props.layer, option.value)
       }}
       actions={[
+        ...(preferences || styles ? [{ keybind: "ctrl+t", label: "workflows", run: option => {
+          const slug = preferences && !option.value.startsWith(":") ? option.value : undefined
+          dialog.push(layerDialog(studioLayer, undefined, undefined, slug && options(studioLayer).some(row => row.technical.includes(slug)) ? slug : undefined))
+        } }] : []),
         ...(styles ? [
           { keybind: "ctrl+s", label: "solo", run: option => {
             if (option.family) return pushStyles(option.family)
@@ -596,7 +666,7 @@ function DialogLayer(props) {
 
 function PreviewDialog(props                                 ) {
   const count = props.reference ? "preview only" : "≈" + short(tokens(props.text)) + " tokens"
-  mirrorPreview(props.title, props.text, count)
+  mirrorPreview(props.title, props.text, count, !!props.reference)
   const dimensions = useTerminalDimensions()
   return (
     <box paddingLeft={4} paddingRight={4} paddingBottom={1} gap={1}>
@@ -633,12 +703,13 @@ export function AgentsSection() {
         </Show>
       </box>
       <PlanRow {...preferenceControl(active().store)} color={theme.success} />
+      <PlanRow {...studioControl(active().store)} color={theme.primary} />
       <Show when={rows().length} fallback={<text fg={theme.textMuted} onMouseUp={openAgents}>No entries · click to mix</text>}>
         <For each={rows()}>
           {(row) => (
-            <box flexDirection="row" gap={1} onMouseUp={() => row.layer === styleLayer ? openStyles() : row.layer === preferenceLayer ? openPreferences() : openAgents()}>
+            <box flexDirection="row" gap={1} onMouseUp={() => row.layer === studioLayer ? openStudio() : row.layer === styleLayer ? openStyles() : row.layer === preferenceLayer ? openPreferences() : openAgents()}>
               <text fg={theme.textMuted} flexShrink={0} width={11} wrapMode="none">
-                {row.layer === styleLayer ? "Styles" : row.layer === preferenceLayer ? "Selected" : row.layer.title.split(" ")[0]}
+                {row.layer === studioLayer ? "Studio" : row.layer === styleLayer ? "Styles" : row.layer === preferenceLayer ? "Selected" : row.layer.title.split(" ")[0]}
               </text>
               <text fg={theme.text} wrapMode="none" flexShrink={1}>
                 {row.names.join(", ").length > 26 ? row.names.join(", ").slice(0, 25).trimEnd() + "…" : row.names.join(", ")}
@@ -706,8 +777,15 @@ function openDirection() {
   setScope(perSession() ? "session" : "default")
   const mix = scopeMix()
   const choices = mix.preferencesPaused ? [] : options(styleLayer, picked(styleLayer, mix))
-  const text = directionPreview(filmProfile(mix, choices, preferenceMode(mix)))
+  const workflows = mix.preferencesPaused ? [] : titlesOf(studioLayer,mix)
+  const text = [directionPreview(filmProfile(mix, choices, preferenceMode(mix))),
+    ...(workflows.length ? ["## Studio workflows", workflows.join(" → ")] : [])].join("\n\n")
   dialog.replace(() => <PreviewDialog title="Production direction" text={text} reference />, undefined, "large")
+}
+
+function openStudio() {
+  setScope(perSession() ? "session" : "default")
+  dialog.replace(layerDialog(studioLayer), applyChanges, "large")
 }
 
 function openPreferences(strength = false) {
@@ -771,11 +849,12 @@ export const agentsPlugin         = (api) => {
     }
     // Shared instructions are static. Only the private runtime prompt gets a session path.
     const mix = config.agentMix
-    if (context?.sessionId && mix?.workflow?.length) {
+    if (context?.sessionId && (mix?.workflow?.length || mix?.toolWorkflows?.length)) {
       const workflow = LAYERS.find(layer => layer.key === "workflow")
-      if (options(workflow, picked(workflow, mix)).some(item => item.production === "video")) {
+      const video = options(workflow, picked(workflow, mix)).some(item => item.production === "video")
+      if (video || (!mix.preferencesPaused && options(studioLayer, picked(studioLayer, mix)).some(item => item.medium))) {
         const styles = mix.preferencesPaused ? [] : options(styleLayer, picked(styleLayer, mix))
-        return videoDirection(mix, styles, context.sessionId)
+        return videoDirection(mix, styles, context.sessionId, video)
       }
     }
   }))
@@ -784,6 +863,7 @@ export const agentsPlugin         = (api) => {
   api.keymap.registerLayer({
     commands: [
       { name: "agents.mix", title: "Agents (working profile)", category: "Agent", slashName: "mix", run: () => openAgents() },
+      { name: "preferences.studio", title: "Studio workflows", category: "Agent", slashName: "studio", slashAliases: ["recipes"], run: openStudio },
       { name: "preferences.toolkit", title: "Machine, tools and models", category: "Agent", slashName: "toolkit", run: () => showToolkit() },
       { name: "preferences.direction", title: "Preview production direction", category: "Agent", slashName: "direction", run: openDirection },
       { name: "preferences.styles", title: "CreativieStyle (creative styles)", category: "Agent", slashName: "styles", slashAliases: ["creativestyle", "creativiestyle"], run: openStyles },

@@ -5,3 +5,6 @@ scratch/venv/
 .DS_Store
 __pycache__/
 *.pyc
+# Private sources stay local.
+tools/inputs/*
+!tools/inputs/.keep

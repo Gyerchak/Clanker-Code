@@ -1,3 +1,4 @@
+import { mediumPreview } from "../../tools/studio/medium.mjs"
 import { createHash, randomUUID } from "node:crypto"
 import { mkdirSync, readFileSync, renameSync, writeFileSync, rmSync } from "node:fs"
 import path from "node:path"
@@ -42,7 +43,7 @@ export function directionPreview(data) {
   if (data.missing.length) lines.push("Unavailable styles · " + data.missing.join(", "))
   if (!data.profile.length) lines.push("Use the current brief alone.")
   for (const [i, style] of data.profile.entries())
-    lines.push(`## ${i ? "Support " + i : "Lead"} · ${style.title}`, style.body)
+    lines.push(`## ${i ? "Support " + i : "Lead"} · ${style.title}`, style.body, mediumPreview(style))
   lines.push("## What to check in the shot",
     "The current brief takes priority. Identify what the audience should notice first. Specify the composition, surfaces, light, movement, camera and sound that create that response. Give each supporting style one compatible job. Name one visible failure to check in the encoded take.")
   return lines.join("\n\n")

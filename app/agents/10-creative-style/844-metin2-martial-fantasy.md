@@ -8,4 +8,6 @@ Build an original mountain road from broad ochre tracks, mossy banks, dark timbe
 
 A rider doubles back through a gate to free a pack mule surrounded by stone hounds. Begin the turn with a shift of weight. Shorten the horse’s inside stride and let the rider twist against the saddle before the blade comes round. Follow the turn in one restrained orbit. A thin blue trail briefly describes the reach of the swing. Stagger the hounds in contact order, then leave a quiet gap for the mule to bolt through.
 
+For the classic online-world view, pull back above the rider’s rear quarter. Block out a playable circle around the mount, with the next group already visible beyond the gate. Paint fine armor trim and weathering into surfaces. Keep silhouettes lean, shadows compact and distance blue-grey. Reserve the tight cinematic angle for a single reaction.
+
 **Direction test.** With the trail hidden, can you trace the strike from the rider’s shoulder and see exactly where the escape route opens?

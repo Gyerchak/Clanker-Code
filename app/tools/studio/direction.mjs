@@ -1,0 +1,107 @@
+import {mediumNotes} from "./medium.mjs"
+import {statSync, readFileSync, readdirSync, mkdirSync, writeFileSync} from "node:fs"
+import {join, resolve} from "node:path"
+import {createHash} from "node:crypto"
+import {toolRoot} from "../catalog.mjs"
+
+const hash = text => createHash("sha256").update(text).digest("hex")
+const group = "10-creative-style"
+export function styles(config) {
+  const dirs=[resolve(toolRoot,"../agents",group), join(config,"agents",group)]
+  const rows=new Map()
+  for (const dir of dirs) {
+    let names
+    try {names=readdirSync(dir,{withFileTypes:true})} catch(e){if(e.code==="ENOENT")continue;throw e}
+    for(const entry of names){
+      if(!entry.isFile() || !entry.name.endsWith(".md"))continue
+      const slug=entry.name.slice(0,-3).replace(/^\d+-/,"")
+      const raw=readFileSync(join(dir,entry.name),"utf8").replace(/\r\n?/g,"\n")
+      const match=raw.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/)
+      if(!match)continue
+      const field=k=>match[1].match(new RegExp("^"+k+": (.+)$","m"))?.[1]
+      const body=match[2].trim()
+      rows.set(slug,{slug,title:field("title")||slug,summary:field("summary"),category:field("category"),body,sha256:hash(body)})
+    }
+  }
+  return [...rows.values()]
+}
+
+export function selection(rows,term) {
+  const key=v=>v.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,"")
+  const query=key(term)
+  const exact=rows.find(item=>item.slug===term || key(item.title)===query)
+  if(exact)return exact
+  const hits=rows.filter(s=>key(s.title+" "+s.slug).includes(query))
+  if(hits.length!==1)throw Error(hits.length ? "Choose a specific style slug · "+hits.slice(0,8).map(h=>h.slug).join(", ") : "Unknown style "+term)
+  return hits[0]
+}
+
+export function resolveDirection({direction,style=[],apply=false},config) {
+  if(direction && style.length)throw Error("Choose a session direction or an explicit style, not both")
+  if(direction){
+    const p=JSON.parse(readFileSync(direction,"utf8"))
+    if(p.version!==1||!Array.isArray(p.profile)||p.profile.some(s=>!s.title||typeof s.body!=="string"||hash(s.body)!==s.sha256))throw Error("Invalid direction file or stale style digest")
+    if(p.paused || p.strength==="aware" || (["best","necessary"].includes(p.strength)&&!apply))return []
+    if(!["best","possible","necessary","only"].includes(p.strength)||p.missing?.length)throw Error("Review the current style selection and refresh /direction")
+    return p.profile
+  }
+  const catalog=style.length ? styles(config) : []
+  const resolved=style.map(s=>selection(catalog,s))
+  if(new Set(resolved.map(s=>s.slug)).size!==resolved.length)throw Error("Duplicate style selection")
+  return resolved
+}
+
+// Musical starting points are original exercises. Maintain an independent
+// identity for the melody and recording even when matching a visual grammar.
+const cues=[
+  [/metin2/i,"silk",92,"Short plucked answers across a wide space. Put uneven hoof accents under a sustained high line. Let silence open at the turn."],
+  [/margonem/i,"tavern",106,"Reed and wood in close counterpoint. Alternate the lantern motif between two banks. Keep the rope creak in the gap."],
+  [/terraria/i,"chip",132,"Dry pulse, octave echo, small pitch steps. Let a hollow bell overtake the bass as the last pool empties."],
+  [/lucamaxxim|surreal|absurd|beksinski/i,"silk",72,"Record one mundane sound closely. Keep its onset recognizable while the tail grows to architectural scale. Keep the witness matter-of-fact and delay the score until the world responds."],
+  [/retro|pixel|sandbox|digital|desktop|virtual music|visual novel/i,"chip",124,"Build a three-note cell with a narrow pulse and a noise consonant. Replace an expected beat with an interface gesture. Leave space between the upper voices."],
+  [/heroes|middle-earth|historical|tarot|life sim|stable|folk|andes|asia|fantasy|pony/i,"tavern",96,"Start with a human breath and uneven hand percussion. Pass a short question between plucked and bowed registers. Research specific traditions before assigning cultural meaning."],
+  [/realism|live action|fallout|documentary|portrait|architecture/i,"silk",82,"Use perspective, distance and room tone as the pulse. Keep a clean dialogue window. A single physical resonance can carry the scene without a music bed."],
+  [/anime|comics|superhero|game|transformers|star wars|arcane|league|runeterra/i,"pulse",116,"Let the leading movement set the attack. Stagger drums, tonal impact and decay. Invert the opening interval at the moment control changes hands."],
+  [/./,"pulse",102,"Derive an interval from the primary gesture, preserve its rhythm across a timbre change and give the last beat to the reaction."],
+]
+export function soundDirection(style) {
+  const [,preset,bpm,method]=cues.find(([pattern])=>pattern.test([style?.title,style?.category,"original"].join(" ")))
+  return {preset,bpm,method}
+}
+
+export function plan({out,brief,profile,entries,references=[],jobs=[]}) {
+  if(!out||!brief?.trim()||!entries.length)throw Error("Use plan ID [ID …] --brief TEXT --out NEW_FOLDER")
+  if(jobs.length!==Math.max(0,profile.length-1))throw Error("Provide one --job for each supporting style, in order")
+  if(jobs.some(j=>!j.trim()))throw Error("Each support needs a concrete job")
+  const refs=references.map(f=>{
+    const file=resolve(f)
+    if(!statSync(file).isFile())throw Error("Reference must be a regular file")
+    return file
+  })
+  const sound=soundDirection(profile[0])
+  const creative=entries.some(e=>e.medium)
+  const cues=profile.map(s=>mediumNotes(s))
+  const text=[
+    "# "+brief, "## Direction",
+    ...profile.map((p,i)=>"### "+(i?"Support "+i+" · "+jobs[i-1]:"Lead")+" · "+p.title+"\n\n"+p.body),
+    ...(!profile.length?["Use the brief alone."]:[]),
+    ...(creative ? [
+    ...cues.flatMap((cue,i)=>["### "+profile[i].title+" · rehearsal", ...(i?["Use only where compatible with "+jobs[i-1]+"."]:[]),
+      "**Picture** · "+cue.visual, "**Music and sound** · "+cue.sound, "**Voice** · "+cue.voice, "**Watch for** · "+cue.trap]),
+    "## Rehearsal",
+    "Identify three cues a viewer could recognize without a title, familiar character, logo or melody. Pick a likely look-alike and one feature that separates it. Use a second shot or passage to check that the choice generalizes.",
+    "Try a reversal of agency, a physical change to a memory and a consequence that arrives before its cause. Compare these readings in a small test. Keep the strongest one and name the cost the subject pays. Reprise one detail so the last image or sound reinterprets the first.",
+    "## Sound sketch · "+sound.preset+" · "+sound.bpm+" BPM", sound.method,
+    ] : []),
+    ...entries.map(item=>"## "+item.title+"\n\n"+item.body+"\n\n"+(item.example||"")),
+    "## Review before delivery", creative ? "Watch and listen once without labels. Record your guess, strongest cue, mismatch and time. Then reveal the references. Change one variable, compare the same passage again and keep the previous candidate. If the result reads as a generic genre, return to staging, spacing or orchestration before polish." : "Check the output against the brief. Reproduce the result and retain the evidence.",
+    ...refs.map((f,i)=>"Reference "+(i+1)+" · "+f),
+  ].join("\n\n")
+  const dest=resolve(out)
+  mkdirSync(dest,{recursive:false})
+  for(const name of ["inputs","drafts","review","delivery"])mkdirSync(join(dest,name))
+  const write=(file,data)=>writeFileSync(join(dest,file),data+"\n",{flag:"wx",mode:0o600})
+  write("direction.md",text)
+  write("project.json",JSON.stringify({version:1,brief,workflows:entries.map(e=>e.slug),styles:profile.map((p,i)=>({slug:p.slug,title:p.title,sha256:p.sha256,job:i?jobs[i-1]:"lead"})),references:refs,...(creative?{sound,cues}:{})},null,2))
+  return dest
+}

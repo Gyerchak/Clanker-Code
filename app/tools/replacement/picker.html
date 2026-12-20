@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; media-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Replacement · Agent Code Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1250px;padding:24px;color:#eaf0f3;background:#101318;font:15px/1.5 system-ui,sans-serif;color-scheme:dark;--mint:#97f2ca;--line:#333d47}
+header,.row,.heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{margin-bottom:20px}h1,h2,p{margin:0}h1{font-size:clamp(25px,4vw,36px);letter-spacing:-.04em}h2{font-size:18px}
+small,p,.hint{color:#afbdc8;font-size:14px}small{font:12px monospace;letter-spacing:.1em;color:var(--mint)}
+main{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(310px,1fr);gap:16px}
+section,.panel{padding:18px;background:#1a2028;border:1px solid var(--line);border-radius:16px;min-width:0}
+section{display:flex;flex-direction:column;gap:14px}.heading{margin-bottom:6px}
+button,input{font:inherit;max-width:100%;accent-color:var(--mint)}button,input::file-selector-button{border:1px solid #495868;background:#28323d;color:inherit;padding:7px 12px;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600}
+button:hover:enabled,input::file-selector-button:hover{background:#374856}button:disabled{opacity:.42;cursor:default}
+.primary{background:var(--mint);color:#132b27;min-height:44px}.primary:hover:enabled{background:#c9ffe3}
+input[type=file]{font-size:13px;width:100%;color:#bcc9d0;margin-top:6px}input::file-selector-button{margin-right:10px;color:#eaf0f3}
+input[type=number],input[type=text],pre{width:100%;padding:8px;background:#10151b;border:1px solid var(--line);border-radius:8px;color:#eaf0f3}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.grid label,.range{font-size:13px;color:#c5cfda}
+.stage{display:grid;place-items:center;position:relative;background:radial-gradient(#333d48 1px,transparent 1px) 0 0/14px 14px,#0b0f14;border-radius:10px;overflow:hidden;aspect-ratio:16/10;width:100%}
+.stage span{position:absolute;text-align:center;padding:12px;color:#96a7b3;pointer-events:none}
+canvas{display:block;position:absolute;inset:0;width:100%;height:100%}#targetView{cursor:crosshair;touch-action:none}
+#sourceStage{aspect-ratio:2.1}details{border-top:1px solid var(--line);padding:12px 0}
+summary{cursor:pointer;font-weight:600}details label{display:block;margin:10px 0}output{color:var(--mint);font-family:monospace}
+.panel{margin-top:16px;display:grid;gap:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font:14px/1.6 monospace;color:#c9e8d9}
+.range input{width:100%;display:block}.range{flex:1;min-width:120px}.pill{border:1px solid #345743;border-radius:99px;background:#182e28;padding:5px 12px;color:var(--mint);font-size:13px}
+[hidden]{display:none!important}.timing{display:flex;gap:6px}.timing button{padding:4px 9px}#status{overflow-wrap:anywhere}
+@media(max-width:750px){body{padding:12px}main{grid-template-columns:1fr}section,.panel{padding:14px}header{gap:6px}.grid{gap:5px}input[type=number]{padding:6px}button{min-height:40px}}
+</style>
+<header><div><small>AGENT CODE STUDIO</small><h1>Person replacement</h1></div><div class="pill">● Local files only</div></header>
+<main>
+<section>
+<div><div class="heading"><h2>01 &nbsp; Original scene</h2><output id="targetSize"></output></div>
+<label>Target image or video<input id="target" type="file"></label></div>
+<div class="stage"><canvas id="targetView" aria-label="Target frame. Draw the placement or enter coordinates below."></canvas><span id="targetHint">Choose a scene to begin</span></div>
+<div class="row"><div id="targetTimes" class="timing" hidden><button>Start</button><button>End</button></div><button id="clear" disabled>Clear box</button></div>
+<p>On the first frame, drag around the person to remove. The replacement fits inside the box with its feet centered at the bottom.</p>
+<div class="grid">
+<label>Left<input id="x" type="number" min="0"></label>
+<label>Top<input id="y" type="number" min="0"></label>
+<label>Width<input id="w" type="number" min="4"></label>
+<label>Height<input id="h" type="number" min="4"></label>
+</div>
+<label><input type="checkbox" id="static"> Keep placement fixed throughout the shot</label>
+<div class="row">
+<label class="range">Color match &nbsp;<output id="matchOut"></output><input type="range" min="0" max="1" step=".05" value="0" id="match"></label>
+<label class="range">Feather &nbsp;<output id="featherOut"></output><input type="range" min="0" max="20" step=".5" value="1" id="feather"></label>
+</div>
+</section>
+<section>
+<div><div class="heading"><h2>02 &nbsp; Replacement</h2><output id="sourceSize"></output></div>
+<label>Source image or video<input type="file" id="source"></label></div>
+<div class="stage" id="sourceStage"><canvas id="sourceView" aria-label="Source frame"></canvas><span id="sourceHint">A transparent cutout works best</span></div>
+<div class="timing" id="sourceTimes" hidden><button>Start</button><button>End</button></div>
+<p>Use matching poses and camera angles. A moving source should cover the whole shot.</p>
+<details open><summary>Optional layers</summary>
+<label>Source mask · white selects the person<input type="file" id="source_mask"></label>
+<label>Target mask · white removes the original<input type="file" id="target_mask"></label>
+<label>Clean plate · empty background<input type="file" id="plate"></label>
+<label>Protection mask · white keeps foreground<input type="file" id="protect"></label>
+<button id="clearLayers">Clear optional layers</button>
+</details>
+</section>
+</main>
+<div class="panel">
+<h2>03 &nbsp; Save and render</h2>
+<p>Keep all inputs together. Save <b>replacement.json</b> beside them. Only filenames and settings are included. Run the commands from the folder containing <b>studio.mjs</b>.</p>
+<label>Media directory for commands · absolute or relative to studio.mjs<input id="folder" type="text" value="." spellcheck="false"></label>
+<div class="row"><p id="status" role="status"></p><button class="primary" id="download" disabled>Save replacement.json</button></div>
+<div id="commands" hidden>
+<div class="heading"><b>First frame</b><button data-copy="preview">Copy preview</button></div><pre id="preview"></pre><br>
+<div class="heading"><b>Full render</b><button data-copy="full">Copy render</button></div><pre id="full"></pre>
+</div>
+</div>
+<script>
+'use strict'
+const $=id=>document.getElementById(id)
+const ids=['target','source','source_mask','target_mask','plate','protect']
+const fields=['x','y','w','h'].map($)
+const views={}
+let job,drag
+const box=()=>fields.map(input=>input.valueAsNumber)
+function setBox(values=[]){
+  fields.forEach((field,i)=>field.value=values[i]??'')
+  refresh()
+}
+function draw(id){
+  const view=views[id], canvas=$(id+'View')
+  if(!view?.ready)return
+  const W=canvas.clientWidth,H=canvas.clientHeight,scale=Math.min(W/view.w,H/view.h)
+  const ox=(W-view.w*scale)/2,oy=(H-view.h*scale)/2
+  view.fit={scale,ox,oy}
+  const ratio=window.devicePixelRatio||1
+  canvas.width=Math.round(W*ratio)
+  canvas.height=Math.round(H*ratio)
+  const ctx=canvas.getContext('2d')
+  ctx.scale(ratio,ratio)
+  ctx.drawImage(view.media,ox,oy,view.w*scale,view.h*scale)
+  const [x,y,w,h]=box()
+  if(id==='target'&&!view.end&&box().every(Number.isFinite)){
+    const pos=[ox+x*scale,oy+y*scale,w*scale,h*scale]
+    ctx.strokeStyle='#071411';ctx.lineWidth=4;ctx.strokeRect(...pos)
+    ctx.fillStyle='#87ffbf33';ctx.fillRect(...pos)
+    ctx.strokeStyle='#97ffcf';ctx.lineWidth=2;ctx.strokeRect(...pos)
+  }
+}
+function load(id){
+  const file=$(id).files[0],canvas=$(id+'View')
+  if(views[id])URL.revokeObjectURL(views[id].url)
+  canvas.width=1
+  const view=views[id]={}
+  $(id+'Size').textContent=''
+  $(id+'Times').hidden=true
+  $(id+'Hint').hidden=false
+  $(id+'Hint').textContent=file?'Reading local file…':'Choose a local file'
+  if(id==='target')setBox()
+  refresh()
+  if(!file)return
+  const video=/\.(mp4|mov|webm|mkv|avi|m4v)$/i.test(file.name)
+  const media=view.media=video?document.createElement('video'):new Image()
+  function ready(){
+    if(view!==views[id])return
+    view.w=media.videoWidth||media.naturalWidth
+    view.h=media.videoHeight||media.naturalHeight
+    view.ready=true
+    $(id+'Hint').hidden=true
+    $(id+'Size').textContent=view.w+' × '+view.h+(video?(view.end?' · end':' · start'):'')
+    $(id+'Times').hidden=!video
+    refresh()
+  }
+  media.onerror=()=>{
+    if(view!==views[id])return
+    view.ready=false
+    $(id+'Hint').hidden=false
+    $(id+'Hint').textContent='Cannot preview this format. Try PNG, JPEG, MP4 or WebM.'
+    refresh()
+  }
+  if(video){
+    media.muted=true;media.playsInline=true;media.preload='auto'
+    media.onloadeddata=media.onseeked=ready
+    Array.from($(id+'Times').children).forEach((button,index)=>button.onclick=()=>{
+      view.end=!!index
+      media.currentTime=index?Math.max(0,media.duration-.001):0
+    })
+  }else media.onload=ready
+  media.src=view.url=URL.createObjectURL(file)
+}
+function point(e,start){
+  const v=views.target
+  if(!v?.ready||v.end||v.media.seeking)return
+  const r=e.currentTarget.getBoundingClientRect()
+  const {scale,ox,oy}=v.fit
+  const x=(e.clientX-r.left-ox)/scale,y=(e.clientY-r.top-oy)/scale
+  if(start&&(x<0||y<0||x>v.w||y>v.h))return
+  return [Math.max(0,Math.min(v.w,Math.round(x))),Math.max(0,Math.min(v.h,Math.round(y)))]
+}
+const target=$('targetView')
+target.onpointerdown=e=>{
+  if(!e.isPrimary||e.button!==0)return
+  drag=point(e,true)
+  if(drag)target.setPointerCapture(e.pointerId)
+}
+target.onpointermove=e=>{
+  if(!drag||!target.hasPointerCapture(e.pointerId))return
+  const p=point(e)
+  if(!p)return
+  const [a,b]=drag,[x,y]=p
+  setBox([Math.min(a,x),Math.min(b,y),Math.abs(x-a),Math.abs(y-b)])
+}
+target.onpointerup=e=>{target.onpointermove(e);drag=null}
+target.onpointercancel=()=>drag=null
+function refresh(){
+  for(const id of ['source','target'])draw(id)
+  $('matchOut').textContent=$('match').value
+  $('featherOut').textContent=$('feather').value+' px'
+  $('download').disabled=true
+  $('commands').hidden=true
+  $('clear').disabled=!views.target?.ready
+  const status=$('status')
+  status.textContent='Select both inputs and draw a placement box.'
+  const data={version:1,box:box(),static:$('static').checked,match:+$('match').value,feather:+$('feather').value}
+  const names=new Set()
+  for(const id of ids){
+    const file=$(id).files[0]
+    if(!file)continue
+    if(!/\.(png|jpe?g|bmp|webp|tiff?|mov|mp4|webm|mkv|avi|m4v)$/i.test(file.name)||/[\\:%\x00-\x1f]/.test(file.name)){
+      status.textContent='Choose supported media with simple filenames.';return
+    }
+    if(names.has(file.name)){
+      status.textContent='Use a distinct filename for each selected layer.';return
+    }
+    names.add(file.name);data[id]=file.name
+  }
+  const v=views.target
+  if(!views.source?.ready||!v?.ready)return
+  const [x,y,w,h]=data.box
+  if(!data.box.every(Number.isInteger)||x<0||y<0||w<4||h<4||x+w>v.w||y+h>v.h){
+    status.textContent='Draw a box inside the start frame, at least 4 × 4 pixels.';return
+  }
+  const dir=$('folder').value.trim().replace(/\/+$/,'')||($('folder').value.startsWith('/')?'/':'.')
+  if(dir.startsWith('~')||dir.startsWith('-')){
+    status.textContent='Enter an absolute path or a relative path starting with ./';return
+  }
+  const quote=name=>"'"+(dir+'/'+name).replaceAll("'","'\\''")+"'"
+  const base='node studio.mjs replace --job '+quote('replacement.json')+' --out '
+  $('preview').textContent=base+quote('preview')+' --preview'
+  $('full').textContent=base+quote('render')
+  $('commands').hidden=false
+  status.textContent='Ready · '+w+' × '+h+' px placement. Use fresh output folders.'
+  job=JSON.stringify(data,null,2)+'\n'
+  $('download').disabled=false
+}
+for(const id of ids){
+  $(id).accept='.png,.jpg,.jpeg,.bmp,.webp,.tiff,.tif,.mov,.mp4,.webm,.mkv,.avi,.m4v'
+  $(id).onchange=()=>['source','target'].includes(id)?load(id):refresh()
+}
+for(const field of [...fields,$('match'),$('feather'),$('static'),$('folder')])field.oninput=refresh
+$('clear').onclick=()=>setBox()
+$('clearLayers').onclick=()=>{for(const id of ids.slice(2))$(id).value='';refresh()}
+$('download').onclick=()=>{
+  const link=document.createElement('a')
+  link.download='replacement.json'
+  link.href=URL.createObjectURL(new Blob([job],{type:'application/json'}))
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+}
+for(const button of document.querySelectorAll('[data-copy]'))button.onclick=async()=>{
+  const code=$(button.dataset.copy)
+  try{await navigator.clipboard.writeText(code.textContent);$('status').textContent='Command copied.'}
+  catch{window.getSelection().selectAllChildren(code);$('status').textContent='Copy the selected command.'}
+}
+const resize=new ResizeObserver(()=>{draw('target');draw('source')})
+for(const id of ['target','source'])resize.observe($(id+'View'))
+refresh()
+</script>
+</html>

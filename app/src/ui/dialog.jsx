@@ -47,9 +47,9 @@ function unmirror(owner) {
   setMirrorState(undefined)
 }
 /** Read-only Agent Code profile previews in the web dialog stack. */
-export function mirrorPreview(title, text, footer) {
+export function mirrorPreview(title, text, footer, formatted = false) {
   const owner = {}
-  mirror(owner, { kind: "preview", title, text, footer }, { close: () => dialog.pop() })
+  mirror(owner, { kind: "preview", title, text, footer, formatted }, { close: () => dialog.pop() })
   onCleanup(() => unmirror(owner))
 }
 

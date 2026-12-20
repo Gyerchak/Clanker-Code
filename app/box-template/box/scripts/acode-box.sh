@@ -159,6 +159,7 @@ PY
 export ACODE_SHARED_STATE="${XDG_STATE_HOME:-$HOME/.local/state}/agent-code"
 export XDG_STATE_HOME="$SESSIONS_DIR/state"
 export ACODE_BOX_DIR="$BOX_DIR"
+export ACODE_STUDIO="$(dirname "$(readlink -f "$ACODE_BIN")")/../tools/studio.mjs"
 export ACODE_BOX_SCRATCH="$SCRATCH_DIR"
 export ACODE_MAIN_CONFIG="$ACODE_CONFIG"
 

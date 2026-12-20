@@ -200,7 +200,7 @@ function renderActivity() {
   workflow.update(tab)
   updateQueue(tab)
   $("activity").hidden = !tab
-  $("harness-settings").disabled = $("show-controls").disabled = !tab
+  $("studio-workflows").disabled = $("studio-styles").disabled = $("harness-settings").disabled = $("show-controls").disabled = !tab
   $("interrupt").disabled = tab?.status !== "running"
   $("pause").disabled = !tab
   $("pause").textContent = tab?.paused ? "▶ Resume" : "⏸ Pause"
@@ -440,6 +440,15 @@ async function send() {
   const key = state.current
   const files = state.files
   if (!text && !files.length) return
+  if (!files.length && ["/studio", "/recipes", "/styles", "/preferences", "/direction"].includes(text.toLowerCase())) {
+    if (!key) return showError("Select a session first")
+    const name = text.slice(1).toLowerCase()
+    if (openFullClient(name === "recipes" ? "studio" : name)) {
+      $("prompt").value = ""
+      sizePrompt()
+    }
+    return
+  }
   if (!files.length && ["/workflow", "/workflows", "/map", "/tasks", "/spend", "/workers", "/background-tasks", "/queue"].includes(text.toLowerCase())) {
     if (!state.detail) return showError("Select a session first")
     $("prompt").value = ""
@@ -529,9 +538,12 @@ function openFullClient(panel) {
   if (!sessionStorage.getItem("acode.web.t") && !sessionStorage.getItem(REMOTE_KEY) && !localStorage.getItem(REMOTE_KEY))
     target.sessionStorage.setItem(REMOTE_KEY, state.token)
   target.location.replace("../")
+  return true
 }
 $("harness-settings").onclick = () => openFullClient("harness")
 $("show-controls").onclick = () => openFullClient("controls")
+$("studio-workflows").onclick = () => openFullClient("studio")
+$("studio-styles").onclick = () => openFullClient("styles")
 $("show-files").onchange = (event) => {
   prefs.showFiles = event.target.checked
   localStorage.setItem("acode.showFiles", prefs.showFiles ? "1" : "0")

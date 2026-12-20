@@ -39,3 +39,15 @@ export function memoryControl(s) {
     click: "memory.toggle", right: "memory.list", hint: "right click for notes",
   }
 }
+
+export function studioControl(s) {
+  configRevision()
+  const shared = config.agentMixFile && config.agentMixFile !== "prompt"
+  const mix = (!shared && config.sessionAgentMix?.[s?.sessionID]) || config.agentMix
+  const count = mix?.toolWorkflows?.length || 0
+  return {
+    id: "studio", available: available("agents"), icon: "◇", on: count > 0 && !mix?.preferencesPaused, color: "primary",
+    label: "Studio workflows", extra: mix?.preferencesPaused ? " · paused" : count ? " · " + count : "",
+    action: "Left workflows · Right styles", hint: "right click for styles", click: "preferences.studio", right: "preferences.styles",
+  }
+}

@@ -198,10 +198,15 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   Right-click to choose **Be aware** (background information, the default), **When best**,
   **When necessary**, **Whenever possible** or **Only**. Ctrl+click or type `/preferences` to
   change selections. Pausing keeps the choices and strength until you turn them back on.
-  These modes apply to technical preferences and creative styles within your request and permissions.
+  These modes apply to technical preferences, Studio workflows and creative styles within your request and permissions.
 - **Preview working profile** in `/preferences` shows the selected mix and its approximate size.
   Optional preferences cover delivery quality, local model fit, measured performance,
   interaction quality and reproducibility. Only selected entries contribute to the profile.
+- Open **Studio workflows** in Preferences or type `/studio`. Search by tool or outcome.
+  **Ctrl+O** shows a guide and local tools. **Enter** selects a workflow, **Ctrl+S** selects it
+  alone and **Ctrl+E** opens styles. In technical preferences, **Ctrl+T** finds related workflows.
+  The [Studio guide](app/tools/README.md) covers audio, voice banks, animation, local compositing,
+  reference comparisons, documents, engineering and adding your own recipes.
 - Open **Machine & tools** from `/preferences` or type `/toolkit`. Inspect the current model,
   access switches and tool prompt, or search for a tool or model in an optional local catalog.
   Place personal reports under `~/.config/agent-code/agents/tools-inventory/` on Linux.

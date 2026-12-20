@@ -911,7 +911,10 @@ function renderDialog() {
   if (d.kind === "preview") {
     const preview = document.createElement("div")
     preview.className = "dlg-preview"
-    preview.textContent = d.text
+    if (d.formatted) {
+      preview.classList.add("guide")
+      preview.innerHTML = markdown(d.text)
+    } else preview.textContent = d.text
     list.append(preview)
     list.scrollTop = 0
     return
@@ -1964,7 +1967,9 @@ async function main() {
       chat.scrollTop = chat.scrollHeight - chat.clientHeight - view.bottom
     }
     if (target?.panel === "controls") layout("right", false)
-    if (target?.panel === "harness" && state.active === target.key) await runCommandId("harness.settings")
+    const panels = {harness:"harness.settings", studio:"preferences.studio", styles:"preferences.styles",
+      preferences:"preferences.list", direction:"preferences.direction"}
+    if (target && Object.hasOwn(panels,target.panel) && state.active === target.key) await runCommandId(panels[target.panel])
     else await refreshDialog()
     listen()
     void refreshSessions()

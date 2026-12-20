@@ -251,6 +251,11 @@ textarea#input { width: 100%; resize: none; border: 0; outline: none; background
 .dlg-row .chips button { font-size: 0.8em; padding: 1px 6px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.2); background: none; color: inherit; cursor: pointer; }
 .dlg-foot { padding: 6px 14px 12px; opacity: 0.6; }
 .dlg-preview { padding: 10px 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.dlg-preview.guide { white-space: normal; }
+.dlg-preview.guide h2, .dlg-preview.guide h3 { font-size: 1.06em; margin: 1.1em 0 .4em; }
+.dlg-preview.guide p { margin: .55em 0; }
+.dlg-preview.guide ul, .dlg-preview.guide ol { margin: .4em 0; padding-inline-start: 1.3em; }
+.dlg-preview.guide code { font-size: .94em; overflow-wrap: anywhere; }
 .dlg-prompt { display: flex; gap: 8px; padding: 12px 14px; }
 .dlg-prompt input { flex: 1; }
 
