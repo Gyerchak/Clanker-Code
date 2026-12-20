@@ -1,5 +1,10 @@
 # Changelog
 
+## v5.63.2 — 2026-12-20
+
+- The live workflow map shows the model and reasoning variant for the main session and each subagent, including nested workers. Task cards keep their compact layout.
+- History keeps each worker’s own reported settings. Select a worker in the terminal or open History on the web or phone for longer names. Missing settings are marked Unknown.
+
 ## v5.63.1 — 2026-12-20
 
 - Added two first-session prompts for setting up useful tools or refreshing the local inventory without downloads. The second asks before any upgrades.

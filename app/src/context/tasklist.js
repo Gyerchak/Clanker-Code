@@ -1,3 +1,4 @@
+import { displayedWorker } from "./workeridentity.js"
 import { codexChildKey, workerCalls } from "./codexworkers.js"
 
 export function isSubagentTool(name) {
@@ -92,7 +93,7 @@ function workerEntry(part, row, task, nested) {
   const indexed = !part || !!part.workerUnknown
   const running = indexed ? !!row?.running : !!task || working(part)
   const failed = !running && (indexed ? !!row?.failed : part.status === "error")
-  const model = short(row?.model) || short(part?.input?.model)
+  const { model, variant } = displayedWorker(part, row, task)
   const activity = running ? short(part?.childTitle) || short(row?.activity) : undefined
   const tools = Math.max(part?.children || 0, row?.tools || 0)
   const tokens = row?.tokens_used || part?.childTokens
@@ -103,7 +104,7 @@ function workerEntry(part, row, task, nested) {
   ].filter(Boolean).join(" · ")
   return {
     key: "agent:" + id, part: id, title, kind: /remote/i.test(name) ? "remote" : "subagent",
-    running, failed, model, tools, tokens, cumulative: !!row?.tokens_used, activity, detail, indexed,
+    running, failed, model, variant, tools, tokens, cumulative: !!row?.tokens_used, activity, detail, indexed,
     start: part?.start || row?.start, end: running ? undefined : part?.end || row?.end,
   }
 }
@@ -192,7 +193,8 @@ export function taskEntries(store, indexed = [], prepared) {
     if (row) for (const item of workerCalls(row)) addTool(taskPart(item), entry.key, childId, finished)
   }
   for (const { id, task } of live.values()) {
-    entries.push({ kind: task.worker ? "subagent" : kindOf(task.type), key: "task:" + id, title: task.description || task.type || "Task", running: true, detail: task.type, task: id, start: task.start })
+    const kind = task.worker ? "subagent" : kindOf(task.type)
+    entries.push({ kind, ...(isWorker({kind}) ? displayedWorker(null, null, task) : {}), key: "task:" + id, title: task.description || task.type || "Task", running: true, detail: task.type, task: id, start: task.start })
   }
   entries.forEach((entry, order) => { entry.order = order })
   return entries.sort((a, b) => Number(b.running) - Number(a.running))

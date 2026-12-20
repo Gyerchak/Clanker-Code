@@ -1,4 +1,4 @@
-import { liveTree } from "../../phone/tree.js"
+import { agentIdentity, compactAgentModel, liveTree } from "../../phone/tree.js"
 import { isWorker } from "../context/tasklist"
 import { TextAttributes } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
@@ -71,10 +71,20 @@ function History(props) {
   const current = () => rows().find(n => n.key === selected()) ?? rows().find(n => n.running) ?? rows()[0]
   const index = () => rows().indexOf(current())
   const width = () => Math.min(dimensions().width - 2, 116) - 6
-  const chart = () => width() < 43 ? 0 : Math.min(39, Math.floor(width() * .32))
+  const modelColumn = () => width() >= 70 && workers().nodes.length ? Math.min(31, Math.floor(width() * .31)) : 0
+  const chart = () => width() < 43 ? 0 : Math.min(39, Math.floor(width() * (modelColumn() ? .20 : .32)))
+  const modelCell = (identity) => {
+    const variant = identity && truncate(identity.variant, Math.floor(modelColumn() / 2))
+    return <text width={modelColumn()} flexShrink={0} wrapMode="none" truncate fg={theme.textMuted}>
+      <Show when={identity}>
+        {info => <>{truncate(compactAgentModel(info().model, modelColumn() - variant.length - 3), modelColumn() - variant.length - 3)}
+          <span style={{ fg: theme.accent }}>{" · " + variant}</span></>}
+      </Show>
+    </text>
+  }
   const rowTitle = node => {
     const indent = node.branch?.length ?? Math.min(node.depth, 5) * 2 + 2
-    const cells = width() - chart() - (chart() ? 12 : 10) - indent - (node.worker ? 7 : 5)
+    const cells = width() - chart() - (modelColumn() ? modelColumn() + 2 : 0) - (chart() ? 12 : 10) - indent - (node.worker ? 7 : 5)
     return truncate(node.title, Math.max(6, cells))
   }
   const capacity = () => Math.max(2, Math.floor(dimensions().height * .75) - 13)
@@ -101,7 +111,7 @@ function History(props) {
       const owner = n.owner && workers().nodes.find(w => w.key === n.owner)
       return [labels[n.kind], owner?.title || "Main session", elapsed(n)].join("  ·  ")
     }
-    return [n.model, n.tools && n.tools + (n.tools === 1 ? " tool" : " tools"), n.shells.total + (n.shells.total === 1 ? " shell call" : " shell calls"),
+    return [agentIdentity(n)?.label, n.tools && n.tools + (n.tools === 1 ? " tool" : " tools"), n.shells.total + (n.shells.total === 1 ? " shell call" : " shell calls"),
       n.tokens ? n.tokens.toLocaleString() + (n.cumulative ? " tokens" : " context tokens") : "", elapsed(n)]
       .filter(Boolean).join("  ·  ")
   }
@@ -151,7 +161,10 @@ function History(props) {
       }>
         <box>
           <box flexDirection="row" gap={2}>
-            <text fg={theme.textMuted} flexGrow={1}>Main session</text>
+            <text fg={theme.textMuted} flexGrow={1} flexShrink={1} wrapMode="none" truncate>
+              Main session<Show when={!modelColumn()}><span style={{ fg: theme.text }}>{"  " + props.identity.label}</span></Show>
+            </text>
+            <Show when={modelColumn()}>{modelCell(props.identity)}</Show>
             <Show when={chart()}><text width={chart()} fg={theme.textMuted} wrapMode="none" truncate>Start{" ".repeat(Math.max(1, chart() - 11))}Latest</text></Show>
             <text width={8} fg={theme.textMuted}>Elapsed</text>
           </box>
@@ -165,6 +178,7 @@ function History(props) {
                   <span style={{ fg: color(node) }}>{node.kind === "history" ? "…" : node.running ? "●" : node.failed ? "×" : node.saved ? "◇" : "✓"}</span>
                   <span style={{ fg: node.worker ? theme.primary : theme.text }}>{node.worker ? " ◆ " : " "}</span>{rowTitle(node)}
                 </text>
+                <Show when={modelColumn()}>{modelCell(agentIdentity(node))}</Show>
                 <Show when={chart()}><Timeline node={node} snapshot={scale()} width={chart()} /></Show>
                 <text width={8} fg={color(node)} truncate wrapMode="none">{elapsed(node)}</text>
               </box>
@@ -187,10 +201,11 @@ function History(props) {
 
 export function Workflow(props) {
   const [view, setView] = createSignal("map")
+  const main = createMemo(() => agentIdentity({ level: 0 }, props.main))
   return <Show when={view() === "map"} fallback={
-    <History entries={props.entries} workers={view() === "workers"} map={() => setView("map")} />
+    <History entries={props.entries} identity={main()} workers={view() === "workers"} map={() => setView("map")} />
   }>
-    <LiveMap entries={props.entries} view={setView} />
+    <LiveMap entries={props.entries} identity={main()} view={setView} />
   </Show>
 }
 
@@ -245,21 +260,24 @@ function LiveMap(props) {
     },
   })
   const width = () => Math.max(12, Math.min(screen().width - 2, 116) - 6)
-  const height = () => Math.max(3, Math.floor(screen().height * .75) - 10)
+  const height = () => Math.max(4, Math.floor(screen().height * .75) - 9)
+  const cardHeight = n => !n.level || n.worker ? 4 : 3
+  const identity = n => n.level ? agentIdentity(n) : props.identity
+  const shown = createMemo(() => nodes().find(node => node.key === hover()) ?? current())
   const geometry = createMemo(() => {
     const { levels, lanes } = tree()
     const cols = Math.max(1, Math.min(levels, Math.floor((width() + 7) / 23)))
     const card = Math.min(32, Math.floor((width() + 7) / cols) - 7)
-    const stride = height() >= lanes * 5 - 2 ? 5 : 4
+    const stride = height() >= lanes * 6 - 2 ? 6 : height() >= lanes * 5 - 1 ? 5 : 4
     const step = card + 7
     const left = Math.floor((width() - cols * step + 7) / 2)
-    const range = (lanes - 1) * stride + 3
+    const range = (lanes - 1) * stride + 4
     const first = clamp(current().level - Math.floor(cols / 2), levels - cols)
     const offset = range <= height() ? Math.floor((height() - range) / 2)
-      : -clamp(Math.round(current().lane * stride - (height() - 3) / 2), range - height())
+      : -clamp(Math.round(current().lane * stride - (height() - 4) / 2), range - height())
     const x = n => left + (n.level - first) * step
     const y = n => Math.round(n.lane * stride) + offset
-    const cards = nodes().filter(n => n.level >= first && n.level < first + cols && y(n) >= 0 && y(n) + 3 <= height())
+    const cards = nodes().filter(n => n.level >= first && n.level < first + cols && y(n) >= 0 && y(n) + cardHeight(n) <= height())
     const links = []
     for (const n of nodes()) {
       if (!n.children.length || n.level < first || n.level >= first + cols - 1) continue
@@ -298,6 +316,7 @@ function LiveMap(props) {
     <Show when={!idle()} fallback={
       <box padding={1} backgroundColor={theme.backgroundElement} onMouseUp={() => props.view("history")}>
         <text fg={theme.primary}>◇ Main session</text>
+        <text fg={theme.text} wrapMode="none" truncate>{props.identity.model} <span style={{ fg: theme.accent }}>· {props.identity.variant}</span></text>
         <text fg={theme.text}>No active agents or tasks. New work appears here automatically.</text>
         <text fg={theme.secondary}>View history ›</text>
       </box>
@@ -311,22 +330,37 @@ function LiveMap(props) {
         <For each={geometry().cards}>{node => {
           const focus = () => node === current() || hover() === node.key
           const color = () => focus() ? theme.primary : !node.level ? theme.accent : node.running ? theme.secondary : theme.textMuted
-          return <box position="absolute" top={geometry().y(node)} left={geometry().x(node)} width={geometry().card} height={3}
+          const info = createMemo(() => identity(node))
+          const variant = () => truncate(info()?.variant ?? "", Math.max(1, geometry().card - 6))
+          return <box position="absolute" top={geometry().y(node)} left={geometry().x(node)} width={geometry().card} height={cardHeight(node)}
             backgroundColor={focus() ? theme.backgroundElement : theme.backgroundPanel}
             onMouseOver={() => setHover(node.key)} onMouseOut={() => setHover(undefined)} onMouseUp={e => { if (!e.button) inspect(node) }}>
-            <text fg={color()} wrapMode="none">╭{"─".repeat(geometry().card - 2)}╮</text>
+            <text fg={color()} wrapMode="none">
+              ╭{"─".repeat(geometry().card - 2 - (info() ? variant().length + 3 : 0))}
+              <Show when={info()}><span style={{ fg: theme.accent, attributes: TextAttributes.BOLD }}>{" " + variant() + " "}</span>─</Show>╮
+            </text>
             <box flexDirection="row">
               <text fg={color()}>{node.level ? "┤" : "│"}{!node.level ? " ◆ " : !node.running ? " ◇ " : node.worker ? " ● " : " ▸ "}</text>
               <text fg={theme.text} width={geometry().card - 5} wrapMode="none" truncate>{label(node)}</text>
               <text fg={color()}>{node.children.length ? "├" : "│"}</text>
             </box>
+            <Show when={info()}>{agent => (
+              <box flexDirection="row">
+                <text fg={color()}>{"│   "}</text>
+                <text fg={theme.text} width={geometry().card - 5} wrapMode="none" truncate>{compactAgentModel(agent().model, geometry().card - 5)}</text>
+                <text fg={color()}>│</text>
+              </box>
+            )}</Show>
             <text fg={color()} wrapMode="none" truncate>{subtitle(node)}</text>
           </box>
         }}</For>
       </box>
       <box onMouseUp={() => inspect(current())}>
-        <text fg={theme.text} wrapMode="none" truncate><span style={{ fg: theme.primary }}>{index() + 1}/{nodes().length}  </span>{current().title}</text>
-        <text fg={theme.textMuted} wrapMode="none" truncate>{current().unlinked ? "Owner unavailable" : current().activity || current().detail || current().model || (current().level ? "Open details" : "View history")}  ›</text>
+        <text fg={theme.text} wrapMode="none" truncate><span style={{ fg: theme.primary }}>{nodes().indexOf(shown()) + 1}/{nodes().length}  </span>{shown().title}</text>
+        <text fg={theme.textMuted} wrapMode="none" truncate>
+          <Show when={identity(shown())}>{agent => <span style={{ fg: theme.accent }}>{agent().label}{"  "}</span>}</Show>
+          {shown().unlinked ? "Owner unavailable" : shown().activity || (shown().worker ? state(shown()) : shown().detail) || (shown().level ? "Open details" : "View history")}  ›
+        </text>
       </box>
     </Show>
     <box flexDirection="row" gap={2}>

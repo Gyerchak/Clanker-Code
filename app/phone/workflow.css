@@ -37,8 +37,8 @@
 .wf-nav button[aria-pressed=true] { border-color: var(--wf-accent); color: var(--wf-accent); font-weight: 600; }
 .wf-scroll { padding: 16px 20px 22px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .wf-origin, .wf-axis, .wf-state { display: flex; align-items: center; gap: 8px; }
-.wf-origin span { color: var(--wf-accent); }
-.wf-origin small, .wf-axis span:last-child, .wf-state span { margin-left: auto; }
+.wf-origin > span:first-child { color: var(--wf-accent); }
+.wf-axis span:last-child, .wf-state span { margin-left: auto; }
 .wf-axis { margin: 15px 0 5px; font-size: 11px; color: var(--wf-muted); }
 .wf-report .wf-node {
   display: grid; grid-template-columns: minmax(0,1fr); width: 100%; position: relative; text-align: left; gap: 4px;
@@ -59,7 +59,15 @@
 }
 .wf-root svg, .wf-root > span:last-child { color: var(--wf-blue); flex-shrink: 0; }
 .wf-root > span:last-child { margin-left: auto; font-size: 12px; }
-.wf-root small, .wf-branch small { display: block; }
+.wf-origin small, .wf-root small, .wf-branch small { display: block; }
+.wf-identity {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 3px 7px;
+  font-size: 13px; font-weight: 500; overflow-wrap: anywhere;
+}
+.wf-variant {
+  font-size: 12px; font-weight: 600; padding: 1px 6px; border-radius: 6px;
+  color: var(--wf-blue); background: color-mix(in srgb, currentColor 12%, transparent);
+}
 .wf-wait { margin: 20px; color: var(--wf-muted); text-align: center; }
 .wf-report .wf-branch {
   --wf-status: var(--wf-green);
@@ -144,14 +152,17 @@
 @media (prefers-reduced-motion: reduce) { .wf-flow { animation: none; } }
 .wf-tree button.wf-card {
   --signal: var(--wf-blue); position: absolute; box-sizing: border-box;
-  width: 188px; height: 80px; cursor: pointer; display: grid; gap: 2px; grid-template-columns: minmax(0, 1fr);
+  cursor: pointer; display: grid; gap: 2px; grid-template-columns: minmax(0, 1fr);
   border: 1px solid var(--signal); border-radius: 13px; padding: 9px 13px;
   background: var(--panel); text-align: left; box-shadow: 0 4px 10px #0003;
 }
 .wf-tree button.wf-main { --signal: var(--wf-accent); border-width: 2px; }
 .wf-tree button.wf-job { --signal: var(--wf-green); border-radius: 5px; }
 .wf-tree button.wf-card:hover, .wf-tree button.wf-card:focus-visible { background: var(--element); box-shadow: 0 0 0 2px var(--signal); }
-.wf-card span { display: flex; justify-content: space-between; font-size: 12px; color: var(--signal); }
+.wf-card .wf-identity { flex-wrap: nowrap; }
+.wf-card .wf-identity span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wf-card .wf-variant { flex-shrink: 0; max-width: 46%; }
+.wf-card > span:first-child { display: flex; justify-content: space-between; font-size: 12px; color: var(--signal); }
 .wf-card em { font-style: normal; color: var(--wf-muted); }
 .wf-card b, .wf-card small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 @media (max-width: 520px) {

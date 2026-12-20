@@ -1,6 +1,6 @@
 import { quotaValue, quotaNote } from "./quota.js"
 export { quotaValue, quotaNote }
-import { liveTree } from "./tree.js"
+import { agentIdentity, compactAgentModel, liveTree } from "./tree.js"
 
 // The same read-only activity view is used on the web and in the phone PWA.
 // It only consumes snapshots from Agent Code, never prompts a model.
@@ -79,13 +79,47 @@ export function sinceHitLabel(item) {
 const icon = '<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M5 7v9a3 3 0 0 0 3 3h7M5 11h10"/><circle cx="5" cy="5" r="2"/><circle cx="18" cy="11" r="2.5"/><circle cx="18" cy="19" r="2.5"/></svg>'
 const stamp = n => n ? new Date(n).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "—"
 const clamp = n => Math.min(100, Math.max(0, n))
+function identityLine(identity, compact = false) {
+  if (!identity) return ""
+  return '<span class="wf-identity" role="group" aria-label="' + esc(identity.label) + '" title="' + esc(identity.label) +
+    '"><span>' + esc(compact ? compactAgentModel(identity.model, 17) : identity.model) + '</span><span class="wf-variant">' + esc(identity.variant) + '</span></span>'
+}
+
+// Legacy task details start with the worker model when there is no activity.
+function activityNote(item) {
+  if (item.activity) return item.activity
+  if (item.model && item.detail === item.model) return ""
+  if (item.model && item.detail?.startsWith(item.model + " · ")) return item.detail.slice(item.model.length + 3)
+  return item.detail
+}
+
+function providerNote(tab, identity) {
+  const name = tab.spend?.current?.label
+  return name && name !== identity.model ? name : ""
+}
+
+function mainCaption(tab) {
+  const identity = agentIdentity({ level: 0 }, tab)
+  const provider = providerNote(tab, identity)
+  return '<span><strong>Main session</strong>' + identityLine(identity) +
+    (provider ? '<small>' + esc(provider) + '</small>' : '') + '</span>'
+}
+
+function sessionHeader(tab, counts) {
+  const active = (counts?.workers?.running || 0) + (counts?.tasks?.running || 0)
+  const running = tab.status === "running" || active
+  const label = tab.paused ? "Paused" : running ? "Live" : "Idle"
+  return '<div class="wf-root">' + icon + mainCaption(tab) +
+    '<span>' + label + (active ? ' · ' + number(active) + ' running' : '') + '</span></div>'
+}
+
 function timeline(items, flow, tab, shells) {
   const times = items.map(i => i.start).filter(Number.isFinite)
   const base = times.reduce((a, b) => Math.min(a, b), flow.startedAt || times[0])
   const now = flow.active && flow.startedAt ? flow.startedAt + flow.elapsedMs : Date.now()
   const span = items.reduce((a, item) => Math.max(a, ((item.running ? now : item.end) || base) - base), Math.max(1, flow.elapsedMs || 0))
   const owners = new Map(flow.nodes.map((item, index) => [item.key, index + 1]))
-  return '<div class="wf-origin"><span>◆</span><strong>Main session</strong><small>' + esc(current(tab)) + '</small></div>' +
+  return '<div class="wf-origin"><span>◆</span>' + mainCaption(tab) + '</div>' +
     (flow.peak ? '<small>Peak concurrency · ' + number(flow.peak) + ' · Main shell calls · ' + number(flow.mainShells?.total) + '</small>' : "") +
     (base ? '<div class="wf-axis"><span>' + stamp(base) + '</span><span>+' + esc(time(span)) + '</span></div>' : "") +
     items.map((item, index) => {
@@ -93,7 +127,7 @@ function timeline(items, flow, tab, shells) {
       const id = (shells ? "T" : "A") + (index + 1)
       const label = status(item)
       const duration = item.start && (item.end || item.running) ? (item.running ? now : item.end) - item.start : undefined
-      const facts = [owner ? "from A" + owner : "from main", item.model,
+      const facts = [owner ? "from A" + owner : "from main",
         item.tools ? number(item.tools) + (item.tools === 1 ? " tool" : " tools") : "",
         item.tokens ? number(item.tokens) + " tokens" : "",
         item.shells?.total ? item.shells.running + "/" + item.shells.total + " shells" : ""].filter(Boolean)
@@ -104,7 +138,8 @@ function timeline(items, flow, tab, shells) {
       return '<button class="wf-node wf-' + label.toLowerCase() + '" data-entry="' + esc(item.key) + '" style="--level:' + depth +
         '"><span class="wf-state"><b>' + id + '</b><strong>' + label + '</strong><span>' + esc(time(duration)) +
         '</span></span><span class="wf-track">' + (item.start ? '<i style="left:' + left + '%;width:' + width + '%"></i>' : "") +
-        '</span><b class="wf-title">' + esc(item.title) + '</b><small>' + esc(facts.join(" · ")) +
+        '</span><b class="wf-title">' + esc(item.title) + '</b>' +
+        (shells ? '' : identityLine(agentIdentity({ ...item, worker: true }, tab))) + '<small>' + esc(facts.join(" · ")) +
         '</small>' + (note ? '<span class="wf-note">' + esc(note) + '</span>' : "") + '</button>'
     }).join("")
 }
@@ -122,14 +157,14 @@ function processMap(flow, tasks, tab, expanded) {
     byOwner.get(owner).push(task)
   }
   const now = Date.now()
-  function branch(item, depth, facts, label) {
+  function branch(item, depth, facts, label, identity) {
     const state = status(item)
     const elapsed = item.start && (item.end || item.running) ? (item.running ? now : item.end) - item.start : undefined
-    const note = [facts, item.activity || item.detail].filter(Boolean).join(" · ")
+    const note = [facts, identity ? activityNote(item) : item.detail].filter(Boolean).join(" · ")
     return '<button class="wf-branch wf-' + state.toLowerCase() + '" data-entry="' + esc(item.key) +
       '" style="--level:' + Math.min(depth, 5) + '">' +
       '<span class="wf-kind">' + esc(label) + '</span><span class="wf-caption"><b>' + esc(item.title) +
-      '</b><small>' + esc(note) + '</small></span><span class="wf-progress">' + state +
+      '</b>' + identityLine(identity) + '<small>' + esc(note) + '</small></span><span class="wf-progress">' + state +
       (elapsed != null ? '<small>' + esc(time(elapsed)) + '</small>' : '') + '</span></button>'
   }
   const names = { shell: "Shell", terminal: "Term", monitor: "Watch", workflow: "Flow", tool: "Tool" }
@@ -146,16 +181,12 @@ function processMap(flow, tasks, tab, expanded) {
       (more > 0 ? '<button class="wf-more" data-group="' + esc(group) + '" aria-expanded="' + open + '">' +
         (open ? "Show fewer tasks" : "Show " + more + " more completed " + (more === 1 ? "task" : "tasks")) + "</button>" : "")
   }
-  const active = (counts?.workers?.running || 0) + (counts?.tasks?.running || 0)
-  const running = tab.status === "running" || active
-  const label = tab.paused ? "Paused" : running ? "Live" : "Idle"
-  return '<div class="wf-root">' + icon + '<span><strong>Main session</strong><small>' + esc(current(tab)) +
-    '</small></span><span>' + label + (active ? ' · ' + number(active) + ' running' : '') + '</span></div>' +
+  return sessionHeader(tab, counts) +
     (tasks.length || owners.size ? "" : '<p class="wf-wait">Tool calls and subagents appear here as work starts.</p>') +
     calls(null, 0) + flow.nodes.map(node => {
       const depth = Math.max(0, Number(node.depth) || 0)
-      const facts = ["from " + (owners.get(node.parent) || "main"), node.model].filter(Boolean).join(" · ")
-      return branch(node, depth, facts, owners.get(node.key)) + calls(node.key, depth + 1)
+      const facts = "from " + (owners.get(node.parent) || "main")
+      return branch(node, depth, facts, owners.get(node.key), agentIdentity({ ...node, worker: true }, tab)) + calls(node.key, depth + 1)
     }).join("") + calls("unlinked", 0) +
     (counts?.tasks?.total > tasks.length ? '<small>Showing active and recent tasks</small>' : "")
 }
@@ -168,28 +199,36 @@ function liveMap(flow, tasks, tab) {
   const head = '<div class="wf-tools"><strong>' + (count ? number(count) + " running" : "No active work") +
     '</strong>' + (count ? '<button data-scale="out" aria-label="Zoom out">−</button><button data-scale="fit">Fit</button>' +
     '<button data-scale="in" aria-label="Zoom in">+</button>' : '') + '<button data-history>History ›</button></div>'
-  if (!count) return head + '<div class="wf-empty">' + icon +
+  if (!count) return head + sessionHeader(tab, flow.counts ?? tab.counts) + '<div class="wf-empty">' +
     '<b>Waiting for activity</b><span>Running agents and tasks will appear here.</span></div>'
-  const width = tree.lanes * 206, height = tree.levels * 132 - 24
-  const x = n => n.lane * 206 + 103
-  const y = n => n.level * 132 + 54
+  const cardWidth = 232, laneWidth = cardWidth + 18
+  const agentHeight = 108, levelHeight = agentHeight + 42, padding = 13
+  const width = tree.lanes * laneWidth, height = (tree.levels - 1) * levelHeight + agentHeight + padding * 2
+  const x = n => (n.lane + .5) * laneWidth
+  const y = n => n.level * levelHeight + agentHeight / 2 + padding
+  const halfHeight = n => n.level === 0 || n.worker ? agentHeight / 2 : 40
   let edges = "", cards = ""
   const kinds = { shell: "Shell", terminal: "Terminal", monitor: "Monitor", workflow: "Workflow", tool: "Tool" }
   for (const n of tree.nodes) {
     for (const child of n.children) {
-      const halfway = y(n) + 66
-      const d = 'M' + x(n) + ' ' + (y(n) + 40) + ' C' + x(n) + ' ' + halfway + ' ' + x(child) + ' ' + halfway + ' ' + x(child) + ' ' + (y(child) - 40)
+      const halfway = y(n) + levelHeight / 2
+      const d = 'M' + x(n) + ' ' + (y(n) + halfHeight(n)) + ' C' + x(n) + ' ' + halfway + ' ' + x(child) + ' ' + halfway + ' ' + x(child) + ' ' + (y(child) - halfHeight(child))
       edges += '<path d="' + d + '"/><path class="wf-flow" d="' + d + '"/>'
     }
     const root = n.level === 0
     const label = root ? "Main session" : n.worker ? n.title.split(" — ")[0] : n.title
     const kind = root ? "Session" : n.worker ? "Agent" : kinds[n.kind] || "Task"
-    const note = root ? current(tab) : n.unlinked ? "Owner unavailable" : n.activity || n.detail || n.model || n.title.split(" — ")[1] || kind
+    const identity = agentIdentity(n, tab)
+    const note = root ? providerNote(tab, identity) : n.unlinked ? "Owner unavailable" :
+      activityNote(n) || n.title.split(" — ")[1] || (n.worker ? "" : kind)
+    const title = [root ? "Main session · View history" : n.title, identity?.label, note].filter(Boolean).join("\n")
     cards += '<button class="wf-card ' + (root ? 'wf-main' : n.worker ? 'wf-agent' : 'wf-job') +
-      '" style="left:' + (x(n) - 94) + 'px;top:' + (y(n) - 40) + 'px" ' +
-      (root ? 'data-history' : 'data-entry="' + esc(n.key) + '"') + ' title="' + esc(root ? "View history" : n.title) +
+      '" style="width:' + cardWidth + 'px;height:' + halfHeight(n) * 2 +
+      'px;left:' + (x(n) - cardWidth / 2) + 'px;top:' + (y(n) - halfHeight(n)) + 'px" ' +
+      (root ? 'data-history' : 'data-entry="' + esc(n.key) + '"') + ' title="' + esc(title) +
       '"><span>' + kind + '<em>' + (root ? (tab.paused ? "Paused" : "Live") : n.running ? "Running" : "Idle parent") +
-      '</em></span><b>' + esc(label) + '</b><small>' + esc(note) + '</small></button>'
+      '</em></span><b>' + esc(label) + '</b>' + identityLine(identity, true) +
+      (note ? '<small>' + esc(note) + '</small>' : '') + '</button>'
   }
   return head + '<div class="wf-world" tabindex="0" aria-label="Live workflow. Drag to pan or use arrow keys."><div class="wf-bounds">' +
     '<div class="wf-tree" style="width:' + width + 'px;height:' + height + 'px"><svg aria-hidden="true" width="' + width + '" height="' + height + '">' +
@@ -219,10 +258,11 @@ export function createWorkflow(button, inspect) {
     const tree = world.querySelector(".wf-tree")
     const bounds = tree.parentNode
     const fit = Math.min(1, world.clientWidth / tree.offsetWidth, world.clientHeight / tree.offsetHeight)
-    const previous = Number(tree.dataset.zoom) || Math.max(.75, fit)
+    const initial = world.clientWidth <= 520 ? 1 : Math.max(.75, fit)
+    const previous = Number(tree.dataset.zoom) || initial
     if (command === "fit") zoom = "fit"
     else if (command) zoom = Math.min(2, Math.max(.35, previous * (command === "in" ? 1.25 : .8)))
-    const scale = zoom === "fit" ? Math.max(.25, fit) : zoom ?? Math.max(.75, fit)
+    const scale = zoom === "fit" ? Math.max(.25, fit) : zoom ?? initial
     const cx = (world.scrollLeft + world.clientWidth / 2) / Math.max(1, world.scrollWidth)
     const cy = (world.scrollTop + world.clientHeight / 2) / Math.max(1, world.scrollHeight)
     tree.dataset.zoom = scale

@@ -39,7 +39,8 @@ import { apiKeyFor, harnessModel, opencodeModel, providerEnv, providerKind, prov
 import { codexModels, acpEffort, acpModels, acpModes, harnessById, harnessLaunch, harnessModelName, rememberHarnessModels } from "./harnesses"
 import { ensureHarnessSession, markHarnessSession } from "./harnesshome"
 import { codexStats, harnessSessionEngine, nativeHistory } from "./harnesssessions"
-import { modelVariants } from "./variants"
+import { chosenVariant, modelVariants } from "./variants"
+import { acpWorkerSettings, mergeWorkerSettings, routedSettings, workerSettings } from "./workeridentity.js"
 import { sessionSpend, spendSnapshot } from "./spendhistory"
 import { accessEngine, accessFor } from "./access"
 import { sdkLaunchOptions } from "./sdkdefaults.js"
@@ -2225,7 +2226,7 @@ const PICK_PROMPT =
 const providerPrompt = (lines          ) =>
   `Subagents on other models are available as subagent_type values, by kind:\n${lines.join("\n")}\nUse them for routine delegated work (searches, reading, summaries, mechanical edits), the ones marked preferred first; keep Claude models for anything that needs careful judgment. They don't count against the user's Claude limits.`
 
-function subagentHooks(main              , effort                               , routes, orch, limits)                        {
+function subagentHooks(main              , effort                               , routes, orch, limits, onRoute)                        {
   return [
     {
       matcher: "Agent|Task",
@@ -2240,6 +2241,11 @@ function subagentHooks(main              , effort                               
           }
           const policy = subagentPolicy()
           const next = { ...(input.tool_input ?? {}) }
+          const finish = () => {
+            onRoute(input.tool_use_id ?? toolUseId, next)
+            if (JSON.stringify(next) === JSON.stringify(input.tool_input ?? {})) return {}
+            return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: next } }
+          }
           // Routing: every delegation goes to one of the user's routed types, with exactly its model and variant.
           if (routes?.size) {
             const type = next.subagent_type || "general-purpose"
@@ -2250,14 +2256,12 @@ function subagentHooks(main              , effort                               
             // Every other type (the user's own agents, fork) keeps its definition, but Claude can't pick a model for it.
             delete next.model
             delete next.effort
-            if (JSON.stringify(next) === JSON.stringify(input.tool_input ?? {})) return {}
-            return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: next } }
+            return finish()
           }
           // Orchestrator mode: its own subagent types, reasoning kept within what the user allows.
           if (orch?.types.size) {
             orchestrateCall(orch, next, effort())
-            if (JSON.stringify(next) === JSON.stringify(input.tool_input ?? {})) return {}
-            return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: next } }
+            return finish()
           }
           if (!policy.pick) {
             delete next.model
@@ -2273,8 +2277,7 @@ function subagentHooks(main              , effort                               
             if (level) next.effort = level
             else delete next.effort
           }
-          if (JSON.stringify(next) === JSON.stringify(input.tool_input ?? {})) return {}
-          return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: next } }
+          return finish()
         },
       ],
     },
@@ -2474,6 +2477,7 @@ function withoutKey                                   (value   , key        )   
 export function createSession(seed             ) {
   // Orchestrator mode's limits on subagents (at once, per message) for this tab.
   const agentLimits = makeAgentLimits()
+  const pendingWorkerRoutes = new Map()
   // Agent Code's instructions this tab's Claude Code process started with (recorded again at a compaction).
   let startedParts = []
   let liveParts = []
@@ -2875,6 +2879,7 @@ export function createSession(seed             ) {
     // Routing replaces Claude's own pick and the provider tiers: the user's slots decide every subagent's model.
     const routes = routing ? routingAgents(store.model, splitModel(store.model) ? undefined : store.effort) : undefined
     agentLimits.reset()
+    pendingWorkerRoutes.clear()
     const orch = policy.enabled && orchestrator().enabled ? orchestratorAgents(store.model, splitModel(store.model) ? undefined : store.effort, !!routes) : undefined
     const { agents, lines } = routes
       ? { agents: routes.agents, lines: [] }
@@ -2883,6 +2888,14 @@ export function createSession(seed             ) {
         : routed && policy.pick
           ? providerAgents(store.model)
           : { agents: {}, lines: []             }
+    function rememberRoute(id, input) {
+      if (!id || gen !== generation) return
+      const type = input.subagent_type
+      const definition = Object.hasOwn(agents, type) ? agents[type] : undefined
+      const route = routedSettings(input, definition, { model: store.model, variant: store.effort }, chosenVariant)
+      // The SDK may run its hook before it delivers the matching tool block.
+      if (!updateTool(id, part => { part.workerRoute = route })) pendingWorkerRoutes.set(id, route)
+    }
     const extra           = []
     if (orch) extra.push({ id: "orchestrator", text: orchestratorPrompt(orch, !!routes) })
     if (routes) extra.push({ id: "routing", text: routingPrompt(routes) })
@@ -2920,7 +2933,7 @@ export function createSession(seed             ) {
         agents: Object.keys(agents).length ? agents : undefined,
         settings: extraSettings(store.model)       ,
         hooks: {
-          PreToolUse: [...(policy.enabled ? subagentHooks(() => store.model, () => (splitModel(store.model) ? undefined : store.effort), routes?.names, orch, agentLimits) : []), pauseHook()],
+          PreToolUse: [...(policy.enabled ? subagentHooks(() => store.model, () => (splitModel(store.model) ? undefined : store.effort), routes?.names, orch, agentLimits, rememberRoute) : []), pauseHook()],
           ...(orch ? agentLimitHooks(agentLimits) : {}),
         },
         // Agent Code's own MCP servers (mcp.ts) win over same-named ones in ~/.claude.json.
@@ -3436,6 +3449,7 @@ export function createSession(seed             ) {
         learn(created)
         id = created.sessionId
         learn(opening.get(id))
+        for (const [child, update] of opening) if (child !== id && oc.agents.has(child)) acpChild(child, update)
         opening = undefined
         linkSessions(previous ?? handedFrom, id)
         handedFrom = undefined
@@ -3785,6 +3799,8 @@ export function createSession(seed             ) {
       finishChild(key)
     }
     updateTool(key, (part) => {
+      const settings = acpWorkerSettings(update)
+      if (settings.model || settings.variant) part.workerSettings = mergeWorkerSettings(part.workerSettings, settings)
       if (parent && parent !== oc.id) part.parentAgent = parent
       if (update.title) part.input.subagent_type = update.title
       if (update.description) part.input.description = update.description
@@ -3847,8 +3863,11 @@ export function createSession(seed             ) {
     if (!key) return
     const kind = update.sessionUpdate
     if (kind === "config_option_update") {
-      const current = acpModels(update)?.current ?? update.configOptions?.find(option => option.id === "model")?.currentValue
-      if (typeof current === "string") updateTool(key, part => { part.input.model = current })
+      const settings = acpWorkerSettings(update)
+      if (settings.model || settings.variant) updateTool(key, part => {
+        part.workerSettings = mergeWorkerSettings(part.workerSettings, settings)
+        if (settings.model) part.input.model = settings.model
+      })
       return
     }
     if (indexedViews.has(key) && ["agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan_update"].includes(kind)) {
@@ -5873,13 +5892,14 @@ export function createSession(seed             ) {
     if (!id?.startsWith("acp:") || store.engine !== "codex" || (!indexedViews.has(id) && store.children[id]?.length)) return
     const row = indexedChildren(store).find(child => codexChildKey(child.id) === codexChildKey(id))
     if (!row) return
-    const stamp = [row.revision, row.running, row.failed, row.model].join("/")
+    const stamp = [row.revision, row.running, row.failed, row.model, row.variant].join("/")
     if (indexedViews.get(id) === stamp && store.children[id]?.length) return
     indexedViews.set(id, stamp)
     const saved = workerTranscript(row)
     setStore("children", id, reconcile(saved))
     if (!findToolPart(id)) setStore("logParts", id, {
       type: "tool", name: "Agent", id, input: { subagent_type: row.agent_role || "Codex", description: row.agent_nickname || row.model },
+      workerSettings: workerSettings(row),
       status: row.running ? "running" : row.failed ? "error" : "completed", childTitle: row.activity,
       start: row.start, end: row.end, children: row.tools,
       output: saved.length || row.running ? undefined : "No local transcript available.",
@@ -5919,6 +5939,7 @@ export function createSession(seed             ) {
       }
       setStore("children", key, convertHistory(entries))
     }
+    if (!live) updateTool(key, part => { part.workerSettings = mergeWorkerSettings(part.workerSettings, workerSettings(log)) })
     // A stand-in for the subagent's tool row when the conversation no longer has it (compacted, or older).
     if (!findToolPart(key))
       setStore("logParts", key, {
@@ -5926,6 +5947,7 @@ export function createSession(seed             ) {
         id: key,
         name: "Agent",
         input: { description: log.description, subagent_type: log.type },
+        workerSettings: workerSettings(log),
         status: log.finished ? "completed" : "running",
         children: log.tools,
         start: log.start,
@@ -6221,15 +6243,22 @@ export function createSession(seed             ) {
           description: message.description,
           type: message.subagent_type ?? message.task_type,
           worker: !!message.subagent_type || /agent/i.test(message.task_type ?? ""),
+          ...workerSettings(message),
           background: message.is_backgrounded,
           toolUseId: message.tool_use_id,
           start: Date.now(),
         })
-        if (message.tool_use_id && message.is_backgrounded)
-          updateTool(message.tool_use_id, (part) => {
-            part.background = true
-            part.wasBackground = true
+        if (message.tool_use_id) {
+          const settings = workerSettings(message)
+          if (message.is_backgrounded || settings.model || settings.variant) updateTool(message.tool_use_id, part => {
+            if (message.is_backgrounded) {
+              part.background = true
+              part.wasBackground = true
+            }
+            if (isSubagentTool(part.name) && (settings.model || settings.variant))
+              part.workerSettings = mergeWorkerSettings(part.workerSettings, settings)
           })
+        }
         return
       case "task_progress":
         if (message.tool_use_id && message.summary)
@@ -6410,6 +6439,7 @@ export function createSession(seed             ) {
     if (event?.type === "message_start") {
       const id = event.message?.id
       if (!id) return
+      observeWorker(parent, event.message)
       childStreams.set(parent, { id, model: event.message.model, chars: 0 })
       streamedMessages.add(id)
       noteSpend(id, event.message.model, event.message.usage, true)
@@ -6801,8 +6831,17 @@ export function createSession(seed             ) {
     })
   }
 
+  function observeWorker(parent, msg, effort) {
+    if (!msg || msg.model === "<synthetic>") return
+    const observed = workerSettings({model: msg.model, effort: effort ?? msg.effort ?? msg.reasoning_effort})
+    if (observed.model || observed.variant) updateTool(parent, part => {
+      part.workerSettings = mergeWorkerSettings(part.workerSettings, observed)
+    })
+  }
+
   function childAssistant(parent        , message     ) {
     const msg = message.message
+    observeWorker(parent, msg, message.perTurnEffort ?? message.effort)
     if (msg?.id && msg.usage && msg.model !== "<synthetic>") noteSpend(msg.id, msg.model, msg.usage, true)
     const blocks = msg?.content ?? []
     childTurn(parent, (turn) => {
@@ -6943,6 +6982,10 @@ export function createSession(seed             ) {
           if (!part) {
             part = { type: "tool", id: block.id, name: block.name, raw: "", input: {}, status: "running", start: Date.now() }
             turn.parts.push(part)
+          }
+          if (pendingWorkerRoutes.has(block.id)) {
+            part.workerRoute = pendingWorkerRoutes.get(block.id)
+            pendingWorkerRoutes.delete(block.id)
           }
           part.input = block.input ?? part.input
           if (part.status === "pending") part.status = "running"
@@ -7275,7 +7318,7 @@ export function subagentLogs(cwd, sessionId) {
     let start = 0
     let end = 0
     let prompt = ""
-    let model = ""
+    let model = "", variant
     let thinkingMs = 0
     let last = 0
     const replies = new Set()
@@ -7298,7 +7341,11 @@ export function subagentLogs(cwd, sessionId) {
         if (entry.type === "user" && !prompt) prompt = typeof content === "string" ? content : (content?.find?.((block) => block.type === "text")?.text ?? "")
         if (entry.type === "assistant") {
           if (entry.message?.id) replies.add(entry.message.id)
-          if (entry.message?.model && entry.message.model !== "<synthetic>") model = entry.message.model
+          if (entry.message?.model && entry.message.model !== "<synthetic>") {
+            if (model !== entry.message.model) variant = undefined
+            model = entry.message.model
+            variant = entry.perTurnEffort ?? entry.effort ?? entry.message.effort ?? variant
+          }
           for (const block of Array.isArray(content) ? content : []) {
             if (block.type === "tool_use") tools.add(block.id)
             if (/thinking/.test(block.type ?? "") && last && at > last) thinkingMs += Math.min(at - last, 15 * 60_000)
@@ -7315,7 +7362,8 @@ export function subagentLogs(cwd, sessionId) {
       toolUseId: meta.toolUseId,
       description: meta.description || prompt.replace(/\s+/g, " ").slice(0, 80) || "Subagent",
       type: meta.agentType ?? "general-purpose",
-      model: meta.pickedEffortModel ?? model ?? meta.model ?? "",
+      model: model || meta.pickedEffortModel || meta.model || "",
+      variant: variant ?? meta.effort,
       background: meta.requestShape === "background",
       finished: meta.finished !== false,
       start,

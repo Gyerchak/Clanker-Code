@@ -774,7 +774,7 @@ async function refreshLimits() {
       state.tab.spend = limits.spend
       state.tab.counts = limits.counts
       state.tab.tasks = limits.tasks
-      for (const key of ["workflow", "followupMode", "canSteer", "heldCount", "queuedCount"])
+      for (const key of ["workflow", "variant", "followupMode", "canSteer", "heldCount", "queuedCount"])
         if (key in limits) state.tab[key] = limits[key]
       renderTasks()
       renderSend()

@@ -37,3 +37,47 @@ export function liveTree(workers, tasks) {
   }
   return { nodes: visible, lanes: root.lanes, levels }
 }
+
+// Keep the main session separate from its workers. The parent's current
+// settings are never evidence of what a child (or a past turn) actually used.
+const text = value => typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]+/g," ").trim().slice(0,256) : ""
+
+export function agentIdentity(node, tab = {}) {
+  const main = node?.level === 0
+  if (!main && !node?.worker && node?.kind !== "subagent" && node?.kind !== "remote") return null
+  const data = main ? tab : node
+  const selection = text(data.modelValue)
+  let model = text(data.model) || selection
+  // A short harness alias such as "Sol" leaves out the version. Keep the
+  // exact Codex id on the map, as shown for a worker on the same model.
+  if (main && /^codex\/(?:gpt-|o\d)/i.test(selection)) model = selection
+  model = model.replace(/^(?:codex|opencode|dsh)\//i, "")
+  if (model.startsWith("[")) {
+    try {
+      const pair = JSON.parse(model)
+      if (Array.isArray(pair)) model = text(pair.at(-1))
+    } catch {}
+  }
+  const split = model.lastIndexOf("#")
+  const forced = split > 0 ? text(model.slice(split + 1)) : ""
+  if (split > 0) model = model.slice(0,split)
+  if (/^(inherit|same|<synthetic>)$/i.test(model)) model = ""
+  if (model === "default") model = "Default model"
+  if (!model) model = "Unknown model"
+  let variant = text(data.variant) || forced || text(data.effort)
+  if (!variant) variant = main ? "Default" : "Unknown"
+  else if (variant === "default") variant = "Default"
+  return { model, variant, label: model + " · " + variant }
+}
+
+// Prefer an identifiable model over a clipped provider prefix. The complete
+// name stays in the focused row and in each web card's accessible label.
+export function compactAgentModel(model, cells) {
+  if (model.length <= cells) return model
+  const bare = model.slice(model.lastIndexOf("/") + 1)
+  if (bare.length <= cells) return bare
+  const family = bare.match(/^claude[- ]([a-z]+)[- ](\d+)(?:[-.](\d{1,2})\b)?(?:-\d{8})?$/i)
+  if (!family) return bare || model
+  const name = family[1][0].toUpperCase()+family[1].slice(1)
+  return name+" "+family[2]+(family[3] ? "."+family[3] : "")
+}

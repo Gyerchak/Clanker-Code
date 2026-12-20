@@ -4336,7 +4336,7 @@ export function App() {
     { id: "session.child.prev", title: "Previous subagent", category: "Session", palette: false, enabled: () => !!store.child && !dialog.open, run: () => cycleChild(-1) },
     { id: "session.parent", title: "Go to parent session", category: "Session", palette: false, enabled: () => !!store.child && !dialog.open, run: () => openChild(undefined) },
     { id: "tasks.workflow", title: "Workflow map · processes and subagents", slash: "workflow", slashAliases: ["map", "workflows"], category: "Session",
-      run: () => dialog.replace(() => <Workflow entries={taskEntries()} />, undefined, "xlarge") },
+      run: () => dialog.replace(() => <Workflow entries={taskEntries()} main={{ model: modelLabel(), modelValue: store.model, variant: (store.engine && store.nativeEffort) || store.effort }} />, undefined, "xlarge") },
     { id: "tasks.all", title: "All session work", palette: false, category: "Session", run: () => dialog.replace(() => <DialogTasks section="all" />, undefined, "large") },
     { id: "tasks.workers", title: "Subagents", slash: "workers", category: "Session", run: () => dialog.replace(() => <DialogTasks section="workers" />, undefined, "large") },
     { id: "tasks.other", title: "Tools and processes", slash: "background-tasks", category: "Session", run: () => dialog.replace(() => <DialogTasks section="other" />, undefined, "large") },

@@ -541,6 +541,7 @@ export function codexChildRows(db, parent, rollouts = false) {
   if (!edges && !attached) return []
   const parentId = edges && attached ? "coalesce(e.parent_thread_id,t.attached_thread_parent_id)" : edges ? "e.parent_thread_id" : "t.attached_thread_parent_id"
   const query = db.prepare(`SELECT t.id, t.cwd, t.model, t.agent_nickname, t.agent_role, t.tokens_used, ${parentId} AS parent,
+    ${columns.has("reasoning_effort") ? "t.reasoning_effort" : "null"} AS variant,
     ${rollouts ? "t.rollout_path, t.created_at, t.archived," : ""}
     ${edges ? "e.status" : "null"} AS status FROM threads t
     ${edges ? "LEFT JOIN thread_spawn_edges e ON t.id = e.child_thread_id" : ""}

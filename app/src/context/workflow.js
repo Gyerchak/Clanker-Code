@@ -8,13 +8,13 @@ export function workflowSnapshot(entries, now = Date.now()) {
   const mainShells = { running: 0, total: 0 }
   for (const entry of entries) {
     if (!isWorker(entry)) continue
-    const { key, kind, running, failed, model, tools, tokens, activity, detail } = entry
+    const { key, kind, running, failed, model, variant, tools, tokens, activity, detail } = entry
     const start = entry.start > 0 ? entry.start : undefined
     const end = !running && entry.end > 0 ? entry.end : undefined
     workers.set(key, {
       key, kind, title: entry.title.replace(/^↳ /, "").replace(/ Subagent(?= — |$)/, ""), parent: entry.parent ?? null, cumulative: entry.cumulative,
       start, end, running, failed, saved: !!entry.indexed && !end && !running,
-      model, tools, tokens, activity, detail, shells: { running: 0, total: 0 }, order: entry.order,
+      model, variant, tools, tokens, activity, detail, shells: { running: 0, total: 0 }, order: entry.order,
     })
   }
   for (const entry of entries) {

@@ -40,6 +40,17 @@ const cache = new Map()
 const recent = 15 * 60_000
 const maxRead = 2 * 1024 * 1024
 
+const label = value => typeof value === "string" && value.trim() || undefined
+
+function turnSettings(p) {
+  const settings = p.collaboration_mode?.settings
+  return {
+    id: p.turn_id,
+    model: label(p.model) ?? label(settings?.model),
+    variant: label(p.effort) ?? label(p.reasoning_effort) ?? label(settings?.reasoning_effort),
+  }
+}
+
 // A fork includes copies of the parent's earlier events, sometimes even
 // session_meta. Begin at a child-specific event. Never replay inherited
 // instructions, user messages, hidden reasoning or raw model input.
@@ -50,14 +61,23 @@ function consume(state, row, line) {
   if (!p) return
   const at = Date.parse(event.timestamp)
   const marker = event.type === "event_msg"
+  if (p.thread_id && p.thread_id !== row.id) return
   if (!state.own) {
+    // Older rollouts may first identify the child in its usage record.
+    // Only associate earlier settings when its turn id matches.
+    if (event.type === "turn_context" && !p.thread_id && p.turn_id) {
+      state.pending = turnSettings(p)
+      return
+    }
     if (p.thread_id !== row.id && !(marker && p.type === "task_started" &&
       p.started_at >= row.created_at && p.turn_attribution?.initiating_agent_path)) return
     state.own = true
+    if (state.pending && state.pending.id === p.turn_id) state.settings = state.pending
+    state.pending = undefined
     if (event.type === "token_usage_record" || p.type === "item_completed") state.start = row.created_at * 1000
   }
-  if (p.thread_id && p.thread_id !== row.id) return
   if (marker && p.type === "task_started") {
+    state.settings = undefined
     state.start = at
     state.usage = undefined
     state.end = undefined
@@ -67,7 +87,12 @@ function consume(state, row, line) {
     state.end = at
     state.failed = p.type === "turn_aborted"
     state.activity = undefined
+  } else if (event.type === "turn_context") {
+    state.settings = turnSettings(p)
   } else if (event.type === "token_usage_record" && p.thread_id === row.id) {
+    const { id, model, variant } = turnSettings(p)
+    const previous = id && state.settings?.id && state.settings.id !== id ? undefined : state.settings
+    state.settings = { id: id ?? previous?.id, model: model ?? previous?.model, variant: variant ?? previous?.variant }
     state.usage = { reasoning: p.turn_token_usage?.reasoning_output_tokens, output: p.turn_token_usage?.output_tokens }
   } else if (event.type === "response_item") {
     if (p.type === "message" && p.role === "assistant") {
@@ -123,7 +148,9 @@ async function ingest(file, row) {
   }
   // An "open" edge persists after the worker finishes, even across restarts.
   const running = !!state.start && !state.end && !row.archived && row.status !== "closed" && Date.now() - mtimeMs < recent
-  return { running, failed: !!state.failed, start: state.start, end: state.end, tools: state.calls.size,
+  const model = state.settings?.model ?? row.model
+  const variant = state.settings?.variant ?? (!row.model || model === row.model ? row.variant : undefined)
+  return { model, variant, running, failed: !!state.failed, start: state.start, end: state.end, tools: state.calls.size,
     activity: running ? state.activity || "Working" : undefined, revision: state.offset }
 }
 
@@ -157,7 +184,7 @@ export function workerTranscript(row) {
   const parts = state?.parts ?? []
   const usage = reasoningActivity("worker-" + row.id, state?.usage)
   if (!parts.length && !usage) return []
-  return [{ type: "assistant", id: "worker-" + row.id, model: row.model, start: row.start,
+  return [{ type: "assistant", id: "worker-" + row.id, model: row.model, variant: row.variant, effort: row.variant, start: row.start,
     reasoningActivity: usage,
     end: row.end, agent: "build", parts: parts.map(part => part.status === "running" && !row.running
       ? { ...part, end: row.end, status: row.failed ? "error" : "completed" } : { ...part }) }]

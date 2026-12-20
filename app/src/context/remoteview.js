@@ -4,9 +4,9 @@ import { workflowSnapshot } from "./workflow.js"
 
 // Review a fresh projection only on demand. Streaming tokens don't change
 // completed tools, and a burst of tool events needs just one recalculation.
-function lazyProjection(build) {
+function lazyProjection(build, invalidate) {
   let value, dirty = true
-  const track = createReaction(() => { dirty = true })
+  const track = createReaction(() => { dirty = true; invalidate?.() })
   return () => {
     if (dirty) track(() => {
       value = build()
@@ -32,8 +32,8 @@ export function taskSnapshot(entries, now) {
   const workers = [], calls = []
   for (const entry of entries) (isWorker(entry) ? workers : calls).push(entry)
   const tasks = [...workers, ...recentWork(calls, 32)]
-    .map(({ key, kind, title, detail, running, failed, model, indexed, owner, start, end }) => ({
-      key, kind, title, detail, running, failed, model, owner: owner ?? null, start, end,
+    .map(({ key, kind, title, detail, running, failed, model, variant, indexed, owner, start, end }) => ({
+      key, kind, title, detail, running, failed, model, variant, owner: owner ?? null, start, end,
       saved: !!indexed && !end && !running, worker: isWorker({ kind }),
     }))
   const workflow = workflowSnapshot(entries, now)
@@ -44,10 +44,11 @@ export function taskSnapshot(entries, now) {
 export function createRemoteView(s, indexed) {
   return createRoot(dispose => {
     const queue = lazyProjection(() => followupSnapshot(s.messages))
-    let time
-    const work = lazyProjection(() => taskSnapshot(taskEntries(s, indexed(s)), time))
+    let time, revision = 0
+    // A worker can report new settings without adding a chat message.
+    const work = lazyProjection(() => taskSnapshot(taskEntries(s, indexed(s)), time), () => revision++)
     return {
-      queue, dispose,
+      queue, dispose, workRevision: () => revision,
       activity(now = Date.now()) {
         time = now
         const { tasks, workflow, timed } = work()

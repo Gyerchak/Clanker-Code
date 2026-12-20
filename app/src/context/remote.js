@@ -825,7 +825,7 @@ function checkChanges() {
     const sig = `${config.thinking}:${config.transcriptDetail}:${session.store.activityRevision}:${controls}:${Object.keys(session.store.tasks ?? {}).join(",")}:${messages.length}:${last?.type === "assistant" ? last.parts.length : 0}:${grows}:${last?.error ?? ""}:${flags}:${session.store.status}:${session.store.permissions.length}:${!!session.store.pause}`
     const previous = signatures.get(session.key)
     const tail = messages.at(-1)
-    const fields = [sig, s.sessionID, s.ready, s.fatal, s.model, s.effort, s.mode, session.currentAgent().id, s.pause?.until,
+    const fields = [sig, viewFor(s).workRevision(), s.sessionID, s.ready, s.fatal, s.model, s.modelId, s.effort, s.nativeEffort, s.mode, session.currentAgent().id, s.pause?.until,
       s.pause?.reason, last?.id, last?.end, lastPart?.text, lastPart?.output, tail?.id, tail?.text, tail?.output, tail?.running,
       s.permissions[0]?.id, s.canSteer]
     if (!previous || fields.some((value, i) => value !== previous[i])) {
@@ -1794,7 +1794,7 @@ function webActivity(s) {
     const { heldCount, queuedCount } = followupSnapshot(s.messages)
     activity = { tasks, workflow, counts: workflow.counts, heldCount, queuedCount }
   }
-  return { ...activity, spend: spend && { ...spend, models: undefined },
+  return { ...activity, variant: (s.engine && s.nativeEffort) || s.effort || "default", spend: spend && { ...spend, models: undefined },
     canSteer: !!s.canSteer, followupMode: currentFollowupMode() }
 }
 
