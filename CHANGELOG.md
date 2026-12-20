@@ -1,5 +1,10 @@
 # Changelog
 
+## v5.63.1 — 2026-12-20
+
+- Added two first-session prompts for setting up useful tools or refreshing the local inventory without downloads. The second asks before any upgrades.
+- The singing example now works with a temporary synthetic voice bank. Narration guidance uses the languages and voices available on the current computer.
+
 ## v5.63.0 — 2026-12-20
 
 - Added **Studio workflows** in Preferences, the sidebar and the paired phone client. Open `/studio` to browse 19 workflows, inspect local requirements and select methods per session. **Ctrl+T** on a technical preference shows related workflows.

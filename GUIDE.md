@@ -1,6 +1,6 @@
 # Agent Code guide
 
-[Install](README.md#install) · [Commands](#use) · [Remote access](#on-your-phone) · [Source build](#build-from-source)
+[Install](README.md#install) · [First prompt](README.md#first-prompt) · [Commands](#use) · [Remote access](#on-your-phone) · [Source build](#build-from-source)
 
 ## Installation options
 
@@ -26,6 +26,14 @@ $env:ACODE_BROWSER = "none"
 $env:ACODE_HARNESS = "opencode"
 .\install.cmd /quiet
 ```
+
+### Set up tools for this computer
+
+Once you can chat, [choose a first prompt](README.md#first-prompt). The first adds useful tools for your workflows. The second refreshes the inventory without downloads and asks whether you want any upgrades. For an existing workstation, start with the second.
+
+Run the inventory from the host. On Windows, `~` means your user home directory. The inventory lives under `agent-code/agents/tools-inventory/` inside `XDG_CONFIG_HOME` or the default `~/.config` on all three platforms. The installer’s `ACODE_HOME` contains the program itself. A box can use its own inventory if it has separate settings and a local inventory folder.
+
+Open `/toolkit` and search for a tool you know is installed. If the report is missing, check that `index.md` exists and `summary.md` starts with a single short paragraph, followed by a blank line. Keep the summary under 8 KiB and its first paragraph under 420 characters. Keep `index.md` under 512 KiB and optional `notes.md` under 64 KiB.
 
 ### Verify and recover
 

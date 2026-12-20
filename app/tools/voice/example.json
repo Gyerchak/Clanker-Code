@@ -3,12 +3,12 @@
   "bpm": 105,
   "tracks": [{
     "name": "Lead",
-    "singer": "重音テト OU用日本語統合ライブラリー",
-    "phonemizer": "OpenUtau.Plugin.Builtin.JapanesePresampPhonemizer",
+    "singer": "Local Vowels",
+    "phonemizer": "OpenUtau.Core.DefaultPhonemizer",
     "notes": [
-      {"tick": 0, "length": 480, "midi": 60, "lyric": "あ"},
-      {"tick": 480, "length": 480, "midi": 62, "lyric": "さ"},
-      {"tick": 960, "length": 960, "midi": 64, "lyric": "ひ"}
+      {"tick": 0, "length": 480, "midi": 60, "lyric": "a"},
+      {"tick": 480, "length": 480, "midi": 62, "lyric": "e"},
+      {"tick": 960, "length": 960, "midi": 64, "lyric": "i"}
     ]
   }]
 }

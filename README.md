@@ -2,7 +2,7 @@
   <img src="app/web/icon.svg" width="72" alt="">
   <h1>Agent Code</h1>
   <p>One workspace for Codex, Claude Code, OpenCode and DeepSeek Harness.</p>
-  <p><a href="#install">Install</a> · <a href="#first-session">First session</a> · <a href="#troubleshooting">Troubleshooting</a> · <a href="GUIDE.md">Guide</a> · <a href="CHANGELOG.md">Changelog</a></p>
+  <p><a href="#install">Install</a> · <a href="#first-session">First session</a> · <a href="#first-prompt">First prompt</a> · <a href="#troubleshooting">Troubleshooting</a> · <a href="GUIDE.md">Guide</a> · <a href="CHANGELOG.md">Changelog</a></p>
 </div>
 
 Run different coding agents in separate tabs. Follow their work in the terminal, open a browser window or pair your phone to a running session. See which tools are running, review changes and compare usage by provider.
@@ -48,6 +48,7 @@ Both installers accept `codex`, `claude`, `opencode` or `dsh` for `ACODE_HARNESS
 1. Open a terminal in your project folder. Run `acode --doctor` to check the installation and available agents. One usable agent is enough.
 2. Run `acode`. Use `/login` to sign in or `/connect` for provider keys. Open `/models` to select an agent and model.
 3. Press **Tab** to choose a mode. Try **Plan** and ask “Where does this project start, and which tests cover it?” Choose **Build** when you want changes.
+4. [Pick a first prompt](#first-prompt) to set up tools or refresh the local inventory without downloads.
 
 <details>
 <summary>Install or sign in to a specific agent manually</summary>
@@ -62,6 +63,87 @@ Both installers accept `codex`, `claude`, `opencode` or `dsh` for `ACODE_HARNESS
 Codex needs both `codex` and `codex-acp`. The ACP adapter connects the CLI to Agent Code. Codex, OpenCode and DeepSeek work independently of Claude Code. Each provider sets its own account requirements, rates and usage limits.
 
 </details>
+
+## First prompt
+
+After signing in, press **Tab** to select **Build** in a regular Agent Code session outside a box. Copy **one** block into the chat. Run it again when you change computers or add tools. In a paired session, the setup applies to the host computer.
+
+| Choose | What changes |
+| --- | --- |
+| [1. Set up my tools](#1-set-up-my-tools) | Installs useful missing tools for your work and updates the local inventory. |
+| [2. Refresh my inventory](#2-refresh-my-inventory) | Updates the inventory using local checks only. Ends with optional upgrade suggestions. |
+
+### 1. Set up my tools
+
+In **Settings → Access** for your active harness or provider, enable **Install software**, **Download files** and **Web access** for the work you want to allow. You can turn them off again afterwards.
+
+```text
+Set up Agent Code for this computer. First check my selected Studio workflows
+and the project's requirements. If my priorities are unclear, ask once which
+kinds of work I want to do. Keep my existing preferences and working tools.
+
+Check the OS, CPU architecture, RAM, GPU and VRAM, free space, package managers,
+runtimes and installed tools. Run acode --doctor. From the installed app
+directory, run node tools/studio.mjs doctor if available. Check relevant
+local models and plug-ins without reading account files or private projects.
+
+Choose the best compatible tools for my work, balancing quality, speed,
+maintenance, disk use and cost. Consider these only where relevant.
+- Development with Git, ripgrep, jq, CMake, C++23, Vulkan, Python, uv, Playwright
+- Visuals and local AI with FFmpeg, ImageMagick, Blender, OpenCV, ComfyUI, Ollama
+- Speech and singing with Kokoro, faster-whisper, eSpeak NG and OpenUtau
+- Music with MIDI, Surge XT, JS80P and Dragonfly if my DAW supports them
+  Check FL Studio integration only if I already use it.
+- Documents with Poppler, LibreOffice and Tesseract for my languages
+
+Install useful missing tools and compatible dependencies from official
+sources. Prefer isolated user-level installs. Respect my access settings.
+Ask before admin or system changes, replacements, large downloads, charges,
+sign-ins or license acceptance. Keep my creative choices and accounts intact.
+
+Verify each addition with a small local test. Refresh summary.md and index.md
+in <config>/agent-code/agents/tools-inventory/ outside the repository.
+Use XDG_CONFIG_HOME for <config> when set, otherwise use ~/.config.
+Create the directory if needed. Start summary.md with a dated paragraph
+under 420 characters. Use ## headings in index.md for capabilities, versions,
+portable paths, test results and gaps. Preserve manual notes. Exclude secrets,
+usernames and device IDs. Report what works, what needs my input, where
+each new tool was installed and how to remove it.
+```
+
+### 2. Refresh my inventory
+
+Use this on an existing setup. You can leave **Install software**, **Download files** and **Web access** off. A cloud model still needs its usual connection for the chat.
+
+```text
+Refresh only Agent Code's machine inventory. Do not browse, download, install,
+upgrade or remove anything. Skip network checks, package refreshes, npx,
+uvx, model pulls and commands that might fetch missing components. Leave
+settings, profiles, voices, styles, accounts and project files untouched.
+
+Run acode --doctor. From the installed app directory, run node tools/studio.mjs
+doctor if present. Use local metadata to check the OS, architecture, CPU,
+RAM, GPU and VRAM, free space, runtimes, build tools, graphics, video, audio,
+speech, document tools, plug-ins and cached models. Distinguish files found,
+working tools, missing requirements and anything you could not verify.
+
+Write only summary.md and index.md in <config>/agent-code/agents/tools-inventory/
+outside the repository. Use XDG_CONFIG_HOME for <config> when set, otherwise
+use ~/.config. Create the directory if needed. Preserve manual entries and
+notes.md. Start summary.md with a dated paragraph under 420 characters.
+Use ## headings in index.md for versions, portable paths, compatibility
+and evidence. Remove stale machine claims.
+Do not include secrets, usernames, device IDs or private project data.
+
+Summarize what changed. Based on local evidence, suggest up to three useful
+replacements or missing tools for my workflows. Give the benefit and trade-off
+of each. Flag unverified options. If nothing would help, say so.
+End by asking me this question and wait for my answer.
+
+Would you like me to upgrade any tools, download the missing ones, or keep your current setup?
+```
+
+Open **/toolkit** to check the updated report. **/studio** shows workflow requirements. With **Prefer installed tools** enabled, the first paragraph of the summary can appear in the model's instructions. Keep it general.
 
 ## Where to go next
 

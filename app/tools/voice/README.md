@@ -1,6 +1,6 @@
 # Local voice and singing workflows
 
-Run the examples from the repository root. Start in a working directory of your choice and keep the original score, project, recordings and bank manifest alongside the finished WAVs.
+Run these shell examples from the application directory containing `tools/`. Keep the original score, project, recordings and bank manifest alongside the finished WAVs.
 
 ```sh
 voice() { node tools/voice/voice.mjs "$@"; }
@@ -10,12 +10,19 @@ voice banks
 
 ## Compose and render singing
 
+Try the three-note example with a temporary synthetic singer. It uses eSpeak NG, FFmpeg and the local OpenUtau bridge described below. The subshell keeps the example bank separate from your regular singers.
+
 ```sh
-voice project tools/voice/example.json "$work/song.ustx"
-voice render "$work/song.ustx" "$work/song.wav"
+(
+  set -e
+  export ACODE_SINGERS="$work/Singers"
+  voice bank 'Local Vowels'
+  voice project tools/voice/example.json "$work/song.ustx"
+  voice render "$work/song.ustx" "$work/song.wav"
+)
 ```
 
-The example is an original three-note exercise for the locally installed Kasane Teto Japanese integration bank. USTX stores editable notes, tracks, lyrics, pitch curves and vibrato. Open the project in OpenUtau, double-click the vocal part and edit the notes in the piano roll. Choose another installed singer from the track's singer selector and choose a compatible phonemizer. For Japanese Teto, use kana lyrics with the Japanese Presamp phonemizer. Use the Voice Color expression in OpenUtau for whisper, vocal fry, shout and the other colors the bank exposes. The built-in export can render the GUI mix or extract individual tracks for further editing.
+Open the USTX in OpenUtau to edit notes, lyrics and pitch. For a real performance, choose a singer from `voice banks`, select a compatible phonemizer and match its supported lyrics and range. Use voice colors only when the chosen bank supports them.
 
 For score-driven work, copy `example.json` and set `title`, `bpm`, and `tracks`. Each track has a `name`, the installed `singer` ID from `voice banks`, an optional `phonemizer` and `renderer`, and a `notes` array. Use 480 ticks per quarter note. Each note has a zero-based `tick`, a positive tick `length`, a MIDI pitch `midi` (60 is middle C), and a `lyric`. Leave gaps for breaths or rests and place simultaneous melodies on separate tracks. The generator creates 4/4 projects with a fixed starting tempo. For tempo changes, add them in the USTX editor. After editing in OpenUtau, render the saved USTX directly to retain those edits.
 
@@ -23,15 +30,14 @@ Headless rendering uses the installed OpenUtau Core and WORLDLINE-R for classic 
 
 ## Narration and speech
 
-```sh
-printf '%s\n' 'To jest krótka próba polskiego głosu.' > "$work/pl.txt"
-voice speech espeak pl "$work/pl.txt" "$work/polish.wav"
+Run `espeak-ng --voices` to see which languages are available. This example uses English. Substitute a language code supported on your machine and text in that language.
 
-printf '%s\n' 'The first light reached the quiet river.' > "$work/en.txt"
-voice speech kokoro af_heart "$work/en.txt" "$work/narration.wav"
+```sh
+printf '%s\n' 'The first light reached the quiet river.' > "$work/line.txt"
+voice speech espeak en "$work/line.txt" "$work/narration.wav"
 ```
 
-eSpeak NG accepts installed language and voice IDs listed by `espeak-ng --voices`. Kokoro uses the existing repository worker and loads cached weights in offline mode. Try the cached `af_heart` or `am_michael` for English. The installed Polish Piper model raises a phoneme-map error in the installed Piper runtime. Use the Polish eSpeak route on this machine.
+If you have Kokoro and compatible weights cached, use `voice speech kokoro VOICE_ID "$work/line.txt" "$work/alternate.wav"` with an available voice ID. The worker runs in offline mode.
 
 ## Create a local singer
 
