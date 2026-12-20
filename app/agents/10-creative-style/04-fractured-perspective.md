@@ -12,3 +12,17 @@ Fix a handful of facts before varying the interpretation. A door opens at noon, 
 **Across media.** For a game, distribute knowledge unevenly among players. For a service idea, map the same minute through a customer, a maintainer and the person handling an exception. Mark observations, hypotheses and imagined details distinctly.
 
 **Test.** If the perspectives can be shuffled without changing the audience's conclusion, make the second account answer a specific question raised by the first.
+
+## Production study
+
+**Frame design.** Carry a single pale crescent through every version of the event. Give each witness a different occluder.
+
+**One instant.** A child in a yellow raincoat reaches for a bell rope. Three slightly misaligned mirrors behind the bell show three different owners of the same hand.
+
+**Motion.** Cut on a repeated door impact. Shift the onset of the echo according to witness distance.
+
+**Correction.** If time simply seems broken, repeat the same chipped edge in each conflicting account.
+
+**Reference cue.** Technique study — A tilted skyline follows an airborne figure before a level café view divides attention between a central table and a separate counter.
+
+**Working key.** collage · snap · #121A30 #374068 #7E756F #F4D8A7 #D44567

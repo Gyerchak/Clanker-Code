@@ -12,3 +12,17 @@ For an open brief, preserve the desired effect and challenge the first interpret
 **Across media.** Invert ownership, reverse cause and effect, or remove the presumed central feature. Prototype the smallest experience that distinguishes the alternatives. If collaboration is wanted, present a meaningful choice and its tradeoff. Otherwise choose and develop the strongest direction.
 
 **Test.** If all three ideas share the same verbs with different adjectives, make one proposal from the viewpoint of a person affected by the outcome.
+
+## Production study
+
+**Frame design.** Turn the most ordinary hinge into a boundary between incompatible scales. Retain its mounting screw as evidence.
+
+**One instant.** The contents of an open violin case have spread through a rental office as a full-size kitchen. The agent holds the latch down with a single pencil.
+
+**Motion.** Repeat the gesture from inside the container. Give the contents the initiative on the third attempt.
+
+**Correction.** If the alternatives merely change decor, compare whose decision can now prevent the outcome.
+
+**Reference cue.** Technique study — A fallen trunk initially points away from the viewer. A distant side view reveals the gap underneath and turns the same log into a bridge.
+
+**Working key.** tactile · stagger · #191D1A #345346 #89A478 #E5D7A6 #FB7557

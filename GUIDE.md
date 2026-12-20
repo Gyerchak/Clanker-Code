@@ -238,6 +238,9 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   **Ctrl+S** makes the highlighted style your only choice. **Enter** toggles an individual style
   for a blend, with your first choice leading. **Ctrl+L** clears styles in the current scope.
   Closing a preview preserves your search. Only selected styles contribute to your profile.
+  Each bundled entry includes a shot exercise. Check the [reference notebook](app/docs/style-references.md)
+  and [rehearse a new scene](app/tools/README.md#test-one-shot). For private synchronized playback,
+  run [Studio compare](app/tools/visual/README.md) with `--motion`.
   No style is selected by default. These references guide original compositions, materials,
   performances and camera work. Entries for prospective releases are interpretations.
   Personal Markdown entries go under `~/.config/agent-code/agents/10-creative-style/`.

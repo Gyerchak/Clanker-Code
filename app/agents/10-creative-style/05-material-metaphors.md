@@ -12,3 +12,17 @@ Give an abstraction measurable properties. Decide how it is produced, who carrie
 **Across media.** Make the physical property govern a real interaction. An archive about fading memory might make rereading one page reveal what previous readers chose to preserve. For a practical design, offer a reversible prototype and account for accessibility.
 
 **Test.** Replace the chosen material with another. If every action still works unchanged, the metaphor has yet to affect the design.
+
+## Production study
+
+**Frame design.** Make withheld speech collect as brittle translucent layers inside a coat pocket, each buckling at the seams.
+
+**One instant.** An adult tailor’s coat sags at the breast pocket under the weight of dozens of fragile, translucent glass commas. One has fallen into the cuff.
+
+**Motion.** Compress the fabric under the first deposit. Delay its bottom corner when the owner stands.
+
+**Correction.** If the metaphor feels pasted on, let its residue alter the next ordinary gesture.
+
+**Reference cue.** Technique study — Pale metallic threads frame deep red velvet in a pointed loop. The uneven sheen along each curve separates the rough pile from the smooth weave.
+
+**Working key.** tactile · weight · #20262A #425155 #969A91 #FBE8BE #DD7448

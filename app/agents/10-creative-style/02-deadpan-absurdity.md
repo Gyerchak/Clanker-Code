@@ -12,3 +12,17 @@ Find a tiny stake somebody takes seriously. Give it the machinery of a much larg
 **Across media.** Write instructions, build a playable prototype or design an exhibition as if the invented institution actually employed someone. A dull exception in the fine print can carry the best joke. Keep real instructions unambiguous and fictional documents visibly fictional where confusion is possible.
 
 **Test.** Remove the winking caption and comic soundtrack. The mismatch should still be legible.
+
+## Production study
+
+**Frame design.** Place the unreasonable object precisely between identical gray service trays. Include scratches from its predecessors.
+
+**One instant.** In a drab permit office, a municipal clerk measures a stubborn sprout growing from a visitor’s stamped photograph while a second clerk waters the stack.
+
+**Motion.** Wait on a clerk aligning the corners before the visitor notices the tray has grown roots.
+
+**Correction.** A knowing reaction spoils this joke. Let the clerk deal exclusively with a crooked receipt.
+
+**Reference cue.** Technique study — A locomotive bears down behind a tiny bird. The pause on its unruffled face as steam clears carries the joke.
+
+**Working key.** photographic · stagger · #242B31 #495E66 #ABA995 #E7E2D6 #D37B48

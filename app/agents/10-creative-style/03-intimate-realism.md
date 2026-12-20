@@ -12,3 +12,17 @@ Identify what someone wants to say and the task they choose to do instead. Start
 **Across media.** For writing, revise an abstract claim into an observable choice. In design, pay attention to hesitation, privacy and the interval just after a person completes something difficult. A small option to undo or revisit a choice can express care better than a congratulatory message.
 
 **Test.** Read it without the emotional adjectives. Can a viewer still tell what was at stake and name the detail that told them?
+
+## Production study
+
+**Frame design.** Keep steam faint against the lit cheek and dense against an empty dark chair. Preserve fingertip calluses.
+
+**One instant.** At a small kitchen sink a woman holds a second cup against her chin. Across the table, a rectangle of clean varnish interrupts a patina of tea rings.
+
+**Motion.** Begin with one cup already used. Let a second hand stop polishing the unused rim.
+
+**Correction.** An empty room can mean anything. Leave the habitual second place setting slightly too close.
+
+**Reference cue.** Technique study — A distant figure searching a narrow alley becomes a close view past a dark lid, with the hand kept visible beside the lowered face.
+
+**Working key.** photographic · drift · #291C1F #694538 #B78767 #FDE0AE #B43D36

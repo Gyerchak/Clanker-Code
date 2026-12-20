@@ -1,5 +1,11 @@
 # Changelog
 
+## v5.64.0 — 2026-12-20
+
+- Each of the 390 creative styles now has a framing exercise, a single pose, a suggested color key, a motion direction and a specific correction. A reference notebook distinguishes observed details from interpretations.
+- Use Studio `study` to rehearse one style. Visual plans separate the still prompt from the motion and generate an exposure sheet. Use `--pose` and `--adapt` to carry the visual treatment into your own scene.
+- Studio `compare --motion` adds synchronized private video previews, slow playback, a shared scrubber and blind notes. The report checks consecutive frames, holds, camera movement, contrast and the distribution of fine detail.
+
 ## v5.63.2 — 2026-12-20
 
 - The live workflow map shows the model and reasoning variant for the main session and each subagent, including nested workers. Task cards keep their compact layout.

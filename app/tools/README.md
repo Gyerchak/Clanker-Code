@@ -6,6 +6,26 @@ In **/preferences** highlight a technical preference and press **Ctrl+T** to fin
 
 Selections follow the same session scope, ordering, pause and strength rules as preferences. **Be aware** is background only. Choose **When best** or **Whenever possible** when you want active guidance. The picker checks names and local paths. It never submits a job, starts a model or installs a dependency. Short selected instructions reach the agent with paths to the detailed recipes. The agent can run those tools within the actual request and permissions.
 
+## Test one shot
+
+The [reference notebook](../docs/style-references.md) records which detail was visible in a frame, a sequence or a related study. Read the relevant row and choose a neighboring treatment a viewer might confuse it with. Choose a subject unfamiliar to both.
+
+Run these examples from this folder. In a box, use `node tools/studio.mjs` from its root. Choose a fresh output directory for each experiment.
+
+```sh
+node studio.mjs study --style Margonem --out Exercise
+node studio.mjs study --style Margonem --out LockGate --frames 144 --fps 24 \
+  --pose "A gatekeeper leans on a bar above a canal that has climbed its walls" \
+  --adapt "Turn the timber faces square to the viewer. Keep the figure upright between two crooked runs of masonry." \
+  --camera "High view. The whole lock and a slice of each street fit in frame."
+```
+
+The first command produces a practice scene. The second uses your subject. Read **direction.md** for the suggested construction, exposure sheet and stress test. **study.json** separates the single image prompt from the motion, source cue, palette and correction. The five color roles are ink, shadow, local color, light and accent. The frame marks start at zero and end on the last frame. Adjust them to your performance. A still study alone cannot validate movement.
+
+Use the same shot options on a visual `plan` with a lead style. A plan with no `--pose` leaves the still prompt empty. With a custom pose, use `--adapt` to apply the layout and material rules to your own scene. This keeps practice props out of new work. Use `--direction FILE` for the session selection. A study needs one active lead. For a blend use `plan` and name the job of each supporting style.
+
+With the optional local film skill and an already verified local ComfyUI server, append `--render --port PORT` to **study** for one PNG. A PNG `--guide` sets composition and `--look` sets surface treatment. Defaults are 960×544, four steps and seed 719. No server starts during planning. For controlled retakes, keep the geometry, crop, seed and clock fixed, change one visual decision, then test the result in a new shot. See [visual rehearsals](visual/README.md) for private playback and comparison.
+
 ## Start a project
 
 Run these commands from this folder. In a box use `node tools/studio.mjs` from its root and put lasting work in a new folder under Projekt. All output paths refer to the current working directory.

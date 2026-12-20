@@ -1,10 +1,11 @@
 #!/usr/bin/env node
+import {createStudy, exposureText} from "./studio/study.mjs"
 import {sketch,vocal} from "./studio/arrange.mjs"
 import {spawnSync} from "node:child_process"
 import {homedir} from "node:os"
 import {join, resolve} from "node:path"
 import {parseArgs} from "node:util"
-import {existsSync,mkdirSync,readFileSync,writeFileSync} from "node:fs"
+import {existsSync,mkdirSync,readFileSync,statSync,writeFileSync} from "node:fs"
 import {toolRoot, readWorkflows, workflowRoots, readiness, previewWorkflow} from "./catalog.mjs"
 import {plan, styles, resolveDirection} from "./studio/direction.mjs"
 
@@ -12,9 +13,13 @@ const help = `Agent Code Studio · all file arguments are relative to your worki
   list [term] | doctor [ID] | show ID | styles [term]
   plan ID [ID …] --brief TEXT --out NEW_FOLDER [--reference FILE …]
        [--direction SESSION.json [--apply] | --style LEAD [--style SUPPORT --job PURPOSE]]
+       [--pose TEXT --adapt TEXT --camera TEXT --fps 24 --frames 72]
+  study (--style NAME | --direction SESSION.json [--apply]) --out NEW_FOLDER
+        [--pose "one instant" --adapt "layout and materials" --camera TEXT --fps 24 --frames 72]
+        [--render --port PORT --guide LOCAL.png --look LOCAL.png --steps 4 --seed 719 --size 960x544]
   compose --out NEW_FOLDER [--style NAME | --direction SESSION.json] [--bars 8 --seed 42]
   vocal SCORE.json --lyrics "SYLLABLES" --singer ID [--phonemizer NAME] --out NEW.ustx
-  compare --reference FILE --candidate FILE --out NEW_FOLDER
+  compare --reference FILE --candidate FILE --out NEW_FOLDER [--motion | --audio]
   audio | vst | voice | replace | utility | film  …     pass --help for tool options
   No installs, account changes or uploads occur when browsing. See tools/README.md.`
 const config=join(process.env.XDG_CONFIG_HOME || join(homedir(),".config"),"agent-code")
@@ -77,15 +82,45 @@ async function run([command,...args]) {
   if(command==="show"){
     const r=card(args[0]);return console.log(previewWorkflow(r,readiness(r)))
   }
+  if(command==="study"){
+    const str={type:"string"}, flag={type:"boolean"}
+    const {values:v}=parseArgs({args,options:{style:{...str,multiple:true,default:[]},direction:str,apply:flag,pose:str,camera:str,adapt:str,out:str,
+      frames:str,fps:str,render:flag,port:str,look:str,guide:str,steps:str,seed:str,size:str}})
+    if(!v.out)throw Error("Choose a fresh --out directory")
+    const choices=resolveDirection(v,config)
+    if(choices.length!==1)throw Error("Study needs one active lead. Use plan for blends, or choose a single --style.")
+    if(!v.render && [v.port,v.guide,v.look,v.steps,v.seed,v.size].some(x=>x!==undefined))throw Error("Rendering options require --render")
+    const item=createStudy(choices[0],{subject:v.pose,camera:v.camera,override:v.adapt,fps:Number(v.fps??24),frames:Number(v.frames??72)})
+    const output=resolve(v.out)
+    const file=join(homedir(),".codex/skills/cpp-content-creation-local/scripts/look.mjs")
+    if(v.render){
+      if(!existsSync(file))throw Error("Rendering needs the local C++ film skill and an already running trusted local ComfyUI server.")
+      const port=Number(v.port)
+      if(!Number.isInteger(port)||port<1||port>65535)throw Error("Supply the local ComfyUI --port")
+      if([v.guide,v.look].some(f=>f!==undefined && !statSync(f,{throwIfNoEntry:false})?.isFile()))throw Error("Missing local guide or look file")
+      const {steps="4",seed="719",size="960x544"}=v
+      if(!/^\d+$/.test(steps)||Number(steps)<1||Number(steps)>100||!/^\d+$/.test(seed)||!Number.isSafeInteger(Number(seed)))
+        throw Error("Use 1–100 steps and a nonnegative integer seed")
+      if(!/^\d+x\d+$/.test(size)||!size.split("x").every(n=>n>=64&&n<=2048&&n%16===0))
+        throw Error("Use --size WIDTHxHEIGHT with multiples of 16 from 64 to 2048")
+    }
+    mkdirSync(output,{mode:0o700})
+    writeFileSync(join(output,"study.json"),JSON.stringify(item,null,2)+"\n",{flag:"wx",mode:0o600})
+    writeFileSync(join(output,"direction.md"),"# "+choices[0].title+"\n\n"+exposureText(item)+"\n",{flag:"wx",mode:0o600})
+    console.log(output)
+    if(v.render)return launch(js,file,[String(Number(v.port)),v.guide?resolve(v.guide):"-",join(output,"frame.png"),item.still,
+      v.seed??"719",v.size??"960x544","--steps",v.steps??"4",...(v.look?["--look",resolve(v.look)]:[])])
+    return
+  }
   if(!["plan","compose"].includes(command))throw Error(help)
   const multi={type:"string",multiple:true,default:[]},str={type:"string"}
   const {values:v,positionals:ids}=parseArgs({args,allowPositionals:true,options:{
-    style:multi,job:multi,reference:multi,brief:str,out:str,direction:str,apply:{type:"boolean"},seed:str,bars:str,bpm:str,key:str,
+    style:multi,job:multi,reference:multi,pose:str,camera:str,adapt:str,frames:str,fps:str,brief:str,out:str,direction:str,apply:{type:"boolean"},seed:str,bars:str,bpm:str,key:str,
   }})
   if(!v.out)throw Error("Choose a new --out folder")
   if(new Set(ids).size!==ids.length)throw Error("Duplicate workflow selection")
   const profile=resolveDirection(v,config)
-  if(command==="compose" && (ids.length||v.style?.length>1||v.job.length||v.reference.length||v.brief))throw Error("Use compose with a single lead style. Use plan for blends and reference files.")
+  if(command==="compose" && (ids.length||v.style?.length>1||v.job.length||v.reference.length||[v.brief,v.pose,v.adapt,v.camera,v.frames,v.fps].some(x=>x!==undefined)))throw Error("Use compose with a single lead style. Use plan for blends and reference files.")
   if(command==="plan" && [v.seed,v.bars,v.key,v.bpm].some(value=>value!==undefined))throw Error("Use compose to set bars, seed, key or tempo")
   if(command==="compose"){
     const options=Object.fromEntries(["bars","bpm","seed"].filter(k=>v[k]!==undefined).map(k=>[k, Number(v[k])]))
@@ -94,6 +129,7 @@ async function run([command,...args]) {
     console.log(JSON.stringify(exportSong(v.out,score),null,2))
     return
   }
-  console.log(plan({brief:v.brief,out:v.out,entries:ids.map(card),profile,references:v.reference,jobs:v.job}))
+  console.log(plan({brief:v.brief,out:v.out,entries:ids.map(card),profile,references:v.reference,jobs:v.job,pose:v.pose,camera:v.camera,adapt:v.adapt,
+    frames:v.frames===undefined?undefined:Number(v.frames),fps:v.fps===undefined?undefined:Number(v.fps)}))
 }
 try {await run(process.argv.slice(2))}catch(e){console.error(e.message);process.exitCode=1}

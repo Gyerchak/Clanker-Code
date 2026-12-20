@@ -4,6 +4,8 @@ Agent Code includes 390 styles in 38 categories. In `/styles`, type any part of 
 
 These are creative interpretations for original work. Season and generation entries describe distinct approaches to staging, artwork and timing. They are not a patch history. Prospective designs are identified as concepts or interpretations.
 
+Read a preset’s **Production study** for framing, a single instant, a timing exercise and a specific correction. Check the [reference notebook](style-references.md) for what the sources show and [try the same idea in your own shot](../tools/README.md#test-one-shot).
+
 ## Andes (3)
 
 | Style | Direction |

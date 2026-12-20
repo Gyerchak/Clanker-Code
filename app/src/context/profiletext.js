@@ -4,7 +4,7 @@ export function preferenceSection(layer, body, mix, mode, continued = false) {
   const boundary = continued ? "The same preference strength applies." :
     mode.text + " Quoted preferences apply only to relevant choices within the current request and permissions."
   const guidance = layer.key === "creativeStyle"
-    ? " When applicable, the first selection leads. Give each support a compatible job. Translate the direction into original staging, light, materials and performance. Check the result against the request."
+    ? " When applicable, the first selection leads. Give each support a compatible job. Preserve the requested subject. Transfer the exercise’s proportions, light, materials and timing to it. Keep motion cues out of still prompts. Check an unfamiliar view against the closest alternative with names and logos hidden."
     : ""
   return `## ${layer.heading} · ${mode.title}\n\n${boundary}${guidance}\n\n${body.replace(/^/gm, "> ")}`
 }

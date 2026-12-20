@@ -1,4 +1,5 @@
 import { mediumPreview } from "../../tools/studio/medium.mjs"
+import { intervals, productionStudy } from "../../tools/studio/study.mjs"
 import { createHash, randomUUID } from "node:crypto"
 import { mkdirSync, readFileSync, renameSync, writeFileSync, rmSync } from "node:fs"
 import path from "node:path"
@@ -44,6 +45,13 @@ export function directionPreview(data) {
   if (!data.profile.length) lines.push("Use the current brief alone.")
   for (const [i, style] of data.profile.entries())
     lines.push(`## ${i ? "Support " + i : "Lead"} · ${style.title}`, style.body, mediumPreview(style))
+  const lead = productionStudy(data.profile[0])
+  if (lead) {
+    const { beats, check } = intervals(lead, 72, 24)
+    lines.push("## Suggested rehearsal · 3 seconds at 24 fps",
+      beats.map(({ frame, phase }) => phase + " " + frame).join("  →  "), check,
+      "Use the brief’s subject and timing. For a new shot use Studio plan with --pose and --adapt. Try compare --motion to review two takes together.")
+  }
   lines.push("## What to check in the shot",
     "The current brief takes priority. Identify what the audience should notice first. Specify the composition, surfaces, light, movement, camera and sound that create that response. Give each supporting style one compatible job. Name one visible failure to check in the encoded take.")
   return lines.join("\n\n")
