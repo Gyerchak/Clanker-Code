@@ -12,8 +12,8 @@ import { filetype } from "../routes/tools"
 import { syntax, theme } from "../context/theme"
 
 // Attachment chips and previews, shared by the prompt (what will be sent) and the transcript (what was sent).
-// Pictures, GIFs, videos and sound show as a small picture; a click shows the picture at the
-// size of the chat, or plays the GIF/video (with its sound) or the sound in a loop; another click stops it.
+// Pictures, GIFs, videos and sound show as a small picture; a click opens the original
+// still in the desktop viewer, or plays the GIF/video (with its sound) or the sound in a loop; another click stops it.
 
 /**
  * A frame buffer Solid can create: @opentui/solid constructs an element first and sets width/height after, but
@@ -290,14 +290,14 @@ function MediaPreview(props) {
       flexDirection="column"
       flexShrink={0}
       paddingTop={1}
-      onMouseUp={press(props.toggle)}
+      onMouseUp={press(() => photo() && source() ? original() : props.toggle())}
     >
       <Show when={native()} fallback={<Frame frame={picture()} background={props.background} />}>
         <image source={source()} width={size().columns} height={size().rows} crop={crop()} fit="fit"
           protocol="auto" flexShrink={0} onError={() => setNativeFailed(true)} />
       </Show>
       <box flexDirection="row" flexWrap="wrap" columnGap={2}>
-        <text fg={theme.textMuted}>{audio() ? "♪ " : ""}{label()}</text>
+        <text fg={theme.textMuted} onMouseUp={press(props.toggle)}>{audio() ? "♪ " : ""}{label()}</text>
         <Show when={zoomable()}>
           <text fg={theme.accent} onMouseUp={press(() => setFocus(f => ({ zoom: f.zoom === 4 ? 1 : f.zoom * 2, x: 0.5, y: 0.5 })))}>
             {focus().zoom === 4 ? "Fit" : "Zoom " + focus().zoom * 2 + "×"}
@@ -332,7 +332,7 @@ export function AttachmentPreview(props) {
     <box flexDirection="column" flexShrink={0} gap={0}>
       <AttachmentChip item={props.item} onPress={toggle} />
       <Show when={config.attachmentPreviews !== false}>
-        <Show when={media() && (props.item.path || props.item.data || props.item.thumb)}>
+        <Show when={media() && (props.item.path || props.item.originalId || props.item.data || props.item.thumb)}>
           <MediaPreview item={props.item} background={props.background} open={open()} toggle={toggle} />
         </Show>
         <Show when={props.item.kind === "text" && props.item.text}>

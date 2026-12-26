@@ -131,7 +131,7 @@ delete (config       ).subagentProviders
 export function reloadConfig() {
   flushConfig()
   const fresh = load()
-  const changedQueue = config.codexQueue !== fresh.codexQueue
+  const changedQueue = liveKeys.some(key => config[key] !== fresh[key])
   for (const key of Object.keys(config)) delete config[key]
   Object.assign(config, fresh)
   base = structuredClone(config)
@@ -227,18 +227,22 @@ export function resetSettings() {
 const [revision, setRevision] = createSignal(0)
 export const configRevision = revision
 
-// A delivery preference changed in another window must reach the next send.
-// Refresh only this key, leaving pending drafts and other local edits alone.
+// A preference changed in another window must reach the next send. Keep
+// pending local edits and avoid loading unrelated state into a live tab.
+const liveKeys = ["codexQueue", "queueBatch", "codexNativeDefault"]
 export function syncQueuePreference() {
-  if (base.codexQueue !== config.codexQueue) return
   let latest
-  try { latest = read().codexQueue } catch { return }
-  if (latest === config.codexQueue) return
-  for (const target of [base, config]) {
-    if (latest === undefined) delete target.codexQueue
-    else target.codexQueue = latest
+  try { latest = read() } catch { return }
+  let changed = false
+  for (const key of liveKeys) {
+    if (base[key] !== config[key] || latest[key] === config[key]) continue
+    for (const target of [base, config]) {
+      if (latest[key] === undefined) delete target[key]
+      else target[key] = latest[key]
+    }
+    changed = true
   }
-  setRevision(n => n + 1)
+  if (changed) setRevision(n => n + 1)
 }
 
 let timer
@@ -265,7 +269,10 @@ const same = (a         , b         ) => JSON.stringify(a) === JSON.stringify(b)
 function merge(before                     , mine                     , disk                     ) {
   for (const key of new Set([...Object.keys(before), ...Object.keys(mine)])) {
     if (same(before[key], mine[key])) continue
-    if (isObject(before[key]) && isObject(mine[key]) && isObject(disk[key])) merge(before[key], mine[key], disk[key])
+    // Two windows may both create the first per-session records from an
+    // empty config. Merge those additions by ID just like existing records.
+    if ((before[key] === undefined || isObject(before[key])) && isObject(mine[key]) && isObject(disk[key]))
+      merge(before[key] ?? {}, mine[key], disk[key])
     else if (key in mine) disk[key] = copy(mine[key])
     else delete disk[key]
   }
@@ -295,7 +302,7 @@ function writeConfig() {
   unreadable = 0
   try {
     const merged = merge(base, config                       , disk)
-    const changedQueue = config.codexQueue !== merged.codexQueue
+    const changedQueue = liveKeys.some(key => config[key] !== merged[key])
     mkdirSync(configDir, { recursive: true })
     // Write-then-rename: a crash mid-write can't leave a cut-off config.
     const temp = `${file}.${process.pid}.tmp`

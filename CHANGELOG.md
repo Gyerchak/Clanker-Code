@@ -1,5 +1,13 @@
 # Changelog
 
+## v5.67.0 — 2026-12-26
+
+- Choose and edit working modes with **Tab** and saved setups with **Shift+Tab**. Keep changes temporary, reset with **Alt+R** and preview the profile or its estimated context locally. Optional FULLAUTO matches prompts against an allowed pool.
+- **Prompt queue** supports editing, dragging, removal, local timers and grouped delivery. Confirmed native settings can wait until the end of the current turn. A refused permission change holds later prompts.
+- Added ACP support for Mistral Vibe, Oh My Pi, Hermes and Antigravity. The model picker recognizes a genuine Codex Sol-Instant entry when advertised. Active work stays with its original harness.
+- Added selective delegation, flexible worker choices, separate skill and tool selection, testing by category and a local human review window. Auto-learn and thinking display have sidebar controls.
+- Added dictionaries, expression sets, multilingual chat styles, named voice presets and optional delivery cues. Images open at original resolution in the terminal's external viewer and from the web and phone transcript.
+
 ## v5.66.0 — 2026-12-26
 
 - Studio now keeps named characters, places and source media in private **own-** libraries. Use `npm run workspace` for direct access to projects and assets from a source checkout. Each box has its own library.

@@ -13,6 +13,7 @@ import { stateDir } from "./paths"
 import { codexModels, discoverHarness, harnessById, harnessInfo, HARNESSES } from "./harnesses"
 import { findBinary } from "./platform"
 import { applyPersonalSeed } from "./personal"
+import { instantEffort, isSolInstant } from "./solinstant"
 
 // ---------------------------------------------------------------------------
 // Non-Anthropic providers. Claude Code talks to them through ANTHROPIC_BASE_URL: directly when the
@@ -458,7 +459,7 @@ export async function refreshProviders({ discover = true } = {}) {
 export function discoverHarnessModels() {
   for (const harness of HARNESSES)
     void discoverHarness(harness, apiKeyFor).then((entry) => {
-      if (!entry || entry.error) return
+      if (!entry || (entry.error && !harness.setup)) return
       refreshHarnessModels(harness.id)
     })
 }
@@ -466,7 +467,7 @@ export function discoverHarnessModels() {
 export function refreshHarnessModels(id) {
   const harness = harnessById(id)
   const entry = harnessInfo(id)
-  if (!harness || (!entry?.models?.length && id !== "codex")) return
+  if (!harness || (!entry?.models?.length && id !== "codex" && !harness.setup)) return
   const next = harnessProvider(harness, entry)
   const current = catalogues.find((provider) => provider.id === id)
   if (current && JSON.stringify(current.models) === JSON.stringify(next.models)) return
@@ -476,11 +477,12 @@ export function refreshHarnessModels(id) {
 function harnessProvider(harness, entry) {
   const codex = harness.id === "codex" ? codexModels() : undefined
   let list = (entry?.models ?? []).filter((m) => typeof m?.id === "string" && m.id && m.id !== "@current")
+  if (harness.setup && entry?.error) list = []
   if (codex?.size) {
     // A fresh cache can add a model before daily ACP discovery, or withdraw one
     // while a resumed conversation still advertises it. Preserve custom gateways.
     const custom = list.filter((m) => !codex.has(m.id) && !/^(?:gpt-|codex-|o\d)/i.test(m.id))
-    list = [...codex].filter(([, m]) => !m.hidden)
+    list = [...codex].filter(([id, m]) => !m.hidden && (!isSolInstant("codex/" + id) || instantEffort(m.efforts)))
       .sort(([, a], [, b]) => (a.priority ?? Infinity) - (b.priority ?? Infinity))
       .map(([id, m]) => ({ id, name: m.name, maxContext: m.maxContext }))
       .concat(custom)

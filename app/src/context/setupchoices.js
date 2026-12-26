@@ -1,0 +1,113 @@
+// Portable presets contain only working-profile instructions. Connections,
+// credentials, permissions and external actions never travel with a setup.
+const video = ["video-creator"]
+const take = (id,name,cards,style,keywords) => ({id,name,folder:"Video creation",keywords,
+  mix:{workflow:video,toolWorkflows:cards,creativeStyle:style?[style]:[],preferenceIntensity:"best"}})
+export const coreSetups = [
+  {id:"clean",name:"Blank",folder:"Basics",mix:{}},
+  {id:"build",name:"Agent Code",folder:"Basics",keywords:"code feature implementation refactor fix build",mix:{workflow:["think-simplify-verify"],preferences:["delivery-quality"],preferenceIntensity:"best"}},
+  {id:"debug",name:"Bug investigation",folder:"Engineering",keywords:"bug failure error crash debug regression lag",mix:{logic:["systematic"],toolWorkflows:["build-test","performance"],preferences:["reproducible-work"],preferenceIntensity:"best"}},
+  {id:"research",name:"Research and sources",folder:"Research",keywords:"research document paper browse sources investigate",mix:{role:["researcher"],toolWorkflows:["research","documents"],preferenceIntensity:"best"}},
+  {id:"maps",name:"Terrain atlas",folder:"Research",keywords:"terrain relief map cartography geography elevation",mix:{toolWorkflows:["map","data"],preferenceIntensity:"best"}},
+  {id:"audio",name:"Sound design",folder:"Audio",keywords:"sound audio score mix ambient music",mix:{toolWorkflows:["score","sfx","mix"],preferenceIntensity:"best"}},
+  take("video","VideoCreator",["assets","direct","look","animation","likeness"],"lucamaxxim-surreal-cinema","video film animate animation scene movie shot"),
+  take("performance","Performance transfer",["assets","retarget","detail","animation","likeness"],null,"motion capture retarget gesture rig performance"),
+  take("cut","Source edit",["assets","edit","replace","mix","likeness"],null,"cut footage composite splice replace video editing"),
+  take("abstract","Impossible worlds",["direct","look","animation","sfx"],"surreal-causality","surreal abstract impossible"),
+  take("pixel","Pixel animation",["assets","look","animation","sfx","likeness"],"terraria-underground-cutaway","pixel sprite"),
+  take("voice","Narrated short",["direct","narration","voice-bank","mix"],null,"voice narration dubbing"),
+]
+export const extraModes = [
+  {id:"review",name:"Review",mode:"default",keywords:"review critique audit",prompt:"Review the existing work. Prioritize concrete defects, evidence and consequences. Leave files unchanged unless the user requests changes."},
+  {id:"teach",name:"Teach",mode:"default",keywords:"teach explain tutorial learn",prompt:"Explain the concept through a small worked example. Show how to check the result, then address likely misconceptions."},
+  {id:"diagnose",name:"Diagnose",mode:"default",keywords:"why error crash debug trace bug",prompt:"Reproduce the symptom, isolate its cause and test a minimal correction. Preserve evidence and unrelated changes."},
+  {id:"design",name:"Design",mode:"default",keywords:"design layout art storytelling",prompt:"Explore two distinct treatments against the same brief. Choose one and carry it through to a usable result."}
+]
+export function availableSetups(settings) {
+  const ids=new Set(["live","fullauto",...coreSetups.map(x=>x.id)])
+  return [...coreSetups,...(settings.agentSetups ?? []).filter(x=>{
+    if(!x?.name || !x.id || !x.mix || ids.has(x.id))return false
+    ids.add(x.id)
+    return true
+  })]
+}
+export const estimateText = text => Math.ceil((text?.length ?? 0)/4)
+export function breakdown(text) {
+  return (text ?? "").split(/\n(?=#{1,3} )/).filter(Boolean).map(block=>({
+    label:block.startsWith("#")?block.split("\n",1)[0].replace(/^#+\s*/,""):"Text",
+    tokens:estimateText(block)
+  }))
+}
+export function localChoice(rows, text, fallback) {
+  const words=new Set((text??"").toLowerCase().match(/[\p{L}\p{N}]+/gu))
+  let best=rows.find(x=>x.id===fallback) ?? rows[0], score=0
+  for(const row of rows){
+    const labels=[row.name,row.keywords,row.id].join(" ").toLowerCase()
+    const matches=new Set(labels.match(/[\p{L}\p{N}]+/gu))
+    const n=[...matches].filter(word=>words.has(word)).length
+    if(n>score){best=row;score=n}
+  }
+  return best
+}
+export function enabledRows(rows,selected) {
+  if(!Array.isArray(selected)) return rows
+  return selected.flatMap(id=>rows.filter(r=>r.id===id))
+}
+export function cleanMix(value) {
+  const {setupId,liveMix,autoSetup,setupDirty,...mix}=value??{}
+  return structuredClone(mix)
+}
+export function useSetup(mix, choice) {
+  const live=cleanMix(mix?.liveMix ?? mix)
+  if(choice.id==="live")return live
+  return {...cleanMix(choice.mix),setupId:choice.id,liveMix:live}
+}
+export function restoreSetups(settings,reason,onlySession) {
+  if((settings.setupLifetime??"manual")!==reason)return false
+  let changed=false
+  const restore=mix=>{
+    const row=availableSetups(settings).find(r=>r.id===mix?.setupId)
+    if(!row||!mix.setupDirty)return mix
+    changed=true
+    return {...useSetup(mix,row),autoSetup:mix.autoSetup}
+  }
+  for(const [id,mix] of Object.entries(settings.sessionAgentMix??{}))
+    if (!onlySession || onlySession === id) settings.sessionAgentMix[id]=restore(mix)
+  if(!onlySession && settings.agentMix)settings.agentMix=restore(settings.agentMix)
+  return changed
+}
+
+// Scope only presentation and workflow choices. A setup can never start a
+// service, grant access, alter pending work or write another tab's profile.
+const sidebarDefaults = {
+  thinking: "show", thinkingExpanded: null, transcriptDetail: "low",
+  memoryLearn: true, testingPreferences: {}, queueBatch: "default",
+}
+function profileFor(settings, id) {
+  const local = id && (!settings.agentMixFile || settings.agentMixFile === "prompt")
+  return { local, mix: (local && settings.sessionAgentMix?.[id]) || settings.agentMix }
+}
+export function sidebarChoice(settings, id, key) {
+  const {mix} = profileFor(settings, id)
+  if (mix?.setupId && Object.hasOwn(mix.sidebar ?? {}, key)) return mix.sidebar[key]
+  return settings[key] ?? sidebarDefaults[key]
+}
+export function saveSidebarChoice(settings, id, key, value) {
+  if (!Object.hasOwn(sidebarDefaults, key)) throw new Error("Unsupported setup setting")
+  const {local, mix} = profileFor(settings, id)
+  if (!mix?.setupId) {
+    settings[key] = value
+    return
+  }
+  const edited = { ...mix, setupDirty:true, sidebar:{ ...mix.sidebar, [key]:value } }
+  if (local) settings.sessionAgentMix = { ...settings.sessionAgentMix, [id]:edited }
+  else settings.agentMix = edited
+}
+export function captureMix(settings, mix) {
+  const sidebar = {}
+  for (const [key, fallback] of Object.entries(sidebarDefaults)) {
+    const value = Object.hasOwn(mix?.sidebar ?? {}, key) ? mix.sidebar[key] : settings[key] ?? fallback
+    sidebar[key] = structuredClone(value)
+  }
+  return { ...cleanMix(mix), sidebar }
+}

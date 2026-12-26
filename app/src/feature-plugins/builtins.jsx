@@ -1,3 +1,4 @@
+import { testingPlugin } from "./testing"
 // Built-in features implemented on the plugin API, like opencode's packages/tui/src/feature-plugins.
 import { createMemo, createSignal, Show } from "solid-js"
 import { useTerminalDimensions } from "@opentui/solid"
@@ -117,6 +118,7 @@ export const builtins            = [
   section("sidebar.files", 500, () => <FilesSection />),
   section("sidebar.tree", 550, () => <FileTreeSection />),
   { id: "acode-agents", tui: agentsPlugin },
+  { id: "acode-testing", tui: testingPlugin },
   { id: "acode-memory", tui: memoryPlugin },
   { id: "acode-voice", tui: voicePlugin },
   { id: "acode-tools", tui: toolsPlugin },

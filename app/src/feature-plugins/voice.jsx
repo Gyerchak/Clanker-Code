@@ -1,6 +1,8 @@
 // acode-voice: speech input and output follow the focused session.
 // Optional (off by default). One engine at a time — Kokoro, Kokoro + RVC, or OpenUtau —
 // each with its own pool of voices. A Haiku agent (low effort) does the speaking.
+import { describeDelivery, voicePreset, withDelivery } from "../context/voicedelivery.js"
+import { configRevision } from "../context/config"
 import { insertPromptText } from "../component/prompt"
 import { claudeAvailable } from "../context/claudesdk"
 import { createMemo, Show } from "solid-js"
@@ -19,6 +21,7 @@ import {
   rvcModels,
   setupPrompt,
   setVc,
+  setVoice,
   singers,
   speak,
   startRecording,
@@ -35,7 +38,7 @@ import {
   preferred,
 } from "../context/voice"
 
-import { dialog, DialogSelect } from "../ui/dialog"
+import { dialog, DialogConfirm, DialogPrompt, DialogSelect } from "../ui/dialog"
 import { toast } from "../ui/toast"
 
 const on = (value                     ) => (value ? "on" : "off")
@@ -44,8 +47,8 @@ const engineTitle = (id              ) => ENGINES.find((item) => item.id === (id
 function modelTitle() {
   const engine = vc().engine ?? "kokoro"
   if (engine === "kokoro") return kokoroLabel(vc().kokoroVoice ?? "jf_alpha")
-  if (engine === "kokoro-rvc") return (rvcModels().find((item) => item.pth === vc().rvcModel) ?? rvcModels()[0])?.name ?? "no RVC models"
-  return (singers().find((item) => item.dir === vc().utauSinger) ?? singers()[0])?.name ?? "no voicebanks"
+  if (engine === "kokoro-rvc") return (vc().rvcModel ? rvcModels().find(item => item.pth === vc().rvcModel) : rvcModels()[0])?.name ?? "select RVC model"
+  return (vc().utauSinger ? singers().find(item => item.dir === vc().utauSinger) : singers()[0])?.name ?? "select voicebank"
 }
 
 function lastReply(messages       ) {
@@ -72,13 +75,33 @@ function useHaiku(tab) {
   return !tab.store.engine && !!tab.store.model && !tab.store.model.includes("/") && claudeAvailable()
 }
 
+let recordingTarget
+let transcribing = false
+let outputGeneration = 0
+
+function hush() {
+  outputGeneration++
+  stopSpeaking()
+}
+function toggleRead() {
+  setVc({ readReplies: !vc().readReplies })
+  if (!vc().readReplies) hush()
+  else if (!vc().enabled) toast.show({ variant: "info", message: "Read replies armed · enable Voice in /voice" })
+}
+function toggleExpressions() {
+  setVc({ expressions: !vc().expressions })
+  if (!vc().expressions) setVoice("delivery", undefined)
+}
+
 async function toggleTalk() {
+  if (transcribing) return
   if (!vc().enabled) {
     toast.show({ variant: "warning", message: "Voice is off — turn it on in /voice" })
     return
   }
   if (!voice.recording) {
     try {
+      recordingTarget = { tab: active(), model: active().store.model, recipient: vc().talkTarget }
       startRecording()
       toast.show({ variant: "info", message: "🎙 Listening… press ctrl+x v again to send", duration: 60_000 })
     } catch (error) {
@@ -88,33 +111,38 @@ async function toggleTalk() {
   }
   toast.show({ variant: "info", message: "Transcribing…", duration: 20_000 })
   try {
-    const target = active()
-    const model = target.store.model
+    transcribing = true
+    const { tab: target, model, recipient } = recordingTarget
+    recordingTarget = undefined
     const heard = await stopRecording()
     if (!heard) {
       toast.show({ variant: "warning", message: "Didn't catch that" })
       return
     }
-    if (active() !== target || target.store.model !== model) {
-      toast.show({ variant: "warning", message: "Tab changed. Dictation was not sent. " + heard })
+    if (!vc().enabled || active() !== target || target.store.model !== model || recipient !== vc().talkTarget) {
+      toast.show({ variant: "warning", message: "Voice settings or destination changed. Dictation discarded." })
       return
     }
+    const facts = vc().expressions && describeDelivery(voice.delivery)
+    const input = withDelivery(heard, voice.delivery, vc())
     if (vc().talkTarget === "tab") {
-      toast.show({ variant: "info", message: `🎙 ${heard}`, duration: 4000 })
-      active().send(heard, { manual: true })
+      toast.show({ variant: "info", message: [heard, facts].filter(Boolean).join("\n"), duration: 6000 })
+      active().send(input, { manual: true })
       return
     }
-    if (!useHaiku(target)) {
-      insertPromptText(heard)
-      toast.show({ variant: "info", message: "Dictation added to the prompt" })
+    if (recipient !== "agent" || !useHaiku(target)) {
+      insertPromptText(input)
+      toast.show({ variant: "info", message: facts || "Dictation added to the prompt", duration: 6000 })
       return
     }
-    const reply = await talk(heard, context())
-    toast.show({ variant: "info", message: `🎙 ${heard}\n🔊 ${reply.say}`, duration: 8000 })
+    const generation = outputGeneration
+    const reply = await talk(input, context())
+    if (!vc().enabled || active() !== target || generation !== outputGeneration) return
+    toast.show({ variant: "info", message: [heard, facts, reply.say].filter(Boolean).join("\n"), duration: 8000 })
     void speak(reply.say, reply.style)
   } catch (error) {
     toast.show({ variant: "error", message: (error         ).message })
-  }
+  } finally { transcribing = false }
 }
 
 // ---------------------------------------------------------------------------
@@ -163,7 +191,7 @@ function DialogModel() {
         title="RVC voice"
         current={vc().rvcModel ?? rvcModels()[0]?.pth}
         emptyText="No RVC models found — use Check & set up"
-        options={rvcModels().map((item) => ({ title: item.name, value: item.pth, description: item.source, category: preferred(item.name) ? "Preferred" : "Other" }))}
+        options={rvcModels().map((item) => ({ title: item.name, value: item.pth, description: item.source, category: preferred(item.name) ? "Preferred" : item.source.split(" · ")[0] }))}
         onSelect={(option) => {
           setVc({ rvcModel: option.value })
           back()
@@ -277,32 +305,90 @@ function DialogSetup() {
   )
 }
 
+const levels = {
+  delivery: ["neutral", "calm", "bright", "dramatic"],
+  singingStyle: ["natural", "held", "brisk"],
+  indexRate: [0, 25, 50, 75, 100],
+  protect: [0, 10, 20, 33, 40, 50],
+  volume: [0, 25, 50, 75, 90, 100, 110, 125, 150],
+  speed: [65, 75, 90, 100, 110, 125, 140],
+  intensity: [0, 25, 50, 75, 100, 125, 150],
+  expressivity: [0, 25, 50, 75, 100, 125, 150],
+}
+
+function DialogPresets() {
+  const saved = vc().presets ?? []
+  const back = () => dialog.replace(() => <DialogVoice />)
+  return <DialogSelect title="Output presets" options={[
+    { title: "Save current output…", value: "save", description: "A matching name replaces that preset", category: "Presets" },
+    ...saved.map(({ name, settings }, i) => ({ title: name, value: "load" + i, description: engineTitle(settings.engine), category: "Load" })),
+    ...saved.map(({ name }, i) => ({ title: name, value: "remove" + i, category: "Remove" })),
+  ]} onSelect={({ value }) => {
+    if (value === "save") return dialog.push(() => <DialogPrompt title="Preset name" onConfirm={raw => {
+      const name = raw.trim().slice(0, 64)
+      if (!name) return
+      setVc({ presets: [...saved.filter(p => p.name !== name), { name, settings: voicePreset(vc()) }] })
+      back()
+    }} />)
+    if (value.startsWith("remove")) return dialog.push(() => <DialogConfirm title="Remove voice preset?"
+      message={saved[Number(value.slice(6))].name} onConfirm={() => {
+        setVc({ presets: saved.filter((_, i) => value !== "remove" + i) })
+        back()
+      }} />)
+    hush()
+    setVc(voicePreset(saved[Number(value.slice(4))].settings))
+    stopWorkers()
+    if (vc().enabled) warmUp()
+    back()
+  }} />
+}
+
 function DialogVoice() {
   const haiku = useHaiku(active())
   const engine = vc().engine ?? "kokoro"
+  const chain = voicePreset(vc())
+  const target = vc().talkTarget === "tab" ? "current tab" : haiku && vc().talkTarget === "agent" ? "Haiku" : "draft"
   const options = [
     { title: "Voice", value: "enabled", footer: on(vc().enabled), description: "talk with ctrl+x v, hear replies", category: "Voice" },
+    { title: voice.recording ? "Finish talking" : "Talk", value: "talk", description: "Use the button again to finish · /talk", category: "Voice" },
+    { title: "Vocal Expressions", value: "expressions", footer: on(vc().expressions), description: "Local pitch, pace, level and pauses · approximate", category: "Voice" },
+    ...(vc().expressions ? [
+      { title: "Include cues with dictation", value: "shareDelivery", footer: on(vc().shareDelivery), description: "Append measurements to the draft or selected recipient", category: "Voice" },
+      { title: "Last delivery", value: "facts", description: describeDelivery(voice.delivery) || "No recent sample", category: "Voice" },
+    ] : []),
+    { title: "Saved output presets", value: "presets", footer: String(vc().presets?.length ?? 0), description: "Save this chain, restore a voice or remove a preset", category: "Voice" },
     { title: "Engine", value: "engine", footer: engineTitle(engine), description: "Kokoro · Kokoro + RVC · OpenUtau", category: "Voice" },
     { title: "Voice model", value: "model", footer: modelTitle(), description: "pool of the selected engine", category: "Voice" },
     ...(engine === "kokoro-rvc"
       ? [
           { title: "RVC base voice", value: "rvcBase", footer: kokoroLabel(vc().rvcBase ?? "jf_alpha"), description: "Kokoro voice converted by RVC", category: "Voice" },
-          { title: "RVC pitch", value: "rvcPitch", footer: `${vc().rvcPitch ?? 0 > 0 ? "+" : ""}${vc().rvcPitch ?? 0}`, description: "cycle −6 … +12 semitones", category: "Voice" },
+          { title: "Index blend", value: "indexRate", footer: chain.indexRate + "%", description: "Applio retrieval strength when an index is present", category: "Voice" },
+          { title: "Consonant protection", value: "protect", footer: String(chain.protect / 100), description: "Applio protect parameter · 0 to 0.5", category: "Voice" },
+          { title: "RVC pitch", value: "rvcPitch", footer: `${(vc().rvcPitch ?? 0) > 0 ? "+" : ""}${vc().rvcPitch ?? 0}`, description: "cycle −6 … +12 semitones", category: "Voice" },
         ]
       : []),
     ...(engine === "openutau"
       ? [{ title: "Style", value: "style", footer: styles()[vc().utauStyle ?? "talking"]?.title ?? "Auto", description: "singing, rapping, whispering, angry, happy, sad…", category: "Voice" }]
-      : []),
-    { title: "Read replies aloud", value: "readReplies", footer: on(vc().readReplies), description: haiku ? "Haiku condenses each finished reply" : "Read a short local excerpt without a model call", category: "Talking" },
+      : [{ title: "Delivery", value: "delivery", footer: chain.delivery, description: "Neutral · calm · bright · dramatic timing", category: "Output" }]),
+    ...(engine === "openutau" && ["singing", "auto"].includes(chain.utauStyle)
+      ? [{ title: "Singing articulation", value: "singingStyle", footer: chain.singingStyle, description: "Natural, held or brisk notes", category: "Output" }] : []),
+    ...[["volume", "Loudness", "Output gain with peak protection"], ["speed", "Speed", "Base speaking or singing pace"],
+      ["expressivity", "Expressivity", engine === "openutau" ? "Pitch contour depth" : "Pace variation around punctuation"],
+      ["intensity", "Style intensity", engine === "openutau" ? "Strength of the style's pitch and timing" : "Strength of the selected delivery"]]
+      .map(([value, title, description]) => ({ title, value, description, footer: chain[value] + "%", category: "Output" })),
+    ...(haiku ? [{ title: "Reply reader", value: "reader", footer: vc().reader === "haiku" ? "Haiku" : "local",
+      description: "Local excerpt or send reply text to Haiku for a summary", category: "Talking" }] : []),
+    { title: "Read replies aloud", value: "readReplies", footer: on(vc().readReplies), description: haiku && vc().reader === "haiku" ? "Haiku condenses each finished reply" : "Read a short local excerpt without a model call", category: "Talking" },
     {
       title: "Push-to-talk goes to",
       value: "talkTarget",
-      footer: vc().talkTarget === "tab" ? "current tab" : haiku ? "talking agent" : "draft",
-      description: haiku ? "Talk to Haiku or send to this tab" : "Insert a local draft or send to this tab",
+      footer: target,
+      description: haiku ? "Local draft, send to this tab or talk to Haiku" : "Insert a local draft or send to this tab",
       category: "Talking",
     },
     { title: "Spoken language", value: "language", footer: vc().language === "pl" ? "Polish" : "English", description: "Kokoro speaks English only; OpenUtau can read Polish", category: "Talking" },
     { title: "Speech recognition", value: "stt", footer: `${vc().sttModel ?? "small"} · ${vc().sttDevice ?? "auto"}`, category: "Talking" },
+    ...(voice.status ? [{ title: "Last voice error", value: "status", description: voice.status.slice(0, 150), category: "Tools" }] : []),
     { title: "Test voice", value: "test", description: "speak a sample line", category: "Tools" },
     { title: "Stop speaking", value: "stop", category: "Tools" },
     { title: "Check & set up…", value: "setup", description: "status of every component, install what's missing", category: "Tools" },
@@ -310,14 +396,27 @@ function DialogVoice() {
   return (
     <DialogSelect
       title="Voice"
+      memoryKey="voice-settings"
       options={options}
       onSelect={(option) => {
+        const refresh = () => dialog.replace(() => <DialogVoice />)
+        if (levels[option.value]) {
+          const key = option.value
+          return dialog.push(() => <DialogSelect title={option.title} current={chain[key]}
+            options={levels[key].map(value => ({ value, title: typeof value === "string" ? value : key === "protect" ? String(value / 100) : value + "%" }))}
+            onSelect={({ value }) => { setVc({ [key]: value }); refresh() }} />)
+        }
         switch (option.value) {
+          case "presets": return dialog.push(() => <DialogPresets />)
+          case "talk": dialog.clear(); return void toggleTalk()
+          case "expressions": toggleExpressions(); return refresh()
+          case "shareDelivery": setVc({ shareDelivery: !vc().shareDelivery }); return refresh()
+          case "reader": setVc({ reader: vc().reader === "haiku" ? "local" : "haiku" }); return refresh()
           case "enabled":
             setVc({ enabled: !vc().enabled })
             if (vc().enabled) warmUp()
             else {
-              stopSpeaking()
+              hush()
               stopWorkers()
             }
             return dialog.replace(() => <DialogVoice />)
@@ -335,10 +434,10 @@ function DialogVoice() {
           case "style":
             return dialog.replace(() => <DialogStyle />)
           case "readReplies":
-            setVc({ readReplies: !vc().readReplies })
+            toggleRead()
             return dialog.replace(() => <DialogVoice />)
           case "talkTarget":
-            setVc({ talkTarget: vc().talkTarget === "tab" ? "agent" : "tab" })
+            setVc({ talkTarget: target === "draft" ? "tab" : target === "current tab" && haiku ? "agent" : "draft" })
             return dialog.replace(() => <DialogVoice />)
           case "language":
             setVc({ language: vc().language === "pl" ? "en" : "pl" })
@@ -352,7 +451,7 @@ function DialogVoice() {
             )
             return
           case "stop":
-            stopSpeaking()
+            hush()
             return
           case "setup":
             return dialog.replace(() => <DialogSetup />)
@@ -366,7 +465,7 @@ function DialogVoice() {
 function VoiceBadge() {
   const label = createMemo(() => (voice.recording ? "🎙 listening" : voice.thinking ? "… thinking" : voice.speaking ? "🔊 speaking" : ""))
   return (
-    <Show when={vc().enabled && label()}>
+    <Show when={(configRevision(), vc().enabled && label())}>
       <text fg={voice.recording ? theme.error : theme.accent}>{label()}</text>
     </Show>
   )
@@ -377,7 +476,9 @@ export const voicePlugin         = (api) => {
     commands: [
       { name: "voice.menu", title: "Voice settings", category: "Voice", slashName: "voice", run: () => dialog.replace(() => <DialogVoice />) },
       { name: "voice.talk", title: "Push to talk", category: "Voice", slashName: "talk", run: () => void toggleTalk() },
-      { name: "voice.stop", title: "Stop speaking", category: "Voice", slashName: "hush", run: () => stopSpeaking() },
+      { name: "voice.read", title: "Toggle reading replies aloud", category: "Voice", slashName: "read-replies", run: toggleRead },
+      { name: "voice.expressions", title: "Toggle Vocal Expressions", category: "Voice", slashName: "vocal-expressions", run: toggleExpressions },
+      { name: "voice.stop", title: "Stop speaking", category: "Voice", slashName: "hush", run: hush },
     ],
     bindings: { "voice.talk": "<leader>v" },
   })
@@ -387,18 +488,21 @@ export const voicePlugin         = (api) => {
     if (event.type !== "idle" || event.error || !vc().enabled || !vc().readReplies || event.session !== active()) return
     const text = lastReply(event.session.store.messages)
     if (!text) return
-    if (!useHaiku(event.session)) {
+    if (vc().reader !== "haiku" || !useHaiku(event.session)) {
       const excerpt = speechExcerpt(text)
       if (excerpt) void speak(excerpt)
       return
     }
+    const generation = outputGeneration
     void condense(text)
-      .then((reply) => speak(reply.say, reply.style))
+      .then(reply => {
+        if (generation === outputGeneration && vc().enabled && vc().readReplies && vc().reader === "haiku" && event.session === active()) return speak(reply.say, reply.style)
+      })
       .catch((error) => toast.show({ variant: "error", message: `Voice: ${(error         ).message}` }))
   })
   api.lifecycle.onDispose(() => {
     off()
-    stopSpeaking()
+    hush()
     stopWorkers()
   })
   if (vc().enabled) warmUp()

@@ -117,8 +117,8 @@ export const dialog = {
 }
 
 function dialogWidth(size            ) {
-  if (size === "xlarge") return 116
-  if (size === "large") return 88
+  if (size === "xlarge") return 134
+  if (size === "large") return 106
   return 60
 }
 
@@ -175,7 +175,7 @@ export function DialogHost() {
         alignItems="center"
         position="absolute"
         zIndex={3000}
-        paddingTop={Math.floor(dimensions().height / 4)}
+        paddingTop={Math.floor(dimensions().height / (dialogStore.size==="medium" ? 4 : 9))}
         left={0}
         top={0}
         backgroundColor={RGBA.fromInts(0, 0, 0, 150)}
@@ -276,7 +276,7 @@ export function DialogSelect   (props
   })
   const flat = createMemo(() => grouped().flatMap(([, options]) => options))
   const selected = createMemo(() => flat()[store.selected])
-  const height = createMemo(() => Math.max(3, Math.floor(dimensions().height / 2) - 6))
+  const height = createMemo(() => Math.max(3, Math.floor(dimensions().height * (dialogStore.size==="medium" ? 0.53 : 0.72)) - 6))
 
   createEffect(
     on(
@@ -321,15 +321,21 @@ export function DialogSelect   (props
     if (next) props.onTab?.(next.key)
   }
 
+  // Group headings occupy rows too. Let the scrollbox lay them out before
+  // measuring the restored cursor, including when a nested dialog closes.
+  function restoreSelection(value) {
+    const index = flat().findIndex(option => option.value === value)
+    if (index < 0) return
+    setStore("selected", index)
+    scroll?.afterLayout(scrollToSelected)
+  }
+
   // `memoryKey`: come back to the row that was selected when this dialog was last left (a dialog under a pushed one
   // is drawn again when that one closes).
   if (props.memoryKey) {
     const remembered = rememberedRows.get(props.memoryKey)
     if (remembered !== undefined)
-      queueMicrotask(() => {
-        const index = flat().findIndex((option) => option.value === remembered)
-        if (index >= 0) setStore("selected", index)
-      })
+      queueMicrotask(() => restoreSelection(remembered))
     createEffect(() => {
       const value = flat()[store.selected]?.value
       if (value !== undefined) rememberedRows.set(props.memoryKey, value)
@@ -338,13 +344,7 @@ export function DialogSelect   (props
 
   // A filterable sub-dialog may have a local cursor even if the global
   // selection is empty. Restore by value after its rows are mounted.
-  if (props.initialSelection !== undefined) queueMicrotask(() => {
-    const index = flat().findIndex(option => option.value === props.initialSelection)
-    if (index >= 0) {
-      setStore("selected", index)
-      scroll?.afterLayout(() => scrollToSelected())
-    }
-  })
+  if (props.initialSelection !== undefined) queueMicrotask(() => restoreSelection(props.initialSelection))
 
   // Start on the current value.
   createEffect(
@@ -353,8 +353,7 @@ export function DialogSelect   (props
       () => {
         // `startAtTop`: the current row is marked, but the list opens at its first row (opencode 2.3's session list).
         if (props.current === undefined || props.startAtTop) return
-        const index = flat().findIndex((option) => option.value === props.current)
-        if (index >= 0) setStore("selected", index)
+        restoreSelection(props.current)
       },
     ),
   )
@@ -386,7 +385,7 @@ export function DialogSelect   (props
           side: props.side && option.side !== false ? props.side.label : undefined,
         })),
         actions: (props.actions ?? []).filter((action) => action.label).map((action) => ({ keybind: action.keybind, label: action.label, requiresSelection: action.requiresSelection })),
-        rightClick: !!props.onRightClick,
+        rightClick: !!props.onRightClick, reorder: !!props.onReorder,
         footer: plain(props.footer),
       },
       {
@@ -395,6 +394,10 @@ export function DialogSelect   (props
           if (!option) return false
           if (option.promptInsert) dialog.clear()
           else choose(option)
+        },
+        reorder: ({ value, target }) => {
+          if (!props.onReorder || !byValue(value) || !byValue(target)) return false
+          return props.onReorder(value, target)
         },
         right: ({ value }) => {
           const option = byValue(value)
@@ -867,3 +870,31 @@ export function DialogAlert(props                                    ) {
 }
 
 
+
+// An editor is local to the dialog. Saving never submits a conversation prompt.
+export function DialogText(props) {
+  const size = useTerminalDimensions()
+  let input
+  const owner = {}
+  const save = () => props.onConfirm(input?.plainText ?? "")
+  mirror(owner, { kind:"prompt", multiline:true, title:plain(props.title), value:props.value ?? "" },
+    { confirm:({text}) => props.onConfirm(String(text ?? "")), close:() => dialog.pop() })
+  onCleanup(() => unmirror(owner))
+  useLayer({ priority:101, commands:()=>[], handler:event => {
+    if (event.ctrl && (event.name==="s" || event.name==="return")) { save(); return true }
+    return false
+  } })
+  return <box paddingLeft={3} paddingRight={3} paddingBottom={1} gap={1}>
+    <text fg={theme.text}><b>{props.title}</b></text>
+    <textarea initialValue={props.value ?? ""} placeholder={props.placeholder ?? "Write here…"}
+      height={Math.max(3,Math.min(18,Math.floor(size().height/2)))} wrapMode="word"
+      textColor={theme.text} focusedTextColor={theme.text} focusedBackgroundColor={theme.backgroundElement}
+      cursorColor={theme.primary} ref={r=>{input=r;setTimeout(()=>{if(!r.isDestroyed)r.focus()},1)}} />
+    <box flexDirection="row" justifyContent="space-between">
+      <text fg={theme.textMuted}>Ctrl+S save · Esc cancel</text>
+      <box onMouseUp={save} backgroundColor={theme.primary} paddingLeft={2} paddingRight={2}>
+        <text fg={theme.selectedListItemText}>Save</text>
+      </box>
+    </box>
+  </box>
+}

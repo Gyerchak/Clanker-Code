@@ -1,3 +1,4 @@
+import { sidebarChoice, saveSidebarChoice } from "../context/setupchoices.js"
 // One Markdown library per project or box. A conversation chooses which notes stay open.
 import { TextAttributes } from "@opentui/core"
 import { useRenderer, useTerminalDimensions } from "@opentui/solid"
@@ -5,7 +6,7 @@ import { spawnSync } from "node:child_process"
 import { existsSync, rmSync } from "node:fs"
 import path from "node:path"
 import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
-import { config, saveConfig } from "../context/config"
+import { config, configRevision, saveConfig } from "../context/config"
 import { memoryEnabled, setMemoryPaused } from "../context/conversations"
 import { memoryControl } from "../context/preferences"
 import { PlanRow } from "../component/control-row"
@@ -80,7 +81,8 @@ function forget(memory) {
 }
 
 function setFlag(key                             , value         ) {
-  config[key] = value
+  if (key === "memoryLearn") saveSidebarChoice(config, store.sessionID, key, value)
+  else config[key] = value
   saveConfig()
   bump()
   for (const tab of tabs()) if (tab.live && tab.store.status === "idle") void tab.restart()
@@ -99,7 +101,7 @@ function toggleConversationMemory() {
   for (const tab of tabs()) tab.refreshProfile({ memory: tab.store.sessionID === id })
   toast.show({ variant: "info", message: pause ? "Memory paused · open notes kept" : "Memory resumes with the next message" })
 }
-const learnOn = () => (version(), config.memoryLearn !== false)
+const learnOn = () => (version(), configRevision(), sidebarChoice(config, store.sessionID, "memoryLearn") !== false)
 
 const LEARN_PROMPT_TOOLS = `# Learning from failures
 After diagnosing a failure, save one feedback lesson with memory_save before moving on. Record what failed, why and what to do next time. Update the matching topic. Skip typos and facts already in the code or history.`
@@ -271,6 +273,8 @@ export function MemorySection() {
   return (
     <box>
       <PlanRow {...memoryControl(store)} color={theme.success} />
+      <PlanRow icon={learnOn() ? "◉" : "○"} label={"Auto-learn · " + (learnOn() ? "on" : "off")} on={learnOn() && useOn()}
+        click="memory.learn" right="memory.list" color={theme.success} />
       <box onMouseUp={() => openMemory()}>
         <Show when={useOn()}>
           <text fg={theme.textMuted}>{storeName()} · {list().length} saved</text>
@@ -335,13 +339,19 @@ export const memoryPlugin         = (api) => {
   // Only acode supplies the index and open notes, including on Claude SDK providers.
   api.lifecycle.onDispose(registerSettingsPart("acode-memory", () => ({ autoMemoryEnabled: false })))
   api.lifecycle.onDispose(registerPromptPart("acode-memory", (context) =>
-    memoryEnabled(context?.sessionId ?? context?.session?.store.sessionID) && config.memoryLearn !== false && !boxDir ? LEARN_PROMPT_TOOLS : undefined))
+    memoryEnabled(context?.sessionId ?? context?.session?.store.sessionID) && sidebarChoice(config, context?.sessionId ?? context?.session?.store.sessionID, "memoryLearn") !== false ? LEARN_PROMPT_TOOLS : undefined))
   api.lifecycle.onDispose(registerPromptPart("acode-memory-tools", memoryPrompt))
   api.lifecycle.onDispose(registerToolPart("acode-memory", (session, sdk) => memoryTools(session, sdk)))
   api.slots.register({ id: "acode-memory", order: 170, slots: { sidebar_content: () => <MemorySection /> } })
   api.keymap.registerLayer({
     commands: [
       { name: "memory.list", title: "Memory", category: "Agent", slashName: "memories", run: () => openMemory() },
+      { name:"memory.learn", title:"Toggle auto-learn", category:"Agent", slashName:"auto-learn", run:()=>{
+        saveSidebarChoice(config, store.sessionID, "memoryLearn", !learnOn())
+        saveConfig()
+        bump()
+        for (const tab of tabs()) tab.refreshProfile()
+      } },
       { name: "memory.toggle", title: "Toggle conversation memory", category: "Agent", run: toggleConversationMemory },
     ],
   })

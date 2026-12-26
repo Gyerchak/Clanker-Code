@@ -1,0 +1,109 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync, renameSync } from "node:fs"
+import { join } from "node:path"
+import { tmpdir } from "node:os"
+import { z } from "zod"
+import { testingChoices, testingKinds, testingPrompt, testingStrategies } from "../src/context/testing.js"
+import { startReview, reviewTools } from "../src/context/humanreview.js"
+
+function fixture(t) {
+  const cwd = mkdtempSync(join(tmpdir(),"acode-review-"))
+  t.after(() => rmSync(cwd,{recursive:true,force:true}))
+  return cwd
+}
+const allowed = () => true
+const parts = [{kind:"text",question:"Is the title clear?",file:"readme.txt"}]
+function send(url,body,origin=new URL(url).origin) {
+  return fetch(url+"answers",{method:"POST",headers:{origin,"content-type":"application/json"},body:JSON.stringify(body)})
+}
+
+test("testing choices stay exclusive and global access takes precedence",()=>{
+  assert.deepEqual(testingKinds.map(k=>k.title),["Debug","Text","Photo","Video","Sound","Other"])
+  assert.deepEqual(testingStrategies.slice(-2).map(s=>s.key),["human","never"])
+  const values=testingChoices({photo:"human",video:"never",sound:"full",debug:"focused",other:"bogus"})
+  assert.equal(values.other,"auto")
+  assert.equal(values.text,"auto")
+  assert.equal(testingPrompt(values,{runTests:false}),undefined)
+  assert.equal(testingPrompt({}, {runTests:true}),undefined)
+  const prompt=testingPrompt(values,{runTests:true})
+  assert.match(prompt,/Photo · Use human_review/)
+  assert.match(prompt,/Video · Skip testing/)
+  assert.match(prompt,/Listen through/)
+  assert.match(prompt,/Reproduce the failure/)
+})
+
+test("loopback review pins attachments and returns bounded answers only",async t=>{
+  const cwd=fixture(t)
+  writeFileSync(join(cwd,"readme.txt"),"<script>hi</script>")
+  const review=await startReview({cwd,parts,allowed})
+  t.after(review.cancel)
+  const {url,result}=review
+  assert.match(url,/^http:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{48}\/$/)
+  const page=await fetch(url)
+  assert.match(page.headers.get("content-security-policy"),/default-src 'none'/)
+  assert.doesNotMatch(await page.text(),/readme.txt|<script>hi/)
+  assert.equal((await fetch(new URL("/",url))).status,403)
+  assert.equal((await fetch(url+"part/7")).status,404)
+  assert.equal((await fetch(url+"part/0",{headers:{range:"bytes=999-"}})).status,416)
+  assert.deepEqual(await (await fetch(url+"parts")).json(),[{kind:"text",question:parts[0].question,name:"readme.txt",type:"text"}])
+  if (process.platform!=="win32"){
+    renameSync(join(cwd,"readme.txt"),join(cwd,"old.txt"))
+    writeFileSync(join(cwd,"readme.txt"),"replacement")
+  }
+  const bytes=await fetch(url+"part/0",{headers:{range:"bytes=8-9"}})
+  assert.equal(bytes.status,206)
+  assert.equal(await bytes.text(),"hi")
+  assert.equal(await (await fetch(url+"part/0")).text(),"<script>hi</script>")
+  assert.equal((await send(url,{cancel:true},"https://example.invalid")).status,403)
+  assert.equal((await send(url,{answers:[]})).status,400)
+  assert.equal((await send(url,{answers:[{verdict:"pass",note:"x".repeat(161)}]})).status,400)
+  assert.equal((await send(url,{answers:[{verdict:"fix",note:"Title\nwraps",command:"ignored"}]})).status,204)
+  assert.equal(await result,'Reviewer feedback only · [[1,"fix","Title wraps"]]')
+  await assert.rejects(fetch(url))
+})
+
+test("review refuses unrelated files, unsupported formats, hidden names and links",async t=>{
+  const cwd=fixture(t)
+  writeFileSync(join(cwd,".hidden.txt"),"private")
+  writeFileSync(join(cwd,"index.html"),"<style>")
+  const files=[".hidden.txt","index.html","../private.txt",join(cwd,"f.txt"),"https://example.invalid/a.txt"]
+  if (process.platform!=="win32"){
+    symlinkSync(join(cwd,".hidden.txt"),join(cwd,"link.txt"))
+    files.push("link.txt")
+  }
+  for(const file of files)await assert.rejects(startReview({cwd,parts:[{...parts[0],file}],allowed}))
+  await assert.rejects(startReview({cwd,parts,allowed:()=>false}),/off/)
+  const short=await startReview({cwd,parts:[{kind:"debug",question:"Was this fixed?"}],allowed,timeout:15})
+  assert.match(await short.result,/expired/)
+})
+
+test("registered tool rechecks live permissions and cancels with its session",async t=>{
+  const cwd=fixture(t)
+  writeFileSync(join(cwd,"readme.txt"),"sample")
+  const session={store:{cwd}}
+  const settings={preferences:{text:"human"},access:{runTests:false}}
+  const sdk={tool:(name,description,schema,run)=>({name,schema,run}),z}
+  const controller=new AbortController()
+  let launches=0
+  const get=()=>reviewTools(session,sdk,()=>settings,controller.signal,async url=>{
+    launches++
+    if (launches===1)await send(url,{answers:[{verdict:"pass"}]})
+    else controller.abort()
+  })
+  assert.deepEqual(get(),[])
+  settings.access.runTests=true
+  const [tool]=get()
+  assert.equal(tool.name,"human_review")
+  const input=z.object(tool.schema).parse({parts})
+  settings.preferences.text="never"
+  assert.equal((await tool.run(input)).isError,true)
+  settings.preferences.text="human"
+  settings.access.runTests=false
+  assert.equal((await tool.run(input)).isError,true)
+  assert.equal(launches,0)
+  settings.access.runTests=true
+  assert.match((await tool.run(input)).content[0].text,/pass/)
+  assert.match((await tool.run(input)).content[0].text,/cancelled/)
+  assert.equal(launches,2)
+})

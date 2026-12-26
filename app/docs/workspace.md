@@ -1,0 +1,43 @@
+# Working modes, setups and waiting prompts
+
+## Choose a way to work
+
+Click **Build**, **Plan** or **Chat** beside the prompt, or open `/agents`. Use Tab to cycle included modes. Open a row's settings to copy it, edit a custom mode or change the cycle. Review, Teach, Diagnose and Design are available without adding them to the initial rotation.
+
+The second button is the setup. Open `/setups` or press Shift+Tab to cycle the selected profiles. Start with **Live**, **Agent Code** or **VideoCreator**. The folders also cover investigation, research, terrain, voice, source editing, retargeting and animation. **Live** returns to the working profile you had before choosing a saved setup. Use the system prompt target in `/mix` for independent tab profiles. A file target is shared.
+
+| Action | Result |
+| --- | --- |
+| Ctrl+S on a picker row | Include or exclude it from the cycle |
+| Ctrl+P on a picker row | Inspect its instructions and local token estimate |
+| Save current as | Capture the working profile, test choices, auto-learn, delivery grouping, thinking display and transcript detail |
+| New handwritten AGENTS.md | Save your Markdown as the complete profile section. Other active features and harness rules have their own sections. |
+| New empty setup | Start with no selected layers |
+| Right-click a custom profile | Edit, rename, move to a folder, remove or replace it with current settings |
+| Alt+R | Reload the saved profile and discard temporary changes |
+
+An asterisk means temporary edits. Change their lifetime to manual reload, leaving the tab or restarting Agent Code. Built-ins stay intact. While a setup is selected, editing covered sidebar controls changes this working copy. To update a custom template, use **Copy current settings to this setup**. Credentials, access grants, running services, schedules, model routing and pending prompts remain separate.
+
+Each picker can expose **FULLAUTO**. It starts hidden. It matches words in ordinary prompts against the selected pool or all eligible entries locally. Choosing a mode supplies instructions within the existing access settings. For a strict planning session, select Plan yourself.
+
+## Understand context
+
+Open **Context cost** or `/context-cost` for the working mode, active instruction sections and an approximate token count per section. Agent Code uses roughly four text characters per token. This estimate excludes conversation history, provider instructions and any provider-specific tokenization. A schedule or display setting alone contributes no instruction text. The preview needs no model request.
+
+In `/mix`, **Skills** provides procedures and **Tools** adds independent tool references. Multiple skills using the same tool share one entry. Use [Testing](testing.md) for per-category checks or local human review. See [Communication](communication.md) for dictionaries, expressions and answer styles and [Voice](voice.md) for delivery cues and named voice presets. Auto-learn can be switched independently of retaining open memory notes.
+
+In Orchestrator, **Selective** delegates independent work when parallel execution helps. **Any model · any reasoning level** includes the main agent's own combination. Available choices depend on the adapter, explicit exclusions and concurrency limits.
+
+## Manage delivery
+
+Open **Prompt queue** or `/prompts`. Drag a waiting row by its handle, or open it to edit, move, remove or schedule it. Chat also offers drag handles and actions. Ctrl+S saves a multiline edit. In-flight requests and uncertain deliveries cannot be edited or silently resent.
+
+- Ctrl+B chooses one response per prompt, combines adjacent prompts, or restores the harness default. Native slash commands keep their own turn.
+- Right-click a row to choose a local time. Ctrl+N or `/send-at` schedules a new prompt. Use `14:30` for the next occurrence or `2027-01-15 14:30` for a specific date.
+- Keep the tab running. Held and scheduled prompts can be restored with the session. A missed timer becomes eligible when that session is active again. Pauses, authentication and permission holds can delay delivery. Moving a held or timed row leaves its eligibility unchanged.
+
+## Connected sessions
+
+In `/access`, **Native permissions** uses the connected Codex adapter's available presets. Confirming a change while busy queues it before subsequent work. Choose the active value to cancel the queued request. After a refused change, confirm the permissions again before sending. **New chat permissions** affects future Codex chats only. Full access can allow commands outside the project. See [Codex permissions](https://developers.openai.com/codex/agent-approvals-security/).
+
+Use **Thinking** and **Compact / Expanded** below Remote connect to control display of summaries provided by the harness. Click a picture to open its original. On web and phone, file access and previews must both be enabled. An image copied from the clipboard can be cached in `$XDG_CACHE_HOME/agent-code/image-originals` (normally under `~/.cache`). Clearing this folder removes those cached originals.

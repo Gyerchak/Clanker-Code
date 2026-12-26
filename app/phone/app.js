@@ -1,4 +1,4 @@
-import { patchTranscript, sameSnapshot } from "./transcript.js"
+import { patchTranscript, sameSnapshot, originalButton, showOriginal } from "./transcript.js"
 import { createWorkflow, createQueue, quotaWindows, quotaValue } from "./workflow.js"
 // Agent Code on a phone: shows the tabs and chats of Agent Code running on a computer, sends prompts and files, stops, pauses
 // and answers permission prompts. The computer does the work; this page only talks to Agent Code's phone server.
@@ -59,8 +59,16 @@ const fileUrl = (path, download) => `api/file?tab=${encodeURIComponent(state.cur
 function fileLink(path, name) {
   if (!prefs.showFiles || !state.serverFiles || !path) return ""
   const isImage = /\.(png|jpe?g|gif|webp)$/i.test(path)
-  return `<a class="file" href="${fileUrl(path, !isImage)}" target="_blank" rel="noopener">⇩ ${escape(name ?? path.split("/").pop())}${isImage ? `<img loading="lazy" src="${fileUrl(path)}" alt="">` : ""}</a>`
+  const label=escape(name ?? path.split("/").pop())
+  if (isImage) return `<button type="button" class="file" data-picture="${escape(path)}">⤢ ${label}</button>`
+  return `<a class="file" href="${fileUrl(path,true)}" target="_blank" rel="noopener">⇩ ${label}</a>`
 }
+
+document.addEventListener("click",event=>{
+  const button=event.target.closest?.("button[data-picture]")
+  if (button && prefs.showFiles && state.serverFiles)
+    showOriginal(state.token,{tab:state.current,path:button.dataset.picture},button.textContent.slice(2))
+})
 
 function renderTabs() {
   const nav = $("tabs")
@@ -147,6 +155,13 @@ function renderMessage(message) {
     const tag = message.followup || (message.unsent ? "Not sent" : message.queued ? "Queued" : "")
     box.innerHTML = escape(message.text) + (tag ? '<div class="queue-state">' + escape(tag) + '</div>' : "") +
       (message.attachments ?? []).map(item => fileLink(item.path, item.name)).join("")
+    if (prefs.showFiles && state.serverFiles) {
+      for (const [index,file] of (message.attachments ?? []).entries()) if (file.image) {
+        const button=originalButton(file,state.current,message.id,index,state.token)
+        button.className="file"
+        box.append(button)
+      }
+    }
   } else if (message.type === "assistant") {
     box.className = "msg assistant"
     box.innerHTML = renderParts(message, state.detail.transcriptDetail) +

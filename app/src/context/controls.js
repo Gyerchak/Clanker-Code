@@ -1,3 +1,4 @@
+import { sidebarChoice } from "./setupchoices.js"
 import { breakEnd } from "./weekly"
 // The control rows of a tab, as data: the terminal's sidebar draws them, the web app's side panel too, so both show
 // and do the same. Each row: { id, icon, label, extra, on, highlight, click, right, ctrl, hint } — click / right /
@@ -144,6 +145,8 @@ export function controlRows(s, phone) {
   return [
     ...scheduleControls(s),
     ...[preferenceControl(s), studioControl(s), memoryControl(s)].filter((row) => row.available),
+    { id:"auto-learn", icon:"◉", on:sidebarChoice(config, s.sessionID, "memoryLearn")!==false, label:"Auto-learn", click:"memory.learn", right:"memory.list" },
+    { id:"promptqueue", icon:"≡", on:true, label:"Prompt queue", click:"prompts.queue", right:"prompts.schedule" },
     ...[followupControl(s)].filter(Boolean),
     {
       id: "autoresume",
@@ -174,6 +177,8 @@ export function controlRows(s, phone) {
           { id: "remoteconnect", icon: "⇄", on: false, color: "primary", label: "Remote connect", click: "remote.connect", right: "remote.connect" },
         ]
       : []),
+    { id:"thinking", icon:sidebarChoice(config, s.sessionID, "thinking") === "hide"?"○":"◉", on:sidebarChoice(config, s.sessionID, "thinking") !== "hide", label:"Thinking", click:"session.toggle.thinking", right:"session.expand.thinking" },
+    { id:"thinking-expanded", icon:"▾", on:sidebarChoice(config, s.sessionID, "thinkingExpanded") ?? sidebarChoice(config, s.sessionID, "transcriptDetail")==="high", label:"Expand thinking", click:"session.expand.thinking" },
     accessControl(s), harnessControl(),
   ]
 }

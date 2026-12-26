@@ -1,3 +1,4 @@
+import { setupName } from "./setups"
 import { beforeCursor, completeMention, pasteMarks, replacePromptRange } from "../context/transcriptedit.js"
 import { quotaValue, quotaReset } from "../../phone/quota.js"
 import { workLabels, workLayout } from "../context/footerlayout"
@@ -866,6 +867,10 @@ export function Prompt(props                                         ) {
     )
   }
 
+  const setup = createMemo(()=>{
+    configRevision()
+    return setupName((!config.agentMixFile||config.agentMixFile==="prompt") && config.sessionAgentMix?.[store.sessionID] || config.agentMix)
+  })
   const metadata = createMemo(() => {
     const narrow = dimensions().width < 44
     const model = modelLabel()
@@ -1052,6 +1057,11 @@ export function Prompt(props                                         ) {
                   {metadata().agent}
                 </text>
               </box>
+              <Show when={promptMode() === "normal" && width() >= 40}>
+                <box flexShrink={0} onMouseUp={()=>runCommand("setup.list")}>
+                  <text fg={theme.primary} wrapMode="none" truncate width={Math.min(setup().length+2,Math.max(7,Math.floor(width()*.23)))}>◇ {setup()}</text>
+                </box>
+              </Show>
               <Show when={promptMode() === "normal" && autoLabel()}>
                 <text fg={theme.textMuted}>{autoLabel()}</text>
               </Show>

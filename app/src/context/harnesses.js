@@ -3,6 +3,7 @@ import os from "node:os"
 import path from "node:path"
 import { createSignal } from "solid-js"
 import { AcpClient } from "./acp"
+import { acpClients } from "./acpclients"
 import { config } from "./config"
 import { codexLaunchConfig } from "./codexdefaults"
 import { forgetHarnessSession, harnessHome, prepareHarnessHome } from "./harnesshome"
@@ -48,9 +49,17 @@ export const HARNESSES = [
     install: "npm i -g @openai/codex @agentclientprotocol/codex-acp   (then /login → Codex, or an OpenAI key in /connect)",
     env: { OPENAI_API_KEY: "openai", CODEX_API_KEY: "openai" },
   },
+  ...acpClients,
 ]
 
 export const harnessById = (id) => HARNESSES.find((harness) => harness.id === id)
+
+export function harnessSetup(harness) {
+  const command = harness.setup && findBinary(harness.bin)
+  if (!command) return
+  const home = prepareHarnessHome(harness.id)
+  return { command, args: [...harness.setup, ...home.args], env: home.env }
+}
 
 /**
  * How to start a harness, or undefined while it isn't installed. Its sessions go to Agent Code's own store for it
@@ -61,7 +70,7 @@ export function harnessLaunch(harness, keyFor, model, sessionID) {
   if (!command) return undefined
   const home = prepareHarnessHome(harness.id)
   const env = { ...(harness.fixedEnv ?? {}), ...home.env }
-  for (const [name, provider] of Object.entries(harness.env)) {
+  for (const [name, provider] of Object.entries(harness.env ?? {})) {
     const key = keyFor?.(provider)
     if (key) env[name] = key
   }
@@ -157,8 +166,9 @@ export function harnessInfo(id) {
  * (DeepSeek Harness's are opaque selectors such as `["deepseek-official","deepseek-v4-flash"]`), the name is
  * what the picker shows and what a tab should read.
  */
-export function harnessModelName(id        ) {
+export function harnessModelName(id, engine) {
   for (const harness of HARNESSES) {
+    if (engine && harness.id !== engine) continue
     const model = harnessInfo(harness.id)?.models?.find((item) => item.id === id)
     if (model?.name) return model.name
   }
@@ -181,7 +191,8 @@ const inflight = new Map()
 export function discoverHarness(harness, keyFor, force = false) {
   const entry = load()[harness.id]
   if (!force && entry && Date.now() - entry.time < 86_400_000 && !entry.error) return Promise.resolve(entry)
-  if (inflight.has(harness.id)) return inflight.get(harness.id)
+  const pending = inflight.get(harness.id)
+  if (pending) return force ? pending.then(() => discoverHarness(harness, keyFor, true)) : pending
   let launch
   try {
     launch = harnessLaunch(harness, keyFor)

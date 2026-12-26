@@ -1,3 +1,5 @@
+import { sidebarChoice } from "./setupchoices.js"
+import { imageAvailable, openChatImage } from "./originalimage.js"
 import { claudeAvailable } from "./claudesdk"
 import { currentClaudeModels, modelOrder } from "./modelpicker"
 import { transcriptParts } from "./transcriptparts"
@@ -26,6 +28,7 @@ import { taskEntries, taskOutput } from "./tasklist"
 import { codexChildKey, workerTranscript } from "./codexworkers"
 import { accessEngine, accessEngineName, accessFor, setAccess } from "./access"
 import { modelVariants } from "./variants"
+import { isSolInstant } from "./solinstant"
 import { controlRows } from "./controls"
 import { catalog } from "./catalog"
 import { allCommands, runCommand } from "./keymap"
@@ -216,7 +219,7 @@ function tabSummary(session) {
   const s = session.store
   return {
     key: session.key,
-    transcriptDetail: config.transcriptDetail ?? "low",
+    transcriptDetail: sidebarChoice(config, s.sessionID, "transcriptDetail"),
     title: s.title ?? "New session",
     model: session.modelLabel?.() ?? s.model,
     engine: s.engine ?? "claude",
@@ -245,14 +248,31 @@ function remoteTool(part, limit) {
   }
 }
 
-function visiblePart(part) {
-  return part.type !== "reasoning" || config.thinking !== "hide"
+function visiblePart(part, session) {
+  return part.type !== "reasoning" || sidebarChoice(config, session.store.sessionID, "thinking") !== "hide"
 }
 
-function remoteThought(part, limit) {
+function remoteThought(part, limit, session) {
   const done = part.end !== undefined
   const text = part.text.length <= limit ? part.text : done ? part.text.slice(0, limit) + "…" : "…" + part.text.slice(-limit)
-  return { type: "reasoning", id: part.id, reasoningTokens: part.reasoningTokens, text, done, ms: part.end && part.start ? part.end - part.start : 0, at: part.start || part.end || undefined }
+  return { type: "reasoning", expanded: sidebarChoice(config, session.store.sessionID, "thinkingExpanded") ?? undefined, id: part.id, reasoningTokens: part.reasoningTokens, text, done, ms: part.end && part.start ? part.end - part.start : 0, at: part.start || part.end || undefined }
+}
+
+function attachmentLinks(message,phone=false) {
+  migratePhone()
+  const files=config.remote?.files!==false
+  const previews=files && config.attachmentPreviews!==false && message.id!=null
+  return (message.attachments ?? []).map(item=>({
+    name:item.name,kind:item.kind,
+    ...(phone ? {size:item.size,path:files && item.kind!=="image" ? item.path : undefined} : {}),
+    ...(imageAvailable(item,previews) ? {image:true} : {}),
+  }))
+}
+
+function phoneToolFile(file) {
+  if (typeof file !== "string" || config.remote?.files === false) return
+  if (config.attachmentPreviews === false && /\.(png|jpe?g|gif|webp)$/i.test(file)) return
+  return file
 }
 
 function plainMessages(session) {
@@ -262,7 +282,7 @@ function plainMessages(session) {
         type: "user",
         id: message.id,
         text: message.text, queued: !!message.queued, unsent: !!message.unsent, followup: followupNotes[message.followup],
-        attachments: (message.attachments ?? []).map((item) => ({ name: item.name, kind: item.kind, path: item.path, size: item.size })),
+        attachments: attachmentLinks(message,true),
       }
     if (message.type === "assistant")
       return {
@@ -273,11 +293,11 @@ function plainMessages(session) {
         time: message.end || message.start || undefined,
         error: message.error,
         parts: transcriptParts(message)
-          .filter((part) => part.type === "text" || part.type === "tool" || (part.type === "reasoning" && visiblePart(part)))
+          .filter((part) => part.type === "text" || part.type === "tool" || (part.type === "reasoning" && visiblePart(part, session)))
           .map((part) =>
             part.type === "text"
               ? { type: "text", text: part.text, id: part.id, progress: part.progress }
-              : part.type === "reasoning" ? remoteThought(part, 600) : { ...remoteTool(part, 600), file: part.input?.file_path },
+              : part.type === "reasoning" ? remoteThought(part, 600, session) : { ...remoteTool(part, 600), file: phoneToolFile(part.input?.file_path) },
           ),
       }
     if (message.type === "notice") return { type: "notice", id: message.id, text: message.text, variant: message.variant }
@@ -716,7 +736,15 @@ async function handleApi(request, response, url, who) {
   if (request.method === "GET" && parts[1] === "file") {
     if (!remoteSettings().files) return json(response, 403, { error: "file downloads are off in Agent Code (Remote server settings)" })
     const session = findSession(url.searchParams.get("tab") ?? "")
-    const file = path.resolve(url.searchParams.get("path") ?? "")
+    if (url.searchParams.has("image")) {
+      const image=session && await openChatImage(session.store.messages,url.searchParams,config.attachmentPreviews!==false)
+      if (!image) return json(response,404,{error:"Image unavailable"})
+      response.writeHead(200,{"content-type":image.type,"content-length":image.size,"cache-control":"private, no-store"})
+      const stream=image.handle.createReadStream()
+      response.once("close",()=>stream.destroy())
+      return stream.on("error",()=>response.destroy()).pipe(response)
+    }
+    const file = path.resolve(session?.store.cwd ?? process.cwd(),url.searchParams.get("path") ?? "")
     if (!session || !allowedFiles(session).has(file) || !existsSync(file) || !statSync(file).isFile()) return json(response, 404, { error: "not a file of this chat" })
     response.writeHead(200, {
       "content-type": FILE_MIME[path.extname(file).toLowerCase()] ?? "application/octet-stream",
@@ -822,7 +850,7 @@ function checkChanges() {
     try {
       controls = JSON.stringify(controlRows(session.store, phoneServerState()).map(({ color, ...row }) => row))
     } catch {}
-    const sig = `${config.thinking}:${config.transcriptDetail}:${session.store.activityRevision}:${controls}:${Object.keys(session.store.tasks ?? {}).join(",")}:${messages.length}:${last?.type === "assistant" ? last.parts.length : 0}:${grows}:${last?.error ?? ""}:${flags}:${session.store.status}:${session.store.permissions.length}:${!!session.store.pause}`
+    const sig = `${config.thinking}:${config.thinkingExpanded}:${sidebarChoice(config, session.store.sessionID, "transcriptDetail")}:${session.store.activityRevision}:${controls}:${Object.keys(session.store.tasks ?? {}).join(",")}:${messages.length}:${last?.type === "assistant" ? last.parts.length : 0}:${grows}:${last?.error ?? ""}:${flags}:${session.store.status}:${session.store.permissions.length}:${!!session.store.pause}`
     const previous = signatures.get(session.key)
     const tail = messages.at(-1)
     const fields = [sig, viewFor(s).workRevision(), s.sessionID, s.ready, s.fatal, s.model, s.modelId, s.effort, s.nativeEffort, s.mode, session.currentAgent().id, s.pause?.until,
@@ -1716,7 +1744,7 @@ const WEB_SETTINGS = [
 function webMessages(session, messages = session.store.messages) {
   return messages.slice(-300).filter((message) => !message.repeat).map((message) => {
     if (message.type === "user")
-      return { type: "user", id: message.id, time: message.time, text: message.text, queued: !!message.queued, unsent: !!message.unsent, followup: followupNotes[message.followup], attachments: (message.attachments ?? []).map((item) => ({ name: item.name, kind: item.kind })) }
+      return { type: "user", id: message.id, time: message.time, text: message.text, queued: !!message.queued, unsent: !!message.unsent, followup: followupNotes[message.followup], attachments: attachmentLinks(message) }
     if (message.type === "assistant")
       return {
         type: "assistant",
@@ -1728,9 +1756,9 @@ function webMessages(session, messages = session.store.messages) {
         time: message.end || message.start || undefined,
         ms: message.end && message.start ? message.end - message.start : 0,
         error: message.error,
-        parts: transcriptParts(message).filter(visiblePart).map((part) => {
+        parts: transcriptParts(message).filter(part => visiblePart(part, session)).map((part) => {
           if (part.type === "text") return { type: "text", id: part.id, text: part.text, plan: part.plan, progress: part.progress }
-          if (part.type === "reasoning") return remoteThought(part, 4000)
+          if (part.type === "reasoning") return remoteThought(part, 4000, session)
           return {
             ...remoteTool(part, 4000),
             input: JSON.stringify(part.input ?? {}).slice(0, 1500),
@@ -1821,7 +1849,8 @@ function webTab(session, full) {
           messages: webMessages(session),
           todos: (s.todos ?? []).map(({ content, status }) => ({ content, status })),
           permissions: s.permissions.map((item) => ({ id: item.id, tool: item.tool, suppressOnce: item.suppressOnce, suppressAlways: item.suppressAlways, title: item.title ?? item.displayName ?? item.tool, detail: toolTitle({ input: item.input }) })),
-          efforts: s.engine && s.nativeEfforts?.length ? s.nativeEfforts.filter(item => item !== "default") : modelVariants(s.model) ?? s.models?.find((model) => model.value === s.model)?.supportedEffortLevels ?? [],
+          instantVariant: isSolInstant(s.model),
+          efforts: s.engine && s.nativeEfforts?.length ? s.nativeEfforts.filter(item => item !== "default" || isSolInstant(s.model)) : modelVariants(s.model) ?? s.models?.find((model) => model.value === s.model)?.supportedEffortLevels ?? [],
         }
       : {}),
   }
@@ -1956,7 +1985,8 @@ async function webApi(request, response, url, parts, who) {
       // A new chat's tab, on the model and mode picked in the page.
       const { newSession } = await import("./tabs")
       const made = await newSession()
-      if (body.model && body.model !== made.store.model) await made.setModel(String(body.model))
+      if (body.model && body.model !== made.store.model && await made.setModel(String(body.model)) === false)
+        return json(response, 409, { key: made.key, error: "Could not switch models. Choose a model before sending." })
       if (body.agent) made.setAgent(String(body.agent))
       return json(response, 200, { key: made.key })
     }
@@ -1971,7 +2001,8 @@ async function webApi(request, response, url, parts, who) {
       if (session) closeTab(session)
       return json(response, 200, { ok: !!session })
     case "model":
-      if (session) await session.setModel(String(body.model))
+      if (session && await session.setModel(String(body.model)) === false)
+        return json(response, 409, { error: "The model did not change. Check the current turn and the model selection." })
       return json(response, 200, { ok: !!session })
     case "effort":
       if (session) await session.setEffort(body.effort || undefined)

@@ -1,3 +1,4 @@
+import { originalPath } from "./originalimage.js"
 import { execFile, spawn } from "node:child_process"
 import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, writeFileSync } from "node:fs"
@@ -52,6 +53,7 @@ export const canPlaySound = () => !!(tool("mpv") || tool("ffplay"))
 /** A file to hand to ffmpeg/mpv: the attachment's own path, or its bytes written once to a temp file. */
 export function mediaSource(item) {
   if (item.path && existsSync(item.path)) return item.path
+  if (item.kind === "image" && !item.path) return originalPath(item)
   if (!item.data) return undefined
   const dir = path.join(os.tmpdir(), "acode-media")
   mkdirSync(dir, { recursive: true })

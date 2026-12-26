@@ -57,3 +57,67 @@ export function patchTranscript(box, scroller, owner, mode, messages, render, th
   if (follow) scroller.scrollTop = scroller.scrollHeight
   return true
 }
+
+// Both browser clients fetch original bytes on demand. Keep credentials out of
+// the image URL and discard the object URL when the viewer closes.
+export async function showOriginal(token, params, name) {
+  const panel=document.createElement("dialog")
+  panel.style.cssText="width:94vw;height:92vh;max-width:94vw;max-height:92vh;padding:0;border:1px solid #536474;border-radius:12px;background:#11171d;color:#eef6fa"
+  const bar=document.createElement("div")
+  bar.style.cssText="display:flex;align-items:center;gap:12px;padding:8px 12px;height:54px;box-sizing:border-box"
+  const status=document.createElement("span")
+  status.textContent="Loading original…"
+  status.style.cssText="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"
+  const size=document.createElement("button")
+  size.textContent="Native size"
+  size.disabled=true
+  const close=document.createElement("button")
+  close.textContent="Close"
+  close.onclick=()=>panel.close()
+  bar.append(status,size,close)
+  const frame=document.createElement("div")
+  frame.style.cssText="overflow:auto;height:calc(100% - 54px);overscroll-behavior:contain"
+  const picture=document.createElement("img")
+  picture.alt=name || "Original image"
+  picture.style.cssText="display:block;width:auto;height:auto;max-width:100%;max-height:100%;margin:auto;object-fit:contain"
+  size.onclick=()=>{
+    const native=picture.style.maxWidth!=="none"
+    picture.style.maxWidth=picture.style.maxHeight=native?"none":"100%"
+    size.textContent=native?"Fit window":"Native size"
+  }
+  panel.append(bar,frame)
+  document.body.append(panel)
+  const controller=new AbortController()
+  let objectUrl
+  panel.onclose=()=>{
+    controller.abort()
+    if (objectUrl) URL.revokeObjectURL(objectUrl)
+    panel.remove()
+  }
+  panel.showModal()
+  try {
+    const response=await fetch("api/file?"+new URLSearchParams(params),{
+      headers:{authorization:"Bearer "+token},cache:"no-store",signal:controller.signal,
+    })
+    if (!response.ok || !/^image\/(?:png|jpeg|gif|webp|avif|bmp)$/i.test(response.headers.get("content-type"))) throw Error()
+    const blob=await response.blob()
+    if (!panel.open) return
+    picture.src=objectUrl=URL.createObjectURL(blob)
+    await picture.decode()
+    if (!panel.open) return
+    status.textContent=picture.naturalWidth+" × "+picture.naturalHeight+" · "+picture.alt
+    frame.append(picture)
+    size.disabled=false
+  } catch {
+    status.textContent="Image unavailable"
+  }
+}
+
+export function originalButton(file,tab,id,index,token) {
+  const button=document.createElement("button")
+  button.type="button"
+  button.textContent="⤢ "+file.name
+  button.title="Open original image"
+  button.onclick=()=>showOriginal(token,{tab,image:id,index},file.name)
+  return button
+}

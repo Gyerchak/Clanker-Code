@@ -2,6 +2,14 @@
 
 [Install](README.md#install) · [First prompt](README.md#first-prompt) · [Commands](#use) · [Remote access](#on-your-phone) · [Source build](#build-from-source)
 
+## Session controls
+
+- [Modes and saved setups](app/docs/workspace.md) · Tab and Shift+Tab, custom profiles, local context estimates and scheduled prompts.
+- [Additional agents](app/docs/harnesses.md) · Mistral Vibe, Oh My Pi, Hermes and Antigravity. Install an agent separately and use `/login` to configure it.
+- [Testing and human review](app/docs/testing.md) · choose checks by category and collect answers in a local window.
+- [Communication](app/docs/communication.md) and [voice presets](app/docs/voice.md) · dictionaries, answer languages, dictation and playback.
+- [Studio tools](app/tools/README.md) · private media, Blender motion transfer, terrain maps and a playable arena interface.
+
 ## Installation options
 
 Start with the [quick install](README.md#install). Installers use your current user account and build in a temporary directory before replacing the application. They leave existing settings and login data in place. You can run setup again after updating Node or adding a browser.
@@ -171,7 +179,7 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   project store. Duplicate copies count once. The estimate adds only spending after the
   last provider reading. The billing formula remains an approximation.
 - **Codex permissions** are under `/access` in a connected Codex thread. The adapter supplies the
-  available sandbox and approval presets. Changing a preset requires confirmation. Syncing Agent
+  available sandbox and approval presets. Changes require confirmation and wait for an active turn to finish. Syncing Agent
   Code preferences leaves the native preset alone. Install, download, test and question settings
   guide the agent. They cannot guarantee that the harness asks before each action.
 - **Session total** in the sidebar accumulates tokens and API value across the linked conversation,
@@ -187,7 +195,8 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   Claude Code uses an after-turn compaction threshold, which can consume tokens. Other ACP
   harnesses warn when reported usage reaches the threshold. They control their own compaction.
 - **Follow-ups** sits above **Auto-resume** in Codex sessions. Left-click to switch between **Queue** and **Steer** when supported. Right-click or type `/queue` to choose a mode. Phones have the same choices in Settings.
-  - **Queue** is the default. Each message starts a separate turn in send order once the current turn finishes. Selecting Queue also releases confirmed held messages on this tab.
+  - **Queue** is the default. Codex normally starts a separate turn for each waiting message. Use **Queue delivery** to group adjacent prompts. Selecting Queue releases confirmed held messages on this tab.
+  - **Prompt queue** opens with `/prompts`. Edit and drag waiting messages, or right-click to schedule them. Use `/send-at` for a new timed prompt.
   - **Steer mid-turn** sends plain text to an active Codex turn. Files, unsupported input and confirmed refusals go into the queue. If delivery is uncertain, check the thread before resending.
   - **Hold for later** keeps input locally until you send a new idle message or choose **Queue held messages**. Only this option intentionally waits for another manual send.
   - Windows with shared settings follow the same mode. Switching in another window never sends saved notes by itself. Any text delivered to the model can use tokens.

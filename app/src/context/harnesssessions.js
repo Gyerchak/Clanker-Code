@@ -7,6 +7,8 @@ import { config, saveConfig } from "./config"
 import { harnessHome } from "./harnesshome"
 import { log } from "./log"
 import { findBinary } from "./platform"
+import { acpClient } from "./acpclients"
+import { acpConversationIndex } from "./conversations"
 
 // ---------------------------------------------------------------------------
 // Session history for the other harnesses (DeepSeek Harness, opencode, Codex). Their sessions live in Agent Code's
@@ -422,6 +424,11 @@ export function listHarnessSessions(cwd, ids) {
   if (!cwd) return []
   const all = new Map()
   const engines = ids && new Set(ids.map(id => config.sessionEngines?.[id]))
+  for (const { id, engine, cwd: folder, title, lastModified } of acpConversationIndex(ids)) {
+    if (!sameDir(folder, cwd)) continue
+    const summary = titleOf(title) || acpClient(engine).name
+    all.set(id, { sessionId: id, engine, summary, firstPrompt: summary, lastModified, ...renamed(id) })
+  }
   for (const [engine, read] of [["dsh", listDsh], ["opencode", listOpencode], ["codex", listCodex]]) {
     if (engines && !engines.has(engine)) continue
     const list = read(cwd, ids)
@@ -433,6 +440,8 @@ export function listHarnessSessions(cwd, ids) {
 /** Which harness made this session, from this window's stores (undefined when it is Claude Code's or unknown). */
 export function harnessSessionEngine(id) {
   if (!id) return undefined
+  const indexed = acpConversationIndex([id])[0]
+  if (indexed) return indexed.engine
   if (dshFolder(id)) return "dsh"
   if (id.startsWith("ses_")) return "opencode"
   if (opencodeSessionExists(id)) return "opencode"
@@ -485,6 +494,12 @@ function run(file, args, env, cwd, timeout = 60_000) {
 /** Delete a harness session from this window's store. */
 export async function deleteHarnessSession(id, engine = harnessSessionEngine(id)) {
   if (!id) return false
+  if (acpClient(engine)) {
+    // The caller forgets Agent Code's index and transcript. Native deletion
+    // isn't portable across these adapters and needs their own interface.
+    forgetHarnessTitle(id)
+    return true
+  }
   if (engine === "dsh") {
     const folder = dshFolder(id)
     if (folder) rmSync(folder, { recursive: true, force: true })

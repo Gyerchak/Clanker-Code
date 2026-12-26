@@ -10,7 +10,7 @@
 Request:  {"id": 1, ...}            Response: {"id": 1, "ok": true, ...} or {"id": 1, "ok": false, "error": "..."}
 Everything the libraries print goes to stderr; stdout carries only responses.
 """
-import json, os, sys, wave, re, random, subprocess, tempfile, shutil
+import json, os, sys, wave, re, random, subprocess, tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 # Keep stdout clean for the protocol: libraries that print() end up on stderr.
@@ -67,6 +67,7 @@ def read_wav(path):
 def run_kokoro():
     import numpy as np
     from kokoro import KPipeline
+    from delivery import gain
     pipes = {}
 
     def pipe(lang):
@@ -78,9 +79,15 @@ def run_kokoro():
         text = req["text"].strip()
         voice = req.get("voice", "af_heart")
         lang = req.get("lang") or voice[0]
-        chunks = [audio for _, _, audio in pipe(lang)(text, voice=voice, speed=float(req.get("speed", 1.0)))]
+        # Small punctuation-dependent pace changes preserve the original words.
+        variation = float(req.get("expressivity", 0))
+        chunks = []
+        for line in re.split(r"(?<=[.!?])\s+", text) if variation else [text]:
+            accent = 0.065 if line.endswith("!") else -0.045 if line.endswith("?") else 0
+            speed = float(req.get("speed", 1.0)) * (1 + accent * variation)
+            chunks.extend(audio for _, _, audio in pipe(lang)(line, voice=voice, speed=speed))
         audio = np.concatenate([np.asarray(c) for c in chunks]) if chunks else np.zeros(2400)
-        write_wav(req["out"], audio, 24000)
+        write_wav(req["out"], gain(audio, req.get("volume", 1)), 24000)
         return {"out": req["out"], "seconds": round(len(audio) / 24000, 2)}
 
     pipe("a")  # warm up the default English pipeline
@@ -91,6 +98,7 @@ def run_kokoro():
 # ---------------------------------------------------------------------------
 
 def run_rvc(applio):
+    from delivery import gain
     os.chdir(applio)
     sys.path.insert(0, applio)
     from rvc.infer.infer import VoiceConverter
@@ -108,6 +116,8 @@ def run_rvc(applio):
             protect=float(req.get("protect", 0.33)),
             export_format="WAV",
         )
+        audio, sr = read_wav(req["out"])
+        write_wav(req["out"], gain(audio, req.get("volume", 1)), sr)
         return {"out": req["out"]}
 
     serve(handle, {"engine": "rvc"})
@@ -130,9 +140,17 @@ def run_whisper(model_name, device):
         kw = {"vad_filter": True, "beam_size": 1}
         if req.get("language"):
             kw["language"] = req["language"]
-        segments, info = state["model"].transcribe(req["audio"], **kw)
+        audio = req["audio"]
+        if req.get("expressions"):
+            from faster_whisper.audio import decode_audio
+            audio = decode_audio(audio, sampling_rate=16000)
+        segments, info = state["model"].transcribe(audio, **kw)
         text = " ".join(s.text.strip() for s in segments).strip()
-        return {"text": text, "language": info.language, "device": state["device"]}
+        response = {"text": text, "language": info.language, "device": state["device"]}
+        if req.get("expressions") and text:
+            from delivery import measure
+            response["delivery"] = measure(audio, len(text.split()))
+        return response
 
     def handle(req):
         try:
@@ -264,6 +282,7 @@ def load_bank(singer_dir):
 
 def run_utau(styles_file):
     import numpy as np
+    from delivery import gain
     styles = json.load(open(styles_file, encoding="utf-8"))
     banks = {}
     SR = 44100
@@ -295,10 +314,16 @@ def run_utau(styles_file):
             raise RuntimeError(f"no oto.ini found under {singer}")
         style = styles.get(req.get("style", "talking")) or styles["talking"]
         r = random.Random(req.get("seed", 7))
-        base = float(req.get("base", 63)) + style.get("pitch", 0)
+        intensity = float(req.get("intensity", 1))
+        variation = float(req.get("expressivity", 1))
+        articulation = req.get("singingStyle") if style.get("contour") == "melody" else None
+        base = float(req.get("base", 63)) + intensity * style.get("pitch", 0)
         span = style.get("range", 2)
         note = style.get("note", 0.16) / max(0.25, style.get("tempo", 1.0))
-        tmp = tempfile.mkdtemp(prefix="acode-utau-")
+        speed = max(0.5, min(1.6, float(req.get("speed", 1))))
+        note = (0.15 + (note - 0.15) * intensity) / speed
+        note *= {"held": 1.35, "brisk": 0.75}.get(articulation, 1)
+        tmp = tempfile.TemporaryDirectory(prefix="acode-utau-")
         jobs = []  # (index, sample, semitones, seconds) or (index, None, 0, pause seconds)
         k = 0
         melody = style.get("melody") or [0]
@@ -328,9 +353,9 @@ def run_utau(styles_file):
                 length = note * (style.get("final", 1.8) if i == n - 1 else 1.0)
                 if style.get("accent") and k % style["accent"] == 0:
                     semis += style.get("accentPitch", 1)
-                jobs.append((len(jobs), entry, base + semis, length))
+                jobs.append((len(jobs), entry, base + variation * semis, length))
                 k += 1
-            pause = {".": 0.32, "?": 0.36, "!": 0.3, ",": 0.16}[end] * style.get("pauses", 1.0)
+            pause = {".": 0.32, "?": 0.36, "!": 0.3, ",": 0.16}[end] * style.get("pauses", 1.0) / speed
             jobs.append((len(jobs), None, 0, pause))
 
         def render(job):
@@ -338,7 +363,7 @@ def run_utau(styles_file):
             if entry is None:
                 return idx, np.zeros(int(seconds * SR), dtype=np.float32)
             seg = cut(entry)
-            src = os.path.join(tmp, f"s{idx}.wav"); dst = os.path.join(tmp, f"d{idx}.wav")
+            src = os.path.join(tmp.name, f"s{idx}.wav"); dst = os.path.join(tmp.name, f"d{idx}.wav")
             write_wav(src, seg, SR)
             # bank pitch ~ base 63 (D#4); shift to target and fit the duration
             shift = midi - float(req.get("bankPitch", 63))
@@ -361,9 +386,11 @@ def run_utau(styles_file):
                 out = np.concatenate([out, seg[overlap:]])
             else:
                 out = np.concatenate([out, seg])
-        peak = float(np.abs(out).max() or 1)
-        write_wav(req["out"], out / peak * 0.9, SR)
-        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.cleanup()
+        if not k or not np.any(out):
+            raise RuntimeError("No matching syllables in this voicebank")
+        peak = float(np.abs(out).max())
+        write_wav(req["out"], gain(out / peak * 0.9, req.get("volume", 1)), SR)
         return {"out": req["out"], "seconds": round(len(out) / SR, 2)}
 
     serve(handle, {"engine": "utau", "styles": sorted(styles)})

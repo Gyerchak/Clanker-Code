@@ -6,6 +6,7 @@ import { zstdDecompressSync } from "node:zlib"
 import { log } from "./log"
 import { configDir, dataDir, stateDir } from "./paths"
 import { findBinary } from "./platform"
+import { clientProfile } from "./acpclients"
 
 // ---------------------------------------------------------------------------
 // Each harness keeps the sessions Agent Code makes in Agent Code's own data, as Claude Code keeps its sessions per
@@ -63,7 +64,9 @@ function writeIfChanged(file, text) {
 export function prepareHarnessHome(id) {
   const dir = harnessHome(id)
   try {
-    mkdirSync(dir, { recursive: true })
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    const profile = clientProfile(id, dir)
+    if (profile) return profile
     if (id === "dsh") {
       const global = globalDsh()
       if (path.resolve(dir) === global) return { env: {}, args: [] }

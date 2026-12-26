@@ -1,3 +1,4 @@
+import { cacheOriginal } from "./originalimage.js"
 import { findBinary, isWindows } from "./platform"
 import { execFile } from "node:child_process"
 import { existsSync, readFileSync, statSync } from "node:fs"
@@ -152,6 +153,7 @@ export async function readAttachment(file        )                      {
   if (IMAGE[ext] || CONVERT.has(ext)) {
     const png = CONVERT.has(ext) ? await toPng(file) : undefined
     const data = png ?? (size <= MAX_BINARY ? readFileSync(file).toString("base64") : undefined)
+    if (!data && IMAGE[ext]) return { kind:"image", name, path:file, mime:IMAGE[ext], size }
     if (data) {
       const attachment             = { kind: "image", name, path: file, mime: png ? "image/png" : IMAGE[ext], size, data }
       await addThumb(attachment)
@@ -279,10 +281,12 @@ export function attachmentToken(attachment            , index        ) {
   }
 }
 
-/** The transcript keeps what it shows, not the bytes. */
+/** Store a private cache key for clipboard images. Keep the bytes only if that cache is unavailable. */
 export function attachmentMeta(attachment            )             {
   const { data: _data, text, ...rest } = attachment
-  return { ...rest, text: text ? text.split("\n").slice(0, 200).join("\n") : undefined }
+  const originalId = cacheOriginal(attachment)
+  const original = originalId ? { originalId } : attachment.kind === "image" && !attachment.path && _data ? { data:_data } : {}
+  return { ...rest, ...original, text: text ? text.split("\n").slice(0, 200).join("\n") : undefined }
 }
 
 /** A path as shown and copied: under the home folder as ~/…, quoted when it holds spaces or quotes. */

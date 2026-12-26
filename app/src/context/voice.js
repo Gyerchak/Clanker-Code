@@ -1,3 +1,4 @@
+import { outputParameters } from "./voicedelivery.js"
 import { findBinary } from "./platform"
 import { query } from "./claudesdk"
 import { execFileSync, spawn,                   } from "node:child_process"
@@ -136,16 +137,16 @@ export function applio()                                              {
 export function rvcModels()             {
   return cached("rvc", () => {
     const list             = []
-    const slots = path.join(HOME, "voice-changer/server/model_dir")
+    const slots = vc().paths?.wOkadaSlots ?? path.join(HOME, "voice-changer/server/model_dir")
     if (existsSync(slots))
       for (const slot of readdirSync(slots)) {
         try {
           const params = JSON.parse(readFileSync(path.join(slots, slot, "params.json"), "utf8"))
           if (params.voiceChangerType !== "RVC" || !params.modelFile) continue
           const pth = path.join(slots, slot, params.modelFile)
-          if (!existsSync(pth)) continue
+          if (!/\.pth$/i.test(pth) || !existsSync(pth)) continue
           const index = params.indexFile ? path.join(slots, slot, params.indexFile) : undefined
-          list.push({ name: params.name ?? `slot ${slot}`, pth, index: index && existsSync(index) ? index : undefined, source: "voice-changer" })
+          list.push({ name: params.name ?? `slot ${slot}`, pth, index: index && existsSync(index) ? index : undefined, source: "w-okada · slot " + slot })
         } catch {}
       }
     for (const root of [path.join(HOME, ".local/share/acode-voice/rvc"), applio() && path.join(applio() .dir, "logs")].filter(
@@ -159,7 +160,7 @@ export function rvcModels()             {
           const pth = files.find((file) => file.endsWith(".pth") && !/^[GD]_/.test(file))
           if (!pth) continue
           const index = files.find((file) => file.endsWith(".index"))
-          list.push({ name, pth: path.join(dir, pth), index: index ? path.join(dir, index) : undefined, source: path.basename(root) })
+          list.push({ name, pth: path.join(dir, pth), index: index ? path.join(dir, index) : undefined, source: path.basename(root) === "logs" ? "Applio" : "Local RVC" })
         } catch {}
       }
     // Voices matching the user's `voice.prefer` (a regular expression) lead the list.
@@ -318,10 +319,11 @@ class Worker {
 
   constructor(key        , python        , args          , cwd         ) {
     this.key = key
-    this.proc = spawn(python, [SCRIPT , ...args], { cwd, stdio: ["pipe", "pipe", "pipe"], env: process.env })
+    this.proc = spawn(python, [SCRIPT , ...args], { cwd, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, HF_HUB_OFFLINE: "1", HF_HUB_DISABLE_IMPLICIT_TOKEN: "1", PIP_NO_INDEX: "1" } })
     let readyResolve
     let readyReject
     this.ready = new Promise((resolve, reject) => ((readyResolve = resolve), (readyReject = reject)))
+    this.ready.catch(() => {}) // A warm-up may fail before its first request.
     this.pending.set(0, { resolve: readyResolve, reject: readyReject })
     this.proc.stdout .on("data", (chunk) => {
       this.buffer += chunk.toString()
@@ -341,16 +343,21 @@ class Worker {
     })
     let stderr = ""
     this.proc.stderr .on("data", (chunk) => (stderr = (stderr + chunk.toString()).slice(-4000)))
-    this.proc.on("exit", (code) => {
+    const closed = code => {
+      if (!this.dead) setVoice("status", key + " worker unavailable · check the local model and Python environment")
       this.dead = true
       for (const waiter of this.pending.values()) waiter.reject(new Error(`${key} worker exited (${code}): ${stderr.split("\n").slice(-3).join(" ")}`))
       this.pending.clear()
-      workers.delete(key)
-    })
+      if (workers.get(key) === this) workers.delete(key)
+    }
+    this.proc.on("error", closed)
+    this.proc.stdin.on("error", closed)
+    this.proc.on("exit", closed)
   }
 
   async request(body                         ) {
     await this.ready
+    if (this.dead) throw Error("Voice worker stopped")
     const id = this.next++
     return new Promise     ((resolve, reject) => {
       this.pending.set(id, { resolve, reject })
@@ -374,6 +381,7 @@ function worker(key        , make              ) {
 }
 
 export function stopWorkers() {
+  cancelRecording()
   for (const item of workers.values()) item.kill()
   workers.clear()
 }
@@ -423,7 +431,7 @@ let generation = 0
 
 let lastSweep = 0
 function tmpWav(name        ) {
-  mkdirSync(STATE, { recursive: true })
+  mkdirSync(STATE, { recursive: true, mode: 0o700 })
   // Drop rendered/recorded audio older than 10 minutes.
   if (Date.now() - lastSweep > 60_000) {
     lastSweep = Date.now()
@@ -467,24 +475,35 @@ function kokoroLang(voiceId        ) {
 /** Render `text` with the active engine; returns the wav path. */
 export async function synthesize(text        , style         )                  {
   if (!SCRIPT) throw new Error("voice/acode_voice.py is missing from the Agent Code install")
-  const engine = vc().engine ?? "kokoro"
-  if (engine === "openutau") {
-    const singer = singers().find((item) => item.dir === vc().utauSinger) ?? singers()[0]
-    need(singer, "An OpenUtau voicebank")
-    const out = tmpWav("utau")
-    const chosen = style && styles()[style] ? style : vc().utauStyle && vc().utauStyle !== "auto" ? vc().utauStyle : "talking"
-    await utauWorker().request({ text, singer: singer .dir, style: chosen, lang: vc().language ?? "en", out })
+  const settings = vc()
+  const engine = settings.engine ?? "kokoro"
+  const params = outputParameters(settings)
+  const out = tmpWav(engine === "openutau" ? "utau" : "speech")
+  try {
+    if (engine === "openutau") {
+      const singer = settings.utauSinger ? singers().find(item => item.dir === settings.utauSinger) : singers()[0]
+      need(singer, "Selected OpenUtau voicebank")
+      const chosen = settings.utauStyle === "auto" ? (styles()[style] ? style : "talking") : settings.utauStyle ?? "talking"
+      await utauWorker().request({ ...params, text, singer: singer.dir, style: chosen, lang: settings.language ?? "en", out })
+    } else {
+      const convert = engine === "kokoro-rvc"
+      const voiceId = (convert ? settings.rvcBase : settings.kokoroVoice) ?? "jf_alpha"
+      const raw = convert ? tmpWav("kokoro") : out
+      try {
+        await kokoroWorker().request({ ...params, volume: convert ? 1 : params.volume, text, voice: voiceId, lang: kokoroLang(voiceId), out: raw })
+        if (convert) {
+          const model = settings.rvcModel ? rvcModels().find(item => item.pth === settings.rvcModel) : rvcModels()[0]
+          need(model, "Selected RVC voice")
+          await rvcWorker().request({ in: raw, out, model: model.pth, index: model.index, pitch: settings.rvcPitch ?? 0,
+            indexRate: (settings.indexRate ?? 50) / 100, protect: (settings.protect ?? 33) / 100, volume: params.volume })
+        }
+      } finally { if (convert) rmSync(raw, { force: true }) }
+    }
     return out
+  } catch (error) {
+    rmSync(out, { force: true })
+    throw error
   }
-  const voiceId = engine === "kokoro-rvc" ? (vc().rvcBase ?? "jf_alpha") : (vc().kokoroVoice ?? "jf_alpha")
-  const raw = tmpWav("kokoro")
-  await kokoroWorker().request({ text, voice: voiceId, lang: kokoroLang(voiceId), out: raw })
-  if (engine !== "kokoro-rvc") return raw
-  const model = rvcModels().find((item) => item.pth === vc().rvcModel) ?? rvcModels()[0]
-  need(model, "An RVC voice model")
-  const out = tmpWav("rvc")
-  await rvcWorker().request({ in: raw, out, model: model .pth, index: model .index, pitch: vc().rvcPitch ?? 0 })
-  return out
 }
 
 /** Queue a line to be spoken (sequentially). */
@@ -497,8 +516,8 @@ export function speak(text        , style         ) {
     try {
       setVoice("speaking", true)
       const file = await synthesize(clean, style)
-      if (gen !== generation) return
-      await play(file)
+      try { if (gen === generation) await play(file) }
+      finally { rmSync(file, { force: true }) }
     } catch (error) {
       setVoice("status", String((error         ).message ?? error))
       log("voice speak", error)
@@ -514,8 +533,18 @@ export function speak(text        , style         ) {
 // ---------------------------------------------------------------------------
 
 let rec
+export function cancelRecording() {
+  const current = rec
+  rec = undefined
+  setVoice("recording", false)
+  if (current) {
+    current.proc.kill()
+    rmSync(current.file, { force: true })
+  }
+}
 
 export function startRecording() {
+  if (rec) return
   const bin = recorder()
   if (!bin) throw new Error("No microphone recorder (pw-record / parecord / arecord)")
   stopSpeaking()
@@ -524,6 +553,15 @@ export function startRecording() {
     bin === "arecord" ? ["-q", "-f", "S16_LE", "-r", "16000", "-c", "1", file] : bin === "parecord" ? ["--rate=16000", "--channels=1", "--file-format=wav", file] : ["--rate", "16000", "--channels", "1", file]
   const proc = spawn(bin, args, { stdio: "ignore" })
   rec = { proc, file }
+  setVoice("delivery", undefined)
+  const failed = () => {
+    if (rec?.proc === proc) {
+      cancelRecording()
+      setVoice("status", "Microphone recorder stopped unexpectedly")
+    }
+  }
+  proc.on("error", failed)
+  proc.on("exit", failed)
   setVoice("recording", true)
   // Warm the recognizer while the user talks.
   try {
@@ -537,11 +575,20 @@ export async function stopRecording()                  {
   setVoice("recording", false)
   if (!current) return ""
   await new Promise      ((resolve) => {
-    current.proc.on("exit", () => resolve())
+    const timer = setTimeout(() => { current.proc.kill(); resolve() }, 1500)
+    current.proc.once("exit", () => { clearTimeout(timer); resolve() })
     current.proc.kill("SIGINT")
-    setTimeout(resolve, 1500)
   })
-  const result = await whisperWorker().request({ audio: current.file, language: vc().language === "pl" ? "pl" : undefined })
+  try {
+    if (!vc().enabled) return ""
+    const result = await whisperWorker().request({ audio: current.file, language: vc().language === "pl" ? "pl" : undefined, expressions: !!vc().expressions })
+    setVoice("delivery", vc().expressions ? result.delivery : undefined)
+    return String(result.text ?? "").trim()
+  } finally { rmSync(current.file, { force: true }) }
+}
+
+export async function transcribeVoiceFile(file) {
+  const result = await whisperWorker().request({ audio: file, language: vc().language === "pl" ? "pl" : undefined })
   return String(result.text ?? "").trim()
 }
 

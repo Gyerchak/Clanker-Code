@@ -9,6 +9,7 @@ import { log } from "./log"
 import { allWindowTabs, otherWindows, publishTabs, tabOffset } from "./windows"
 import { createSession, DEFAULT_MODEL, onSessionEvent, storedEffort, storeEffort,                                 } from "./session"
 import { listHarnessSessions } from "./harnesssessions"
+import { harnessById } from "./harnesses"
 import { forkConversation } from "./conversations"
 
 // ---------------------------------------------------------------------------
@@ -399,7 +400,7 @@ export function refreshSessions() {
 // A known native tab already has its engine and ID. Looking up its title
 // should not start the Claude SDK or decompress unrelated DeepSeek chats.
 async function restoreIndex(ids) {
-  if (ids.length && ids.every(id => ["codex", "dsh", "opencode"].includes(config.sessionEngines?.[id]))) {
+  if (ids.length && ids.every(id => harnessById(config.sessionEngines?.[id]))) {
     const saved = listHarnessSessions(app.cwd, ids)
     if (!app.sessions.length) setApp("sessions", saved)
     return new Map(saved.map(item => [item.sessionId, item]))

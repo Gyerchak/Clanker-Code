@@ -1,3 +1,5 @@
+import { extraModes, enabledRows, localChoice, availableSetups, useSetup, sidebarChoice } from "./setupchoices.js"
+import { waitingPrompt, moveWaiting, editWaiting } from "./promptqueue.js"
 import { TranscriptReplay } from "./replay.js"
 import { breakEnd, nextWeekly, weeklyLabel } from "./weekly"
 import { currentClaudeModels } from "./modelpicker"
@@ -24,7 +26,8 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rea
 import { diffLines, structuredPatch } from "diff"
 import path from "node:path"
 import { AcpClient, acpToolProgress, acpToolInput, acpToolName, opencodeApi } from "./acp"
-import { nativeOptions, nativeOptionSetter, optionRequest } from "./nativeoptions.js"
+import { nativeOptions, optionRequest } from "./nativeoptions.js"
+import { nativeChanges, codexApprovalOption, openingPermission } from "./nativechanges.js"
 import { attachmentMeta } from "./attachments"
 import { modPlugins, modsShows } from "./mods"
 import { billingLabel, catalog, codexContext, modelMeta, setCatalog, SUBAGENT_TIERS, tierModels } from "./catalog"
@@ -40,6 +43,7 @@ import { codexModels, acpEffort, acpModels, acpModes, harnessById, harnessLaunch
 import { ensureHarnessSession, markHarnessSession } from "./harnesshome"
 import { codexStats, harnessSessionEngine, nativeHistory } from "./harnesssessions"
 import { chosenVariant, modelVariants } from "./variants"
+import { effortChoices, instantEffort, isSolInstant } from "./solinstant"
 import { acpWorkerSettings, mergeWorkerSettings, routedSettings, workerSettings } from "./workeridentity.js"
 import { sessionSpend, spendSnapshot } from "./spendhistory"
 import { accessEngine, accessFor } from "./access"
@@ -509,9 +513,16 @@ export const [limits, setLimits] = createStore
 
 /** Build and Plan plus the user's own modes (config.agentModes: a name, a permission mode, an instruction). */
 export function agentList() {
-  const own = (config.agentModes ?? []).filter((mode) => mode?.id && mode.name && !AGENTS.some((agent) => agent.id === mode.id))
-  // Chat is built in (the user's own mode of that id replaces it).
-  return [...AGENTS, ...(own.some((mode) => mode.id === CHAT_MODE.id) ? [] : [CHAT_MODE]), ...own]
+  const core=[...AGENTS,CHAT_MODE,...extraModes]
+  const own=(config.agentModes??[]).filter(row=>row?.id && row.name && row.id!=="fullauto" && !core.some(item=>item.id===row.id))
+  return [...core,...own,...(config.autoModesEnabled ? [{id:"fullauto",name:"FULLAUTO",mode:"default",prompt:""}] : [])]
+}
+
+export function currentModeIds() {
+  const available=agentList().map(row=>row.id)
+  const ids=(config.activeModes??["build","plan","chat",...(config.agentModes??[]).map(row=>row.id)])
+    .filter(id=>available.includes(id))
+  return ids.length ? ids : ["build","plan","chat"]
 }
 
 /**
@@ -1660,7 +1671,7 @@ export function behaviourParts(extra           = [], context = {}, skip = new Se
   const parts = []
   const add = (id, text) => {
     const value = typeof text === "string" ? text.trim() : ""
-    if (value) parts.push({ id, text: value })
+    if (value) parts.push({ id, text: id === "acode-agents" ? text : value })
   }
   for (const [id, part] of promptParts) {
     if (skip.has(id)) continue
@@ -1692,15 +1703,17 @@ export function behaviourPrompt(extra           = [], context = {}, skip = new S
 
 const CLAUDE_ALIASES = ["opus", "sonnet", "haiku", "fable"]
 
-export function subagentPolicy() {
-  const same = config.subagentSame === true
+export function subagentPolicy(engine) {
+  const rule = orchestrator(engine)
+  const unrestricted = rule.enabled && rule.strategy === "any"
+  const same = !unrestricted && config.subagentSame === true
   const enabled = config.subagents !== false
-  const models = enabled && !same && config.subagentModels !== false
+  const models = enabled && !same && (unrestricted || config.subagentModels !== false)
   return {
     enabled,
     models,
-    effort: enabled && !same && config.subagentEffort !== false,
-    pick: enabled && config.subagentPick !== false,
+    effort: enabled && !same && (unrestricted || config.subagentEffort !== false),
+    pick: enabled && (unrestricted || config.subagentPick !== false),
     providers: models && Object.values(config.subagentTiers ?? {}).some(Boolean),
   }
 }
@@ -1856,6 +1869,7 @@ export const ORCH_STRATEGIES = [
   { key: "effort", title: "Same model, other reasoning levels" },
   { key: "model", title: "Same reasoning, other models" },
   { key: "both", title: "Other models and reasoning levels" },
+  { key: "any", title: "Any model · any reasoning level" },
 ]
 export const ORCH_POOLS = [
   { key: "same", title: "Same provider" },
@@ -1863,6 +1877,7 @@ export const ORCH_POOLS = [
   { key: "selected", title: "Only selected" },
 ]
 export const ORCH_DELEGATION = [
+  { key: "selective", title: "Selective", text: "Delegate only independent, well-bounded tasks when parallel work will materially improve speed or quality. Keep tightly coupled decisions and small checks local. Integrate and verify the results." },
   { key: "mostly", title: "Mostly delegate", text: "Do small, quick things yourself; delegate the rest." },
   { key: "all", title: "Delegate everything", text: "Do not do the work yourself, not even small edits: you plan, delegate, check and integrate." },
   { key: "helps", title: "When it helps", text: "Delegate when a subtask is large, can run in parallel, or would fill your context; otherwise do it yourself." },
@@ -1875,9 +1890,9 @@ export function orchestrator(engine) {
   return {
     enabled: own.enabled === true,
     strategy: ORCH_STRATEGIES.some((item) => item.key === own.strategy) ? own.strategy : "effort",
-    higherEffort: own.higherEffort === true,
-    strongerModels: own.strongerModels === true,
-    pool: ORCH_POOLS.some((item) => item.key === own.pool) ? own.pool : "same",
+    higherEffort: own.strategy === "any" || own.higherEffort === true,
+    strongerModels: own.strategy === "any" || own.strongerModels === true,
+    pool: own.strategy === "any" ? "any" : ORCH_POOLS.some((item) => item.key === own.pool) ? own.pool : "same",
     selected: own.selected ?? [],
     excluded: own.excluded ?? [],
     delegation: ORCH_DELEGATION.some((item) => item.key === own.delegation) ? own.delegation : "mostly",
@@ -1901,7 +1916,7 @@ export function nativeWorkerModels(s) {
 }
 
 export function nativeWorkerPool(s, rule = orchestrator(s.engine)) {
-  const policy = subagentPolicy()
+  const policy = subagentPolicy(s.engine)
   if (!policy.enabled) return []
   return nativeWorkerModels(s).filter(({ value, current }) => {
     if (!policy.pick || !policy.models || (rule.enabled && rule.strategy === "effort")) return current
@@ -1919,7 +1934,7 @@ export function nativeWorkerLevels(s, value) {
 // Use the same resolution for the settings preview and for the next turn.
 export function nativeWorkerRoute(s, slot, pool = nativeWorkerPool(s)) {
   const rule = orchestrator(s.engine)
-  const policy = subagentPolicy()
+  const policy = subagentPolicy(s.engine)
   const model = pool.find((entry) => slot.model === "same" ? entry.current : entry.value === slot.model)
   if (!model) return {}
   const levels = nativeWorkerLevels(s, model.current ? s.model : model.value)
@@ -2091,7 +2106,7 @@ function orchestratorPrompt(orch, routingOn) {
   const { rule } = orch
   const lines = [
     "# Orchestrator mode",
-    `You are the orchestrator of this session: understand the goal, plan, split the work into clear self-contained subtasks, delegate them with the Agent tool, check what comes back and integrate it. ${ORCH_DELEGATION.find((item) => item.key === rule.delegation).text}${rule.maxAtOnce === 1 ? " Run one subagent at a time." : ` Run independent subtasks in parallel (several Agent calls in one message)${rule.maxAtOnce ? `, at most ${rule.maxAtOnce} at once (more wait for a free place)` : ""}.`}${rule.maxPerMessage ? ` Use at most ${rule.maxPerMessage} subagent${rule.maxPerMessage === 1 ? "" : "s"} for each message from the user: plan with that in mind.` : ""}${rule.review ? " Check each result before relying on it, and send the subtask back or redo it when it falls short." : ""} Give every subagent all it needs in its prompt: the goal, the files, the constraints and what to report.`,
+    `Understand the goal and follow the selected delegation policy. When delegating, use the Agent tool and verify each result before integrating it. ${ORCH_DELEGATION.find((item) => item.key === rule.delegation).text}${rule.maxAtOnce === 1 ? " Run one subagent at a time." : ` For delegated tasks, run independent work in parallel${rule.maxAtOnce ? `, at most ${rule.maxAtOnce} at once (more wait for a free place)` : ""}.`}${rule.maxPerMessage ? ` Use at most ${rule.maxPerMessage} subagent${rule.maxPerMessage === 1 ? "" : "s"} for each message from the user: plan with that in mind.` : ""}${rule.review ? " Check each result before relying on it, and send the subtask back or redo it when it falls short." : ""} Give every subagent all it needs in its prompt: the goal, the files, the constraints and what to report.`,
   ]
   if (routingOn) {
     lines.push("Which model runs each subtask is fixed by the routed subagent types below.")
@@ -2334,6 +2349,7 @@ const HARNESS_AUTH_ERROR = /authentication required|not logged in|unauthori[sz]e
 
 /** What to do when a harness isn't logged in. */
 function harnessLoginHint(harness) {
+  if (harness.setup) return `Configure a provider with /login → ${harness.name}. Pending messages wait here until setup completes.`
   if (harness.id === "codex")
     return "Codex isn't logged in. Run /login → Codex (your ChatGPT account), or add an OpenAI API key with /connect. Messages you send meanwhile wait here and go out after the login."
   return `${harness.name} isn't logged in. Run /login (or add its key with /connect). Messages you send meanwhile wait here and go out after the login.`
@@ -2486,7 +2502,7 @@ export function createSession(seed             ) {
   // Claude's original prompt stays fixed until compaction. Deliver one change
   // with the next ordinary message, without interrupting or starting a turn.
   function refreshLiveProfile() {
-    const ids = ["acode-agents", "acode-memory", "acode-memory-tools", "acode-tools-prefer"]
+    const ids = ["acode-agents", "acode-memory", "acode-memory-tools", "acode-tools-prefer", "acode-testing"]
     const parts = liveParts.filter((part) => !ids.includes(part.id))
     for (const id of ids) {
       try {
@@ -2523,6 +2539,7 @@ export function createSession(seed             ) {
     models: from ? [...from.models] : [...claudeModels],
     nativeOptions: [],
     nativeOptionPending: undefined,
+    nativeQueued: [],
     commands: from ? [...from.commands] : [],
     agents: from ? [...from.agents] : [],
     skills: from ? [...from.skills] : [],
@@ -2798,6 +2815,7 @@ export function createSession(seed             ) {
       setStore("nativeEffort", undefined)
       setStore("quota", [])
       setStore("approvalOption", undefined)
+      setStore("permissionBlocked", false)
       setStore("codexStream", undefined)
       setStore("compacting", false)
       compactRequested = false
@@ -3102,6 +3120,7 @@ export function createSession(seed             ) {
     for (const [id, resolve] of pending) resolve({ behavior: "deny", message: "Session closed", toolUseID: id })
     pending.clear()
     cancelElicitations()
+    if (ocQueue.length) holdRefused(ocQueue.splice(0), false)
     current.input.close()
     try {
       current.q.close()
@@ -3135,6 +3154,7 @@ export function createSession(seed             ) {
     clearInterval(sessionSpendPoll)
     clearTimeout(spendTimer)
     clearTimeout(pauseTimer)
+    clearTimeout(scheduleTimer)
     clearTimeout(wakeTimer)
     emit("closed")
   }
@@ -3167,8 +3187,9 @@ export function createSession(seed             ) {
   function wakeTurn() {
     if (store.status !== "running") setStore("status", "running")
     clearTimeout(wakeTimer)
-    wakeTimer = setTimeout(() => {
-      if (ocPrompting || store.status !== "running") return
+    wakeTimer = setTimeout(async () => {
+      if (!oc || ocPrompting || oc.applyingSettings || store.status !== "running") return
+      if (changes.pending() && !(await settleChanges(oc))) return
       finishTurn({})
       // Prompts typed meanwhile were queued behind that turn: nothing else sends them.
       if (ocQueue.length) void promptOpencode()
@@ -3238,7 +3259,7 @@ export function createSession(seed             ) {
     try {
       if (tools.length) bridge = await acpTools(tools, (name) =>
         gen === generation && oc?.client === client && !!oc?.id && harnessModel(store.model)?.harness.id === harness.id &&
-        (name === "todowrite" ? config.planning : memoryEnabled(store.sessionID) && (name !== "memory_save" || store.mode !== "plan")))
+        (name === "todowrite" ? config.planning : name === "human_review" ? accessFor(store).runTests : memoryEnabled(store.sessionID) && (name !== "memory_save" || store.mode !== "plan")))
     } catch (error) {
       pushNotice("Local tools unavailable: " + errorMessage(error), "warning")
     }
@@ -3375,7 +3396,8 @@ export function createSession(seed             ) {
         try {
           return await call()
         } catch (error) {
-          if (!HARNESS_AUTH_ERROR.test(errorMessage(error))) throw error
+          if (error?.code !== -32000 && !HARNESS_AUTH_ERROR.test(errorMessage(error))) throw error
+          if (harness.id !== "codex") throw Object.assign(error, { auth: true })
           const method = (hello?.authMethods ?? []).find((item) => item.id === "api-key")
           const key = launch.env.CODEX_API_KEY || launch.env.OPENAI_API_KEY || process.env.CODEX_API_KEY || process.env.OPENAI_API_KEY
           if (!method || !key || triedKey) throw Object.assign(error, { auth: true })
@@ -3457,8 +3479,10 @@ export function createSession(seed             ) {
       if (gen !== generation) return
       oc.id = id
       refreshHarnessModels(harness.id)
+      if (harness.setup && !oc.caps.models?.list?.length)
+        throw Object.assign(new Error("No models available"), { auth: true })
       if (model === "@current") {
-        model = oc.caps.models?.current ?? oc.caps.models?.list?.[0]?.id
+        model = oc.caps.models?.current ?? (harness.setup ? undefined : oc.caps.models?.list?.[0]?.id)
         if (!model) throw new Error("No saved model. Choose one with /models.")
         setStore("model", harness.id + "/" + model)
       }
@@ -3470,6 +3494,9 @@ export function createSession(seed             ) {
       if (gen !== generation) return
       if (store.mode === "plan") await acpSetMode("plan")
       if (gen !== generation) return
+      const permissionsReady = await applyOpeningPermission(oc, resume)
+      if (gen !== generation || oc?.client !== client) return
+      setStore("permissionBlocked", !permissionsReady)
       // Some adapters omit usage on load. Recover an approximate count from
       // this thread only. A newer usage event always wins the race.
       const restored = harness.id === "codex" && resume === id && !store.context?.tokens && !oc.contextReported
@@ -3511,7 +3538,7 @@ export function createSession(seed             ) {
         void refresh()
       }
       if (resume === id && harness.id === "opencode") void loadOpencodeInfo()
-      if (unsent.length) setTimeout(flushUnsent, 0)
+      if (permissionsReady && unsent.length) setTimeout(flushUnsent, 0)
     } catch (error) {
       if (gen !== generation) return
       log(`${harness.id} start error`, error)
@@ -3553,12 +3580,26 @@ export function createSession(seed             ) {
   }
 
   function resetNativeOptions() {
+    changes.reset()
+    setStore("approvalOption", undefined)
     setStore("nativeOptions", [])
     setStore("nativeOptionPending", undefined)
     setStore("speedOption", undefined)
   }
 
-  const setNativeOption = nativeOptionSetter({
+  function rememberPermission(thread, value) {
+    const next = { ...config.sessionCodexPermissionQueue }
+    if (value === undefined) delete next[thread]
+    else next[thread] = value
+    config.sessionCodexPermissionQueue = next
+    saveConfig()
+  }
+  const changes = nativeChanges({
+    busy: () => ocPrompting || store.status === "running",
+    publish: rows => setStore("nativeQueued", rows),
+    notice: message => pushNotice(message, "info"),
+    remember: rememberPermission,
+    permissionResult: ok => setStore("permissionBlocked", !ok),
     store, session: () => oc,
     pending: id => setStore("nativeOptionPending", id),
     learn: result => batch(() => learnNativeOptions(result)),
@@ -3579,16 +3620,14 @@ export function createSession(seed             ) {
     oc.caps = { ...oc.caps, models: models ?? oc.caps.models, effort: effort ?? oc.caps.effort, modes: acpModes(result, oc.harness) ?? oc.caps.modes }
     if (models && rememberHarnessModels(oc.harness, models)) refreshHarnessModels(oc.harness)
     if (effort) {
-      setStore("nativeEfforts", reconcile(effort.values))
+      const value = models?.current ? oc.harness + "/" + models.current : store.model
+      setStore("nativeEfforts", reconcile(effortChoices(value, effort.values)))
       setStore("nativeEffort", effort.current)
     }
     if (!result?.configOptions) return
     if (oc?.harness === "codex") {
-      const mode = result.configOptions.find((item) => item.id === "mode")
-      if (mode?.options?.length) {
-        const choices = mode.options.flatMap((group) => group.options ?? [group]).filter((item) => typeof item.value === "string")
-        setStore("approvalOption", reconcile({ id: mode.id, currentValue: mode.currentValue, options: choices }))
-      }
+      const mode = codexApprovalOption(result.configOptions)
+      setStore("approvalOption", mode ? reconcile(mode) : undefined)
     }
     const { options, speed } = nativeOptions(result.configOptions, [
       oc.caps.models?.configId, oc.caps.effort?.configId, oc.caps.modes?.configId,
@@ -3597,38 +3636,61 @@ export function createSession(seed             ) {
     setStore("speedOption", speed ? reconcile(speed) : undefined)
   }
 
-  // A native preset belongs to this Codex thread. Never infer it from an
-  // Agent Code toggle, copy it between harnesses, or widen it on leaving Plan.
   async function setApproval(value, thread) {
-    const session = oc
-    const option = store.approvalOption
-    if (!session?.id || session.id !== thread || session.harness !== "codex" ||
-      store.status !== "idle" || !option?.options.some((item) => item.value === value)) return false
-    try {
-      const result = await session.client.request("session/set_config_option", { sessionId: thread, configId: option.id, value })
-      if (session !== oc) return false
-      if (result?.configOptions) learnNativeOptions(result)
-      return store.approvalOption?.currentValue === value
-    } catch (error) {
-      pushNotice("Codex preset unchanged. " + errorMessage(error), "warning")
+    const owner=oc
+    const response=await changes.set("approval", "mode", value, thread)
+    if (response === true && owner === oc && thread === store.sessionID && store.permissionBlocked) {
+      rememberPermission(thread, undefined)
+      setStore("permissionBlocked", false)
+    }
+    return response
+  }
+  const setSpeed = (value, thread) => changes.set("speed", store.speedOption?.id, value, thread)
+  const setNativeOption = (id, value, thread) => changes.set("native", id, value, thread)
+
+  // A new-thread default is distinct from an explicit queued request for a
+  // restored thread. The adapter must advertise and confirm either choice.
+  async function applyOpeningPermission(session, resume) {
+    if (session.harness !== "codex") return true
+    syncQueuePreference()
+    const value = openingPermission(config, session.harness, resume, session.id)
+    if (value === false) {
+      pushNotice("Prompts held. Confirm native permissions in /access before sending.", "warning")
       return false
     }
+    if (!value) return true
+    rememberPermission(session.id, false)
+    const request = optionRequest(session.id, store.approvalOption, value)
+    if (request && store.approvalOption.currentValue !== value) {
+      try {
+        const response = await session.client.request("session/set_config_option", request, 15_000)
+        if (oc !== session) return false
+        if (response?.configOptions) learnNativeOptions(response)
+      } catch (error) {
+        if (oc === session) pushNotice("Codex permissions unchanged. " + errorMessage(error), "warning")
+        return false
+      }
+    }
+    const ok = !!request && store.approvalOption?.currentValue === value
+    if (ok) rememberPermission(session.id, undefined)
+    else pushNotice("Codex did not confirm the requested permissions. Check /access before sending.", "warning")
+    return ok
   }
 
-  async function setSpeed(value) {
-    const session = oc
-    const option = store.speedOption
-    const params = optionRequest(session?.id, option, value)
-    if (!params) return false
+  // Serialise settings before *any* following prompt, even when the status
+  // never becomes idle between queued turns. Preserve the unsent tail on error.
+  async function settleChanges(session) {
+    session.applyingSettings = true
     try {
-      const result = await session.client.request("session/set_config_option", params)
-      if (oc !== session) return false
-      if (result?.configOptions) learnNativeOptions(result)
-      else if (store.speedOption) setStore("speedOption", "currentValue", value)
+      const confirmed = await changes.flush()
+      if (oc !== session || disposed) return false
+      if ((!confirmed || store.pause) && ocQueue.length) {
+        holdRefused(ocQueue.splice(0), false)
+        if (!confirmed) pushNotice("Waiting prompts held. Check the settings before sending again.", "warning")
+      }
       return true
-    } catch (error) {
-      pushNotice("Speed unchanged: " + errorMessage(error), "warning")
-      return false
+    } finally {
+      session.applyingSettings = false
     }
   }
 
@@ -3637,21 +3699,49 @@ export function createSession(seed             ) {
     const session = oc
     if (!session) return
     const models = session.caps.models
-    if (models?.current === model) return true
+    const instant = isSolInstant(session.harness + "/" + model)
+    let acknowledged = false
     try {
+      if ((instant || harnessById(session.harness)?.setup) && !models?.list?.some(item => item.id === model))
+        throw new Error("Model absent from this session’s catalogue")
+      if (models?.current === model) {
+        if (instant) await confirmInstant(session, session.caps.effort)
+        return true
+      }
       const response = models?.via === "set_model"
         ? await session.client.request("session/set_model", { sessionId: session.id, modelId: model })
         : await session.client.request("session/set_config_option", { sessionId: session.id, configId: models?.configId ?? "model", value: model })
       if (session !== oc) return false
+      acknowledged = true
       learnNativeOptions(response)
+      const selected = acpModels(response)?.current
+      if ((instant || selected) && selected !== model) throw new Error("Adapter did not confirm the requested model")
+      if (instant) await confirmInstant(session, acpEffort(response))
       session.initialEffort = session.caps.effort?.current
       if (session.caps.models) session.caps.models.current = model
       return true
     } catch (error) {
+      // The adapter may have changed models before confirmation failed.
+      // A stale model label must never authorize the next prompt.
+      if (acknowledged && session === oc && store.ready) {
+        stop()
+        setStore("ready", false)
+        setStore("fatal", "Model switch was not confirmed. Choose a model with /models.")
+      }
       log(`${session.harness} model error`, error)
       pushNotice(`${harnessById(session.harness)?.name ?? session.harness} did not switch to ${model}: ${errorMessage(error)}`, "warning")
       return false
     }
+  }
+
+  async function confirmInstant(session, effort) {
+    const value = instantEffort(effort?.values)
+    if (!value) throw new Error("Codex did not offer an Instant variant")
+    if (effort.current === value) return
+    const reply = await session.client.request("session/set_config_option", { sessionId: session.id, configId: effort.configId, value })
+    if (session !== oc || acpEffort(reply)?.current !== value)
+      throw new Error("Codex did not confirm the Instant variant")
+    learnNativeOptions(reply)
   }
 
   /** The reasoning level, where the harness has an option for it. */
@@ -3661,7 +3751,9 @@ export function createSession(seed             ) {
     if (!session || !effort) return !value
     const model = harnessModel(store.model)?.model
     const standard = session.harness === "codex" ? codexModels()?.get(model)?.defaultEffort : undefined
-    const pick = value ?? (effort.values?.includes("default") ? "default" : standard ?? session.initialEffort)
+    const instant = isSolInstant(store.model)
+    const pick = instant ? instantEffort(effort.values) : value ?? (effort.values?.includes("default") ? "default" : standard ?? session.initialEffort)
+    if (instant && value && value !== pick) return false
     if (!pick || (effort.values && !effort.values.includes(pick))) {
       pushNotice("Reasoning level unavailable for this model.", "warning")
       return false
@@ -4179,7 +4271,7 @@ export function createSession(seed             ) {
     if (state === "unknown") pushNotice("Codex did not confirm delivery. Check the conversation before resending.", "warning")
     if (disconnecting || !oc || ocPrompting || !ocQueue.length) return
     // The original turn can finish before the steering response arrives.
-    if (store.pause || store.resumeAt !== undefined || store.authRequired || store.fatal) {
+    if (store.permissionBlocked || store.pause || store.resumeAt !== undefined || store.authRequired || store.fatal) {
       holdRefused(ocQueue.splice(0), !!store.authRequired)
       return
     }
@@ -4194,7 +4286,7 @@ export function createSession(seed             ) {
     if (mode === "queue" || !(ocPrompting || store.status === "running")) return false
     // Never let an injection overtake older waiting messages or run during a
     // native command. Files and unsupported messages follow normal FIFO.
-    const steer = mode === "steer" && oc.steering && ocPrompting && !oc.command && !store.compacting &&
+    const steer = mode === "steer" && oc.steering && ocPrompting && !changes.pending() && !oc.command && !store.compacting &&
       !store.pause && !store.revert && !lastTurn()?.interrupted && !ocQueue.length && !unsent.length &&
       !extra.images?.length && !extra.attachments?.length && !!text.trim() && !text.trimStart().startsWith("/")
     if (mode === "steer" && !steer) return false
@@ -4209,7 +4301,7 @@ export function createSession(seed             ) {
   }
 
   function takeFollowups(discard = false, merge = true) {
-    if (!discard && unsent.some((item) => item.followup === "steering")) return 0
+    if (!discard && unsent.some((item) => item.id === editingPrompt || item.followup === "steering")) return 0
     const items = unsent.filter((item) => item.followup === "hold" || (discard && item.followup === "unknown"))
     if (!items.length) return 0
     const ids = new Set(items.map((item) => item.id))
@@ -4227,7 +4319,7 @@ export function createSession(seed             ) {
   // Only an explicit user action can promote held notes. Never resend an
   // injection with a missing acknowledgement, even when changing queue mode.
   function queueHeld() {
-    if (oc?.harness !== "codex" || !store.ready || store.pause || store.authRequired || store.fatal ||
+    if (oc?.harness !== "codex" || !store.ready || store.permissionBlocked || store.pause || store.authRequired || store.fatal ||
         store.resumeAt !== undefined || store.revert || unsent.some(item => !item.followup)) return 0
     const count = takeFollowups(false, false)
     if (count && !ocPrompting && store.status !== "running") {
@@ -4296,6 +4388,31 @@ export function createSession(seed             ) {
     if (auth) pushNotice(harnessLoginHint(harnessById(oc?.harness ?? store.engine) ?? { id: store.engine, name: store.engine }), "warning")
   }
 
+  function prepareAutomatic(text) {
+    if (!text || text.startsWith("/")) return
+    const id=store.sessionID
+    const mix=config.sessionAgentMix?.[id] ?? config.agentMix
+    if (id && config.autoSetupsEnabled && mix?.autoSetup && (!config.agentMixFile || config.agentMixFile==="prompt")) {
+      const rows=availableSetups(config)
+      const choices=config.autoSetupsAll ? rows : enabledRows(rows,config.activeSetups ?? ["build","video"])
+      const selected=localChoice(choices,text,"build")
+      if(selected && selected.id!==mix.setupId){
+        config.sessionAgentMix={...config.sessionAgentMix,[id]:{...useSetup(mix,selected),autoSetup:true}}
+        profileDirty = true
+        saveConfig()
+      }
+    }
+    if (config.autoModesEnabled && currentAgent().id==="fullauto") {
+      const all=agentList().filter(row=>row.id!=="fullauto" && ["default","plan"].includes(row.mode))
+      const mode=localChoice(config.autoModesAll ? all : enabledRows(all,currentModeIds()),text,"build")
+      if(mode) {
+        const instruction=mode.prompt || (mode.mode==="plan"?"Plan and explain. Do not edit files.":"Carry out the request.")
+        modeNote="[Automatic mode · "+mode.name+"] "+instruction
+        setStore("automaticMode",mode.name)
+      }
+    }
+  }
+
   function harnessParts(id, tools, bridge) {
     const skip = new Set()
     if (!bridge || !tools.some((t) => t.name === "memory_list")) {
@@ -4303,7 +4420,7 @@ export function createSession(seed             ) {
       skip.add("acode-memory-tools")
     }
     if (!bridge || !tools.some((t) => t.name === "todowrite")) skip.add("planning")
-    const policy = subagentPolicy()
+    const policy = subagentPolicy(store.engine)
     const rule = orchestrator(store.engine)
     const routing = subagentRouting(store.engine)
     const pool = store.ready && (rule.enabled || routing.enabled) ? nativeWorkerPool(store, rule) : []
@@ -4316,7 +4433,8 @@ export function createSession(seed             ) {
       if (rule.enabled) {
         lines.push("When native subagents are available, give each a distinct goal, relevant constraints and a way to verify the result. Integrate their work.", ORCH_DELEGATION.find((item) => item.key === rule.delegation).text)
         if (rule.maxAtOnce) lines.push("Maximum concurrent agents: " + rule.maxAtOnce + ".")
-        if (rule.maxAtOnce !== 1) lines.push("Parallelize independent work and reuse free slots within harness limits.")
+        if (rule.maxAtOnce !== 1 && rule.delegation !== "selective") lines.push("Parallelize independent work and reuse free slots within harness limits.")
+        if (rule.strategy === "any") lines.push("Choose any supported worker model and reasoning level, including the same combination as the main session. Respect explicit exclusions.")
         if (rule.strategy === "model") lines.push("Keep the session reasoning level for native workers.")
         if (rule.strategy === "effort") lines.push("Keep the session model for native workers.")
         else if (policy.models && policy.pick && store.ready) {
@@ -4412,11 +4530,26 @@ export function createSession(seed             ) {
 
   async function promptOpencode() {
     const session = oc
-    if (!session || ocPrompting || !ocQueue.length) return
+    if (!session || ocPrompting || session.applyingSettings || !ocQueue.length) return
+    if (store.permissionBlocked) {
+      holdRefused(ocQueue.splice(0),false)
+      finishTurn({})
+      return
+    }
+    if (changes.pending()) {
+      if (!(await settleChanges(session))) return
+      if (!ocQueue.length) return finishTurn({})
+      return promptOpencode()
+    }
     if (session.harness === "codex" && unsent.some(item => item.followup === "steering")) return
     // Keep native commands separate from neighbouring messages and deferred
     // instructions. Codex recognizes /compact before its command list arrives.
-    const { native, count } = nextPromptBatch(ocQueue, session.harness, nativeCommand)
+    const { native, count } = nextPromptBatch(ocQueue, session.harness, nativeCommand, sidebarChoice(config, store.sessionID, "queueBatch"))
+    if (editingPrompt && ocQueue.slice(0,count).some(item => item.id === editingPrompt)) {
+      session.awaitingEdit = true
+      return
+    }
+    session.awaitingEdit = false
     session.command = native
     const compact = ocQueue[0].text === "/compact"
     const items = ocQueue.splice(0, count)
@@ -4434,7 +4567,9 @@ export function createSession(seed             ) {
       setStore("compacting", false)
       const waiting = [...(dispatch.submitted ? [] : items), ...ocQueue.splice(0)]
       if (waiting.length) holdRefused(waiting, false)
+      if (changes.pending() && !(await settleChanges(session))) return
       finishTurn({ error: errorMessage(failure) })
+      if (ocQueue.length) void promptOpencode()
     }
   }
 
@@ -4449,6 +4584,7 @@ export function createSession(seed             ) {
       if (left.length) pushNotice(`${harnessName} can't take ${left.join(", ")} (no file to point it to): left out.`, "warning")
     }
     // A native slash command must be the first text block. Keep deferred context for the next chat turn.
+    if (!native) prepareAutomatic(items.map(i=>i.text).join(" "))
     const profileRevision = session.profileRevision
     const { parts, note } = native ? {} : harnessInstructions(session)
     const queued = native ? 0 : session.contextQueue.length
@@ -4488,7 +4624,7 @@ export function createSession(seed             ) {
     } catch (failure) {
       error = errorMessage(failure)
       // Refused before the harness took it (JSON-RPC invalid request/params, unknown method) or for want of a login.
-      if (!session.progress && HARNESS_AUTH_ERROR.test(error)) refused = "auth"
+      if (!session.progress && (failure?.code === -32000 || HARNESS_AUTH_ERROR.test(error))) refused = "auth"
       else if (!dispatch.submitted || failure?.notSent || (!session.progress && [-32600, -32601, -32602].includes(failure?.code))) refused = "params"
     } finally {
       session.manualCompact = false
@@ -4512,6 +4648,7 @@ export function createSession(seed             ) {
     // A disconnected or rate-limited harness would immediately reject every
     // waiting turn. Only keep requests that have not yet been submitted.
     const backoff = error && !interrupted && (isLimitError(error) || isNetworkError(error))
+    if (changes.pending() && !(await settleChanges(session))) return
     if ((store.pause || backoff) && ocQueue.length) holdRefused(ocQueue.splice(0), false)
     finishTurn({ error: error && !interrupted ? error : undefined })
     // A retry prompt such as "continue" cannot reproduce a native command.
@@ -4561,6 +4698,101 @@ export function createSession(seed             ) {
   // -------------------------------------------------------------------------
 
   const unsent = []
+  let scheduleTimer
+  let editingPrompt
+  function lockWaiting(id) {
+    if (!queuedItem(id) || editingPrompt) return false
+    editingPrompt = id
+    return true
+  }
+  function unlockWaiting(id) {
+    if (editingPrompt !== id) return
+    editingPrompt = undefined
+    armScheduled()
+    if (disposed || store.pause || store.authRequired || store.fatal || store.resumeAt || store.revert) return
+    if (oc && !ocPrompting && ocQueue.length && oc.awaitingEdit) {
+      oc.awaitingEdit = false
+      void promptOpencode()
+    } else if (current && sdkWaitingEdit) deliverSdkQueue()
+    if (unsent.some(item=>!item.followup) && store.status==="idle") flushUnsent()
+  }
+  let sdkWaitingEdit = false
+  // Only entries still owned locally can be changed. Do not edit an in-flight
+  // RPC, steering request, pending retry, or an ambiguous delivery.
+  function waitingItems() {
+    return store.messages.filter(waitingPrompt)
+  }
+  function queuedItem(id) {
+    return ocQueue.find(item => item.id === id) ??
+      unsent.find(item => item.id === id && (!item.followup || ["hold", "scheduled"].includes(item.followup)))
+  }
+  function armScheduled() {
+    clearTimeout(scheduleTimer)
+    if (disposed) return
+    const times = unsent.filter(item => item.id !== editingPrompt && item.followup === "scheduled" && Number.isFinite(item.at)).map(item => item.at)
+    if (!times.length) return
+    const blocked = () => store.child || store.permissionBlocked || store.dormant || store.pause ||
+      store.revert || store.authRequired || store.resumeAt || store.booting || store.fatal
+    const delay = Math.min(60_000, Math.max(0, Math.min(...times) - Date.now()))
+    scheduleTimer = setTimeout(() => {
+      if (disposed) return
+      if (!blocked()) {
+        for (const item of unsent.slice()) {
+          if (item.id === editingPrompt || item.followup !== "scheduled" || item.at > Date.now()) continue
+          changeWaiting(item.id, "release")
+        }
+      }
+      armScheduled()
+    }, delay || (blocked() ? 5000 : 1))
+    scheduleTimer.unref?.()
+  }
+  function changeWaiting(id, action, arg, before) {
+    const item = queuedItem(id)
+    if (!item || disposed || store.child) return false
+    const index = ocQueue.indexOf(item)
+    const source = index >= 0 ? ocQueue : unsent
+    const extra = index >= 0 ? {images:item.images, attachments:item.attachments, pastes:item.pastes} : item.extra
+    if (action === "move") {
+      const target = queuedItem(arg)
+      if (!target || target === item) return false
+      const rows = [...waitingItems()]
+      if (!moveWaiting(rows, id, arg)) return false
+      const byId = new Map(rows.map((x,i) => [x.id,i]))
+      // Preserve eligibility. A timer or a held message never changes status
+      // simply because the user dragged it past another message.
+      for (const items of [ocQueue, unsent]) {
+        const ordered = items.filter(x=>byId.has(x.id)).sort((a,b)=>byId.get(a.id)-byId.get(b.id))
+        let i=0
+        for (let j=0;j<items.length;j++) if (byId.has(items[j].id)) items[j]=ordered[i++]
+      }
+      let i=0
+      setStore("messages", list => list.map(row => byId.has(row.id) ? rows[i++] : row))
+    } else if (action === "edit") {
+      if (!editWaiting(item, arg, before, nativeCommand)) return false
+      setStore("messages", m=>m.id===id, {text:arg, files:[...arg.matchAll(/(?:^|\s)@([^\s]+)/g)].map(match=>match[1])})
+    } else if (action === "schedule") {
+      if (!Number.isSafeInteger(arg) || arg <= Date.now() || extra?.images?.length || extra?.attachments?.some(a=>!a.path)) return false
+      if (index >= 0) {
+        ocQueue.splice(index,1)
+        unsent.push({id,text:item.text,extra,followup:"scheduled",at:arg})
+      } else Object.assign(item,{followup:"scheduled",at:arg})
+      setStore("messages",m=>m.id===id,{queued:false,unsent:true,followup:"scheduled",scheduledAt:arg})
+    } else if (action === "release" || action === "remove") {
+      if (action === "release" && (store.permissionBlocked || store.pause || store.revert || store.authRequired || store.resumeAt || store.fatal)) return false
+      source.splice(source.indexOf(item),1)
+      setStore("messages",list=>list.filter(m=>m.id!==id))
+      saveUnsent()
+      if (action === "release") send(item.text,{...extra,manual:false})
+    } else return false
+    saveUnsent()
+    armScheduled()
+    return true
+  }
+  function schedulePrompt(text, at) {
+    if (!text?.trim() || !Number.isSafeInteger(at) || at <= Date.now() || disposed || store.child) return false
+    const id = holdUnsent(text, {}, true, "scheduled")
+    return changeWaiting(id, "schedule", at)
+  }
 
   /** The login expired or was refused: say so once, and hold prompts until /login. */
   let loginNeededAt = 0
@@ -4580,7 +4812,7 @@ export function createSession(seed             ) {
     const all = { ...(config.sessionUnsent ?? {}) }
     if (unsent.length)
       all[id] = unsent.map((item) => ({
-        id: item.id, text: item.text, pastes: item.extra?.pastes,
+        id: item.id, text: item.text, pastes: item.extra?.pastes, at: item.at,
         followup: item.followup === "steering" ? "unknown" : item.followup,
         attachments: (item.extra?.attachments ?? []).filter((file) => file.path).map(({ data, ...rest }) => rest),
       }))
@@ -4596,12 +4828,13 @@ export function createSession(seed             ) {
     const listed = new Set(store.messages.map((m) => m.id))
     for (const item of saved) {
       if (!unsent.some((m) => m.id === item.id))
-        unsent.push({ id: item.id, text: item.text, followup: item.followup, extra: { pastes: item.pastes, attachments: item.attachments ?? [] } })
+        unsent.push({ id: item.id, text: item.text, followup: item.followup, at: item.at, extra: { pastes: item.pastes, attachments: item.attachments ?? [] } })
       if (!listed.has(item.id)) setStore("messages", (list) => [...list, {
-        type: "user", id: item.id, text: item.text, files: [], unsent: true, followup: item.followup,
+        type: "user", id: item.id, text: item.text, files: [], unsent: true, followup: item.followup, scheduledAt: item.at,
         pastes: item.pastes, attachments: item.attachments?.map(attachmentMeta), time: Date.now(),
       }])
     }
+    armScheduled()
     // Sent as soon as the engine is up.
     if (current && store.ready) setTimeout(flushUnsent, 0)
   }
@@ -4659,8 +4892,9 @@ export function createSession(seed             ) {
 
   /** Send what waited, in order, now that the process runs. */
   function flushUnsent() {
-    if (oc && store.pause) return
+    if (store.permissionBlocked || store.pause) return
     if ((!current && !(oc && store.ready)) || store.fatal || store.authRequired || !unsent.length) return
+    if (unsent.some(item=>item.id===editingPrompt && !item.followup)) return
     const items = unsent.filter((item) => !item.followup)
     if (!items.length) return
     for (let i = unsent.length - 1; i >= 0; i--) if (!unsent[i].followup) unsent.splice(i, 1)
@@ -4741,7 +4975,7 @@ export function createSession(seed             ) {
     }
     for (const release of pauseWaiters.splice(0)) release()
     emit("pause", { resumed: true })
-    if (oc && unsent.some((item) => !item.followup)) flushUnsent()
+    if ((oc || current) && unsent.some((item) => !item.followup)) flushUnsent()
     else if (!sending && was.interrupted && oc && !ocQueue.length) send("Continue where you stopped.")
   }
 
@@ -4834,6 +5068,10 @@ export function createSession(seed             ) {
   // -------------------------------------------------------------------------
 
   function send(text        , extra            = {}) {
+    if (store.permissionBlocked && oc) {
+      pushNotice("Prompt held. Confirm native permissions in /access before sending.", "warning")
+      return holdUnsent(text, extra, true)
+    }
     if (deferFollowup(text, extra)) return
     const compact = text.trim() === "/compact"
     if (compact && (extra.images?.length || extra.attachments?.length || extra.pastes?.length))
@@ -4851,9 +5089,15 @@ export function createSession(seed             ) {
       void commitRevert().then(() => send(text, extra))
       return
     }
+    if (current && !store.fatal && !store.authRequired && unsent.some(item=>!item.followup)) {
+      if (unsent.some(item=>item.id===editingPrompt)) return holdUnsent(text,extra,true)
+      flushUnsent()
+      if (text===NETWORK_PROMPT || text===RESUME_PROMPT) return
+    }
     if (oc && store.ready && !store.fatal) {
       // Prompts the harness refused earlier (holdRefused) go first, with their attachments.
       if (unsent.some(item => !item.followup)) {
+        if (unsent.some(item=>item.id===editingPrompt)) return holdUnsent(text,extra,true)
         flushUnsent()
         if (text === NETWORK_PROMPT || text === RESUME_PROMPT) return
       }
@@ -4875,7 +5119,7 @@ export function createSession(seed             ) {
     if (!current || store.fatal || store.authRequired) return holdUnsent(text, extra)
     if (store.resumeAt !== undefined) cancelAutoResume(api)
     const id = randomUUID()
-    const running = store.status === "running"
+    const running = store.status === "running" && !extra.dequeued
     const files = [...text.matchAll(/(?:^|\s)@([^\s]+)/g)].map((match) => match[1])
     batch(() => {
       setStore("messages", (list) => [
@@ -4896,6 +5140,11 @@ export function createSession(seed             ) {
       setStore("view", "session")
       if (!store.title) setStore("title", text.split("\n")[0].slice(0, 80))
     })
+    if (running) {
+      ocQueue.push({id, text, pastes:extra.pastes, images:extra.images ?? [], attachments:extra.attachments ?? []})
+      emit("sent", { id })
+      return
+    }
     const content        = []
     for (const image of extra.images ?? [])
       content.push({ type: "image", source: { type: "base64", media_type: image.mime, data: image.data } })
@@ -4905,6 +5154,7 @@ export function createSession(seed             ) {
     lastWork = Date.now()
     // The earlier conversation goes as a block of its own, before the message.
     const ordinary = !compact && !/^\/[\w-]+(?:\s|$)/.test(text)
+    if (ordinary) prepareAutomatic(text)
     if (ordinary && profileDirty) refreshLiveProfile()
     const memory = ordinary && promptParts.has("acode-memory-tools") && pendingMemory(api)
     if (memory) content.push({ type: "text", text: memory.text })
@@ -4927,6 +5177,26 @@ export function createSession(seed             ) {
     if (memory) memory.accept()
     emit("sent", { id })
     emit("status", { status: "running" })
+  }
+
+  function deliverSdkQueue() {
+    sdkWaitingEdit = false
+    if (oc || !ocQueue.length || disposed) return
+    if (editingPrompt && ocQueue.some(item=>item.id===editingPrompt)) {
+      sdkWaitingEdit = true
+      return
+    }
+    if (!current || store.pause || store.resumeAt || store.fatal || store.authRequired) {
+      holdRefused(ocQueue.splice(0), !!store.authRequired)
+      setStore("status", "idle")
+      return
+    }
+    const {count} = nextPromptBatch(ocQueue,"claude",text=>/^\/[\w-]+(?:\s|$)/.test(text),sidebarChoice(config, store.sessionID, "queueBatch"))
+    const items = ocQueue.splice(0,count)
+    const ids = new Set(items.map(item=>item.id))
+    setStore("messages",list=>list.filter(row=>!ids.has(row.id)))
+    send(items.map(item=>item.text).join("\n\n"),{dequeued:true, images:items.flatMap(item=>item.images ?? []),
+      attachments:items.flatMap(item=>item.attachments ?? []), pastes:items.flatMap(item=>item.pastes ?? [])})
   }
 
   /** Inject context without triggering a turn (used by shell mode, like Claude Code's `!` prefix). */
@@ -5020,12 +5290,37 @@ export function createSession(seed             ) {
   // Settings
   // -------------------------------------------------------------------------
 
-  async function setModel(value        ) {
+  let switchingModel = false
+  async function setModel(value) {
+    if (disposed) return false
+    const via = harnessModel(value)
+    const crossing = value !== store.model && !(via && oc?.harness === via.harness.id) &&
+      (!!splitModel(value) || !!splitModel(store.model))
+    if (crossing && store.permissionBlocked && unsent.length) {
+      pushNotice("Confirm the current permissions or remove the waiting prompts before switching engines.", "warning")
+      return false
+    }
+    // Do not publish a new endpoint while its predecessor can still take
+    // queued messages, receive steering or finish a settings write.
+    if (switchingModel || (crossing && (store.booting || store.status !== "idle" || store.compacting ||
+        store.routing || ocPrompting || ocQueue.length || changes.pending() || pending.size ||
+        unsent.some(item => item.followup === "steering")))) {
+      pushNotice("Wait until this tab is idle before changing models.", "warning")
+      return false
+    }
+    switchingModel = true
+    try {
+      return await applyModel(value, via, crossing)
+    } finally {
+      switchingModel = false
+    }
+  }
+
+  async function applyModel(value, via, crossing) {
     if (value !== store.model) resetMemoryContext(api)
     // Between opencode models the running opencode session just switches.
     // Each model comes back with the reasoning level last chosen for it.
     const effort = storedEffort(value)
-    const via = harnessModel(value)
     if (via && !oc && store.engine === via.harness.id && store.fatal) {
       // Recover directly from /models after a stale saved model prevented startup.
       setStore("model", value)
@@ -5051,7 +5346,6 @@ export function createSession(seed             ) {
       if (changed) refreshContextLimit()
       return
     }
-    const crossing = !!splitModel(value) || !!splitModel(store.model)
     const previous = store.model
     setStore("model", value)
     // The footer's limits (context window, price tier) follow the new model right away, not its first reply.
@@ -5060,19 +5354,17 @@ export function createSession(seed             ) {
     // A restart below starts the new process with it; otherwise it is applied after the switch.
     setStore("effort", effort)
     // Same engine: the session's model is this one now. Another engine: that engine's own new session gets it.
-    if (!!harnessModel(value) === !!harnessModel(previous) && harnessModel(value)?.harness.id === harnessModel(previous)?.harness.id) rememberSessionModel(store.sessionID, value)
+    if (via?.harness.id === harnessModel(previous)?.harness.id) rememberSessionModel(store.sessionID, value)
     // Another provider means another endpoint: the Claude Code process has to restart.
     if (!current && !oc && !store.booting && store.fatal) {
       await start(store.sessionID ? { resume: store.sessionID } : { sessionId: randomUUID() })
       return store.ready
     }
-    if (crossing && previous !== value) {
-      // Mid-turn the process can't be swapped: do it as soon as the turn ends.
-      if (!(await restart())) {
-        restartAfterTurn = !!(current || oc)
-        log("model change waits for the next start", value)
-      }
-      return
+    if (crossing) {
+      // Dormant tabs start their selected engine on focus. A live tab must
+      // finish the switch now, before the picker remembers this selection.
+      if (!current && !oc) return
+      return await restart() && !disposed && store.ready && !store.fatal && store.engine === via?.harness.id
     }
     try {
       await current?.q.setModel(value === "default" ? undefined : value)
@@ -5170,8 +5462,9 @@ export function createSession(seed             ) {
   }
 
   function cycleAgent(direction = 1) {
-    const list = agentList()
-    const index = agentIndex(currentAgent().id)
+    const list = enabledRows(agentList(),currentModeIds())
+    if(!list.length)return
+    const index = list.findIndex(item=>item.id===currentAgent().id)
     // Leaving plan restores the default mode; entering plan switches Claude Code into plan mode.
     setAgent(list[(index + direction + list.length) % list.length].id)
   }
@@ -5183,7 +5476,7 @@ export function createSession(seed             ) {
   function modelLabel(value = store.model) {
     const external = splitModel(value)
     // Agent Code's own providers read as their model id; a harness as the name it lists for that id.
-    if (external) return harnessModelName(external.model) ?? external.model
+    if (external) return harnessModelName(external.model, external.provider.id) ?? external.model
     const info = store.models.find((model) => model.value === value)
     if (value === store.model && store.modelId && (value === "default" || !info)) return prettyModel(store.modelId)
     if (info?.resolvedModel) return prettyModel(info.resolvedModel)
@@ -5305,6 +5598,9 @@ export function createSession(seed             ) {
   function resetTranscript() {
     resetMemoryContext(api)
     indexedViews.clear()
+    clearTimeout(scheduleTimer)
+    editingPrompt = undefined
+    sdkWaitingEdit = false
     // saveUnsent/restoreUnsent own each session's backlog across navigation.
     unsent.length = 0
     carryNote = undefined
@@ -5362,9 +5658,8 @@ export function createSession(seed             ) {
         setStore("effort", config.sessionEffort?.[id] === undefined && indexed?.reasoning_effort ? indexed.reasoning_effort : sessionEffort(id, store.model))
       })
       restorePause()
-      // DeepSeek resumes without replaying the transcript. Restore the backlog
-      // before a prompt typed during startup can overwrite it in sessionUnsent.
-      if (engine === "dsh" && (!withModel || target === engine)) restoreUnsent(id)
+      // A prompt typed during any adapter's startup must not overwrite the saved backlog.
+      if (!withModel || target === engine) restoreUnsent(id)
       // A tab restored in the background starts its harness (and replays its history) when it is opened.
       if (!boot) {
         setStore("dormant", true)
@@ -5799,7 +6094,7 @@ export function createSession(seed             ) {
   // -------------------------------------------------------------------------
 
   function lastTurn()                               {
-    const last = store.messages.findLast((m) => m.type === "assistant" || (m.type === "user" && !(store.engine && (m.queued || m.unsent || m.followup === "steered"))))
+    const last = store.messages.findLast((m) => m.type === "assistant" || (m.type === "user" && !(m.queued || m.unsent || m.followup === "steered")))
     return last?.type === "assistant" ? last : undefined
   }
 
@@ -5810,7 +6105,7 @@ export function createSession(seed             ) {
     if (existing && existing.end === undefined) return existing
     // The level this conversation runs on stays its own from here on.
     rememberSessionEffort(store.sessionID, store.effort)
-    const last = store.messages.findLast((m) => m.type === "user" || m.type === "assistant")
+    const last = store.messages.findLast((m) => (m.type === "user" && !m.unsent && (!m.queued || delivered?.has(m.id))) || m.type === "assistant")
     const user = last?.type === "user" ? last : undefined
     const turn                   = {
       type: "assistant",
@@ -5824,14 +6119,14 @@ export function createSession(seed             ) {
     }
     batch(() => {
       // Unsolicited ACP updates cannot acknowledge queued user messages.
-      setStore("messages", (m) => m.type === "user" && !!m.queued && (delivered ? delivered.has(m.id) : !store.engine), produce((m     ) => {
+      setStore("messages", (m) => m.type === "user" && !!m.queued && (delivered ? delivered.has(m.id) : !store.engine && !ocQueue.some(item=>item.id===m.id)), produce((m     ) => {
         m.queued = false
         m.time = Date.now()
       }))
       // Keep later queued messages below the reply that precedes them. This
       // also preserves the transcript order when several FIFO turns finish.
       setStore("messages", (list) => {
-        if (!delivered) return [...list, turn]
+        if (!delivered && !ocQueue.length) return [...list, turn]
         const waiting = list.filter(m => m.type === "user" && m.queued)
         if (!waiting.length) return [...list, turn]
         return [...list.filter(m => m.type !== "user" || !m.queued), turn, ...waiting]
@@ -7083,6 +7378,7 @@ export function createSession(seed             ) {
     if (error || interrupted) resetMemoryContext(api)
     const refusal = isLimitError(error) || /fable limit/i.test(error ?? "") ? error : limitRefusal
     const resetsAt = limitResetsAt ?? limitResetTime(refusal)
+    if (ocQueue.length && (refusal || error || interrupted || store.pause)) holdRefused(ocQueue.splice(0), false)
     const fable = !!refusal && !splitModel(store.model) && (fableRefused || /fable limit/i.test(refusal))
     const refusedBy = limitWindow
     limitRefusal = limitResetsAt = limitWindow = undefined
@@ -7125,6 +7421,7 @@ export function createSession(seed             ) {
       if (!error) resumeSucceeded(api)
       if (releasePlan) void pollPlanUsage()
     }
+    if (ocQueue.length) deliverSdkQueue()
   }
 
   function recomputeDerived() {
@@ -7148,6 +7445,11 @@ export function createSession(seed             ) {
   }
 
   const api = Object.assign(self, {
+    previewContext() {
+      if (oc?.id) return harnessParts(oc.id,oc.tools,oc.bridge)
+      const retained = startedParts.filter(part=>part.id==="orchestrator"||part.id==="routing")
+      return behaviourParts(retained,{sessionId:store.sessionID,session:api})
+    },
     refreshContextLimit,
     refreshProfile({ memory = false, sharedFile = false } = {}) {
       if (memory) resetMemoryContext(api)
@@ -7158,6 +7460,7 @@ export function createSession(seed             ) {
       // ACP recalculates harnessInstructions for each ordinary turn.
     },
     updateBlocker() {
+      if (changes.pending()) return "pending harness settings"
       if (store.booting || store.compacting || store.status !== "idle" || ocPrompting || ocQueue.length) return "the current turn"
       if (store.pause || store.resumeAt || store.authRequired || unsent.length) return "paused or unsent work"
       if (pending.size || store.permissions.length || store.questions.length || store.elicitations.length) return "pending input"
@@ -7168,7 +7471,7 @@ export function createSession(seed             ) {
     },
     notice: pushNotice,
     discardFollowups: () => takeFollowups(true),
-    queueHeld,
+    queueHeld, waitingItems, changeWaiting, schedulePrompt, lockWaiting, unlockWaiting,
     start,
     stop,
     ensureStarted,
@@ -7185,6 +7488,12 @@ export function createSession(seed             ) {
     setSpeed,
     setNativeOption,
     setApproval,
+    acceptCurrentPermissions(thread) {
+      if (!thread || thread !== store.sessionID || oc?.id !== thread || oc.harness !== "codex" ||
+          store.approvalOption || !store.permissionBlocked || store.child || !store.ready) return
+      rememberPermission(thread, undefined)
+      setStore("permissionBlocked", false)
+    },
     forkAcp,
     setMode,
     cycleAgent,

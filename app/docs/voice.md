@@ -1,0 +1,33 @@
+# Talk, read replies and Vocal Expressions
+
+Open `/voice` to choose an engine and enable **Voice**. Preparing the workers does not open the microphone. The local pipeline runs automatically when you use Talk or enable reading replies. No setup prompt or agent turn is needed for an installed voice.
+
+| Control | Behavior |
+| --- | --- |
+| **Talk** · `/talk` or Ctrl+X then V | Start recording. Use it again to finish and transcribe locally with faster-whisper. |
+| **Push-to-talk goes to** | Default to a local draft. Choosing the current tab submits text as a user message. On supported direct Claude tabs, choosing Haiku sends text and session context to the talking agent. |
+| **Vocal Expressions** · `/vocal-expressions` | Estimate delivery from microphone audio locally. Off by default. |
+| **Read replies aloud** · `/read-replies` | Read a short local excerpt of the focused tab's finished replies. Turning it off stops playback. A direct Claude tab can optionally use a Haiku summary, which sends reply text to that model. |
+| **Stop speaking** · `/hush` | Stop playback and discard queued speech. Turn off Voice to cancel an active local microphone recording. |
+
+## Delivery cues
+
+Vocal Expressions measures approximate words per minute, pauses of at least 300 ms, pitch movement, relative level changes and recording level in dBFS. Short or noisy clips may omit some measurements. Microphone gain and background sounds affect the results. These are acoustic observations. They cannot establish someone's feelings or intentions.
+
+The last measurements appear in the notification and **Last delivery**. **Include cues with dictation** is a separate opt-in switch. It appends a short factual note to the draft or selected recipient only while Vocal Expressions is on. The audio stays local. The selected tab can send the resulting text to its configured provider. If the tab, model or recipient changes during recording, the turn is withheld. The recorder removes its temporary file after transcription.
+
+## Output presets
+
+Select the engine and its controls, then use **Saved output presets → Save current output**. A matching name updates a preset. Save multiple voices for different tasks. Loading restores synthesis settings and language. It leaves the microphone, destination, sharing and reader permissions unchanged.
+
+- **Kokoro** offers locally cached voice IDs. Choose neutral, bright, calm or dramatic timing. Expressivity controls punctuation-based pacing. Style intensity scales the selected timing change. This English path uses an English frontend even for a different voice timbre.
+- **Kokoro + RVC** renders the selected base voice, converts it with Applio, then applies the final gain. Choose a trusted local `.pth` model from w-okada slots, the Applio logs directory or `~/.local/share/acode-voice/rvc`. The loader reads w-okada slot files directly. The voice changer server can stay off. Adjust pitch, index blend and Applio's consonant protection parameter. Use only voices you have permission to use.
+- **OpenUtau** uses a local CV sample renderer with classic voicebanks, `oto.ini` aliases and Rubber Band. Select a bank, then a speaking style, rap or singing. Singing offers natural, held and brisk articulation. Expressivity scales pitch contours and style intensity changes register and timing. Style labels direct the performance. Auto uses the talking agent's style when present and falls back to talking. English and Polish pronunciation is approximate. For score editing and full OpenUtau rendering see [Local voice workflows](../tools/voice/README.md).
+
+Loudness controls final gain with peak protection. Speed controls base pace. Use **Test voice** to audition a chain. A saved bank or conversion model that has disappeared must be reselected. A Discord bot with speaking enabled uses this same output chain. Discord listening and speaking are separate permissions in [Bots](bots.md).
+
+## Local setup and verification
+
+**Check & set up** lists detected tools. Only its explicit setup action asks an agent to install anything. Prepare the required weights before enabling a model. Workers use the local Hugging Face cache in offline mode. If needed, set `voice.paths` in Agent Code settings with `kokoroPython`, `whisperPython`, `applio`, `applioPython`, `wOkadaSlots` and an array of singer roots in `singers`. The default w-okada slot directory is `~/voice-changer/server/model_dir`.
+
+Run offline checks from the checkout with `node --test test/voice-delivery.test.js` and `python3 -B voice/test_delivery.py`. Python checks need NumPy. Rubber Band enables an additional temporary synthetic bank test. The RVC check uses a local test double and synthetic audio.

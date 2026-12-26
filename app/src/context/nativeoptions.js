@@ -78,12 +78,12 @@ export function optionRequest(sessionId, option, value) {
 
 // A response from a closed process must never update its replacement, even
 // when that replacement resumed the very same native thread ID.
-export function nativeOptionSetter({ store, session, pending, learn, warn }) {
+export function nativeOptionSetter({ store, session, pending, learn, warn, rootRequest = false, find = id => store.nativeOptions.find(row => row.id === id) }) {
   return async (id, value, thread = store.sessionID) => {
     const owner = session()
     if (!owner?.id || owner.id !== thread || store.sessionID !== thread || !store.ready ||
-        store.child || store.nativeOptionPending != null) return false
-    const option = store.nativeOptions.find(row => row.id === id)
+        (store.child && !rootRequest) || store.nativeOptionPending != null) return false
+    const option = find(id)
     const request = optionRequest(thread, option, value)
     if (!request) return false
     if (option.currentValue === value) return true
@@ -93,7 +93,7 @@ export function nativeOptionSetter({ store, session, pending, learn, warn }) {
       const result = await owner.client.request("session/set_config_option", request, 15_000)
       if (!current()) return false
       if (Array.isArray(result?.configOptions)) learn(result)
-      if (store.nativeOptions.some(row => row.id === id && row.currentValue === value)) return true
+      if (find(id)?.currentValue === value) return true
       warn("The harness did not confirm the requested setting.")
       return false
     } catch (error) {

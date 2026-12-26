@@ -1,15 +1,24 @@
+import { CommunicationControls, communicationAction, communicationRows, openCommunication } from "../component/communication"
+import { communicationBody, communicationPrompt } from "../context/communication.js"
+import { SetupPicker, setupName, nextSetup, switchSetup, promptReport } from "../component/setups"
+import { availableSetups, estimateText, restoreSetups } from "../context/setupchoices.js"
+import { toolChoices, skillText } from "../context/toolskills.js"
+import { openTesting, testingSummary } from "./testing"
+import { vc, voice } from "../context/voice"
+import { onTabEvent } from "../context/tabs"
 // acode-agents: a layered "working profile" for Claude, after OpenCodeBox's AgentMixer.
 // Pick options per layer (who you are, Claude's role, character, how to think, how to work, …); Agent Code composes
 // them into one organised section of Claude's system prompt. Only prompt layers are kept: everything here
 // genuinely reaches the model. Library: <Agent Code>/agents/<layer>/<NN-name>.md; your own: ~/.config/agent-code/agents.
 import { TextAttributes } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
+import { sidebarLayout } from "../context/app"
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { createMemo, createSignal, For, Show } from "solid-js"
-import { config, configDir, saveConfig } from "../context/config"
+import { config, configDir, configRevision, saveConfig } from "../context/config"
 import { directionPreview, filmProfile, saveFilmProfile } from "../context/filmprofile.js"
 import { stateDir } from "../context/paths"
 import { log } from "../context/log"
@@ -43,6 +52,8 @@ const LAYERS          = [
   { id: "7-rules", key: "rules", title: "Rules", heading: "Rules", hint: "short hard rules", list: true },
   { id: "8-preferences", key: "preferences", title: "Preferences", heading: "Preferences", hint: "technical taste", preference: true },
   { id: "tools", key: "toolWorkflows", title: "Studio workflows", heading: "Studio workflows", hint: "ready tools and production methods", preference: true },
+  { id: "skills", key:"toolSkills", title:"Skills", heading:"Skills", hint:"how to use tools for a task", preference:true },
+  { id: "instruments", key:"instruments", title:"Tools", heading:"Tools", hint:"standalone tool reference", preference:true },
   { id: "10-creative-style", key: "creativeStyle", title: "CreativieStyle", heading: "CreativieStyle", hint: "creative thinking across media", preference: true },
   { id: "9-knowledge", key: "knowledge", title: "Knowledge", heading: "Reference knowledge", hint: "domain notes to keep in mind" },
 ]
@@ -67,7 +78,11 @@ function parse(file        )         {
 /** Options of a layer; files in ~/.config/agent-code/agents override the bundled ones by name. */
 function options(layer, selected) {
   if (selected && !selected.length) return []
-  if (layer.key === "toolWorkflows") return readWorkflows(workflowRoots(configDir), selected, (file, message) => log("Workflow skipped", file, message))
+  if (layer.key === "instruments") {
+    const wanted=selected && new Set(selected)
+    return toolChoices(readWorkflows(workflowRoots(configDir))).filter(row=>!wanted || wanted.has(row.slug))
+  }
+  if (layer.key === "toolSkills" || layer.key === "toolWorkflows") return readWorkflows(workflowRoots(configDir), selected, (file, message) => log("Workflow skipped", file, message))
   const wanted = selected && new Set(selected)
   const byName = new Map                ()
   for (const root of ROOTS) {
@@ -152,26 +167,34 @@ function sessionMix(id) {
 }
 
 /** The mix being looked at: the focused session's, or the default for new sessions. */
-const scopeMix = () => (version(), editingSession() ? (config.sessionAgentMix?.[sessionId()] ?? config.agentMix ?? {}) : (config.agentMix ?? {}))
+const scopeMix = () => (version(), configRevision(), editingSession() ? (config.sessionAgentMix?.[sessionId()] ?? config.agentMix ?? {}) : (config.agentMix ?? {}))
 
 const picked = (layer       , mix = scopeMix()) => (version(), selectedSlugs(mix[layer.key], RENAMED))
 
 const changedSessions = new Set()
 function updateMix(key, value) {
-  const mix = { ...scopeMix() }
+  const previous = scopeMix()
+  if (typeof previous.handwritten === "string" && key !== "handwritten")
+    return toast.show({variant:"info", message:"Handwritten setup · edit its Markdown in /setups, or clear the profile to use layers"})
+  const mix = { ...previous }
   if (value === undefined) delete mix[key]
   else mix[key] = value
+  const displayOnly = key === "communication" && communicationBody(previous) === communicationBody(mix)
+  if (mix.setupId && !displayOnly) mix.setupDirty = true
+  storeMix(mix,displayOnly)
+}
+function storeMix(mix,displayOnly=false) {
   if (editingSession()) {
     const id = sessionId()
     config.sessionAgentMix = { ...(config.sessionAgentMix ?? {}), [id]: mix }
-    changedSessions.add(id)
+    if (!displayOnly) changedSessions.add(id)
   } else {
     config.agentMix = mix
-    defaultChanged = true
+    if (!displayOnly) defaultChanged = true
   }
   saveConfig()
   setVersion((value) => value + 1)
-  dirty = true
+  if (!displayOnly) dirty = true
 }
 
 const setPicked = (layer, slugs) => updateMix(layer.key, slugs.length ? slugs : undefined)
@@ -216,12 +239,28 @@ function videoDirection(mix, styles, sessionId, video = true) {
 /** The composed prompt section of a mix (default: the one being looked at), or undefined when nothing is picked. */
 export function compose(mix = scopeMix(), sessionId) {
   version()
+  if (typeof mix.handwritten === "string") return mix.handwritten
   let video = false, media = false, styles = [], hasPreference = false
   const keys = []
   const sections           = []
   for (const layer of LAYERS) {
     if (layer.preference && mix.preferencesPaused) continue
-    const chosen = picked(layer, mix)
+    if (layer.key === "instruments") continue
+    if (layer.key === "toolSkills") {
+      const slugs=picked(layer,mix)
+      const tools=picked({key:"instruments"},mix)
+      if(!slugs.length && !tools.length)continue
+      const available=options(layer,slugs)
+      const cards=slugs.map(slug=>available.find(row=>row.slug===slug)).filter(Boolean)
+      const body=skillText(cards,tools)
+      if(body){
+        media ||= cards.some(card=>card.medium)
+        sections.push(preferenceSection(layer,body,mix,preferenceMode(mix),hasPreference))
+        hasPreference=true
+      }
+      continue
+    }
+    const chosen = picked(layer, mix).filter(slug=>layer.key!=="toolWorkflows" || !mix.toolSkills?.includes(slug))
     if (!chosen.length) continue
     const all = options(layer, chosen)
     const items = chosen.map((slug) => all.find((option) => option.slug === slug)).filter(Boolean)
@@ -238,6 +277,8 @@ export function compose(mix = scopeMix(), sessionId) {
       hasPreference = true
     } else sections.push(`## ${layer.heading}\n\n${body}`)
   }
+  const communication=communicationPrompt(mix,hasPreference)
+  if(communication)sections.push(communication)
   if (sessionId && (video || media)) sections.push(videoDirection(mix, styles, sessionId, video))
   if (!sections.length) return undefined
   return [
@@ -368,6 +409,9 @@ export function DialogAgents() {
       : [{ title: "Editing", value: "scope-note", description: "the default mix (per-session mixes need “Written to: System prompt”)", category: "Scope" }]
     return [
       ...scopeRows,
+      {title:"Saved setups",value:":setups",footer:setupName(scopeMix()),description:"Shift+Tab cycle · Alt+R reset"},
+      {title:"Testing",value:":testing",footer:testingSummary(),description:"debug, text, photo, video, sound and other"},
+      {title:"Context breakdown",value:":context",description:"local totals per element and full text"},
       ...LAYERS.map((layer) => {
         const names = titlesOf(layer)
         return {
@@ -375,7 +419,8 @@ export function DialogAgents() {
           value: layer.key,
           description: names.length ? (names.join(", ").length > 52 ? names.join(", ").slice(0, 51) + "…" : names.join(", ")) : layer.hint,
           keywords: layer === styleLayer ? "creative style styles" : undefined,
-          footer: layer.preference ? (scopeMix().preferencesPaused ? "off" : preferenceMode(scopeMix()).title) : names.length ? String(names.length) : undefined,
+          footer: layer.preference && scopeMix().preferencesPaused ? "off" : names.length ?
+            "≈"+short(tokens(options(layer,picked(layer)).map(r=>r.body).join("\n")))+" tok" : undefined,
           category: "Layers",
           gutter: <text fg={names.length && !(layer.preference && scopeMix().preferencesPaused) ? theme.primary : theme.textMuted}>{names.length ? "●" : "○"}</text>,
         }
@@ -404,17 +449,25 @@ export function DialogAgents() {
       options={options_()}
       flatten
       onRightClick={(option) => {
+        if (option.value === ":setups") return openSetups()
+        if (option.value === ":testing") return openTesting(true)
+        if (option.value === ":context") return previewContext()
         if (option.value === "preferences" || option.value === styleLayer.key) return showIntensity()
         const layer = LAYERS.find((item) => item.key === option.value)
         if (layer) dialog.push(layerDialog(layer))
       }}
       onSelect={(option) => {
+        if (option.value === ":setups") return openSetups()
+        if (option.value === ":testing") return openTesting(true)
+        if (option.value === ":context") return previewContext()
         if (option.value === "scope") return setScope(editingSession() ? "default" : "session")
         if (option.value === "scope-note") return
         if (option.value === "to-session" || option.value === "to-default") return copyMix(option.value)
         if (option.value === "preview") return previewMix()
         if (option.value === "clear") {
           for (const layer of LAYERS) if (picked(layer).length) setPicked(layer, [])
+          updateMix("handwritten",undefined)
+          updateMix("communication",undefined)
           updateMix("preferencesPaused", undefined)
           updateMix("preferenceIntensity", undefined)
           return
@@ -550,6 +603,9 @@ function DialogLayer(props) {
     dialog.push(layerDialog(styleLayer, family, browser?.catalog))
   }
   const preview = (option) => {
+    if (communicationAction(option,scopeMix,updateMix,true)) return
+    if (option.value === ":testing") return openTesting(true)
+    if (option.value === ":voice") return runCommand("voice.menu")
     if (option.value === ":toolkit") return showToolkit(true)
     if (option.value === ":preview") return previewMix()
     if (option.value === ":studio") return dialog.push(layerDialog(studioLayer))
@@ -604,6 +660,9 @@ function DialogLayer(props) {
       { title: studioLayer.title, value: ":studio", keywords: "studio tools workflows music voice video photos FL Studio OpenUtau",
         description: recipes.length ? recipes.join(" · ") : "browse ready tools and check setup",
         footer: recipes.length ? recipes.length + " selected" : "/studio", gutter: indicator(on && recipes.length > 0) },
+      ...communicationRows(mix),
+      {title:"Vocal Expressions",value:":voice",description:"microphone, delivery and read-aloud presets",footer:vc().expressions?"on":"off"},
+      {title:"Testing",value:":testing",footer:testingSummary()},
       { title: styleLayer.title, value: ":styles", keywords: "creative style styles",
         description: selectedStyles.length ? selectedStyles.join(" · ") : styleLayer.hint,
         footer: selectedStyles.length ? String(selectedStyles.length) + " selected" : "choose", gutter: indicator(on && selectedStyles.length > 0) },
@@ -627,6 +686,9 @@ function DialogLayer(props) {
       onMove={browser ? option => { browser.cursor = option.value } : undefined}
       onRightClick={preview}
       onSelect={(option) => {
+        if (communicationAction(option,scopeMix,updateMix)) return
+        if (option.value === ":testing") return openTesting(true)
+        if (option.value === ":voice") return runCommand("voice.menu")
         if (option.value === ":toolkit" || option.value === ":preview") return preview(option)
         if (option.value === ":studio") return dialog.push(layerDialog(studioLayer))
         if (option.value === ":styles") return pushStyles()
@@ -685,11 +747,55 @@ function PreviewDialog(props                                 ) {
   )
 }
 
+function sidebarScope(){
+  setScope(perSession() ? "session" : "default")
+}
+function reloadSetup() {
+  sidebarScope()
+  const mix=scopeMix()
+  const row=availableSetups(config).find(row=>row.id===mix.setupId)
+  if(!row)return toast.show({variant:"info",message:"Live has no saved changes to reload"})
+  storeMix({...switchSetup(mix,row),autoSetup:mix.autoSetup})
+  applyChanges()
+}
+function previewContext(){
+  const tab=active()
+  const parts=tab.previewContext()
+  const mode=tab.currentAgent()
+  if(mode.prompt)parts.push({id:"Working mode · "+mode.name,text:mode.prompt})
+  const text=parts.map(p=>p.text).join("\n\n")
+  const rows=parts.map(p=>({label:p.id,tokens:estimateText(p.text)}))
+  rows.push({label:"Schedules, pause, stop rules and display controls",tokens:0})
+  dialog.push(()=><PreviewDialog title="Context · local estimate" text={promptReport(text,rows)} reference />,undefined,"xlarge")
+}
+function openSetups(){
+  sidebarScope()
+  dialog.replace(()=><SetupPicker mix={scopeMix} apply={storeMix} compose={compose} reload={reloadSetup} openAgents={openAgents}
+    preview={(title,text)=>dialog.push(()=><PreviewDialog title={title} text={text} reference />)}/>,applyChanges,"xlarge")
+}
+function cycleSetup(){
+  sidebarScope()
+  const row=nextSetup(scopeMix())
+  if(!row)return openSetups()
+  storeMix(switchSetup(scopeMix(),row))
+  applyChanges()
+  toast.show({variant:"info",message:"Setup · "+row.name})
+}
+function resetTemporary(reason, onlySession) {
+  if(!restoreSetups(config,reason,onlySession))return
+  saveConfig()
+  setVersion(n=>n+1)
+  if(target()!=="prompt")syncFiles()
+  for(const tab of tabs()) if (!onlySession || tab.store.sessionID === onlySession) tab.refreshProfile()
+}
 export function AgentsSection() {
   // The focused session's own mix (the default until the session has started).
-  const mix = createMemo(() => (version(), perSession() ? (config.sessionAgentMix?.[sessionId()] ?? config.agentMix ?? {}) : (config.agentMix ?? {})))
+  const mix = createMemo(() => (version(), configRevision(), perSession() ? (config.sessionAgentMix?.[sessionId()] ?? config.agentMix ?? {}) : (config.agentMix ?? {})))
   const rows = createMemo(() => LAYERS.map((layer) => ({ layer, names: titlesOf(layer, mix()) })).filter((row) => row.names.length))
   const total = createMemo(() => tokens(compose(mix())))
+  const dimensions = useTerminalDimensions()
+  const voiceWidth = () => sidebarLayout(dimensions().width).content
+  const voiceOptions=()=> (configRevision(),vc())
   return (
     <box>
       <box flexDirection="row" gap={1} onMouseUp={() => openAgents()}>
@@ -704,6 +810,17 @@ export function AgentsSection() {
       </box>
       <PlanRow {...preferenceControl(active().store)} color={theme.success} />
       <PlanRow {...studioControl(active().store)} color={theme.primary} />
+      <CommunicationControls mix={mix} updateMix={(k,v)=>{sidebarScope();updateMix(k,v)}} onClose={applyChanges}/>
+      <box flexDirection="row" gap={1} paddingLeft={voiceWidth() >= 30 ? 1 : 0} flexShrink={0}>
+        <text wrapMode="none" truncate fg={voiceOptions().expressions?theme.success:theme.textMuted} onMouseUp={e=>runCommand(e.button===2?"voice.menu":"voice.expressions")}>Vocal Expressions</text>
+        <text flexShrink={0} wrapMode="none" fg={voice.recording?theme.warning:theme.primary} onMouseUp={e=>runCommand(e.button===2?"voice.menu":"voice.talk")}>{voice.recording?"Stop":"Talk"}</text>
+        <text flexShrink={0} wrapMode="none" fg={voiceOptions().readReplies?theme.success:theme.textMuted}
+          attributes={voiceOptions().readReplies && voiceWidth() < 29 ? TextAttributes.UNDERLINE : 0}
+          onMouseUp={e=>runCommand(e.button===2?"voice.menu":"voice.read")}>
+          {voiceOptions().readReplies && voiceWidth() >= 29 ? "Read ✓" : "Read"}
+        </text>
+      </box>
+      <PlanRow icon="◈" label="Testing" extra={" · "+testingSummary()} click="testing.open" right="testing.open"/>
       <Show when={rows().length} fallback={<text fg={theme.textMuted} onMouseUp={openAgents}>No entries · click to mix</text>}>
         <For each={rows()}>
           {(row) => (
@@ -725,7 +842,7 @@ export function AgentsSection() {
 export function openAgents() {
   // /mix opens on the focused session's own mix when it has one to edit.
   setScope(perSession() ? "session" : "default")
-  dialog.replace(() => <DialogAgents />, applyChanges, "large")
+  dialog.replace(() => <DialogAgents />, applyChanges, "xlarge")
 }
 
 function openStyles() {
@@ -839,12 +956,21 @@ function importOpenCodeBox() {
 }
 
 export const agentsPlugin         = (api) => {
+  resetTemporary("restart")
+  let previous = active()
+  api.lifecycle.onDispose(onTabEvent(({ type, session }) => {
+    if (type !== "focus" || previous === session) return
+    const id = previous?.store.sessionID
+    previous = session
+    if (target() !== "prompt") resetTemporary("tab")
+    else if (id) resetTemporary("tab", id)
+  }))
   // Each session's prompt gets that session's own mix (a copy of the default, made when it first starts).
   api.lifecycle.onDispose(registerPromptPart("acode-agents", (context) => {
     if (target() === "prompt") return compose(sessionMix(context?.sessionId), context?.sessionId)
     // Codex and DeepSeek do not read opencode's global file or Claude's import.
     const engine = context?.session?.store.engine
-    if (engine === "dsh" || engine === "codex" || (engine === "opencode" && target() === "claude" && existsSync(AGENTS_MD))) {
+    if ((engine && engine !== "opencode") || (engine === "opencode" && target() === "claude" && existsSync(AGENTS_MD))) {
       return compose(config.agentMix ?? {}, context?.sessionId)
     }
     // Shared instructions are static. Only the private runtime prompt gets a session path.
@@ -862,6 +988,12 @@ export const agentsPlugin         = (api) => {
   api.slots.register({ id: "acode-agents", order: 160, slots: { sidebar_content: () => <AgentsSection /> } })
   api.keymap.registerLayer({
     commands: [
+      { name:"setup.list", title:"Saved setups", category:"Agent", slashName:"setups",run:openSetups },
+      { name:"setup.cycle", title:"Next setup",category:"Agent",keybind:"shift+tab",run:cycleSetup },
+      { name:"setup.reload",title:"Reload saved setup",category:"Agent",keybind:"alt+r",run:reloadSetup },
+      { name:"setup.context",title:"Context breakdown",category:"Agent",slashName:"context-cost",run:previewContext },
+      ...["dictionary","expressions","answers"].map(key=>({name:"preferences."+key,title:"Configure "+key,category:"Agent",slashName:key,
+        run:()=>{sidebarScope();openCommunication(scopeMix,updateMix,key,applyChanges)}})),
       { name: "agents.mix", title: "Agents (working profile)", category: "Agent", slashName: "mix", run: () => openAgents() },
       { name: "preferences.studio", title: "Studio workflows", category: "Agent", slashName: "studio", slashAliases: ["recipes"], run: openStudio },
       { name: "preferences.toolkit", title: "Machine, tools and models", category: "Agent", slashName: "toolkit", run: () => showToolkit() },

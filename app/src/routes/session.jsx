@@ -1,6 +1,8 @@
 import { createTaskFeed } from "../context/taskfeed"
 import { indexedChildren } from "../context/codexusage"
 import { workCounts, subagentTitle, taskEntries as collectTasks } from "../context/tasklist"
+import { movePrompt, promptActions, scheduleWaiting } from "../component/queue"
+import { waitingPrompt, queueDate } from "../context/promptqueue"
 import { followupNotes } from "../context/followups"
 import { transcriptRows, visibleTranscriptParts } from "../context/transcriptrows"
 export { TASK_KINDS, subagentTitle, titlecase } from "../context/tasklist"
@@ -8,7 +10,7 @@ import { RGBA, TextAttributes } from "@opentui/core"
 import { spawn } from "node:child_process"
 import { useRenderer, useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, Show, Switch } from "solid-js"
-import { actions, refs, dockedSidebarWidth, setSidebarOpen, showScrollbar, showThinking, sidebarShown, transcriptDetail } from "../context/app"
+import { actions, refs, dockedSidebarWidth, setSidebarOpen, showScrollbar, showThinking, thinkingOpen, sidebarShown, transcriptDetail } from "../context/app"
 import { shortcut } from "../context/keymap"
 import { dialog } from "../ui/dialog"
 import { active, store } from "../context/tabs"
@@ -599,6 +601,7 @@ function openLink(url        ) {
   } catch {}
 }
 
+let draggingPrompt
 function UserMessageView(props                          ) {
   const renderer = useRenderer()
   const [hover, setHover] = createSignal(false)
@@ -621,6 +624,7 @@ function UserMessageView(props                          ) {
             // A click on a link in the message opens the link instead (opencode 2.4.3).
             const href = event && renderer.getLinkAt?.(event.x, event.y)
             if (href) return openLink(href)
+            if (event.button===2 && waitingPrompt(props.message)) return scheduleWaiting(active(),props.message.id)
             actions.message(props.message.id)
           }}
           paddingTop={1}
@@ -651,7 +655,7 @@ function UserMessageView(props                          ) {
           <Show when={props.message.files.length || props.message.queued || props.message.unsent || props.message.followup}>
             <box flexDirection="row" paddingTop={1} gap={1} flexWrap="wrap">
               <Show when={props.message.followup}>
-                <text fg={props.message.followup === "unknown" ? theme.warning : theme.secondary}>{followupNotes[props.message.followup]}</text>
+                <text fg={props.message.followup === "unknown" ? theme.warning : theme.secondary}>{props.message.scheduledAt ? "Scheduled · "+queueDate(props.message.scheduledAt) : followupNotes[props.message.followup]}</text>
               </Show>
               <Show when={props.message.unsent && !props.message.followup}>
                 <text fg={theme.background}>
@@ -662,6 +666,16 @@ function UserMessageView(props                          ) {
                 <text fg={theme.background}>
                   <span style={{ bg: theme.warning, fg: theme.background, bold: true }}> QUEUED </span>
                 </text>
+              </Show>
+              <Show when={waitingPrompt(props.message) && !store.child}>
+                <box flexDirection="row" gap={1}
+                  onMouseUp={e=>{ e.stopPropagation(); if (e.button===2) scheduleWaiting(active(),props.message.id) }}>
+                  <text fg={theme.primary} onMouseDown={e=>{if(e.button===0)draggingPrompt={tab:active(),id:props.message.id}}}
+                    onMouseUp={e=>{if(draggingPrompt?.tab===active())active().changeWaiting(draggingPrompt.id,"move",props.message.id);draggingPrompt=undefined}}>≡</text>
+                  <text fg={theme.primary} onMouseUp={e=>{if(!e.button)movePrompt(active(),props.message.id,-1)}}>↑</text>
+                  <text fg={theme.primary} onMouseUp={e=>{if(!e.button)movePrompt(active(),props.message.id,1)}}>↓</text>
+                  <text fg={theme.primary} onMouseUp={e=>{if(!e.button)promptActions(active(),props.message.id)}}>Edit / remove</text>
+                </box>
               </Show>
               <For each={props.message.files}>
                 {(file) => (
@@ -940,9 +954,9 @@ function reasoningTitle(text        ) {
 
 function ReasoningView(props                         ) {
   const renderer = useRenderer()
-  // Open by default at "high" detail (also for thoughts already on screen when it changes); a click decides after that.
   const [toggled, setToggled] = createSignal()
-  const expanded = () => toggled() ?? transcriptDetail() === "high"
+  createEffect(on(thinkingOpen, () => setToggled(undefined), {defer:true}))
+  const expanded = () => toggled() ?? thinkingOpen()
   const done = () => props.part.end !== undefined
   const content = createMemo(() => (props.part.text ?? "").replaceAll("[REDACTED]", "").trim())
   const fg = () => (expanded() ? alpha(theme.warning, 0.6) : theme.warning)

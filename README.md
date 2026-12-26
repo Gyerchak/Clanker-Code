@@ -13,6 +13,14 @@ Run different coding agents in separate tabs. Follow their work in the terminal,
   <br><em>Workflow map in the browser and on a phone, using a demo session.</em>
 </p>
 
+## Session controls
+
+- [Modes and saved setups](app/docs/workspace.md) · Tab and Shift+Tab, custom profiles, local context estimates and scheduled prompts.
+- [Additional agents](app/docs/harnesses.md) · Mistral Vibe, Oh My Pi, Hermes and Antigravity. Install an agent separately and use `/login` to configure it.
+- [Testing and human review](app/docs/testing.md) · choose checks by category and collect answers in a local window.
+- [Communication](app/docs/communication.md) and [voice presets](app/docs/voice.md) · dictionaries, answer languages, dictation and playback.
+- [Studio tools](app/tools/README.md) · private media, Blender motion transfer, terrain maps and a playable arena interface.
+
 ## Install
 
 You need **[Node.js 26.4 or newer](https://nodejs.org/en/download)** with npm. Check with `node -v` and `npm -v`. You only need one coding agent. Agent Code uses that agent’s login or provider key.
@@ -154,6 +162,8 @@ Open **/toolkit** to check the updated report. **/studio** shows workflow requir
 | Follow the **same running session** on your phone | [`/remote` → enable server → pair](GUIDE.md#on-your-phone) |
 | Watch agents and tools, then inspect output | `/map` for live work and history, `/tasks` for the list |
 | Queue messages or steer a running Codex turn | `/queue` or **Follow-ups** |
+| Edit, reorder, remove and time prompts | `/prompts` or `/send-at` |
+| Cycle modes and profiles | `/agents`, `/setups`, `/context-cost` |
 | Change harness settings and manage Codex skills | Right-click **Access**, or use `/harness-settings` and `/skills` |
 | [Studio workflows](app/tools/README.md) for film, sound, voice and local files | `/studio`, `/direction` |
 | Set preferences and check local tools | `/preferences`, `/styles`, `/toolkit` |

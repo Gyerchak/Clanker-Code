@@ -2,12 +2,13 @@
 // keeps its own replay data, while all segments point at the same memory list.
 // The state directory belongs to the current installation or box.
 import { randomUUID, createHash } from "node:crypto"
-import { mkdirSync, readFileSync, renameSync, writeFileSync, rmSync } from "node:fs"
+import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync, rmSync } from "node:fs"
 import path from "node:path"
 import { createSignal } from "solid-js"
 import { config, configRevision, saveConfig } from "./config"
 import { stateDir } from "./paths"
 import { log } from "./log"
+import { acpClient } from "./acpclients"
 
 export function atomicText(file, text) {
   mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
@@ -22,6 +23,8 @@ const root = path.join(stateDir, "conversations")
 const key = (id) => /^[\w-]{1,160}$/.test(id) ? id : createHash("sha256").update(id).digest("hex")
 const manifest = (id) => path.join(root, key(id) + ".json")
 const history = (id) => path.join(stateDir, "harness-chats", key(id) + ".json")
+const indexDir = path.join(stateDir, "acp-index")
+const indexFile = id => path.join(indexDir, key(id) + ".json")
 const [revision, bump] = createSignal(0)
 export const openMemoriesChanged = revision
 
@@ -128,15 +131,39 @@ export function writeConversation(id, cwd, engine, messages) {
   try {
     const value = { version: 1, id, conversation: identity(id), cwd: path.resolve(cwd), engine: engine || "claude", messages }
     atomicText(history(id), JSON.stringify(value))
+    // Keep /sessions local and cheap for adapters without a native DB reader.
+    // Never launch all four agents or parse entire chats to list one folder.
+    if (acpClient(engine)) {
+      const first = messages.find(message => message.type === "user" && !message.unsent && !message.queued)
+      if (first) atomicText(indexFile(id), JSON.stringify({
+        id, engine, cwd: value.cwd, lastModified: Date.now(), title: String(first.text ?? "").slice(0, 250),
+      }))
+    }
   } catch (error) {
     log("conversation save", error)
   }
+}
+
+export function acpConversationIndex(ids) {
+  const rows = []
+  let names
+  try { names = ids ? ids.map(id => path.basename(indexFile(id))) : readdirSync(indexDir) } catch { return rows }
+  for (const name of names) {
+    if (!name.endsWith(".json")) continue
+    try {
+      const row = JSON.parse(readFileSync(path.join(indexDir, name), "utf8"))
+      if (typeof row.id === "string" && row.id && acpClient(row.engine) && path.basename(indexFile(row.id)) === name)
+        rows.push(row)
+    } catch {}
+  }
+  return rows
 }
 
 // Native deletion also removes the replay copy. Keep the shared selection
 // while another segment of this conversation is still using it.
 export function forgetConversation(id) {
   const primary = identity(id)
+  rmSync(indexFile(id), { force: true })
   rmSync(history(id), { force: true })
   const all = { ...config.sessionChains }
   delete all[id]

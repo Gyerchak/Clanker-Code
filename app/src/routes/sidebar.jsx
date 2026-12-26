@@ -1,3 +1,4 @@
+import { showThinking, thinkingOpen } from "../context/app"
 import { quotaNote, quotaReset } from "../../phone/quota.js"
 import { thinkingText } from "../context/usagebreakdown.js"
 import { recentWork, workCounts } from "../context/tasklist"
@@ -571,6 +572,8 @@ export function SidebarFooter() {
         <ResumeRow />
         <StopAfterRow />
         <PauseBar />
+        <PlanRow icon="≡" label="Prompt queue" on={!!active().waitingItems().length} color={theme.primary}
+          extra={" · " + active().waitingItems().length} click="prompts.queue" right="prompts.schedule" action="Open · Right schedule" />
         <Show when={followup()}>{row => <PlanRow {...row()} color={theme[row().color]} />}</Show>
         <AutoResumeToggle />
         <Show when={showFableControls(store)}>
@@ -578,8 +581,17 @@ export function SidebarFooter() {
           <FableReturnToggle />
         </Show>
         <OrchestratorToggle />
+        <PlanRow icon="≈" label="Context cost" on color={theme.textMuted} click="setup.context" right="setup.context" action="Local token breakdown" />
         <RemoteRow />
         <RemoteConnectRow />
+        <box flexDirection="row" gap={1} paddingLeft={1} flexShrink={0}>
+          <box flexGrow={1} onMouseUp={()=>runCommand("session.toggle.thinking")}>
+            <text fg={showThinking()?theme.success:theme.textMuted} wrapMode="none" truncate>{showThinking()?"◉  Thinking":"○  Thinking"}</text>
+          </box>
+          <box onMouseUp={()=>runCommand("session.expand.thinking")}>
+            <text fg={thinkingOpen()?theme.primary:theme.textMuted}>{thinkingOpen()?"▾ Expanded":"▸ Compact"}</text>
+          </box>
+        </box>
       </box>
       <text fg={hint() ? theme.primary : theme.textMuted} wrapMode="none" truncate>
         {hint()?.() ?? location()}

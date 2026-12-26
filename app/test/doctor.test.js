@@ -15,7 +15,7 @@ async function fixture(t, platform = "linux") {
     mkdirSync(path.dirname(file(name)), {recursive:true})
     writeFileSync(file(name), value, {mode})
   }
-  for (const name of ["scripts/start.mjs", "scripts/doctor.mjs", "src/context/help.js"]) {
+  for (const name of ["scripts/start.mjs", "scripts/doctor.mjs", "src/context/help.js", "src/context/acpclients.js"]) {
     mkdirSync(path.dirname(file(name)), {recursive:true})
     copyFileSync(new URL("../" + name, import.meta.url),file(name))
   }
@@ -42,6 +42,18 @@ async function fixture(t, platform = "linux") {
     executable:file("node/bin/node"), systemDirs:[], ...changes })
   return { file, env, check, install, put, command, pkg }
 }
+
+test("doctor accepts each additional ACP executable as the only installed harness", async t => {
+  for (const bin of ["vibe-acp", "hermes", "omp", "agy"]) {
+    const { install, command, check } = await fixture(t)
+    install()
+    assert.equal(check().ok, false)
+    command(bin)
+    const report = check()
+    assert.equal(report.ok, true)
+    assert.ok(report.lines.some(line => line.includes("[OK]") && line.endsWith(bin + " found")))
+  }
+})
 
 test("fresh --doctor and direct entry work without dependencies, startup, credentials or state", async t => {
   const {file,env} = await fixture(t)

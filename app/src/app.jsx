@@ -1,3 +1,6 @@
+import { WorkingModes } from "./component/working-modes"
+import { PromptQueue, promptActions, scheduleWaiting, batchDialog, batchLabel } from "./component/queue"
+import { codexPresets, nativeLabel } from "./context/nativechanges.js"
 import { openCodexSkills } from "./component/codex-skills"
 import { sdkDefaults } from "./context/sdkdefaults.js"
 import { codexDefaults } from "./context/codexdefaults.js"
@@ -17,7 +20,8 @@ import { dataDir } from "./context/paths"
 import { ACCESS, accessEngine, accessEngineName, accessEngines, accessFor, setAccess, syncAccess } from "./context/access"
 import { TextAttributes } from "@opentui/core"
 import { authFile, harnessModel, harnessStatus, importFromOpencode, providerKind, providerName, providers, refreshHarnessModels, refreshProviders, saveKey, splitModel } from "./context/providers"
-import { harnessById } from "./context/harnesses"
+import { discoverHarness, harnessById, harnessSetup, harnessTick } from "./context/harnesses"
+import { isSolInstant } from "./context/solinstant"
 import { sessionStore, listMemories, openMemories } from "./feature-plugins/memorytools"
 import { codexStats, deleteHarnessSession, nativeHistory, renameHarnessSession } from "./context/harnesssessions"
 import { knownSessionSpend, scanAllSpend } from "./context/spendhistory"
@@ -62,7 +66,7 @@ import {
   sidebarShown,
   toggleDetails,
   toggleScrollbar,
-  toggleThinking,
+  toggleThinking, toggleExpandedThinking,
 } from "./context/app"
 import { allCommands, dispatchKey, leaderActive, onCommandError, runCommand, shortcut, useLayer } from "./context/keymap"
 import { AGENTS, agentIndex, agentList, autoResumeChanged, claudeModelList, FABLE_FAMILIES, fableFallback, fableUpgrade, limits, limitWasReset, onSessionEvent, ORCH_DELEGATION, ORCH_POOLS, ORCH_STRATEGIES, nativeWorkerLevels, nativeWorkerModels, nativeWorkerPool, nativeWorkerRoute, orchestrator, applicableSchedule, describeEntry, guardFor, hasFableWindow, newEntryId, scheduleOf, setSchedule, stopLevel, untilText, whenText, pollPlanUsage, ROUTE_KINDS, ROUTE_LEVELS, strongerModel, subagentPolicy, subagentRouting, useLimitReset } from "./context/session"
@@ -130,7 +134,7 @@ const EFFORT_HINTS                         = {
 
 /** A model's variants: provider models have their own; Claude models the levels Claude Code reports. */
 const variantsOf = value => value === store.model && store.engine && store.nativeEfforts?.length
-  ? store.nativeEfforts.filter(level => level !== "default")
+  ? store.nativeEfforts.filter(level => level !== "default" || isSolInstant(value))
   : modelVariants(value) ?? store.models.find(item => item.value === value)?.supportedEffortLevels ?? EFFORTS
 
 function lastAssistantText() {
@@ -183,11 +187,11 @@ async function openEditor(renderer                                , initial     
  * Run a harness's own interactive command (its login, exactly as the harness does it) in this terminal: Agent Code steps
  * aside, the command takes the screen, and Agent Code comes back after Enter.
  */
-async function runInTerminal(renderer, file, args, title) {
+async function runInTerminal(renderer, file, args, title, env) {
   await renderer.suspend()
   try {
     process.stdout.write(`\n\x1b[1m${title}\x1b[0m  (${[file, ...args].join(" ")})\n\n`)
-    const result = spawnSync(file, args, { stdio: "inherit", ...spawnOptions(file) })
+    const result = spawnSync(file, args, { stdio: "inherit", env: env && { ...process.env, ...env }, ...spawnOptions(file) })
     process.stdout.write(`\n${result.status === 0 ? "Done." : `It ended with code ${result.status ?? "?"}.`} Press Enter to go back to Agent Code… `)
     if (isWindows) spawnSync("cmd", ["/c", "pause >nul"], { stdio: "inherit" })
     else spawnSync("sh", ["-c", "read _"], { stdio: "inherit" })
@@ -312,7 +316,7 @@ function DialogFavoriteVariants(props) {
       title={`Variants to show for ${props.title}`}
       options={[
         ...variantsOf(props.model).map((level) => ({
-          title: level,
+          title: isSolInstant(props.model) ? "Instant" : level,
           value: level,
 
           gutter: <text fg={chosen().includes(level) ? theme.success : theme.textMuted}>{chosen().includes(level) ? "[x]" : "[ ]"}</text>,
@@ -1042,10 +1046,9 @@ function DialogHarnessSettings() {
         add("default:" + setting.key, setting.title, setting.description, selected?.name ?? "native", "Codex · next engine start")
       }
     }
-    const currentName = option => option?.options.find(item => item.value === option.currentValue)?.name
     if (engine) {
       for (const option of store.nativeOptions ?? [])
-        add("native:" + option.id, option.name, option.description, store.nativeOptionPending === option.id ? "saving…" : currentName(option), name + " · live")
+        add("native:" + option.id, option.name, option.description, nativeLabel(store, option), name + " · live")
     } else {
       for (const setting of sdkDefaults)
         add("sdk:" + setting.key, setting.title, setting.description, config.sdkDefaults?.[provider]?.[setting.key] === false ? "off" : "on",
@@ -1053,10 +1056,10 @@ function DialogHarnessSettings() {
     }
     add("model.list", "Model", undefined, modelLabel(store.model))
     if (variantsOf(store.model).length) add("variant.list", "Reasoning and variant", undefined, store.effort ?? store.nativeEffort ?? "default")
-    if (store.speedOption) add("model.fast", "Response speed", "faster tiers may cost more", currentName(store.speedOption))
+    if (store.speedOption) add("model.fast", "Response speed", "faster tiers may cost more", nativeLabel(store, store.speedOption))
     else if (!engine && store.models.some(m => m.value === store.model && m.supportsFastMode))
       add("model.fast", "Fast mode", "faster tiers may cost more", store.fast ? "on" : "off")
-    if (engine === "codex" && store.approvalOption) add("approval", "Native permissions", "this thread", currentName(store.approvalOption))
+    if (engine === "codex" && store.approvalOption) add("approval", "Native permissions", "this thread", nativeLabel(store, store.approvalOption))
     if (!engine) add("permission.mode.list", "Permission mode", undefined, store.mode)
     add("agent.list", "Working mode", "Build, Plan or a custom mode", currentAgent().name)
     add("context.limit", "Context limit", undefined, limitSummary(store))
@@ -1093,16 +1096,17 @@ function DialogHarnessSettings() {
     if (id.startsWith("native:")) {
       const key = id.slice(7)
       const option = () => owner.store.nativeOptions.find(item => item.id === key)
-      if (!option() || owner.store.nativeOptionPending) return
+      if (!option() || owner.store.nativeOptionPending === key) return
       dialog.push(() => <DialogSelect title={row.title + " · this session"}
-        current={String(option()?.currentValue)}
+        current={String(queuedValue(owner.store, option()))}
         options={(option()?.options ?? []).map(item => ({ title: item.name, description: item.description,
           category: item.group, value: String(item.value), raw: item.value }))}
         emptyText="This setting is no longer available"
         onSelect={async item => {
           if (!here()) return
           const opened = dialog.top
-          if (await owner.setNativeOption(key, item.raw, thread) && opened === dialog.top) dialog.pop()
+          const result = await owner.setNativeOption(key, item.raw, thread)
+          if (opened === dialog.top && reportNativeChange(result, item.title)) dialog.pop()
         }} />)
       return
     }
@@ -1293,7 +1297,7 @@ function DialogConnect() {
 function DialogModels() {
   const renderer = useRenderer()
   const contextLimit = (option) => {
-    if (!option.value.startsWith("install:")) openContextLimit(option.value.split(FAV_VARIANT)[0])
+    if (!/^(install|setup):/.test(option.value)) openContextLimit(option.value.split(FAV_VARIANT)[0])
   }
   // The live provider list: harnesses add their models in the background once they answer.
   const external = () => providers.list
@@ -1349,7 +1353,7 @@ function DialogModels() {
         const row = option(model, "Favorites")
         const levels = (config.favoriteVariants?.[model.value] ?? []).filter((level) => variantsOf(model.value).includes(level))
         if (!levels.length) return [row]
-        return levels.map((level) => ({ ...row, title: `${row.title} · ${level}`, value: `${model.value}${FAV_VARIANT}${level}` }))
+        return levels.map((level) => ({ ...row, title: `${row.title} · ${isSolInstant(model.value) ? "Instant" : level}`, value: `${model.value}${FAV_VARIANT}${level}` }))
       })
     // A favourite or recent model shows in each list it belongs to, its provider's included.
     const recents = recent
@@ -1358,9 +1362,16 @@ function DialogModels() {
       .map((model) => option(model       , "Recent"))
     const rest = models.map((model) => option(model       , model.provider))
     // Harnesses that aren't installed yet: one row each saying how to get them.
-    const missing = harnessStatus()
+    harnessTick()
+    const status = harnessStatus()
+    const missing = status
       .filter((harness) => !harness.installed)
       .map((harness) => ({ title: `${harness.name} — not installed`, value: `install:${harness.id}`, description: harness.install, category: "More harnesses", footer: "install" }))
+    for (const h of status) {
+      if (!h.setup || !h.installed || external().some(p => p.id === h.id && p.models.length)) continue
+      missing.push({ title: h.name, value: "setup:" + h.id, category: "More harnesses", footer: "set up",
+        description: h.info?.error ? "No models available · configure with /login" : "Configure a provider or sign in" })
+    }
     if (!hosted) missing.push({
       title: "Claude Code unavailable", value: "install:claude", category: "More harnesses",
       description: hasClaudeSdk() ? "Install the Claude Code CLI to use Claude and proxy models" : "Install Agent Code's optional Claude SDK for Claude and proxy models",
@@ -1375,6 +1386,7 @@ function DialogModels() {
       onRightClick={contextLimit}
       onSelect={async (option) => {
         const source = active()
+        if (option.value.startsWith("setup:")) return dialog.replace(() => <DialogLogin />)
         if (option.value.startsWith("install:")) {
           if (option.value === "install:claude") return toast.show({ variant: "info", message: option.description, duration: 6000 })
           const harness = harnessStatus().find((item) => `install:${item.id}` === option.value)
@@ -1415,7 +1427,7 @@ function DialogModels() {
           label: "favorite",
           run: (option) => {
             const value = option.value.split(FAV_VARIANT)[0]
-            if (value.startsWith("install:")) return
+            if (/^(install|setup):/.test(value)) return
             const adding = !favorites().includes(value)
             toggleFavorite(value)
             // A new favourite with variants: pick which of them get a row.
@@ -1438,15 +1450,19 @@ function DialogModels() {
 }
 
 function DialogSpeed() {
-  const option = () => store.speedOption
+  const tab = active()
+  const thread = tab.store.sessionID
+  const option = () => tab.store.speedOption
   return (
     <DialogSelect
       title="Response speed · faster tiers may cost more"
-      current={String(option()?.currentValue)}
+      current={String(queuedValue(tab.store, option()))}
       options={(option()?.options ?? []).map((item) => ({ title: item.name ?? item.value, value: String(item.value), raw: item.value, description: item.description }))}
       onSelect={async (item) => {
-        if (await active().setSpeed(item.raw)) dialog.clear()
-        else toast.show({ variant: "warning", message: "Speed unchanged" })
+        if (tab !== active()) return
+        const opened = dialog.top
+        const result = await tab.setSpeed(item.raw, thread)
+        if (opened === dialog.top && reportNativeChange(result, item.title)) dialog.clear()
       }}
     />
   )
@@ -1548,8 +1564,8 @@ function DialogEffort() {
     <DialogSelect
       title={`Variant · ${modelLabel()}${price() ? ` · API ${priceText(price())}/M` : ""}`}
       options={[
-        { title: "default", value: "default", footer: (effortStats(), measured("default")) },
-        ...levels().map((level) => ({ title: level, value: level, footer: (effortStats(), measured(level)) })),
+        ...(isSolInstant(store.model) ? [] : [{ title: "default", value: "default", footer: (effortStats(), measured("default")) }]),
+        ...levels().map((level) => ({ title: isSolInstant(store.model) ? "Instant" : level, value: level, footer: (effortStats(), measured(level)) })),
       ]}
       current={store.effort ?? "default"}
       onSelect={(option) => {
@@ -1569,95 +1585,8 @@ const PERMISSION_MODES = [
   { value: "bypassPermissions", title: "Bypass permissions", description: "skip all permission checks" },
 ]
 
-/** A new mode in three steps: its name, how it asks for permission, what the model is told while it is on. */
-function addAgentMode() {
-  dialog.replace(() => (
-    <DialogPrompt
-      title="New mode: name"
-      placeholder="e.g. Review, Docs, Careful"
-      onConfirm={(name) => {
-        name = name.trim()
-        if (!name) return dialog.replace(() => <DialogAgents />)
-        dialog.replace(() => (
-          <DialogSelect
-            title={`${name}: permissions`}
-            options={PERMISSION_MODES}
-            onSelect={(mode) =>
-              dialog.replace(() => (
-                <DialogPrompt
-                  title={`${name}: instruction for the model (empty: none)`}
-                  placeholder="e.g. Only review and comment; change nothing unless asked"
-                  onConfirm={(prompt) => {
-                    const id = `mode-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now().toString(36)}`
-                    config.agentModes = [...(config.agentModes ?? []), { id, name, mode: mode.value, prompt: prompt.trim() }]
-                    saveConfig()
-                    active().setAgent(id)
-                    dialog.clear()
-                    toast.show({ variant: "success", message: `Mode "${name}" added; this session is on it now` })
-                  }}
-                />
-              ))
-            }
-          />
-        ))
-      }}
-    />
-  ))
-}
-
-/** Modes: Build, Plan and your own (click "agents" in the footer, or ctrl+tab). The chosen one is kept per session. */
 function DialogAgents() {
-  const [tick, setTick] = createSignal(0)
-  return (
-    <DialogSelect
-      title="Modes"
-      options={[
-        ...(tick(), agentList()).map((agent, index) => ({
-          title: agent.name,
-          value: agent.id,
-          description:
-            agent.id === "build"
-              ? "Default agent, executes tools per your permissions"
-              : agent.id === "plan"
-                ? "Plan mode, read-only exploration"
-                : `${PERMISSION_MODES.find((item) => item.value === agent.mode)?.title ?? agent.mode}${agent.prompt ? ` · ${agent.prompt.slice(0, 60)}` : ""}`,
-          category: index < AGENTS.length ? "Primary" : "Your modes (kept per session)",
-          gutter: <text fg={agentColor(index)}>●</text>,
-        })),
-        { title: "Add a mode…", value: "mode:add", description: "a name, its permissions and an instruction for the model", category: "Your modes (kept per session)" },
-        ...store.agents.map((agent) => ({
-          title: agent.name,
-          value: `subagent:${agent.name}`,
-          description: agent.description.slice(0, 80),
-          category: "Subagents (mention with @)",
-        })),
-      ]}
-      current={currentAgent().id}
-      onSelect={(option) => {
-        if (option.value.startsWith("subagent:")) {
-          setPromptText(`@agent-${option.value.slice(9)} `)
-          dialog.clear()
-          return
-        }
-        if (option.value === "mode:add") return addAgentMode()
-        active().setAgent(option.value)
-        dialog.clear()
-      }}
-      actions={[
-        {
-          keybind: "ctrl+d",
-          label: "delete your mode",
-          run: (option) => {
-            if (!(config.agentModes ?? []).some((mode) => mode.id === option.value)) return
-            if (currentAgent().id === option.value) active().setAgent("build")
-            config.agentModes = config.agentModes.filter((mode) => mode.id !== option.value)
-            saveConfig()
-            setTick((n) => n + 1)
-          },
-        },
-      ]}
-    />
-  )
+  return <WorkingModes permissions={PERMISSION_MODES} mention={name=>setPromptText("@agent-"+name+" ")} />
 }
 
 function DialogPermissionMode() {
@@ -1801,6 +1730,8 @@ function DialogSessions() {
             const deleted = option.engine ? deleteHarnessSession(option.value, option.engine) : deleteSession(option.value, { dir: app.cwd })
             void deleted.then((ok) => {
               if (ok !== false) forgetConversation(option.value)
+              if (ok && harnessById(option.engine)?.setup)
+                toast.show({ variant: "info", message: "Removed from Agent Code. The harness keeps its own history." })
               return refreshSessions()
             }).catch((error) => toast.show({ variant: "error", message: String(error) }))
           },
@@ -1918,7 +1849,7 @@ function DialogStatus() {
         <text fg={theme.textMuted}>Model: {modelLabel()} ({store.modelId ?? store.model})</text>
         <text fg={theme.textMuted}>{nativeEngine() ? "Mode" : "Permission mode"}: {store.mode}</text>
         <Show when={nativeEngine() === "codex" && store.approvalOption}>
-          {(option) => <text fg={theme.textMuted}>Permissions: {option().options.find((item) => item.value === option().currentValue)?.name ?? option().currentValue}</text>}
+          {(option) => <text fg={theme.textMuted}>Permissions: {nativeLabel(store, option())}</text>}
         </Show>
         <Show when={claudeHosted() && store.outputStyle}>
           <text fg={theme.textMuted}>Output style: {store.outputStyle}</text>
@@ -1975,13 +1906,14 @@ function DialogTimeline() {
 function DialogMessage(props                       ) {
   const renderer = useRenderer()
   const message = () => store.messages.find((m)                   => m.type === "user" && m.id === props.messageID)
-  // A queued message isn't in the conversation yet: it can only be viewed and copied.
+  const waiting = () => active().waitingItems().some(m => m.id === props.messageID)
   const delivered = () => !message()?.queued && !message()?.unsent
   return (
     <DialogSelect
       title="Message Actions"
       flatten
       options={[
+        ...(waiting() ? [{title:"Edit, move or remove…",value:"queue.edit"},{title:"Schedule prompt…",value:"queue.schedule"}] : []),
         { title: "Jump to", value: "message.jump", description: "view message in session" },
         ...(delivered() && (!store.engine || store.engine === "opencode") ? [{ title: "Revert", value: "session.revert", description: "undo messages and file changes" }] : []),
         { title: "Copy", value: "message.copy", description: "message text to clipboard" },
@@ -1991,6 +1923,8 @@ function DialogMessage(props                       ) {
         const msg = message()
         dialog.clear()
         if (!msg) return
+        if (option.value === "queue.edit") return promptActions(active(),msg.id)
+        if (option.value === "queue.schedule") return scheduleWaiting(active(),msg.id)
         if (option.value === "message.jump") {
           actions.reveal(msg.id)
           return
@@ -2884,6 +2818,11 @@ function DialogLogin() {
         footer: "set key",
         category: "Harnesses",
       },
+      ...harnessStatus().filter(h => h.setup).map(h => ({
+        title: h.name, value: h.id, category: "Harnesses",
+        description: h.installed ? "Configure this Agent Code profile" : h.install,
+        footer: h.installed ? [h.bin, ...h.setup].join(" ") : "install",
+      })),
       { title: "Provider keys…", value: "connect", description: "OpenAI, DeepSeek, OpenCode Zen/Go, Ollama keys for Agent Code (/connect)", category: "Agent Code" },
     ].sort((a, b) => providerOrder({ id: a.value.replace(/-logout$/, "") }, { id: b.value.replace(/-logout$/, "") }))
   })
@@ -2897,6 +2836,25 @@ function DialogLogin() {
       title="Log in"
       options={options()}
       onSelect={async (option) => {
+        const harness = harnessById(option.value)
+        if (harness?.setup) {
+          try {
+            const launch = harnessSetup(harness)
+            if (!launch) return toast.show({ variant: "warning", message: harness.install })
+            dialog.clear()
+            const ok = await runInTerminal(renderer, launch.command, launch.args, harness.name + " setup", launch.env)
+            if (!ok) return toast.show({ variant: "warning", message: harness.name + " setup did not finish" })
+            const entry = await discoverHarness(harness, undefined, true)
+            refreshHarnessModels(harness.id)
+            if (!entry?.models?.length || entry.error)
+              return toast.show({ variant: "warning", message: harness.name + " listed no models. Check its provider setup and try /models." })
+            afterHarnessLogin(harness.id)
+            toast.show({ variant: "success", message: harness.name + " models refreshed. Choose one with /models." })
+          } catch (error) {
+            toast.show({ variant: "error", message: String(error) })
+          }
+          return
+        }
         if (option.value === "claude" || option.value === "claude-logout") {
           const claude = findBinary("claude")
           if (!claude) return toast.show({ variant: "warning", message: "Install Claude Code first: npm i -g @anthropic-ai/claude-code" })
@@ -2976,10 +2934,14 @@ function DialogCodexQueue() {
           gutter: <text fg={mode.value === currentFollowupMode() ? theme.success : theme.textMuted}>{mode.value === currentFollowupMode() ? "[x]" : "[ ]"}</text>,
           footer: mode.value === "steer" && unavailable() ? "unavailable · queues" : undefined,
         })),
+        {title:"Queue delivery",value:"batch",footer:batchLabel("codex"),description:"one by one or all at once"},
+        {title:"Prompt queue",value:"manage",footer:String(tab.waitingItems().length),description:"edit, reorder, remove and schedule"},
         ...(ready() ? [{ value: "release", title: "Queue held messages", footer: String(ready()), description: "Send in order, starting when free. Uses tokens." }] : []),
         ...(held() ? [{ value: "discard", title: "Discard local notes…", footer: String(held()), description: "this session only" }] : []),
       ]}
       onSelect={(option) => {
+        if (option.value === "batch") return batchDialog()
+        if (option.value === "manage") return dialog.push(()=><PromptQueue />)
         if (option.value === "release") {
           const count = tab.queueHeld()
           if (!count) return toast.show({ variant: "warning", message: "Wait until the session is ready or resume it first." })
@@ -3078,6 +3040,7 @@ function DialogSettings() {
       restart: true,
     },
     { key: "scrollbar", title: "Scrollbar", description: "show the transcript scrollbar", get: () => showScrollbar(), set: () => toggleScrollbar() },
+    { key: "testing", title:"Testing preferences…", description:"choose how to check each kind of work", get:()=>false, set:()=>runCommand("testing.open") },
     { key: "thinking", title: "Thinking blocks", description: "show available summaries and reported thinking activity", get: () => config.thinking !== "hide", set: () => toggleThinking() },
     { key: "details", title: "Usage details", description: "token count in the footer", get: () => config.showDetails !== false, set: () => toggleDetails() },
     { key: "promptHints", title: "Shortcut hints", description: "the agents and commands keys under the prompt", get: flag("promptHints", true), set: write("promptHints") },
@@ -3311,24 +3274,61 @@ const ACCESS_NOTES = {
  * What the agent may do, for each harness on its own: one tab per harness (the focused tab's first). Enter switches
  * a setting; "Sync to the other harnesses…" copies this harness's settings to the others you pick.
  */
-function DialogCodexApproval() {
+function queuedValue(s, option) {
+  return s.nativeQueued?.find(change => change.id === option?.id)?.value ?? option?.currentValue
+}
+
+function reportNativeChange(result, name) {
+  if (result === "queued") toast.show({ variant:"info", message:name + " queued for the end of this turn" })
+  else if (result === "cancelled") toast.show({ variant:"info", message:"Queued change cancelled" })
+  else if (!result) toast.show({ variant:"warning", message:"The harness did not confirm the change" })
+  return !!result
+}
+
+function DialogCodexApproval(props) {
   const tab = active()
   const thread = tab.store.sessionID
-  const option = () => tab.store.approvalOption
+  const option = () => tab.store.engine === "codex" ? tab.store.approvalOption : undefined
+  const defaults = !!props.defaults
+  const choices = () => (option()?.options ?? []).filter(item =>
+    !defaults || codexPresets.some(preset => preset.value === item.value))
+  const current = () => defaults ? config.codexNativeDefault ?? "inherit" : queuedValue(tab.store, option())
   return <DialogSelect
-    title="Codex · native permissions for this thread"
-    current={option()?.currentValue}
-    options={(option()?.options ?? []).map((item) => ({ title: item.name ?? item.value, value: item.value, description: item.description }))}
-    onSelect={(item) => {
-      if (item.value === option()?.currentValue) return dialog.pop()
-      if (tab.store.status !== "idle") return toast.show({ variant: "info", message: "Change permissions when this turn finishes" })
+    title={defaults ? "Native permissions · new Codex chats" : "Codex · native permissions for this thread"}
+    current={current()}
+    options={[
+      ...(defaults ? [{ title:"Use Codex default", value:"inherit", description:"Leave the native choice unchanged" }] : []),
+      ...choices().map(item => ({ title:item.name ?? item.value, value:item.value, description:item.description,
+        footer:!defaults && item.value === option()?.currentValue ? "active" : !defaults && item.value === current() ? "queued" : undefined }))
+    ]}
+    onSelect={async item => {
+      if (tab !== active() || tab.store.sessionID !== thread || (item.value === current() && (defaults || !tab.store.permissionBlocked))) return dialog.pop()
+      if (!defaults && item.value === option()?.currentValue && !tab.store.permissionBlocked) {
+        reportNativeChange(await tab.setApproval(item.value, thread), item.title)
+        return dialog.pop()
+      }
+      const next = !defaults && tab.store.status !== "idle"
       dialog.push(() => <DialogConfirm
-        title={"Change Codex permissions to " + item.title + "?"}
-        message={item.description || "This changes the native sandbox and approval policy for this thread."}
+        title={(defaults ? "Use for new Codex chats" : next ? "Queue after this turn" : "Change Codex permissions") + " · " + item.title + "?"}
+        message={(item.description || "This changes the native sandbox and approval policy.") +
+          (defaults ? " Existing conversations keep their own permissions." : next ? " The active request keeps its permissions." : "")}
         onConfirm={async () => {
           dialog.pop()
-          if (await tab.setApproval(item.value, thread)) toast.show({ variant: "success", message: "Codex confirmed " + item.title })
-          else toast.show({ variant: "warning", message: "Codex did not confirm the requested permission preset" })
+          if (tab !== active() || tab.store.sessionID !== thread) return
+          if (defaults) {
+            if (item.value === "inherit") delete config.codexNativeDefault
+            else if (choices().some(p => p.value === item.value)) config.codexNativeDefault = item.value
+            else return
+            saveConfig()
+            dialog.pop()
+            toast.show({ variant:"success", message:"New Codex chats · " + item.title })
+            return
+          }
+          const opened = dialog.top
+          const result = await tab.setApproval(item.value, thread)
+          if (opened !== dialog.top) return
+          if (reportNativeChange(result, item.title)) dialog.pop()
+          if (result === true) toast.show({ variant:"success", message:"Codex confirmed " + item.title })
         }}
       />)
     }}
@@ -3352,8 +3352,12 @@ function DialogAccess(props) {
       ...(engine() === "codex" ? [{
         title: "Native permissions", value: "native",
         category: "Codex · this thread",
-        description: store.engine === "codex" && store.approvalOption ? "sandbox and approvals" : "available in a connected Codex thread",
-        footer: store.engine === "codex" ? store.approvalOption?.options.find((item) => item.value === store.approvalOption.currentValue)?.name : undefined,
+        description: store.engine === "codex" && store.permissionBlocked ? "confirm before sending" : store.engine === "codex" && store.approvalOption ? "sandbox and approvals" : "available in a connected Codex thread",
+        footer: store.engine === "codex" ? nativeLabel(store, store.approvalOption) : undefined,
+      }, {
+        title: "New chat permissions", value: "nativeDefault", category: "Codex · default",
+        description: "future Codex chats only",
+        footer: codexPresets.find(p => p.value === config.codexNativeDefault)?.name ?? "Codex default",
       }] : []),
       ...ACCESS.map((item) => ({
         title: engine() === "codex" && item.key === "autoAllow" ? "Auto-approve ACP requests" : item.title,
@@ -3375,7 +3379,17 @@ function DialogAccess(props) {
       onTab={setEngine}
       options={options()}
       onSelect={(option) => {
+        if (option.value === "nativeDefault") {
+          if (store.engine === "codex" && store.approvalOption || config.codexNativeDefault) return dialog.push(() => <DialogCodexApproval defaults />)
+          return toast.show({ variant:"info", message:"Connect to Codex first to see its available presets" })
+        }
         if (option.value === "native") {
+          if (store.engine === "codex" && !store.approvalOption && store.permissionBlocked) {
+            const owner=active(), thread=owner.store.sessionID
+            return dialog.push(()=><DialogConfirm title="Keep the adapter's permissions?"
+              message="Codex supplied no selectable preset. Allow future prompts under its current settings?"
+              onConfirm={()=>{if(active()===owner && owner.store.sessionID===thread)owner.acceptCurrentPermissions(thread);dialog.pop()}}/>)
+          }
           if (store.engine === "codex" && store.approvalOption) return dialog.push(() => <DialogCodexApproval />)
           return toast.show({ variant: "info", message: "No native permission choices reported for this tab" })
         }
@@ -3465,6 +3479,7 @@ function openOrchestrator(back, tab = "usage") {
       orchestratorChanged = routingChanged = false
       for (const item of tabs()) if (item.live && !item.store.engine) item.refreshProfile({ sharedFile: true })
     },
+    "xlarge",
   )
 }
 
@@ -3557,8 +3572,8 @@ function DialogOrchestrator(props) {
   const usage = () => {
     const rule = orchestrator(store.engine)
     const own = store.effort ? `yours: ${store.effort}` : "yours: default"
-    const usesLevels = rule.strategy !== "model"
-    const usesModels = !!store.engine || rule.strategy !== "effort"
+    const usesLevels = !["model","any"].includes(rule.strategy)
+    const usesModels = rule.strategy !== "any" && (!!store.engine || rule.strategy !== "effort")
     const counts = `${countListed(rule.selected, store.engine)} selected · ${countListed(rule.excluded, store.engine)} excluded`
     return [
       { title: "Orchestrator mode", value: "enabled", description: store.engine ? "native agents · delegation and limits are guidance" : "the main chat plans and delegates to subagents", footer: rule.enabled ? "on" : "off", gutter: box(rule.enabled) },
@@ -3578,7 +3593,7 @@ function DialogOrchestrator(props) {
         description: "configure workers for Codex tabs", footer: countListed(orchestrator("codex").selected, "codex") + " selected",
         gutter: <text fg={theme.textMuted}>{" › "}</text>,
       }] : []),
-      { title: "Delegation", value: "delegation", category: "Way of working", description: "enter: next", footer: ORCH_DELEGATION.find((item) => item.key === rule.delegation).title, gutter: <text fg={theme.textMuted}>{" ⇄ "}</text> },
+      { title: "Delegation", value: "delegation", category: "Way of working", description: "choose when to delegate", footer: ORCH_DELEGATION.find((item) => item.key === rule.delegation).title, gutter: <text fg={theme.textMuted}>{" ⇄ "}</text> },
       { title: "Max subagents at once", value: "maxAtOnce", category: "Way of working", description: store.engine ? "requested concurrency" : "more wait for a free place", footer: limitText(rule.maxAtOnce, "one at a time"), gutter: <text fg={theme.textMuted}>{" # "}</text> },
       { title: "Max subagents per message", value: "maxPerMessage", category: "Way of working", description: "after that it does the rest itself", footer: limitText(rule.maxPerMessage), gutter: <text fg={theme.textMuted}>{" # "}</text> },
       { title: "Check results", value: "review", category: "Way of working", description: "the orchestrator verifies each result", footer: rule.review ? "on" : "off", gutter: box(rule.review) },
@@ -3661,7 +3676,9 @@ function DialogOrchestrator(props) {
         if (kind === "higherEffort") return bump({ higherEffort: !rule.higherEffort })
         if (kind === "strongerModels") return bump({ strongerModels: !rule.strongerModels })
         if (kind === "pool") return bump({ pool: next(pools(), orchestrator(store.engine).pool) })
-        if (kind === "delegation") return bump({ delegation: next(ORCH_DELEGATION, rule.delegation) })
+        if (kind === "delegation") return dialog.push(()=><DialogSelect title="Delegation" current={rule.delegation}
+          options={ORCH_DELEGATION.map(item=>({title:item.title,value:item.key,description:item.text}))}
+          onSelect={o=>{bump({delegation:o.value});dialog.pop()}}/>)
         if (kind === "maxAtOnce" || kind === "maxPerMessage") return limit(kind)
         if (kind === "review") return bump({ review: !rule.review })
         if (kind === "models") dialog.push(() => <DialogOrchestratorModels onDone={refresh} />)
@@ -4313,6 +4330,7 @@ export function App() {
         saveConfig()
       },
     },
+    { id: "session.expand.thinking", title:"Expand thinking summaries", category:"Session", slash:"thinking-expand", run:toggleExpandedThinking },
     { id: "session.toggle.thinking", title: "Toggle thinking blocks", category: "Session", slash: "thinking", run: () => toggleThinking() },
     {
       id: "session.toggle.scrollbar",
@@ -4522,6 +4540,8 @@ export function App() {
     { id: "app.live", title: "Live update status", category: "System", slash: "live", run: () => toast.show({ variant: "info", message: liveStatus(), duration: 6000 }) },
     { id: "mods.list", title: "Mods", category: "System", slash: "mods", enabled: claudeHosted, run: () => dialog.replace(() => <DialogMods />, undefined, "large") },
     { id: "settings.show", title: "Settings", category: "System", slash: "settings", slashAliases: ["config", "options"], run: () => dialog.replace(() => <DialogSettings />, undefined, "large") },
+    { id: "prompts.queue", title:"Prompt queue", category:"Session", slash:"prompts", run:()=>dialog.replace(()=><PromptQueue />,undefined,"xlarge") },
+    { id: "prompts.schedule", title:"Schedule a prompt", category:"Session", slash:"send-at", run:()=>scheduleWaiting(active()) },
     { id: "codex.queue", title: "Codex follow-ups", category: "Session", slash: "queue", enabled: () => nativeEngine() === "codex", run: () => dialog.replace(() => <DialogCodexQueue />, undefined, "large") },
     {
       id: "codex.queue.toggle", title: "Switch Codex follow-ups between Queue and Steer", category: "Session",
@@ -4699,6 +4719,7 @@ export function App() {
       title: "Cycle variant (effort)",
       category: "Agent",
       run: () => {
+        if (isSolInstant(store.model)) return
         const all = [undefined, ...variantsOf(store.model)]
         const index = all.indexOf(store.effort)
         void setEffort(all[(index + 1) % all.length])
@@ -4714,7 +4735,7 @@ export function App() {
       enabled: () => store.engine ? !!store.speedOption : !!store.models.find((item) => item.value === store.model)?.supportsFastMode,
       run: () => store.speedOption ? dialog.replace(() => <DialogSpeed />) : void setFast(!store.fast),
     },
-    { id: "agent.list", title: "Switch agent", category: "Agent", slash: "agents", run: () => dialog.replace(() => <DialogAgents />) },
+    { id: "agent.list", title: "Working modes", category: "Agent", slash: "agents", run: () => dialog.replace(() => <DialogAgents />, undefined, "xlarge") },
     { id: "agent.cycle", title: "Next agent", category: "Agent", palette: false, run: () => cycleAgent(1) },
     { id: "agent.cycle.reverse", title: "Previous agent", category: "Agent", palette: false, run: () => cycleAgent(-1) },
     {

@@ -4,6 +4,7 @@ import { config } from "./config"
 import { codexModels, harnessInfo, harnessTick } from "./harnesses"
 import { log } from "./log"
 import { providerKind, providers, splitModel } from "./providers"
+import { effortChoices, isSolInstant } from "./solinstant"
 
 // ---------------------------------------------------------------------------
 // Variants (reasoning levels) of non-Claude models, like opencode: every model has its own set.
@@ -87,9 +88,12 @@ function harnessSpec(value        )       {
   harnessTick()
   const split = splitModel(value)
   const own = split.provider.id === "codex" && codexModels()?.get(split.model)?.efforts
+  // Session-wide defaults can describe a different model. Sol-Instant
+  // requires its own advertised capabilities.
+  if (isSolInstant(value)) return effortSpec(effortChoices(value, own || []))
   if (own?.length) return effortSpec(own)
   const efforts = harnessInfo(split.provider.id)?.efforts ?? []
-  if (split.provider.id === "dsh" || efforts.length) return effortSpec(efforts)
+  if (!["codex", "opencode"].includes(split.provider.id) || efforts.length) return effortSpec(efforts)
   return undefined
 }
 

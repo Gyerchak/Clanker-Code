@@ -12,11 +12,11 @@ export function followupMode(value) {
 
 // A held note can join the next manual send. A slash command, including
 // /compact, must run alone. Other ACP adapters retain their batching policy.
-export function nextPromptBatch(queue, engine, isCommand) {
+export function nextPromptBatch(queue, engine, isCommand, batch) {
   if (!queue.length) return { native: false, count: 0 }
   const command = item => !item.merged && isCommand(item.text)
   if (command(queue[0])) return { native: true, count: 1 }
-  if (engine === "codex") {
+  if (batch === "one" || (batch !== "all" && (engine === "codex" || engine === "claude"))) {
     const manual = queue.findIndex(item => !item.merged)
     if (manual < 0) return { native: false, count: queue.length }
     return { native: false, count: command(queue[manual]) ? manual : manual + 1 }
@@ -53,6 +53,7 @@ export async function steerText(session, text) {
 }
 
 export const followupNotes = {
+  scheduled: "SCHEDULED",
   hold: "HELD · joins your next idle Codex message",
   steering: "STEERING · awaiting Codex",
   steered: "STEERED · current turn",

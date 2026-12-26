@@ -1,6 +1,7 @@
+import { sidebarChoice, saveSidebarChoice } from "../context/setupchoices.js"
 
 import { createSignal } from "solid-js"
-import { config, saveConfig } from "./config"
+import { config, configRevision, saveConfig } from "./config"
 import { active } from "./tabs"
 
 // Route and prompt mode belong to the focused tab.
@@ -14,7 +15,11 @@ export const [clock, setClock] = createSignal(Date.now())
 setInterval(() => setClock(Date.now()), 30_000).unref()
 
 export const [sidebarOpen, setSidebarOpen] = createSignal                     (undefined)
-export const [showThinking, setShowThinking] = createSignal(config.thinking !== "hide")
+function viewSetting(key) {
+  configRevision()
+  return sidebarChoice(config, active().store.sessionID, key)
+}
+export const showThinking = () => viewSetting("thinking") !== "hide"
 export const [showDetails, setShowDetails] = createSignal(config.showDetails !== false)
 export const [showScrollbar, setShowScrollbar] = createSignal(config.scrollbar === true)
 
@@ -39,10 +44,16 @@ export function dockedSidebarWidth(columns) {
   return layout.docked && sidebarShown(columns) ? layout.width : 0
 }
 
+export const expandedThinking = () => viewSetting("thinkingExpanded")
+export const thinkingOpen = () => expandedThinking() ?? transcriptDetail() === "high"
+export function toggleExpandedThinking() {
+  saveSidebarChoice(config, active().store.sessionID, "thinkingExpanded", !thinkingOpen())
+  saveConfig()
+}
+
 export function toggleThinking() {
   const next = !showThinking()
-  setShowThinking(next)
-  config.thinking = next ? "show" : "hide"
+  saveSidebarChoice(config, active().store.sessionID, "thinking", next ? "show" : "hide")
   saveConfig()
 }
 
@@ -50,11 +61,13 @@ export function toggleThinking() {
  * Low groups completed tools. Medium lists each step. High also opens details.
  * Thinking rows remain individually accessible unless explicitly hidden.
  */
-export const [transcriptDetail, setTranscriptDetail] = createSignal(["low", "medium", "high"].includes(config.transcriptDetail) ? config.transcriptDetail : "low")
+export const transcriptDetail = () => {
+  const detail = viewSetting("transcriptDetail")
+  return ["low", "medium", "high"].includes(detail) ? detail : "low"
+}
 export function cycleTranscriptDetail() {
   const next = { low: "medium", medium: "high", high: "low" }[transcriptDetail()]
-  setTranscriptDetail(next)
-  config.transcriptDetail = next
+  saveSidebarChoice(config, active().store.sessionID, "transcriptDetail", next)
   saveConfig()
   return next
 }

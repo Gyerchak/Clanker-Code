@@ -6,6 +6,7 @@ import path from "node:path"
 import { claudeAvailable } from "./claudesdk"
 import { config } from "./config"
 import { harnessById } from "./harnesses"
+import { acpClients } from "./acpclients"
 import { harnessHome } from "./harnesshome"
 import { findBinary } from "./platform"
 import { apiKeyFor, harnessModel } from "./providers"
@@ -38,8 +39,8 @@ export function startupModel(requested) {
   if (requested) return requested
   const saved = config.model
   if (saved && modelInstalled(saved)) return saved
-  const native = ["codex", "dsh", "opencode"].filter(engineInstalled)
-  const ready = native.find((id) => id !== "opencode" && configured(id))
+  const native = ["codex", "dsh", "opencode", ...acpClients.map(client => client.id)].filter(engineInstalled)
+  const ready = native.find((id) => (id === "codex" || id === "dsh") && configured(id))
   if (ready) return ready + "/@current"
   if (configured("claude") && claudeAvailable()) return undefined
   if (native.length) return native[0] + "/@current"

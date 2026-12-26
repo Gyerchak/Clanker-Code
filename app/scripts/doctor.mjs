@@ -5,6 +5,7 @@ import { createRequire } from "node:module"
 import { homedir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import { acpClients } from "../src/context/acpclients.js"
 
 const root = fileURLToPath(new URL("../", import.meta.url))
 const sdkName = "@anthropic-ai/claude-agent-sdk"
@@ -80,7 +81,8 @@ export function diagnose({ env = process.env, platform = process.platform, arch 
   })
   const claude = !!(sdk && (cli || bundled))
   const codex = found("codex"), adapter = found("codex-acp"), opencode = found("opencode"), dsh = found("dsh")
-  const available = claude || (codex && adapter) || opencode || dsh
+  const clients = acpClients.map(client => ({ ...client, installed: found(client.bin) }))
+  const available = claude || (codex && adapter) || opencode || dsh || clients.some(client => client.installed)
   const ok = modern && npm && build && !absent.length && available
   const lines = ["Agent Code " + (version ?? "(version unavailable)") + " · Local installation check", ""]
   const line = (pass, label, fallback = "FIX") => lines.push("  [" + (pass ? "OK" : fallback) + "] " + label)
@@ -100,6 +102,8 @@ export function diagnose({ env = process.env, platform = process.platform, arch 
     (override ? "configured executable " : "claude ") + status(cli)), "—")
   line(opencode, "OpenCode · opencode " + status(opencode), "—")
   line(dsh, "DeepSeek Harness · dsh " + status(dsh), "—")
+  for (const client of clients)
+    line(client.installed, client.name + " · " + client.bin + " " + status(client.installed), "—")
   lines.push("")
   if (!modern) lines.push("Install Node.js 26.4+ from https://nodejs.org, then reopen the terminal.")
   if (absent.length || !build) lines.push("In the app folder containing package.json, run npm run setup.")

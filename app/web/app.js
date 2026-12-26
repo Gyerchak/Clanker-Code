@@ -1,4 +1,4 @@
-import { patchTranscript, sameSnapshot } from "./phone/transcript.js"
+import { patchTranscript, sameSnapshot, originalButton } from "./phone/transcript.js"
 import { quotaReset } from "./phone/quota.js"
 import { createWorkflow, quotaNote, quotaValue, renderSpend, sinceHitLabel } from "./phone/workflow.js"
 // Agent Code web app: the browser side. It talks to an Agent Code window: the one on this computer (acode-web's
@@ -350,7 +350,7 @@ function renderPart(part, key, level) {
       return label
     }
     box.innerHTML = `<summary>${heading}</summary><pre>${escape(part.text)}</pre>`
-    return keepOpen(box, key, level === "high")
+    return keepOpen(box, key + ":" + String(part.expanded), part.expanded ?? level === "high")
   }
   const box = document.createElement("details")
   const failed = part.status === "error" || !!part.exit
@@ -438,10 +438,10 @@ function renderMessage(message) {
     const div = document.createElement("div")
     div.className = `msg-user${message.unsent && !message.followup ? " unsent" : ""}`
     div.textContent = message.text
-    for (const file of message.attachments ?? []) {
-      const label = document.createElement("span")
+    for (const [index,file] of (message.attachments ?? []).entries()) {
+      const label = file.image ? originalButton(file,state.active,message.id,index,token) : document.createElement("span")
       label.className = "msg-file"
-      label.textContent = file.name
+      if (!file.image) label.textContent = file.name
       div.append(label)
     }
     if (message.time) {
@@ -928,12 +928,14 @@ function renderDialog() {
     const row = document.createElement("div")
     row.className = "dlg-prompt"
     if (d.kind === "prompt") {
-      row.innerHTML = `<input id="dlg-input" class="search" placeholder="${escape(d.placeholder ?? "")}" value="${escape(d.value ?? "")}" /><button id="dlg-ok">OK</button>`
+      if (d.multiline) row.innerHTML = `<textarea id="dlg-input" class="search" rows="9" style="height:12em;resize:vertical"></textarea><button id="dlg-ok">Save</button>`
+      else row.innerHTML = `<input id="dlg-input" class="search" placeholder="${escape(d.placeholder ?? "")}" value="${escape(d.value ?? "")}" /><button id="dlg-ok">OK</button>`
       list.append(row)
       const input = $("dlg-input")
+      if (d.multiline) input.value=d.value ?? ""
       const ok = () => void dialogAct("confirm", { text: input.value })
       $("dlg-ok").onclick = ok
-      input.onkeydown = (event) => event.key === "Enter" && ok()
+      input.onkeydown = event => { if (d.multiline ? event.ctrlKey && event.key==="s" : event.key==="Enter") {event.preventDefault(); ok()} }
       setTimeout(() => input.focus(), 0)
     } else {
       row.innerHTML = `<span style="flex:1">${escape(d.message ?? "")}</span><button id="dlg-yes">Yes</button><button id="dlg-no">No</button>`
@@ -972,6 +974,16 @@ function renderDialog() {
     const row = document.createElement("div")
     row.className = `dlg-row${option.value === d.selected ? " sel" : ""}`
     row.innerHTML = `<span class="mark">${escape(option.mark ?? "")}</span><span>${escape(option.title)}</span><span class="desc">${escape(option.description ?? "")}</span><span class="chips"></span><span class="foot">${escape(option.footer ?? "")}</span>`
+    if (d.reorder) {
+      row.draggable = true
+      row.ondragstart = event => event.dataTransfer.setData("application/acode-row", option.value)
+      row.ondragover = event => event.preventDefault()
+      row.ondrop = event => {
+        event.preventDefault()
+        const value = event.dataTransfer.getData("application/acode-row")
+        if (value && value !== option.value) void dialogAct("reorder",{value,target:option.value})
+      }
+    }
     const chips = row.querySelector(".chips")
     const chip = (label, run) => {
       const button = document.createElement("button")
@@ -1090,12 +1102,13 @@ function renderComposer() {
   }
   const effort = $("effort")
   const levels = tab?.efforts ?? []
-  const efforts = `<option value="">default</option>${levels.map((level) => `<option>${escape(level)}</option>`).join("")}`
+  const efforts = tab?.instantVariant ? "<option value=\"\">Instant</option>"
+    : `<option value="">default</option>${levels.map((level) => `<option>${escape(level)}</option>`).join("")}`
   if (effort.dataset.list !== efforts) {
     effort.innerHTML = efforts
     effort.dataset.list = efforts
   }
-  if (document.activeElement !== effort) effort.value = tab?.effort ?? ""
+  if (document.activeElement !== effort) effort.value = tab?.instantVariant ? "" : tab?.effort ?? ""
   effort.classList.toggle("hidden", !levels.length)
   $("title").textContent = tab?.title ?? "New chat"
   $("engine").textContent = tab ? `${tab.engine === "claude" ? "Claude Code" : tab.engine} · ${tab.model}${tab.fatal ? " · stopped" : tab.ready ? "" : " · starting"}` : ""
