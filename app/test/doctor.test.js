@@ -43,11 +43,12 @@ async function fixture(t, platform = "linux") {
   return { file, env, check, install, put, command, pkg }
 }
 
-test("doctor accepts each additional ACP executable as the only installed harness", async t => {
+test("doctor detects optional ACP executables alongside built-in Acode", async t => {
   for (const bin of ["vibe-acp", "hermes", "omp", "agy"]) {
     const { install, command, check } = await fixture(t)
     install()
-    assert.equal(check().ok, false)
+    assert.equal(check().ok, true)
+    assert.match(check().lines.join("\n"), /Acode · built in/)
     command(bin)
     const report = check()
     assert.equal(report.ok, true)
@@ -79,7 +80,7 @@ test("doctor checks both Codex commands, version floor and build consistency", a
   const { check, install, put, command } = await fixture(t)
   install()
   command("codex")
-  assert.equal(check().ok,false)
+  assert.equal(check().ok,true)
   assert.match(check().lines.join("\n"),/codex found, codex-acp missing/)
   command("codex-acp")
   assert.equal(check().ok,true)
@@ -94,12 +95,12 @@ test("a Claude SDK needs an executable, and an explicit missing path prevents bu
   const { check, install, put, pkg, env } = await fixture(t)
   install()
   pkg(sdk)
-  assert.equal(check().ok,false)
+  assert.match(check().lines.join("\n"), /Claude Code · SDK found, claude missing/)
   put("node_modules/" + sdk + "-linux-x64/claude","exit 97",0o755)
   assert.equal(check().ok,true)
   assert.match(check().lines.join("\n"),/bundled runtime found/)
   const invalid = check({env:{...env, CLAUDE_CODE_PATH:"missing-override"}})
-  assert.equal(invalid.ok,false)
+  assert.match(invalid.lines.join("\n"), /configured executable missing/)
   assert.doesNotMatch(invalid.lines.join("\n"),/missing-override/)
 })
 
@@ -128,5 +129,5 @@ test("prebuilt installs work without host npm and can load a separate per-user S
   assert.equal(report.ok,true)
   assert.match(report.lines.join("\n"),/Bundled runtime · npm optional/)
   assert.match(report.lines.join("\n"),/Claude Code · SDK found/)
-  assert.equal(check({env:{...env,XDG_DATA_HOME:file("another-account")}}).ok,false)
+  assert.match(check({env:{...env,XDG_DATA_HOME:file("another-account")}}).lines.join("\n"),/Claude Code · SDK missing/)
 })

@@ -2,7 +2,7 @@
 // a new native thread, but never turns the replay copy into new API usage.
 import { catalog, codexPrice, modelMeta } from "./catalog"
 import { config } from "./config"
-import { sessionChain } from "./conversations"
+import { readConversation, sessionChain } from "./conversations"
 import { codexSpend } from "./codexcost"
 import { sessionFiles } from "./spendhistory"
 import { transcriptUsage } from "./transcripts"
@@ -18,7 +18,7 @@ export const providerLabel = (key) => names.get(key) ?? config.providers?.[key]?
 const normalize = (id) => id === "deepseek-official" ? "deepseek" : id === "opencode-zen" ? "opencode" : id
 
 function source(engine, value) {
-  const raw = String(value ?? "").split("#")[0]
+  const raw = String(value ?? "").split("#")[0].replace(/^acode\//, "")
   if (engine === "codex") return ["openai", raw.replace(/^codex\//, "")]
   if (engine === "dsh") {
     const name = raw.replace(/^dsh\//, "")
@@ -185,6 +185,12 @@ export async function cumulativeSpend(id, cwd, engine, model, resolveEngine, pen
     try {
       if (kind === "codex") {
         if (!await codexSpend(part, cwd, { seen: codex, record, onThinking, onActivity: part === id ? onActivity : undefined })) record({ partial: true })
+      } else if (kind === "acode") {
+        for (const row of readConversation(part, cwd) ?? []) {
+          if (row.type !== "assistant") continue
+          for (const usage of row.acodeUsage ?? []) record(usage)
+          if (!row.acodeUsage?.length && row.parts?.length) record({ partial: true })
+        }
       } else if (kind === "dsh") await deepseekUsage(part, cwd, record, native)
       else if (kind === "opencode") opencodeUsage(part, cwd, record, native)
       else await claudeUsage(cwd, part, value, record, seen, wanted, counted)

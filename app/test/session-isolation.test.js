@@ -288,3 +288,186 @@ test("Codex keeps completed compactions in order across streaming and replay wit
     } finally { off(); tab.dispose() }
   `)
 })
+
+const directWindow = `
+  import "./tabs"
+  import { HARNESSES } from "./harnesses"
+  // The actual Node executable can have codex-acp installed alongside it.
+  for (const harness of HARNESSES) if (!harness.builtin) harness.bin = "offline-missing-" + harness.id
+  export { createSession } from "./session"
+  export { config, flushConfig } from "./config"
+  export { modelInstalled, startupModel } from "./startup"
+  export { listHarnessSessions } from "./harnesssessions"
+  export { modelRoutes, providers, refreshModelLists, refreshProviders, saveKey } from "./providers"
+`
+
+test("metadata refresh upgrades matching favorites without prompting, changing tabs or trusting offline lists", t => {
+  const isolated = fixture(t, directWindow)
+  isolated.check(`
+    const { config, createSession, modelRoutes, providers, refreshModelLists, refreshProviders, saveKey } = await import("./window.mjs")
+    const old = "acode/ollama/qwen3:4b", next = "acode/ollama/qwen3.5:4b"
+    Object.assign(config, {
+      model:old, providersImported:true, favoriteModels:[old, "acode/server/gpt-5.3-mini"],
+      favoriteVariants:{[old]:["high"]}, recentModels:[old], modelEffort:{[old]:"high"},
+      providers:{server:{custom:true, protocol:"chat", name:"Server", baseURL:"http://localhost:9090", models:["gpt-6-mini"]}}
+    })
+    saveKey("anthropic","only-for-metadata")
+    const requests = []
+    let tags = ["qwen3:4b","qwen3:4b-acode32k"]
+    globalThis.fetch = async (url, init={}) => {
+      requests.push([url,init])
+      if (url === "http://127.0.0.1:11434/api/tags") return Response.json({models:tags.map(name=>({name}))})
+      if (url === "https://api.anthropic.com/v1/models") return Response.json({data:[{id:"claude-opus-5-5"}]})
+      if (url === "http://localhost:9090/v1/models") return new Response("",{status:403})
+      if (url === "https://models.dev/api.json") return Response.json({})
+      return new Response("",{status:404})
+    }
+    const tab=createSession({model:old,cwd:process.cwd()})
+    try {
+      await refreshProviders({discover:false})
+      assert.deepEqual(modelRoutes("local").map(m=>m.value).sort(),[old,"acode/server/gpt-6-mini"])
+      assert.deepEqual(config.favoriteModels,[old,"acode/server/gpt-5.3-mini"])
+      tags=["qwen3:4b","qwen3.5:4b","qwen3.6:14b"]
+      await Promise.all([refreshModelLists(), refreshModelLists()])
+      assert.deepEqual(config.favoriteModels,[next,"acode/server/gpt-5.3-mini"])
+      assert.deepEqual(config.favoriteVariants,{[next]:["high"]})
+      assert.equal(config.modelEffort[next],"high")
+      assert.equal(tab.store.model,old)
+      assert.equal(config.model,old)
+      assert.deepEqual(config.recentModels,[old])
+      assert.ok(modelRoutes("acode").some(m=>m.value===next && m.version==="Latest installed"))
+      assert.equal(providers.statuses.server,"access denied")
+      assert.ok(!JSON.stringify(providers).includes("only-for-metadata"))
+      assert.equal(requests.filter(([url])=>url.endsWith("/api/tags")).length,2)
+      assert.equal(requests.find(([url])=>url.includes("anthropic.com"))[1].headers["x-api-key"],"only-for-metadata")
+      assert.ok(requests.every(([url,init])=>!init.body && (init.method??"GET")==="GET" && /api.json|v1\\/models|api\\/tags/.test(url)))
+    } finally { tab.dispose() }
+  `)
+})
+
+const acodeFixture = `
+  import { setTimeout as sleep } from "node:timers/promises"
+  import { existsSync, writeFileSync } from "node:fs"
+  const { config, createSession, listHarnessSessions, modelInstalled, startupModel, flushConfig } = await import("./window.mjs")
+  const model = "acode/studio/test"
+  Object.assign(config, {model,providersImported:true, memoryUse:false, planning:false, autoAllow:true,
+    providers:{studio:{name:"Studio",baseURL:"http://127.0.0.1:1234",custom:true,protocol:"chat"}}})
+  let tab = createSession({model,cwd:process.cwd()})
+  const calls = [], queue = []
+  globalThis.fetch = async (url,init) => {
+    calls.push({url,...JSON.parse(init.body)})
+    const answer=queue.shift()
+    if (typeof answer==="function") return answer(init)
+    if (!answer) return new Response("",{status:500})
+    return Response.json({choices:[{message:answer,finish_reason:answer.tool_calls?"tool_calls":"stop"}],
+      usage:{prompt_tokens:12,completion_tokens:3}})
+  }
+  const call = (name,args) => ({tool_calls:[{id:"same-id",type:"function",function:{name,arguments:JSON.stringify(args)}}]})
+  async function waitFor(done) {
+    for(let i=0;i<200;i++) { if(done()) return; await sleep(12) }
+    assert.fail(JSON.stringify([tab.store.fatal,tab.store.status,tab.store.messages.at(-1),calls.length]))
+  }
+  async function send(text) {
+    tab.send(text,{manual:true})
+    await waitFor(()=>tab.store.status==="idle")
+    await sleep(20)
+  }
+  const replies=()=>tab.store.messages.filter(m=>m.type==="assistant")
+`
+
+test("Acode runs a connected model without a CLI, changes models, records usage and reopens locally", t => {
+  const isolated = fixture(t, directWindow)
+  isolated.check(acodeFixture + `
+    try {
+      assert.equal(modelInstalled(model),true)
+      assert.equal(startupModel(),model)
+      await tab.start({})
+      assert.equal(tab.store.ready,true,tab.store.fatal)
+      assert.equal(tab.store.engine,"acode")
+      tab.setAgent("chat")
+      assert.equal(calls.length,0)
+      queue.push({content:"first answer"})
+      await send("hello")
+      assert.equal(calls.length,1)
+      assert.equal(calls[0].url,"http://127.0.0.1:1234/v1/chat/completions")
+      assert.equal(calls[0].model,"test")
+      assert.equal(calls[0].tools,undefined)
+      assert.equal(replies()[0].parts[0].text,"first answer")
+      assert.equal(replies()[0].acodeUsage[0].input,12)
+      const id=tab.store.sessionID
+      assert.equal(listHarnessSessions(process.cwd()).find(row=>row.sessionId===id).engine,"acode")
+      await tab.setModel("acode/studio/second")
+      assert.equal(tab.store.model,"acode/studio/second")
+      assert.equal(calls.length,1)
+      tab.dispose()
+      flushConfig()
+      tab=createSession({model,cwd:process.cwd()})
+      assert.equal(await tab.load(id),true)
+      assert.equal(tab.store.model,"acode/studio/second")
+      assert.equal(calls.length,1)
+      queue.push({content:"second answer"})
+      await send("again")
+      assert.equal(calls.length,2)
+      assert.equal(calls[1].model,"second")
+      assert.deepEqual(calls[1].messages.slice(-3).map(m=>m.content),["hello","first answer","again"])
+      assert.equal(replies().length,2)
+    } finally { tab.dispose() }
+  `)
+})
+
+test("Acode preserves tool results and enforces mode restrictions and shell approval", t => {
+  const isolated = fixture(t, directWindow)
+  isolated.check(acodeFixture + `
+    try {
+      await tab.start({})
+      tab.setAgent("plan")
+      queue.push({content:"plan"})
+      await send("plan")
+      assert.deepEqual(calls[0].tools.map(t=>t.function.name),["List","Grep","Read"])
+      tab.setAgent("build")
+      writeFileSync("example.txt","workspace contents")
+      queue.push(call("Read",{file_path:"example.txt"}), {content:"read it"})
+      await send("read example")
+      assert.equal(calls.length,3)
+      assert.equal(calls[2].messages.at(-1).role,"tool")
+      assert.equal(calls[2].messages.at(-1).tool_call_id,"same-id")
+      assert.match(calls[2].messages.at(-1).content,/workspace contents/)
+      queue.push(call("Bash",{command:"echo rejected > blocked.txt"}), {content:"stopped"})
+      tab.send("check",{manual:true})
+      await waitFor(()=>tab.store.permissions.length===1)
+      assert.equal(tab.store.permissions[0].tool,"Bash")
+      tab.replyPermission(tab.store.permissions[0].id,"reject")
+      await waitFor(()=>tab.store.status==="idle")
+      assert.equal(existsSync("blocked.txt"),false)
+      assert.equal(replies()[1].parts[0].name,"Read")
+      assert.equal(replies()[2].parts[0].name,"Bash")
+      assert.notEqual(replies()[1].parts[0].id,replies()[2].parts[0].id)
+    } finally { tab.dispose() }
+  `)
+})
+
+test("Acode never prompts again on refresh, HTTP failure, cancellation or pause resume", t => {
+  const isolated = fixture(t, directWindow)
+  isolated.check(acodeFixture + `
+    try {
+      await tab.start({})
+      tab.setAgent("chat")
+      for(const status of [401,429]) {
+        queue.push(()=>new Response("private response",{status}))
+        await send("rejected")
+        assert.match(replies().at(-1).error,new RegExp("HTTP "+status))
+        assert.ok(!tab.store.resumeAt && !tab.store.authRequired)
+      }
+      queue.push(({signal})=>new Promise((resolve,reject)=>signal.addEventListener("abort",()=>reject(signal.reason))))
+      tab.send("cancel",{manual:true})
+      await waitFor(()=>calls.length===3)
+      tab.send("future",{manual:true})
+      tab.pause()
+      await waitFor(()=>tab.store.status==="idle")
+      tab.resume()
+      await sleep(100)
+      assert.equal(calls.length,3)
+      assert.equal(tab.waitingItems()[0].followup,"hold")
+    } finally { tab.dispose() }
+  `)
+})

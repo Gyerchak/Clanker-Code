@@ -1,6 +1,7 @@
-// Display policy only. The session, billing and transcript layers still understand historical ids.
+// Picker and favorite policy. Session, billing and transcript layers still understand historical ids.
 const ranks = new Map(["openai", "codex", "anthropic", "claude", "opencode", "opencode-zen", "opencode-go", "deepseek", "dsh"].map((id, i) => [id, i]))
 function rank(id) {
+  id = id.replace(/^acode\//, "")
   if (/^(?:opencode\/)?ollama(?:-local)?(?:\/|$)/.test(id)) return 100
   return ranks.get(id.split("/")[0]) ?? 50
 }
@@ -52,12 +53,16 @@ function release(provider, model) {
   let id = parts.at(-1)
   // DeepSeek's model value is a JSON tuple and its rolling alias has no version.
   if (provider === "dsh") id = model.label?.split("·").at(-1).trim().toLowerCase() ?? id
+  return parseRelease(id)
+}
+
+function parseRelease(id, local = false) {
   const snapshot = id.match(/-(\d{4}-\d\d-\d\d|\d{8})$/)?.[1]
   if (snapshot) id = id.slice(0, -snapshot.length - 1)
   id = id.replace(/^claude-(\d+(?:[.-]\d+)?)-(opus|sonnet|haiku|fable)\b/, "claude-$2-$1")
     .replace(/^(claude-(?:opus|sonnet|haiku|fable)-\d+)-(\d+)\b/, "$1.$2")
   const m = /^([a-z-]+)(\d+)(?:\.(\d+))?(-[a-z][\w-]*)?$/.exec(id)
-  if (!m || !versioned.has(m[1])) return
+  if (!m || !(versioned.has(m[1]) || (local && ["llama", "gemma", "phi"].includes(m[1])))) return
   return {
     family: m[1] + (m[4] ?? ""),
     major: Number(m[2]), minor: Number(m[3] ?? 0),
@@ -67,6 +72,61 @@ function release(provider, model) {
 
 function newer(a, b) {
   return !b || (a.major - b.major || a.minor - b.minor || a.date - b.date) > 0
+}
+
+// Unlike display grouping, a saved choice binds the entire route, tag and
+// snapshot policy. Never infer a replacement from a label or resolved alias.
+function favoriteRelease(value) {
+  if (typeof value !== "string") return
+  const slash = value.lastIndexOf("/") + 1
+  const route = value.slice(0, slash)
+  const name = value.slice(slash)
+  const tag = name.match(/:[\w.-]+$|\[\w+\]$/)?.[0] ?? ""
+  const local = /(?:^|\/)ollama(?:-local)?\//.test(route)
+  const v = parseRelease(name.slice(0, name.length - tag.length), local)
+  if (!v || v.major > 99 || v.minor > 99) return
+  return { ...v, value, key: JSON.stringify([route, v.family, tag, Number.isFinite(v.date)]) }
+}
+
+export function upgradeFavorites(favorites = [], favoriteVariants = {}, providers = [], claudeModels = []) {
+  if (!favorites.length) return { favorites, favoriteVariants, upgrades: [] }
+  const newest = new Map()
+  const usesAcode = favorites.some(value => typeof value === "string" && value.startsWith("acode/"))
+  function offer(value) {
+    const v = favoriteRelease(value)
+    if (v && newer(v, newest.get(v.key))) newest.set(v.key, v)
+  }
+  for (const provider of providers) {
+    for (const model of provider.models) {
+      if (model.deprecated || !model.id) continue
+      const value = provider.id + "/" + model.id
+      offer(value)
+      if (usesAcode && provider.id !== "acode") offer("acode/" + value)
+    }
+  }
+  for (const model of claudeModels) {
+    if (model.value && !model.deprecated) offer(model.value)
+  }
+
+  const upgrades = []
+  const result = new Set()
+  const variants = { ...favoriteVariants }
+  for (const from of new Set(favorites)) {
+    const current = favoriteRelease(from)
+    const next = current && newest.get(current.key)
+    if (!next || !newer(next, current)) {
+      result.add(from)
+      continue
+    }
+    const to = next.value
+    upgrades.push({ from, to })
+    result.add(to)
+    if (variants[from]) {
+      variants[to] = [...new Set([...(variants[to] ?? []), ...variants[from]])]
+      delete variants[from]
+    }
+  }
+  return { favorites: [...result], favoriteVariants: variants, upgrades }
 }
 
 // Keep every route to the latest version. A cached list from an inaccessible

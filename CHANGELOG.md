@@ -1,5 +1,11 @@
 # Changelog
 
+## v5.73.0 — 2026-12-26
+
+- Pick **Acode** in `/models` or open `/acode` to chat and work directly with local Ollama models and connected APIs. No separate agent CLI is required. Chat, Plan and Build support streaming, model variants, follow-ups and local history.
+- Click **Refresh** or press **Ctrl+R** to check model lists without sending an inference prompt. Favorites follow newer versions on the same connection. Local sizes and tags stay distinct, and open conversations keep their original model.
+- **Connect** now accepts custom OpenAI Chat, Responses and Anthropic Messages endpoints. API key entry is masked. Open **Other harnesses** to keep using your existing agents and sign-ins.
+
 ## v5.72.1 — 2026-12-26
 
 - The **Session compacted** divider stays where compaction finished, even in the middle of a reply. New output and queued follow-ups appear below it. Folding older steps keeps the divider visible.

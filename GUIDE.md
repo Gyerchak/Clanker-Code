@@ -15,7 +15,7 @@
 
 [Download a release](https://github.com/Gyerchak/agent-code/releases/latest) or follow the [platform commands](README.md#install). Match the operating system and CPU, then verify the archive with `SHA256SUMS`. These are portable folders with native executables, Node, OpenTUI, themes and the prebuilt terminal and web clients. The Linux packages also include the GTK desktop client. Optional media, speech and bot tools have their own requirements. The OS or a browser may warn that a binary is unsigned.
 
-- Run `acode --version` and `acode --doctor`. The latter reports missing harnesses. Install one and use `/login` or `/connect`. Provider CLIs may have their own runtime requirements. The container includes OpenCode.
+- Run `acode --version` and `acode --doctor`. Acode is built in. Use `/acode` to pick a connected model or `/login` to sign in to a separate harness. Provider CLIs may have their own runtime requirements. The container includes OpenCode.
 - Upgrade by repeating the platform installation with a newer release. A package manager tracks local packages, but no repository is added. Reinstall optional integrations if needed. The Git-based `/update` command is for source checkouts.
 - Remove Linux packages with `sudo pacman -R agent-code`, `sudo apt remove agent-code` or `sudo dnf remove agent-code`. Remove portable builds by deleting their version folder and corresponding PATH entry or link. Settings and conversations are separate.
 - On Linux, install `libgtk-3-0` and `libvte-2.91-0` on Debian/Ubuntu, `gtk3` and `vte291` on Fedora, or `gtk3` and `vte3` on Arch to use `acode-app`.
@@ -146,10 +146,11 @@ agent settings. Select a row to copy it. On Codex, the local thread index also s
 direct child threads when available. Reopen the dialog to refresh the snapshot. Inspection, copying and
 manual memory edits send no prompt. Model inference and content sent with a future turn still consume tokens.
 
-- `/models` keeps Favorites and Recent above the providers. OpenAI and Codex come first among providers,
-  then Anthropic and opencode. Local Ollama comes last. Only the newest available version of each
-  recognized series appears, including through gateways. Local Ollama installs, distinct variants
-  and saved conversation IDs are preserved.
+- Open **Acode** with `/acode` or the Acode tab in `/models`. Choose **Local** for an installed Ollama model or a server on this machine. Acode runs the conversation itself. You can also start with `acode --model acode/ollama/qwen3:4b` if that exact tag is installed.
+- Use **Connect** (`Ctrl+K`) for provider keys. **Add API endpoint** accepts a local or hosted OpenAI Chat, OpenAI Responses or Anthropic Messages URL. For example, enter `http://localhost:1234/v1` for a local OpenAI-compatible server. Choose its format and leave the key blank if it needs none. Add model IDs if the server cannot list them. Keys go into Agent Code’s local credentials file.
+- **Import from opencode** copies missing provider settings, API keys and MCP configuration. Acode can use compatible API connections. Provider logins and app-only offers stay with their own harness. Select **Other harnesses** for OpenCode, Codex, Claude Code and other installed agents. Existing conversations retain their original route.
+- **Refresh** (`Ctrl+R`) checks installed tags, provider catalogs and harness model lists. It sends no inference prompt and downloads no model weights. A matching newer version takes a favorite’s place on the same connection, keeping its variant choices. Local size and quantization tags must match. Open tabs and recent history keep their model. A failed connection can show cached choices but cannot upgrade a favorite.
+- Acode **Chat** answers without tools. **Plan** can inspect the workspace. **Build** can also create and edit files and run commands. Use a tool-capable model for Plan and Build. Commands always ask for approval and run with your account’s privileges. Provider charges apply when you send messages, including any tool follow-ups. Acode saves its conversation locally and restores completed text turns on reopen. External MCP servers and native delegation remain features of their respective harnesses.
 - **Subagents**, **Tasks** and **All** below the prompt show running and total counts or open the combined list.
   Click a row to inspect a worker or a process. The down arrow opens a worker directly. The keyboard shortcut
   leaves draft editing and history navigation alone.

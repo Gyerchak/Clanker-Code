@@ -1,4 +1,4 @@
-import { currentProviderModels, providerOrder, selectableModels } from "./modelpicker"
+import { currentProviderModels, providerOrder, selectableModels, upgradeFavorites } from "./modelpicker"
 import { claudeAvailable } from "./claudesdk"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import os from "node:os"
@@ -52,6 +52,7 @@ const BUILTIN = {
   "ollama-cloud": { name: "Ollama Cloud", baseURL: "https://ollama.com", kind: "ollama", order: 4 },
   // Listed once a key is saved (/connect); their models also run inside Claude Code through Agent Code's proxy.
   deepseek: { name: "DeepSeek", baseURL: "https://api.deepseek.com", kind: "openai", order: 7 },
+  anthropic: { name: "Anthropic API", baseURL: "https://api.anthropic.com", kind: "anthropic", order: 9 },
   openai: { name: "OpenAI", baseURL: "https://api.openai.com", kind: "openai", order: 8 },
 }
 
@@ -226,7 +227,7 @@ function trimBase(url) {
 
 function upstreamBase(provider, protocol) {
   const base = provider.baseURL
-  if (!isConsole(base)) return base
+  if (provider.kind !== "opencode" || !isConsole(base)) return base
   return base + (protocol === "anthropic" ? "/anthropic" : "/openai")
 }
 const isLocal = (url        ) => /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/.test(url)
@@ -258,14 +259,16 @@ function readAll()             {
     if (own?.enabled === false) continue
     const rawBase = own?.baseURL ?? builtin?.baseURL
     if (!rawBase) continue
-    const baseURL = trimBase(rawBase)
+    const baseURL = own?.custom ? rawBase : trimBase(rawBase)
     const local = isLocal(baseURL)
-    const apiKey = keys[id] ?? own?.apiKey ?? (local ? "local" : undefined)
-    if (!apiKey) continue
-    const kind = kindOf(id, baseURL)
+    const apiKey = keys[id] ?? own?.apiKey ?? (local && !own?.custom ? "local" : undefined)
+    if (!apiKey && !own?.custom) continue
+    const kind = own?.custom ? "openai" : kindOf(id, baseURL)
     const name = builtin?.name ?? own?.name ?? id
     const order = own?.order ?? builtin?.order ?? 50
-    list.push({ id, name, baseURL, apiKey, kind, configModels: own?.models ?? [], order, sessionHeader: kind === "opencode" })
+    const protocol = ["chat", "responses", "anthropic"].includes(own?.protocol) ? own.protocol :
+      kind === "anthropic" || /^https:\/\/api\.anthropic\.com(?:\/|$)/.test(baseURL) ? "anthropic" : undefined
+    list.push({ id, name, baseURL, apiKey, kind, protocol, local, configModels: own?.models ?? [], order, sessionHeader: kind === "opencode" })
   }
   // Built-in entries only when Agent Code's own providers don't already point at the same endpoint.
   const configured = (item          ) => !!config.providers?.[item.id]
@@ -306,21 +309,32 @@ function resolve(id        ) {
   return resolveAll().find((item) => item.id === id) ?? (BUILTIN[id] ? { id, ...BUILTIN[id], apiKey: "local", configModels: [], sessionHeader: false } : undefined)
 }
 
-async function getJSON(url        , apiKey         , timeout = 4000)               {
+async function getJSON(url, apiKey, timeout = 4000, anthropic = false)               {
   const response = await fetch(url, {
-    headers: { "user-agent": "agent-code/1.0", ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
+    redirect: "error",
+    headers: { "user-agent": "agent-code/1.0",
+      ...(anthropic ? { "anthropic-version": "2023-06-01", ...(apiKey && { "x-api-key": apiKey }) } :
+        apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
     signal: AbortSignal.timeout(timeout),
   })
   if (!response.ok) throw Object.assign(new Error(`${response.status} ${url}`), { status: response.status })
   return response.json()
 }
 
+// Pricing and protocol caches normalize different parts of the same directory.
+let directoryRequest
+export function modelDirectory() {
+  directoryRequest ??= getJSON("https://models.dev/api.json", undefined, 8000)
+    .finally(() => { directoryRequest = undefined })
+  return directoryRequest
+}
+
 /** models.dev catalogue (cached for a day): per-model protocol and pricing for the opencode gateways. */
-async function modelsDev()                               {
+async function modelsDev(force = false) {
   const state = loadCache()
-  if (state.modelsDev?.apis && state.modelsDev.v === 3 && Date.now() - state.modelsDev.time < 86_400_000) return state.modelsDev.data
+  if (!force && state.modelsDev?.apis && state.modelsDev.v === 3 && Date.now() - state.modelsDev.time < 86_400_000) return state.modelsDev.data
   try {
-    const all = await getJSON("https://models.dev/api.json", undefined, 8000)
+    const all = await modelDirectory()
     const data                      = {}
     for (const id of Object.values(MODELS_DEV)) {
       data[id] = Object.fromEntries(
@@ -354,11 +368,11 @@ function sharedModels(key        )                       {
   }
 }
 
-async function listModels(provider          )                           {
+async function listModels(provider, data)                           {
   const state = loadCache()
   const go = provider.id === "opencode-go" && provider.baseURL === GO ? goUsage() : undefined
   const key = `${provider.id}@${provider.baseURL}`
-  const catalogue = MODELS_DEV[provider.id] ? ((await modelsDev())[MODELS_DEV[provider.id]] ?? {}) : {}
+  const catalogue = MODELS_DEV[provider.id] ? (data[MODELS_DEV[provider.id]] ?? {}) : {}
   let ids = []
   let status = "connected"
   const failed = (error) => {
@@ -375,7 +389,7 @@ async function listModels(provider          )                           {
       }
       else ids = ((await getJSON(`${provider.baseURL}/api/tags`, provider.apiKey, 2000)).models ?? []).map((model     ) => model.name).filter((name        ) => !VARIANT.test(name)).sort()
     } else {
-      const list = (apiKey         ) => getJSON(`${provider.baseURL}/v1/models`, apiKey, 8000)
+      const list = (apiKey         ) => getJSON(`${provider.baseURL}/v1/models`, apiKey, 8000, provider.protocol === "anthropic")
       // Prefer the workspace catalog. A public list never proves the key works.
       const answer = await list(provider.apiKey).catch((error) => {
         if (!isConsole(provider.baseURL) || ![401, 403].includes(error.status)) throw error
@@ -387,7 +401,8 @@ async function listModels(provider          )                           {
         .filter((model) => !isConsole(provider.baseURL) || !model.type || model.type === "chat")
         .map((model) => model.id).sort()
     }
-    if (ids.length) {
+    ids = [...new Set(ids.filter(id => typeof id === "string" && id.trim()))]
+    if (status === "connected") {
       state.models = { ...state.models, [key]: ids }
       saveCache()
     }
@@ -403,7 +418,11 @@ async function listModels(provider          )                           {
     const shared = sharedModels(key) ?? (legacy && sharedModels(legacy))
     ids = [...new Set([...(local ?? []), ...(shared ?? []), ...provider.configModels, ...known])].sort()
   }
-  ids = selectableModels(ids, provider.id, state.modelsDev?.data ?? {})
+  if (!ids.length && provider.configModels.length) {
+    ids = provider.configModels
+    if (status === "connected") status = "configured"
+  }
+  ids = selectableModels(ids, provider.id, data)
   const models = ids.map((id) => ({ id, free: catalogue[id]?.free || /-free$/.test(id) || undefined }))
   // Zen's free tier only serves the opencode app itself ("FreeTierError"): these tabs run inside opencode (acp.ts).
   if (provider.id === "opencode-zen") for (const model of models) if (model.free) model.appOnly = true
@@ -429,46 +448,96 @@ export function opencodeModel(value                    )                     {
 let catalogues = []
 function publishProviders(list) {
   catalogues = list
-  const visible = currentProviderModels(list, claudeAvailable()).filter((p) => p.models.length).sort(providerOrder)
+  // Connected providers now have an independent runner even without the Claude SDK.
+  // A faster release on a different route must not remove a connected server's only model.
+  const choices = currentProviderModels(list.filter(p => p.harness))
+  const connected = list.filter(p => !p.harness).map(p => currentProviderModels([p])[0])
+  const visible = [...choices, ...connected].filter(p => p.models.length).sort(providerOrder)
   setProviders("list", visible)
   return visible
 }
 
-/** Rebuild the provider list (called when the model picker opens). */
-export async function refreshProviders({ discover = true } = {}) {
-  // Show local catalogue changes immediately, even while network providers load.
-  if (findBinary("codex-acp")) refreshHarnessModels("codex")
-  await modelsDev()
-  const list = await Promise.all(
-    resolveAll().map(async (provider)                        => ({
-      id: provider.id,
-      name: provider.name,
-      baseURL: provider.baseURL,
-      apiKey: provider.apiKey,
-      sessionHeader: provider.sessionHeader,
-      ...(await listModels(provider)),
-    })),
-  )
-  setProviders("statuses", reconcile(Object.fromEntries(list.map(({ id, status }) => [id, status]))))
-  const usable = publishProviders([...list, ...harnessProviders()])
-  if (discover) discoverHarnessModels()
-  return usable
+// Only confirmed catalogues move a saved favourite. A tab's model, recent
+// history and per-session effort are deliberately independent of this list.
+export function updateModelFavorites(sources, claude = []) {
+  const change = upgradeFavorites(config.favoriteModels, config.favoriteVariants, sources, claude)
+  if (!change.upgrades.length) return
+  config.favoriteModels = change.favorites
+  config.favoriteVariants = change.favoriteVariants
+  for (const { from, to } of change.upgrades) {
+    if (config.modelEffort?.[from] && !config.modelEffort[to]) config.modelEffort[to] = config.modelEffort[from]
+  }
+  saveConfig()
+  setProviders("upgrades", old => [...(old ?? []), ...change.upgrades].slice(-30))
 }
 
-// Discovery starts real adapter processes. Defer it until a model list is requested.
-export function discoverHarnessModels() {
-  for (const harness of HARNESSES)
-    void discoverHarness(harness, apiKeyFor).then((entry) => {
-      if (!entry || (entry.error && !harness.setup)) return
-      refreshHarnessModels(harness.id)
-    })
+let generation = 0
+let manualRefresh
+export function refreshModelLists() {
+  manualRefresh ??= refreshProviders({ force: true }).finally(() => { manualRefresh = undefined })
+  return manualRefresh
 }
 
-export function refreshHarnessModels(id) {
+export function modelScanSummary() {
+  const local = providers.list.filter(p => p.local && p.status === "connected").reduce((n, p) => n + p.models.length, 0)
+  const unavailable = Object.values(providers.statuses ?? {}).filter(status => !["connected", "configured"].includes(status)).length
+  const upgrades = providers.upgrades?.length ?? 0
+  return { local, unavailable, upgrades }
+}
+
+/** Read model metadata only. Publish the installed models while the network
+ * is still busy. A later refresh always supersedes obsolete network results. */
+export async function refreshProviders({ discover = true, force = false } = {}) {
+  const scan = ++generation
+  resolved = undefined
+  const connections = resolveAll()
+  const started = Date.now()
+  const native = discover ? discoverHarnessModels(force) : undefined
+  const metadata = modelsDev(force)
+  const rows = new Map()
+  const publish = () => {
+    if (scan !== generation) return
+    const list = connections.map(p => rows.get(p.id) ?? catalogues.find(prev => prev.id === p.id)).filter(Boolean)
+    setProviders("statuses", reconcile(Object.fromEntries(list.map(({ id, status }) => [id, status]))))
+    return publishProviders([...list, ...harnessProviders()])
+  }
+  setProviders("refreshing", true)
+  publish()
+  try {
+    await Promise.all(connections.map(async provider => {
+      const { id, name, local, baseURL, kind } = provider
+      const data = MODELS_DEV[id] ? await metadata : {}
+      const found = await listModels(provider, data)
+      if (scan !== generation) return
+      const row = { id, name, local, baseURL, kind, ...found }
+      rows.set(id, row)
+      if (row.status === "connected") updateModelFavorites([row])
+      if (local) publish()
+    }))
+    const usable = publish()
+    if (force) await Promise.all([native, metadata])
+    if (scan === generation) setProviders("lastRefresh", started)
+    return usable ?? providers.list
+  } finally {
+    if (scan === generation) setProviders("refreshing", false)
+  }
+}
+
+// Session options and adapter setup only. No session/prompt is dispatched.
+export async function discoverHarnessModels(force = false) {
+  await Promise.all(HARNESSES.filter(h => !h.builtin && findBinary(h.bin, { refresh: force })).map(async harness => {
+    const entry = await discoverHarness(harness, apiKeyFor, force)
+    if (!entry || (entry.error && !harness.setup)) return
+    refreshHarnessModels(harness.id, !entry.error)
+  }))
+}
+
+export function refreshHarnessModels(id, confirmed = false) {
   const harness = harnessById(id)
   const entry = harnessInfo(id)
-  if (!harness || (!entry?.models?.length && id !== "codex" && !harness.setup)) return
+  if (!harness || harness.builtin || (!entry?.models?.length && id !== "codex" && !harness.setup)) return
   const next = harnessProvider(harness, entry)
+  if (confirmed) updateModelFavorites([next])
   const current = catalogues.find((provider) => provider.id === id)
   if (current && JSON.stringify(current.models) === JSON.stringify(next.models)) return
   publishProviders([...catalogues.filter((provider) => provider.id !== id), next])
@@ -481,7 +550,8 @@ function harnessProvider(harness, entry) {
   if (codex?.size) {
     // A fresh cache can add a model before daily ACP discovery, or withdraw one
     // while a resumed conversation still advertises it. Preserve custom gateways.
-    const custom = list.filter((m) => !codex.has(m.id) && !/^(?:gpt-|codex-|o\d)/i.test(m.id))
+    const refreshed = !entry?.error && entry?.time > codex.fetchedAt
+    const custom = list.filter((m) => !codex.has(m.id) && (refreshed || !/^(?:gpt-|codex-|o\d)/i.test(m.id)))
     list = [...codex].filter(([id, m]) => !m.hidden && (!isSolInstant("codex/" + id) || instantEffort(m.efforts)))
       .sort(([, a], [, b]) => (a.priority ?? Infinity) - (b.priority ?? Infinity))
       .map(([id, m]) => ({ id, name: m.name, maxContext: m.maxContext }))
@@ -499,18 +569,18 @@ export function workerModelOptions(engine) {
   if (listed) return listed.models
   if (catalogues.some((provider) => provider.id === engine)) return []
   const harness = harnessById(engine)
-  if (!harness) return []
-  return currentProviderModels([...catalogues, harnessProvider(harness, harnessInfo(engine))], claudeAvailable()).at(-1).models
+  if (!harness || harness.builtin) return []
+  return currentProviderModels([...catalogues.filter(p => p.harness), harnessProvider(harness, harnessInfo(engine))]).at(-1).models
 }
 
 /** The installed harnesses with the models they listed last time. */
 function harnessProviders() {
-  return HARNESSES.filter((harness) => findBinary(harness.bin)).map((harness) => harnessProvider(harness, harnessInfo(harness.id)))
+  return HARNESSES.filter((harness) => !harness.builtin && findBinary(harness.bin)).map((harness) => harnessProvider(harness, harnessInfo(harness.id)))
 }
 
 /** Each harness: installed or not, its models, the last discovery error and how to install it. */
 export function harnessStatus() {
-  return HARNESSES.map((harness) => ({ ...harness, installed: !!findBinary(harness.bin), info: harnessInfo(harness.id) }))
+  return HARNESSES.map((harness) => ({ ...harness, installed: harness.builtin === true || !!findBinary(harness.bin), info: harnessInfo(harness.id) }))
 }
 
 /**
@@ -518,6 +588,7 @@ export function harnessStatus() {
  * "opencode/<provider/model>", and OpenCode Zen's free models (served only to opencode itself).
  */
 export function harnessModel(value                    ) {
+  if (value?.startsWith("acode/")) return { harness: harnessById("acode"), model: value.slice(6) }
   const zen = opencodeModel(value)
   if (zen) return { harness: harnessById("opencode"), model: zen }
   const split = splitModel(value)
@@ -528,6 +599,9 @@ export function harnessModel(value                    ) {
 /** Split "ollama/qwen3:14b" into provider + model; Anthropic models return undefined. */
 export function splitModel(value                    )                                                                         {
   if (!value) return undefined
+  // Keep the underlying provider for prices, local capabilities and variants.
+  // harnessModel() alone decides who runs a turn.
+  if (value.startsWith("acode/") && value !== "acode/@current") value = value.slice(6)
   const slash = value.indexOf("/")
   if (slash < 0) return undefined
   const id = value.slice(0, slash)
@@ -543,8 +617,9 @@ export function providerName(value                    ) {
   return split ? (split.provider.name ?? split.provider.id) : "Anthropic"
 }
 
-/** Which API a provider model answers; probed once for gateway models models.dev doesn't pin down. */
-async function protocolOf(provider          , model        )                    {
+/** Resolve the API from configuration, provider metadata or a previously recorded choice. */
+async function protocolOf(provider, model) {
+  if (provider.protocol) return provider.protocol
   if (provider.kind === "ollama") return "anthropic"
   // OpenAI's own API serves its newest models (gpt-5, *-codex) only through the Responses API.
   if (provider.id === "openai") return "responses"
@@ -557,29 +632,29 @@ async function protocolOf(provider          , model        )                    
   const state = loadCache()
   const key = `${provider.baseURL}|${model}`
   if (state.protocols?.[key]) return state.protocols[key]
-  let protocol           = "anthropic"
-  try {
-    const response = await fetch(`${provider.baseURL}/v1/messages`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "user-agent": "agent-code/1.0",
-        "anthropic-version": "2023-06-01",
-        "x-api-key": provider.apiKey ?? "",
-        "x-opencode-session": `acode-probe-${process.pid}`,
-      },
-      body: JSON.stringify({ model, max_tokens: 1, messages: [{ role: "user", content: "hi" }] }),
-      signal: AbortSignal.timeout(20000),
-    })
-    const text = await response.text()
-    if (/ProtocolUnsupported/i.test(text)) protocol = npm === undefined && /^(gpt|grok|muse)/.test(model) ? "responses" : "chat"
-    else if (!response.ok) return protocol // account/limit errors: don't cache, Claude Code shows the message
-  } catch {
-    return protocol
+  return npm === "@ai-sdk/openai-compatible" ? "chat" : "anthropic"
+}
+
+// Only a user turn may create a context variant. Metadata discovery never
+// generates a token, starts a model or creates a new local tag.
+export async function directProvider(value, sessionId, effort, signal) {
+  const slash = value.indexOf("/")
+  const id = value.slice(0, slash)
+  const model = value.slice(slash + 1)
+  const provider = slash > 0 && model && !harnessById(id) && resolveAll().find(item => item.id === id)
+  if (!provider) throw new Error("Connect this provider with /connect or choose another model with /models.")
+  if (opencodeModel(value)) throw new Error("This model requires opencode. Choose its opencode entry in /models.")
+  const protocol = await protocolOf(provider, model)
+  signal?.throwIfAborted()
+  const actual = provider.kind === "ollama" && provider.local ? await localModel(provider.baseURL, model, signal) : model
+  return {
+    model: actual,
+    upstream: {
+      baseURL: upstreamBase(provider, protocol), protocol, apiKey: provider.apiKey,
+      headers: provider.sessionHeader ? { "x-opencode-session": sessionId } : undefined,
+      model: value + "#" + (effort || "default"),
+    },
   }
-  state.protocols = { ...state.protocols, [key]: protocol }
-  saveCache()
-  return protocol
 }
 
 /** Environment for a Claude Code process that should talk to a third-party provider. */
@@ -596,7 +671,7 @@ export async function providerEnv(value                    , sessionId          
   // Always through Agent Code's proxy: it translates protocols and writes the model's variant into each request.
   const baseURL = await proxyURL({ baseURL: upstreamBase(provider, protocol), apiKey: provider.apiKey, protocol, headers: session, model: value })
   // Local Ollama: a variant whose context fits the GPU (the default 4K would cut Claude Code's prompt).
-  const model = providerKind(value) === "local" ? await localModel(provider.baseURL, split.model) : split.model
+  const model = provider.kind === "ollama" && provider.local ? await localModel(provider.baseURL, split.model) : split.model
   log("provider", split.provider.id, model, protocol)
   const env                         = {
     ANTHROPIC_BASE_URL: baseURL,
@@ -627,7 +702,7 @@ export async function routerEnv(sessionId                    , main         )   
       const provider = resolve(split.provider.id)
       if (!provider?.apiKey) return undefined
       const protocol = await protocolOf(provider, split.model)
-      const name = providerKind(model) === "local" ? await localModel(provider.baseURL, split.model) : split.model
+      const name = provider.kind === "ollama" && provider.local ? await localModel(provider.baseURL, split.model) : split.model
       const headers = provider.sessionHeader && sessionId ? { "x-opencode-session": sessionId } : undefined
       return {
         model: name,
@@ -657,3 +732,35 @@ export function providerKind(value                    )               {
 }
 
 export const KIND_ICON                               = { anthropic: "✻", local: "⌂", cloud: "☁", go: "◆", zen: "◇", harness: "◈", other: "○" }
+
+// A connected model has two distinct session routes. New choices use Acode.
+// Keep saved Claude Code routes addressable without changing existing tabs.
+export function modelRoutes(scope = "all", hosted = claudeAvailable()) {
+  const saved = new Set([config.model, ...(config.favoriteModels ?? []), ...(config.recentModels ?? [])])
+  const latest = new Map((providers.upgrades ?? []).map(({ from, to }) => [to, from]))
+  const rows = []
+  for (const provider of providers.list) {
+    const installed = provider.local && provider.status === "connected" ? provider.models.map(model => provider.id + "/" + model.id) : []
+    const updates = upgradeFavorites(installed, {}, [provider]).upgrades
+    const newer = new Map(updates.map(({ from, to }) => [from, to.slice(provider.id.length + 1)]))
+    const current = new Set(updates.map(update => update.to))
+    for (const model of provider.models) {
+      const key = provider.id + "/" + model.id
+      const external = provider.harness || model.appOnly
+      const row = { label: model.label ?? model.id, maxContext: model.maxContext,
+        status: provider.status, appOnly: model.appOnly }
+      if (!external && scope !== "other" && (scope !== "local" || provider.local)) {
+        const value = "acode/" + key
+        const update = newer.get(key)
+        const version = update ? "Newer · " + update : current.has(key) ? "Latest installed" : undefined
+        rows.push({ ...row, value, group: "Acode · " + provider.name, version, upgraded: latest.get(value) })
+      }
+      if (scope === "local" || scope === "acode") continue
+      if (external || (hosted && (scope === "other" || saved.has(key)))) {
+        const name = provider.id === "opencode" && model.id.startsWith("ollama/") ? "Ollama (via opencode)" : provider.name
+        rows.push({ ...row, value: key, group: external ? name : "Claude Code · " + name, upgraded: latest.get(key) })
+      }
+    }
+  }
+  return rows
+}

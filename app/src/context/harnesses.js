@@ -19,7 +19,11 @@ import { effectiveLimit, limitChoice } from "./contextlimit"
 // ---------------------------------------------------------------------------
 
 /** Keys for the env variables a harness reads, by the Agent Code provider whose key they take (/connect). */
+// This adapter is part of the application. It needs no external executable,
+// login session or model-discovery process of its own.
+export const ACODE_HARNESS = { id: "acode", name: "Acode", builtin: true }
 export const HARNESSES = [
+  ACODE_HARNESS,
   {
     id: "opencode",
     name: "opencode",
@@ -66,6 +70,7 @@ export function harnessSetup(harness) {
  * (harnesshome.js: the main window's, or the box's).
  */
 export function harnessLaunch(harness, keyFor, model, sessionID) {
+  if (harness.builtin) return { builtin: true, model }
   const command = findBinary(harness.bin)
   if (!command) return undefined
   const home = prepareHarnessHome(harness.id)
@@ -189,6 +194,7 @@ const inflight = new Map()
 
 /** Ask a harness for its models (once a day unless forced); resolves to the cached entry. */
 export function discoverHarness(harness, keyFor, force = false) {
+  if (harness.builtin) return Promise.resolve(undefined)
   const entry = load()[harness.id]
   if (!force && entry && Date.now() - entry.time < 86_400_000 && !entry.error) return Promise.resolve(entry)
   const pending = inflight.get(harness.id)

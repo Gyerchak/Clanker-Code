@@ -41,8 +41,10 @@ function gpuMemory()                                                       {
   })
 }
 
-async function post(baseURL        , route        , body         ) {
-  const response = await fetch(`${baseURL}${route}`, { method: "POST", body: JSON.stringify(body), signal: AbortSignal.timeout(60_000) })
+const timeout = (signal, ms) => signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms)
+
+async function post(baseURL, route, body, signal) {
+  const response = await fetch(`${baseURL}${route}`, { method: "POST", body: JSON.stringify(body), signal: timeout(signal, 60_000) })
   if (!response.ok) throw new Error(`${route} ${response.status}`)
   return response.json()
 }
@@ -62,13 +64,13 @@ function kvBytesPerToken(info                     ) {
 }
 
 /** The largest context that keeps the model and its cache on the GPU, within the model's trained window. */
-async function pickContext(baseURL        , model        ) {
-  const show = await post(baseURL, "/api/show", { model })
+async function pickContext(baseURL, model, signal) {
+  const show = await post(baseURL, "/api/show", { model }, signal)
   const info = show.model_info ?? {}
   const trained = Number(info[`${info["general.architecture"]}.context_length`]) || 32_768
   const wanted = config.localContext && config.localContext > 0 ? config.localContext : undefined
   if (wanted) return Math.min(wanted, trained)
-  const tags = await fetch(`${baseURL}/api/tags`).then((response) => response.json()                )
+  const tags = await fetch(`${baseURL}/api/tags`, { signal: timeout(signal, 4000) }).then((response) => response.json()                )
   const weights = Number(tags.models?.find((item     ) => item.name === model || item.model === model)?.size) || 0
   const gpu = await gpuMemory()
   const perToken = kvBytesPerToken(info)
@@ -84,20 +86,23 @@ async function pickContext(baseURL        , model        ) {
 const variants = new Map                ()
 
 /** The model name to send for a local model: a variant with a GPU-sized context (created once). */
-export async function localModel(baseURL        , model        )                  {
+export async function localModel(baseURL, model, signal) {
   if (config.localContext === -1 || VARIANT.test(model)) return model
   const key = `${baseURL}|${model}`
   const known = variants.get(key)
   if (known) return known
   try {
-    const context = await pickContext(baseURL, model)
+    const context = await pickContext(baseURL, model, signal)
+    signal?.throwIfAborted()
     const name = `${model.includes(":") ? model : model + ":latest"}-acode${Math.round(context / 1024)}k`
-    const exists = await fetch(`${baseURL}/api/show`, { method: "POST", body: JSON.stringify({ model: name }) }).then((response) => response.ok)
-    if (!exists) await post(baseURL, "/api/create", { model: name, from: model, parameters: { num_ctx: context }, stream: false })
+    const exists = await fetch(`${baseURL}/api/show`, { method: "POST", body: JSON.stringify({ model: name }), signal: timeout(signal, 4000) }).then((response) => response.ok)
+    signal?.throwIfAborted()
+    if (!exists) await post(baseURL, "/api/create", { model: name, from: model, parameters: { num_ctx: context }, stream: false }, signal)
     variants.set(key, name)
     log("local model", model, "→", name)
     return name
   } catch (error) {
+    signal?.throwIfAborted()
     log("local variant failed", model, String(error))
     return model
   }

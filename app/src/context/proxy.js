@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto"
 import http from "node:http"
 
+import { events, chatChunk, responsesChunk, readProvider } from "./providerstream.js"
 import { log } from "./log"
 import { applyVariant } from "./variants"
 
@@ -119,8 +120,7 @@ async function handle(req                      , res                     ) {
     for (const [name, value] of Object.entries(req.headers)) {
       if (typeof value === "string" && name.startsWith("x-") && !name.startsWith("x-api-key") && !name.startsWith("x-stainless")) forwarded[name] = value
     }
-    if (upstream.protocol === "responses") await viaResponses(upstream, body, forwarded, res, signal, upstream.model)
-    else await viaChat(upstream, body, forwarded, res, signal, upstream.model)
+    await viaOpenAI(upstream.protocol, upstream, body, forwarded, res, signal, upstream.model)
   } catch (error) {
     if (signal.aborted) return
     log("proxy error", error)
@@ -175,13 +175,13 @@ async function routed(router        , route        , query                    , 
     if (!response.ok) return upstreamError(res, response)
     return pipe(response, res)
   }
-  if (target.protocol === "responses") await viaResponses(upstream, body, upstream.headers ?? {}, res, signal, value)
-  else await viaChat(upstream, body, upstream.headers ?? {}, res, signal, value)
+  await viaOpenAI(target.protocol, upstream, body, upstream.headers ?? {}, res, signal, value)
 }
 
 /** A request to an Anthropic-protocol provider with its own key. */
 function anthropicFetch(upstream          , path        , method        , body                    , headers                        , signal             ) {
   return fetch(upstream.baseURL.replace(/\/+$/, "") + path, {
+    redirect: "error",
     method,
     signal,
     headers: {
@@ -197,6 +197,7 @@ function anthropicFetch(upstream          , path        , method        , body  
 
 async function post(upstream          , path        , payload         , headers                        , signal             ) {
   return fetch(upstream.baseURL.replace(/\/+$/, "") + path, {
+    redirect: "error",
     method: "POST",
     signal,
     headers: {
@@ -217,29 +218,6 @@ async function upstreamError(res                     , response          ) {
     message = json.error?.message ?? json.message ?? message
   } catch {}
   sendError(res, response.status, message)
-}
-
-/** Lines of an SSE stream, as `data:` payloads. */
-async function* events(response          ) {
-  const reader = response.body .getReader()
-  const decoder = new TextDecoder()
-  let buffer = ""
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-    let index
-    while ((index = buffer.indexOf("\n")) >= 0) {
-      const line = buffer.slice(0, index).trim()
-      buffer = buffer.slice(index + 1)
-      if (!line.startsWith("data:")) continue
-      const data = line.slice(5).trim()
-      if (data === "[DONE]") return
-      try {
-        yield JSON.parse(data)
-      } catch {}
-    }
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -322,6 +300,7 @@ function responsesRequest(model        , body     ) {
     for (const block of blocks(message.content)) {
       if (message.role === "assistant") {
         if (block.type === "text" && block.text) input.push({ role: "assistant", content: [{ type: "output_text", text: block.text }] })
+        else if (block.type === "thinking" && block.reasoning?.encrypted_content) input.push(block.reasoning)
         else if (block.type === "tool_use")
           input.push({ type: "function_call", call_id: block.id, name: block.name, arguments: JSON.stringify(block.input ?? {}) })
       } else if (block.type === "tool_result") {
@@ -465,100 +444,52 @@ class AnthropicStream {
 /** The request's size in tokens (~4 characters each), so the live context count starts right, not at 0. */
 const estimateInput = (body     ) => Math.ceil(JSON.stringify([body.system ?? "", body.messages ?? [], body.tools ?? []]).length / 4)
 
-const FINISH                         = { stop: "end_turn", length: "max_tokens", tool_calls: "tool_use", function_call: "tool_use", content_filter: "refusal" }
+function openAIRequest(protocol, upstream, body, headers, signal, value) {
+  const chat = protocol !== "responses"
+  const request = chat ? chatRequest(body.model, body) : responsesRequest(body.model, body)
+  // Responses runs with store:false. Carry reasoning forward on tool continuations.
+  if (!chat && new URL(upstream.baseURL).hostname === "api.openai.com") request.include = ["reasoning.encrypted_content"]
+  applyVariant(protocol, request, value)
+  return post(upstream, chat ? "/v1/chat/completions" : "/v1/responses", request, headers, signal)
+}
 
-async function viaChat(upstream          , body     , headers                        , res                     , signal             , value         ) {
-  const request = chatRequest(body.model, body)
-  applyVariant("chat", request, value)
-  const response = await post(upstream, "/v1/chat/completions", request, headers, signal)
+async function viaOpenAI(protocol, upstream, body, headers, res, signal, value) {
+  const response = await openAIRequest(protocol, upstream, body, headers, signal, value)
   if (!response.ok) return upstreamError(res, response)
   const out = new AnthropicStream(res, body.model, !!body.stream)
-  out.usage = { input_tokens: estimateInput(body), output_tokens: 0 }
-  const usage = (value     ) => {
-    if (!value) return
-    out.usage = { input_tokens: value.prompt_tokens ?? 0, output_tokens: value.completion_tokens ?? 0 }
-  }
+  out.usage.input_tokens = estimateInput(body)
   out.start()
-  if (!body.stream) {
-    const json      = await response.json()
-    const message = json.choices?.[0]?.message ?? {}
-    out.thinking(message.reasoning_content ?? message.reasoning ?? "")
-    out.text(message.content ?? "")
-    for (const [i, call] of (message.tool_calls ?? []).entries()) {
-      out.tool(String(i), call.id, call.function?.name)
-      out.toolArguments(String(i), call.function?.arguments ?? "")
+  const consume = protocol === "responses" ? responsesChunk : chatChunk
+  for await (const event of events(response, !!body.stream)) {
+    if (event.type === "response.failed" || event.type === "error") {
+      out.text("\n\n[provider error: request failed]")
+      break
     }
-    out.stopReason = FINISH[json.choices?.[0]?.finish_reason] ?? "end_turn"
-    usage(json.usage)
-    return out.finish()
-  }
-  for await (const chunk of events(response)) {
-    usage(chunk.usage)
-    const choice = chunk.choices?.[0]
-    if (!choice) continue
-    const delta = choice.delta ?? {}
-    out.thinking(delta.reasoning_content ?? delta.reasoning ?? "")
-    out.text(delta.content ?? "")
-    for (const call of delta.tool_calls ?? []) {
-      const key = String(call.index ?? 0)
-      if (call.id || call.function?.name) out.tool(key, call.id, call.function?.name ?? "")
-      out.toolArguments(key, call.function?.arguments ?? "")
-    }
-    if (choice.finish_reason) out.stopReason = FINISH[choice.finish_reason] ?? "end_turn"
+    consume(event, out)
   }
   out.finish()
 }
 
-async function viaResponses(upstream          , body     , headers                        , res                     , signal             , value         ) {
-  const request = responsesRequest(body.model, body)
-  applyVariant("responses", request, value)
-  const response = await post(upstream, "/v1/responses", request, headers, signal)
-  if (!response.ok) return upstreamError(res, response)
-  const out = new AnthropicStream(res, body.model, !!body.stream)
-  out.usage = { input_tokens: estimateInput(body), output_tokens: 0 }
-  const done = (result     ) => {
-    out.usage = { input_tokens: result?.usage?.input_tokens ?? 0, output_tokens: result?.usage?.output_tokens ?? 0 }
-    if (result?.status === "incomplete") out.stopReason = result.incomplete_details?.reason === "content_filter" ? "refusal" : "max_tokens"
-  }
-  out.start()
-  if (!body.stream) {
-    const json      = await response.json()
-    for (const item of json.output ?? []) {
-      if (item.type === "reasoning") out.thinking((item.summary ?? []).map((part     ) => part.text).join("\n"))
-      else if (item.type === "message") out.text((item.content ?? []).map((part     ) => part.text ?? "").join(""))
-      else if (item.type === "function_call") {
-        out.tool(item.id ?? item.call_id, item.call_id, item.name)
-        out.toolArguments(item.id ?? item.call_id, item.arguments ?? "")
-      }
+/** One native Acode turn, sent straight to the provider without starting the Claude Code proxy. */
+export async function streamProvider(upstream, body, { signal, onText, onThought } = {}) {
+  signal?.throwIfAborted()
+  const { protocol, model, headers } = upstream
+  const request = { ...body, stream: true }
+  let response
+  try {
+    if (protocol === "anthropic") {
+      applyVariant(protocol, request, model)
+      response = await anthropicFetch(upstream, "/v1/messages", "POST", JSON.stringify(request), { "content-type": "application/json" }, signal)
+    } else {
+      response = await openAIRequest(protocol, upstream, request, headers, signal, model)
     }
-    done(json)
-    return out.finish()
+  } catch {
+    signal?.throwIfAborted()
+    throw new Error("Could not connect to the provider. Check the endpoint and network.")
   }
-  for await (const event of events(response)) {
-    switch (event.type) {
-      case "response.output_text.delta":
-        out.text(event.delta)
-        break
-      case "response.reasoning_summary_text.delta":
-      case "response.reasoning_text.delta":
-        out.thinking(event.delta)
-        break
-      case "response.output_item.added":
-        if (event.item?.type === "function_call") out.tool(event.item.id ?? event.item.call_id, event.item.call_id, event.item.name)
-        break
-      case "response.function_call_arguments.delta":
-        out.toolArguments(event.item_id, event.delta)
-        break
-      case "response.completed":
-      case "response.incomplete":
-        done(event.response)
-        break
-      case "response.failed":
-      case "error":
-        log("responses error", JSON.stringify(event).slice(0, 1000))
-        out.text(`\n\n[provider error: ${event.response?.error?.message ?? event.message ?? "request failed"}]`)
-        break
-    }
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {})
+    throw new Error(`Provider request failed (HTTP ${response.status})`)
   }
-  out.finish()
+  return readProvider(response, protocol, { signal, onText, onThought })
 }

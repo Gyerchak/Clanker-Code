@@ -1873,7 +1873,7 @@ function webTab(session, full) {
 let startedDiscovery = false
 async function webModels() {
   const { claudeModelList } = await import("./session")
-  const { providers, providerKind, harnessModel, refreshHarnessModels, discoverHarnessModels } = await import("./providers")
+  const { modelRoutes, refreshHarnessModels, discoverHarnessModels } = await import("./providers")
   if (!startedDiscovery) {
     startedDiscovery = true
     discoverHarnessModels()
@@ -1883,13 +1883,7 @@ async function webModels() {
   const claude = currentClaudeModels(hosted ? claudeModelList() : [])
     .filter((model) => model.value !== "default")
     .map((model) => ({ value: model.value, label: model.displayName.replace(/\s*\(.*\)$/, ""), group: "Anthropic" }))
-  const others = providers.list.flatMap((provider) => provider.models
-    .filter((model) => hosted || harnessModel(provider.id + "/" + model.id))
-    .filter((model) => !model.appOnly || providerKind(`${provider.id}/${model.id}`) === "zen")
-    .map((model) => ({
-      value: `${provider.id}/${model.id}`, label: model.label ?? model.id, maxContext: model.maxContext,
-      group: provider.id === "opencode" && model.id.startsWith("ollama/") ? "Ollama (via opencode)" : provider.name,
-    })))
+  const others = modelRoutes("all", hosted)
   return [...claude, ...others].sort(modelOrder)
 }
 
@@ -2014,6 +2008,13 @@ async function webApi(request, response, url, parts, who) {
     case "close":
       if (session) closeTab(session)
       return json(response, 200, { ok: !!session })
+    case "refresh-models": {
+      const { refreshModelLists, modelScanSummary } = await import("./providers")
+      const { refreshCatalog } = await import("./catalog")
+      const { refreshClaudeModels } = await import("./session")
+      await Promise.all([refreshModelLists(), refreshCatalog(true), refreshClaudeModels()])
+      return json(response, 200, modelScanSummary())
+    }
     case "model":
       if (session && await session.setModel(String(body.model)) === false)
         return json(response, 409, { error: "The model did not change. Check the current turn and the model selection." })

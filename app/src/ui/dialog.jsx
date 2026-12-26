@@ -550,9 +550,14 @@ export function DialogSelect   (props
           <text fg={theme.text} attributes={TextAttributes.BOLD}>
             {props.title}
           </text>
-          <text fg={theme.textMuted} onMouseUp={() => dialog.pop()}>
-            esc
-          </text>
+          <box flexDirection="row" gap={2}>
+            <For each={props.actions?.filter(action => action.header)}>
+              {action => <text fg={theme.primary} onMouseUp={() => action.run(selected())}>
+                {action.label}<span style={{ fg: theme.textMuted }}> {action.keybind}</span>
+              </text>}
+            </For>
+            <text fg={theme.textMuted} onMouseUp={() => dialog.pop()}>esc</text>
+          </box>
         </box>
         <Show when={props.tabs?.length}>
           {/* Many tabs (Access: every provider and harness) wrap onto more lines instead of running into each other. */}
@@ -734,7 +739,7 @@ export function DialogSelect   (props
       <Show when={props.footer || props.actions?.length}>
         <box paddingRight={2} paddingLeft={4} flexDirection="row" gap={2} flexShrink={0}>
           {props.footer}
-          <For each={props.actions ?? []}>
+          <For each={props.actions?.filter(action => !action.header) ?? []}>
             {(action) => (
               <text fg={theme.text}>
                 {shortcut(action.keybind) || action.keybind} <span style={{ fg: theme.textMuted }}>{action.label}</span>
@@ -764,8 +769,16 @@ export function truncate(text        , width        ) {
 
 export function DialogPrompt(props                                                                                             ) {
   let input
+  // Keep secrets out of the renderable, its undo history and the web snapshot.
+  let secret = ""
+  const mask = (value) => {
+    secret = value
+    input.value = "•".repeat(secret.length)
+  }
+  const confirm = () => props.onConfirm(props.secret ? secret : input?.value ?? "")
+  const initial = props.secret ? "" : props.value ?? ""
   const mirrorKey = {}
-  mirror(mirrorKey, { kind: "prompt", title: plain(props.title), placeholder: props.placeholder ?? "", value: props.value ?? "" }, {
+  mirror(mirrorKey, { kind: "prompt", title: plain(props.title), placeholder: props.placeholder ?? "", value: initial, secret: props.secret }, {
     confirm: ({ text }) => void props.onConfirm(String(text ?? "")),
     close: () => void (props.onCancel ? props.onCancel() : dialog.pop()),
   })
@@ -775,7 +788,13 @@ export function DialogPrompt(props                                              
     commands: () => [],
     handler: (event) => {
       if (event.name === "return") {
-        props.onConfirm(input?.value ?? "")
+        confirm()
+        return true
+      }
+      if (props.secret && event.name !== "escape" && input) {
+        if (event.ctrl && event.name === "u") mask("")
+        else if (event.name === "backspace") mask(secret.slice(0, -1))
+        else if (!event.ctrl && !event.meta && !event.super && /^[ -~]+$/.test(event.sequence ?? "")) mask(secret + event.sequence)
         return true
       }
       return false
@@ -792,7 +811,12 @@ export function DialogPrompt(props                                              
         </text>
       </box>
       <input
-        value={props.value ?? ""}
+        value={initial}
+        onPaste={(event) => {
+          if (!props.secret) return
+          event.preventDefault()
+          mask(secret + new TextDecoder().decode(event.bytes).trim())
+        }}
         placeholder={props.placeholder}
         placeholderColor={theme.textMuted}
         focusedBackgroundColor={theme.backgroundPanel}
@@ -809,7 +833,7 @@ export function DialogPrompt(props                                              
         <text fg={theme.text}>
           enter <span style={{ fg: theme.textMuted }}>confirm</span>
         </text>
-        <box paddingLeft={1} paddingRight={1} backgroundColor={theme.primary} onMouseUp={() => props.onConfirm(input?.value ?? "")}>
+        <box paddingLeft={1} paddingRight={1} backgroundColor={theme.primary} onMouseUp={confirm}>
           <text fg={theme.selectedListItemText}>Submit</text>
         </box>
       </box>

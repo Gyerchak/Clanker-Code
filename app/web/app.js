@@ -941,12 +941,16 @@ function renderDialog() {
     const row = document.createElement("div")
     row.className = "dlg-prompt"
     if (d.kind === "prompt") {
-      if (d.multiline) row.innerHTML = `<textarea id="dlg-input" class="search" rows="9" style="height:12em;resize:vertical"></textarea><button id="dlg-ok">Save</button>`
+      if (d.secret) row.innerHTML = `<input id="dlg-input" type="password" autocomplete="new-password" class="search" placeholder="${escape(d.placeholder ?? "")}" /><button id="dlg-ok">OK</button>`
+      else if (d.multiline) row.innerHTML = `<textarea id="dlg-input" class="search" rows="9" style="height:12em;resize:vertical"></textarea><button id="dlg-ok">Save</button>`
       else row.innerHTML = `<input id="dlg-input" class="search" placeholder="${escape(d.placeholder ?? "")}" value="${escape(d.value ?? "")}" /><button id="dlg-ok">OK</button>`
       list.append(row)
       const input = $("dlg-input")
-      if (d.multiline) input.value=d.value ?? ""
-      const ok = () => void dialogAct("confirm", { text: input.value })
+      if (d.multiline && !d.secret) input.value=d.value ?? ""
+      const ok = () => {
+        void dialogAct("confirm", { text: input.value })
+        if (d.secret) input.value = ""
+      }
       $("dlg-ok").onclick = ok
       input.onkeydown = event => { if (d.multiline ? event.ctrlKey && event.key==="s" : event.key==="Enter") {event.preventDefault(); ok()} }
       setTimeout(() => input.focus(), 0)
@@ -1785,6 +1789,18 @@ function wire() {
   }
   $("attach").onchange = (event) => void addFiles([...event.target.files]).then(() => (event.target.value = ""))
   $("mode").onchange = (event) => (state.active ? void post("web/agent", { key: state.active, agent: event.target.value }).then(refreshTab) : (state.newAgent = event.target.value))
+  const refreshModels = $("refresh-models")
+  refreshModels.onclick = async () => {
+    refreshModels.disabled = true
+    refreshModels.textContent = "…"
+    try {
+      const { local, unavailable } = await post("web/refresh-models")
+      await refreshBoot()
+      renderComposer()
+      toast(`Models refreshed · ${local} local` + (unavailable ? ` · ${unavailable} unavailable connections` : ""))
+    } catch (error) { toast(error.message) }
+    finally { refreshModels.disabled = false; refreshModels.textContent = "↻" }
+  }
   $("model").onchange = (event) => (state.active ? void post("web/model", { key: state.active, model: event.target.value }).then(refreshTab) : (state.newModel = event.target.value))
   $("effort").onchange = (event) => state.active && void post("web/effort", { key: state.active, effort: event.target.value }).then(refreshTab)
   $("stop").onclick = () => state.active && void post(`tabs/${state.active}/interrupt`)

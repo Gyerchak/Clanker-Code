@@ -1,0 +1,37 @@
+const reserved = new Set([
+  "acode", "anthropic", "claude", "openai", "deepseek", "opencode-go", "opencode-zen",
+  "ollama", "ollama-local", "ollama-cloud", "codex", "dsh", "opencode", "prototype",
+  ...Object.getOwnPropertyNames(Object.prototype),
+])
+
+export function validProviderId(id, taken = []) {
+  return typeof id === "string" && /^[a-z][a-z0-9-]{0,62}$/.test(id) && !reserved.has(id) && !taken.includes(id)
+}
+
+export function customProviderId(baseURL, taken) {
+  const host = new URL(baseURL).host.replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-|-$/g, "")
+  const base = "custom-" + (host || "server")
+  let id = base
+  for (let i = 2; !validProviderId(id, taken); i++) id = base + "-" + i
+  return id
+}
+
+export function providerEndpoint(input) {
+  const raw = input.trim()
+  if (!/^https?:\/\/[^/]/i.test(raw) || /[\s\\?#@]/.test(raw) || !URL.canParse(raw))
+    throw new Error("Enter an HTTP or HTTPS base URL without credentials, query or fragment.")
+  const url = new URL(raw)
+  const path = url.pathname.replace(/\/+$/, "")
+  const suffix = path.match(/\/v1(?:\/(chat\/completions|responses|messages|models))?$/)
+  const root = suffix ? path.slice(0, suffix.index) : path
+  const protocol = suffix?.[1] === "messages" ? "anthropic" : suffix?.[1] === "responses" ? "responses" : "chat"
+  const allowKey = url.protocol === "https:" || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+  return { baseURL: url.origin + root, name: url.host, protocol, allowKey }
+}
+
+export function fallbackModels(input) {
+  const ids = input.split(",").map(id => id.trim()).filter(Boolean)
+  if (ids.some(id => /[\s\x00-\x1f\x7f]/.test(id) || id.startsWith("/") || id.includes("://")))
+    throw new Error("Enter model IDs separated by commas, without spaces or URLs.")
+  return [...new Set(ids)]
+}

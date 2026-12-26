@@ -7,7 +7,7 @@ import { dataDir, stateDir } from "./paths"
 import { sharedStateDir } from "./usage"
 import { atomicText } from "./conversations"
 import { mergeQuota, quotaChannel, quotaLogin, providerPercent } from "./quotasync"
-import { goUsage, onGoUsage, providerKind, providers, splitModel } from "./providers"
+import { goUsage, modelDirectory, onGoUsage, providerKind, providers, splitModel } from "./providers"
 
 // ---------------------------------------------------------------------------
 // What each model costs *for this user* and how big its context is.
@@ -59,8 +59,7 @@ const price = (cost     )                    =>
   cost && typeof cost.input === "number" ? { input: cost.input, output: cost.output ?? 0, cacheRead: cost.cache_read, cacheWrite: cost.cache_write } : undefined
 
 async function fetchDev()                        {
-  const response = await fetch("https://models.dev/api.json", { headers: { "user-agent": "agent-code" }, signal: AbortSignal.timeout(10_000) })
-  const all      = await response.json()
+  const all = await modelDirectory()
   const out                            = {}
   for (const id of DEV_PROVIDERS) {
     out[id] = {}
@@ -105,13 +104,13 @@ function applyGoUsage(usage) {
 
 let refreshing
 /** Refresh prices (daily) and Go meters. Claude plan polling belongs to Claude sessions. Cheap to call often. */
-export function refreshCatalog() {
+export function refreshCatalog(force = false) {
   onGoUsage(applyGoUsage)
   refreshing ??= (async () => {
     const cache = load()
     if (cache.dev) setCatalog("dev", cache.dev)
     try {
-      if (!cache.dev || cache.v !== CACHE_V || !cache.time || Date.now() - cache.time > 86_400_000) {
+      if (force || !cache.dev || cache.v !== CACHE_V || !cache.time || Date.now() - cache.time > 86_400_000) {
         cache.dev = await fetchDev()
         cache.time = Date.now()
         cache.v = CACHE_V
@@ -226,7 +225,8 @@ export function modelMeta(value                    , resolvedId         )       
     kind, billing: "harness",
     ...(split.provider.id === "codex" ? { ...codexContext(model), ...codexPrice(model) } : {}),
   }
-  return { kind, billing: listed?.free ? "free" : "api" }
+  const info = catalog.dev[split.provider.id]?.[model]
+  return { kind, billing: listed?.free ? "free" : "api", price: info?.cost, context: info?.context, tiers: info?.tiers }
 }
 
 const money = (n        ) => (n === 0 ? "0" : n < 0.1 ? n.toFixed(3).replace(/0+$/, "") : n < 10 ? n.toFixed(2).replace(/\.?0+$/, "") : n.toFixed(0))

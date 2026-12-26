@@ -21,7 +21,7 @@ import { findBinary, isWindows, openCommand, spawnOptions } from "./context/plat
 import { dataDir } from "./context/paths"
 import { ACCESS, accessEngine, accessEngineName, accessEngines, accessFor, setAccess, syncAccess } from "./context/access"
 import { TextAttributes } from "@opentui/core"
-import { authFile, harnessModel, harnessStatus, importFromOpencode, providerKind, providerName, providers, refreshHarnessModels, refreshProviders, saveKey, splitModel } from "./context/providers"
+import { authFile, harnessModel, harnessStatus, importFromOpencode, providerKind, providerName, providers, modelRoutes, modelScanSummary, refreshModelLists, refreshHarnessModels, refreshProviders, saveKey, splitModel } from "./context/providers"
 import { discoverHarness, harnessById, harnessSetup, harnessTick } from "./context/harnesses"
 import { isSolInstant } from "./context/solinstant"
 import { sessionStore, listMemories, openMemories } from "./feature-plugins/memorytools"
@@ -73,7 +73,7 @@ import {
   toggleThinking, toggleExpandedThinking,
 } from "./context/app"
 import { allCommands, dispatchKey, leaderActive, onCommandError, runCommand, shortcut, useLayer } from "./context/keymap"
-import { AGENTS, agentIndex, agentList, autoResumeChanged, claudeModelList, FABLE_FAMILIES, fableFallback, fableUpgrade, limits, limitWasReset, onSessionEvent, ORCH_DELEGATION, ORCH_POOLS, ORCH_STRATEGIES, nativeWorkerLevels, nativeWorkerModels, nativeWorkerPool, nativeWorkerRoute, orchestrator, applicableSchedule, describeEntry, guardFor, hasFableWindow, newEntryId, scheduleOf, setSchedule, stopLevel, untilText, whenText, pollPlanUsage, ROUTE_KINDS, ROUTE_LEVELS, strongerModel, subagentPolicy, subagentRouting, useLimitReset } from "./context/session"
+import { AGENTS, agentIndex, agentList, autoResumeChanged, claudeModelList, refreshClaudeModels, FABLE_FAMILIES, fableFallback, fableUpgrade, limits, limitWasReset, onSessionEvent, ORCH_DELEGATION, ORCH_POOLS, ORCH_STRATEGIES, nativeWorkerLevels, nativeWorkerModels, nativeWorkerPool, nativeWorkerRoute, orchestrator, applicableSchedule, describeEntry, guardFor, hasFableWindow, newEntryId, scheduleOf, setSchedule, stopLevel, untilText, whenText, pollPlanUsage, ROUTE_KINDS, ROUTE_LEVELS, strongerModel, subagentPolicy, subagentRouting, useLimitReset } from "./context/session"
 import {
   active,
   app,
@@ -108,6 +108,7 @@ import {
   undo,
   app as folderApp,
 } from "./context/tabs"
+import { openProviderSetup } from "./component/provider-connect"
 import { limitSummary, openContextLimit } from "./component/context-limit"
 import { formatLimit, limitChoice } from "./context/contextlimit"
 import { agentColor, setTheme, themeName, themeList, theme } from "./context/theme"
@@ -258,12 +259,11 @@ function DialogCommands() {
   )
 }
 
-const [favorites, setFavorites] = createSignal          (config.favoriteModels ?? [])
+const favorites = () => (configRevision(), config.favoriteModels ?? [])
 
 function toggleFavorite(value        ) {
   const list = favorites()
   const next = list.includes(value) ? list.filter((item) => item !== value) : [value, ...list]
-  setFavorites(next)
   config.favoriteModels = next
   saveConfig()
 }
@@ -306,7 +306,6 @@ function moveFavorite(value, to) {
   if (from < 0 || index < 0 || index >= list.length || from === index) return false
   list.splice(from, 1)
   list.splice(index, 0, value)
-  setFavorites(list)
   config.favoriteModels = list
   saveConfig()
   return true
@@ -1181,6 +1180,7 @@ const CONNECTABLE = [
   { id: "ollama", name: "Ollama", hint: "server URL, e.g. http://127.0.0.1:11434" },
   { id: "ollama-cloud", name: "Ollama Cloud", hint: "API key from ollama.com" },
   { id: "deepseek", name: "DeepSeek", hint: "API key from platform.deepseek.com (DeepSeek models, and DeepSeek Harness)" },
+  { id: "anthropic", name: "Anthropic API", hint: "API key for Acode · separate from Claude Code login" },
   { id: "openai", name: "OpenAI", hint: "API key from platform.openai.com (OpenAI models, and Codex)" },
 ]
 
@@ -1252,11 +1252,14 @@ function DialogConnect() {
           footer: providers.statuses?.[item.id],
           category: "Providers",
         })),
+        { title: "Add API endpoint", value: ":add", category: "Providers", description: "Local or hosted · OpenAI Chat, Responses or Anthropic Messages" },
         { title: "Edit keys file", value: ":keys", description: authFile.replace(os.homedir(), "~"), category: "Keys" },
         { title: "Import from opencode", value: ":import", description: "copy providers, keys and MCP servers Agent Code doesn't have yet", category: "Keys" },
         { title: "Import Claude Code MCP servers", value: ":claude-mcp", description: "copy missing user servers from Claude Code", category: "Keys" },
       ]}
       onSelect={(option) => {
+        if (option.value === ":add") return openProviderSetup()
+        if (config.providers?.[option.value]?.custom) return openProviderSetup(option.value)
         if (option.value === ":keys") {
           if (!existsSync(authFile)) saveKey("", undefined)
           return openURL(authFile)
@@ -1273,6 +1276,7 @@ function DialogConnect() {
         }
         dialog.replace(() => (
           <DialogPrompt
+            secret={option.value !== "ollama"}
             title={option.value === "ollama" ? "Ollama server URL" : `${option.title} API key`}
             placeholder={option.value === "ollama" ? "http://127.0.0.1:11434" : "sk-…"}
             onConfirm={(value) => {
@@ -1299,8 +1303,28 @@ function DialogConnect() {
   )
 }
 
-function DialogModels() {
+const modelTabs = [
+  { key: "all", title: "All" }, { key: "acode", title: "Acode" },
+  { key: "local", title: "Local" }, { key: "other", title: "Other harnesses" },
+]
+
+function DialogModels(props) {
   const renderer = useRenderer()
+  const [scope, setScope] = createSignal(props.scope ?? "all")
+  const [checking, setChecking] = createSignal(false)
+  const connect = () => dialog.replace(() => <DialogConnect />, undefined, "large")
+  async function refresh() {
+    if (checking()) return
+    setChecking(true)
+    try {
+      await Promise.all([refreshModelLists(), refreshCatalog(true), refreshClaudeModels()])
+      const { local, unavailable, upgrades } = modelScanSummary()
+      toast.show({ variant: unavailable ? "warning" : "success", duration: 4200,
+        message: [`${local} local model${local === 1 ? "" : "s"}`, upgrades && `${upgrades} favorite${upgrades === 1 ? "" : "s"} updated`,
+          unavailable && `${unavailable} unavailable · /connect`].filter(Boolean).join(" · ") })
+    } catch { toast.error("Could not refresh models. Check /connect.") }
+    finally { setChecking(false) }
+  }
   const contextLimit = (option) => {
     if (!/^(install|setup):/.test(option.value)) openContextLimit(option.value.split(FAV_VARIANT)[0])
   }
@@ -1315,6 +1339,7 @@ function DialogModels() {
     configRevision()
     const recent = config.recentModels ?? []
     const favs = favorites()
+    const direct = scope() === "acode" || scope() === "local"
     // Description: context and the API price; footer: who pays and, on a plan, the estimated price there.
     const option = (model                                                                          , category        ) => {
       const price = priceFacts(model.value, model.resolvedModel, model.provider, [model.displayName])
@@ -1325,7 +1350,11 @@ function DialogModels() {
         : context ? contextText(context) + " ctx" : ""
       const rate = model.value.startsWith("codex/") && price.meta.price ? "API " + priceText(price.meta.price) : ""
       const limit = typeof normal === "number" ? formatLimit(Math.min(normal, context || normal)) + " default" : ""
-      const facts = [limit, window, rate, ...(price.meta.kind === "anthropic" ? price.facts : [])].filter(Boolean).join(" · ")
+      const route = ["Favorites", "Recent"].includes(category) ? model.provider : undefined
+      const unavailable = model.status && !["connected", "configured"].includes(model.status)
+      const version = model.upgraded && category === "Favorites" ? "Updated from " + model.upgraded.split("/").at(-1) : model.version
+      const facts = [route, version, unavailable ? "cached · " + model.status : "", limit, window, rate,
+        ...(price.meta.kind === "anthropic" ? price.facts : [])].filter(Boolean).join(" · ")
       return {
         title: model.displayName,
         value: model.value,
@@ -1334,19 +1363,10 @@ function DialogModels() {
         footer: price.footer,
       }
     }
-    // Provider models look like Anthropic ones to the picker: "<provider>/<model>".
     const hosted = claudeAvailable()
     const models = [
-      ...claudeModels().map((model) => ({ ...model, provider: "Anthropic" })),
-      ...external().flatMap((provider) =>
-        provider.models.filter((model) => hosted || modelInstalled(`${provider.id}/${model.id}`)).map((model) => ({
-          value: `${provider.id}/${model.id}`,
-          displayName: model.label ?? model.id,
-          description: "",
-          provider: provider.id === "opencode" && model.id.startsWith("ollama/") ? "Ollama (via opencode)" : provider.name,
-          appOnly: model.appOnly,
-        })),
-      ),
+      ...(direct ? [] : claudeModels().map(model => ({ ...model, provider: "Anthropic" }))),
+      ...modelRoutes(scope(), hosted).map(row => ({ ...row, displayName: row.label, provider: row.group })),
     ]
     models.sort(modelOrder)
     const byValue = (value        ) => models.find((model) => model.value === value)
@@ -1366,6 +1386,7 @@ function DialogModels() {
       .filter(Boolean)
       .map((model) => option(model       , "Recent"))
     const rest = models.map((model) => option(model       , model.provider))
+    if (direct) return [...favorite, ...recents, ...rest]
     // Harnesses that aren't installed yet: one row each saying how to get them.
     harnessTick()
     const status = harnessStatus()
@@ -1386,6 +1407,9 @@ function DialogModels() {
   return (
     <DialogSelect
       title="Select model"
+      tabs={modelTabs} tab={scope()} onTab={setScope}
+      placeholder={scope() === "acode" ? "Search connected models · no external CLI" : "Search models"}
+      emptyText={providers.refreshing ? "Checking model lists…" : "No models here yet. Use Connect to add a server."}
       options={options()}
       current={store.model}
       onRightClick={contextLimit}
@@ -1426,6 +1450,8 @@ function DialogModels() {
         return favorites().includes(a) && favorites().includes(b) && a !== b ? moveFavorite(a, b) : false
       }}
       actions={[
+        { keybind: "ctrl+r", label: checking() ? "Refreshing…" : "Refresh", header: true, requiresSelection: false, run: refresh },
+        { keybind: "ctrl+k", label: "Connect", header: true, requiresSelection: false, run: connect },
         { keybind: "ctrl+o", label: "context limit", run: contextLimit },
         {
           keybind: "model.dialog.favorite",
@@ -2218,7 +2244,6 @@ async function updateAcode() {
 
 /** After the settings changed under Agent Code (reload, restore, reset): apply what can change while running. */
 function applyConfigChange() {
-  setFavorites(config.favoriteModels ?? [])
   setRecentTick((n) => n + 1)
   setTheme(config.theme ?? "opencode", false)
   void refreshProviders()
@@ -3287,6 +3312,7 @@ function openAccess(engine, how = "replace") {
 }
 
 const ACCESS_NOTES = {
+  acode: "Built-in Acode · workspace permissions apply in Build. Shell commands always ask.",
   provider: "This provider's models run in Claude Code (through Agent Code's proxy): its own settings, Claude Code's until changed",
   claude: "Claude Code: instructions, plus permission checks and its web tools",
   opencode: "opencode: the instructions go with each conversation's first message (later, what changed)",
@@ -4723,6 +4749,7 @@ export function App() {
     { id: "harness.settings", title: "Configure harness and provider", category: "Agent", slash: "harness-settings", slashAliases: ["harness-config"], run: () => dialog.replace(() => <DialogHarnessSettings />, undefined, "large") },
     { id: "harness.status", title: "Harness and session details", category: "Agent", slash: "harness", slashAliases: ["codex"], run: () => dialog.replace(() => <DialogHarness />, undefined, "large") },
     { id: "context.limit", title: "Context limit for session or model", category: "Agent", slash: "context-limit", run: () => openContextLimit() },
+    { id: "model.acode", title: "Acode · connected models", category: "Agent", slash: "acode", run: () => dialog.replace(() => <DialogModels scope="acode" />, undefined, "large") },
     { id: "model.list", title: "Switch model", category: "Agent", slash: "models", slashAliases: ["model"], run: () => dialog.replace(() => <DialogModels />, undefined, "large") },
     {
       id: "model.cycle_recent",

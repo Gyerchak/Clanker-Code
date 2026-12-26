@@ -1,7 +1,7 @@
 <div align="center">
   <img src="app/web/icon.svg" width="72" alt="">
   <h1>Agent Code</h1>
-  <p>One workspace for eight coding agents, creative tools and optional Discord bots.</p>
+  <p>One workspace for built-in Acode, eight external coding agents, creative tools and optional Discord bots.</p>
   <p><a href="#install">Install</a> · <a href="#first-session">First session</a> · <a href="#first-prompt">First prompt</a> · <a href="#troubleshooting">Troubleshooting</a> · <a href="GUIDE.md">Guide</a> · <a href="CHANGELOG.md">Changelog</a></p>
 </div>
 
@@ -26,7 +26,7 @@ Run different coding agents in separate tabs. Follow their work in the terminal,
 
 [**Download a ready-to-run build**](https://github.com/Gyerchak/agent-code/releases/latest) · [Container images](#containers) · [Build from source](#source-install)
 
-Native builds include Node.js and the OpenTUI renderer. Use an existing coding agent or [install one](#first-session). The Linux container includes OpenCode. Choose **x64** for Intel or AMD and **arm64** for Apple silicon or ARM64. Each release includes SHA-256 checksums. The packages are unsigned.
+Native builds include Node.js and the OpenTUI renderer. Choose a model in the built-in Acode harness or [connect an external agent](#first-session). The Linux container includes OpenCode. Choose **x64** for Intel or AMD and **arm64** for Apple silicon or ARM64. Each release includes SHA-256 checksums. The packages are unsigned.
 
 | Platform | Native installation | Container |
 | --- | --- | --- |
@@ -189,9 +189,11 @@ For a source checkout, install [Node.js 26.4 or newer](https://nodejs.org/en/dow
 ## First session
 
 1. Open a terminal in your project folder. Run `acode --doctor` to check the installation and available agents. One usable agent is enough.
-2. Run `acode`. Use `/login` to sign in or `/connect` for provider keys. Open `/models` to select an agent and model.
+2. Run `acode`. Open **`/acode`** for local Ollama or choose **Connect** for API keys and compatible servers. To use a separate agent, open `/models` → **Other harnesses** and sign in with `/login` if needed.
 3. Press **Tab** to choose a mode. Try **Plan** and ask “Where does this project start, and which tests cover it?” Choose **Build** when you want changes.
 4. [Pick a first prompt](#first-prompt) to set up tools or refresh the local inventory without downloads.
+
+Use **Refresh** in `/models` or press **Ctrl+R** to check model lists without using inference tokens. Favorites follow matching updates on the same provider. Active chats keep their selected model. [Acode setup and modes](GUIDE.md#working-across-harnesses)
 
 <details>
 <summary>Install or sign in to a specific agent manually</summary>

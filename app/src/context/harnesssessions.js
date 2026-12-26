@@ -427,7 +427,7 @@ export function listHarnessSessions(cwd, ids) {
   const engines = ids && new Set(ids.map(id => config.sessionEngines?.[id]))
   for (const { id, engine, cwd: folder, title, lastModified } of acpConversationIndex(ids)) {
     if (!sameDir(folder, cwd)) continue
-    const summary = titleOf(title) || acpClient(engine).name
+    const summary = titleOf(title) || acpClient(engine)?.name || "Acode"
     all.set(id, { sessionId: id, engine, summary, firstPrompt: summary, lastModified, ...renamed(id) })
   }
   for (const [engine, read] of [["dsh", listDsh], ["opencode", listOpencode], ["codex", listCodex]]) {
@@ -495,7 +495,7 @@ function run(file, args, env, cwd, timeout = 60_000) {
 /** Delete a harness session from this window's store. */
 export async function deleteHarnessSession(id, engine = harnessSessionEngine(id)) {
   if (!id) return false
-  if (acpClient(engine)) {
+  if (engine === "acode" || acpClient(engine)) {
     // The caller forgets Agent Code's index and transcript. Native deletion
     // isn't portable across these adapters and needs their own interface.
     forgetHarnessTitle(id)

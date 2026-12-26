@@ -741,7 +741,7 @@ export function Prompt(props                                         ) {
     if (kind() !== "local") return
     const value = store.model
     const split = splitModel(value)
-    const baseURL = providers.list.find((item) => item.id === split?.provider.id)?.baseURL
+    const baseURL = providers.list.find(item => item.id === split?.provider.id && item.kind === "ollama")?.baseURL
     if (!split || !baseURL) return
     const tick = () => void pollLocal(baseURL, split.model, value)
     tick()

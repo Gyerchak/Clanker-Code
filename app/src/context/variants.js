@@ -47,7 +47,7 @@ const effortSpec = (efforts          )       => ({ levels: efforts, efforts, tog
 function guess(id        )       {
   const name = id.toLowerCase()
   if (/claude-/.test(name)) return effortSpec(["low", "medium", "high", "xhigh", "max"])
-  if (/(^|\/)gpt-5|(^|\/)o\d/.test(name)) return effortSpec(["minimal", "low", "medium", "high"])
+  if (/(^|\/)gpt-(?:5|6)|(^|\/)o\d/.test(name)) return effortSpec(["minimal", "low", "medium", "high"])
   if (/gpt-oss/.test(name)) return effortSpec(["low", "medium", "high"])
   if (/gemini/.test(name)) return effortSpec(["low", "high"])
   if (/grok-3-mini/.test(name)) return effortSpec(["low", "high"])
@@ -99,7 +99,7 @@ function harnessSpec(value        )       {
 
 function spec(value        )       {
   const kind = providerKind(value)
-  if (kind === "local") return localSpec(value)
+  if (kind === "local" && splitModel(value)?.provider.kind === "ollama") return localSpec(value)
   const own = kind === "harness" ? harnessSpec(value) : undefined
   if (own) return own
   const dev = devModel(value)

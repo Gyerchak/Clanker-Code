@@ -14,7 +14,7 @@ import { apiKeyFor, harnessModel } from "./providers"
 export function engineInstalled(engine) {
   if (!engine || engine === "claude") return claudeAvailable()
   const harness = harnessById(engine)
-  return !!harness && !!findBinary(harness.bin)
+  return !!harness && (harness.builtin === true || !!findBinary(harness.bin))
 }
 
 export function modelInstalled(model) {
@@ -44,7 +44,7 @@ export function startupModel(requested) {
   if (ready) return ready + "/@current"
   if (configured("claude") && claudeAvailable()) return undefined
   if (native.length) return native[0] + "/@current"
-  return claudeAvailable() ? undefined : saved
+  return claudeAvailable() ? undefined : "acode/@current"
 }
 
 // The optional Haiku router is itself a paid Claude request. Do not copy

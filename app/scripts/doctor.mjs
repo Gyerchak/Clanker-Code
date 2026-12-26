@@ -84,8 +84,8 @@ export function diagnose({ env = process.env, platform = process.platform, arch 
   const claude = !!(sdk && (cli || bundled))
   const codex = found("codex"), adapter = found("codex-acp"), opencode = found("opencode"), dsh = found("dsh")
   const clients = acpClients.map(client => ({ ...client, installed: found(client.bin) }))
-  const available = claude || (codex && adapter) || opencode || dsh || clients.some(client => client.installed)
-  const ok = modern && (npm || portable) && build && !absent.length && available
+  const external = claude || (codex && adapter) || opencode || dsh || clients.some(client => client.installed)
+  const ok = modern && (npm || portable) && build && !absent.length
   const lines = ["Agent Code " + (version ?? "(version unavailable)") + " · Local installation check", ""]
   const line = (pass, label, fallback = "FIX") => lines.push("  [" + (pass ? "OK" : fallback) + "] " + label)
   line(modern, "Node.js " + node + " (requires 26.4 or newer)")
@@ -98,6 +98,7 @@ export function diagnose({ env = process.env, platform = process.platform, arch 
     missing.length && "Missing build files: " + missing.join(", "),
   ].filter(Boolean).join(". "))
   lines.push("", "Harnesses · choose one")
+  line(build && !absent.length, "Acode · built in · /acode for Ollama or /connect for an API")
   const status = yes => yes ? "found" : "missing"
   line(codex && adapter, "Codex · codex " + status(codex) + ", codex-acp " + status(adapter), "—")
   line(claude, "Claude Code · SDK " + status(sdk) + ", " + (bundled ? "bundled runtime found" :
@@ -109,10 +110,10 @@ export function diagnose({ env = process.env, platform = process.platform, arch 
   lines.push("")
   if (!modern) lines.push("Install Node.js 26.4+ from https://nodejs.org, then reopen the terminal.")
   if (absent.length || !build) lines.push(portable ? "Reinstall the matching release package." : "In the app folder containing package.json, run npm run setup.")
-  if (cli && !sdk || !available && !claude) lines.push(portable ? "For Claude support see the optional Claude SDK instructions in the release guide." : "To restore Claude support, run npm ci --include=dev --include=optional and then npm run build.")
+  if (cli && !sdk) lines.push(portable ? "For Claude support see the optional Claude SDK instructions in the release guide." : "To restore Claude support, run npm ci --include=dev --include=optional and then npm run build.")
   if (override && !cli) lines.push("Check CLAUDE_CODE_PATH or remove the override to use the bundled runtime.")
   if (codex !== adapter) lines.push("Complete Codex with npm install -g " + (codex ? "@agentclientprotocol/codex-acp" : "@openai/codex"))
-  if (!available) lines.push("Install a harness, for example npm install -g opencode-ai.")
+  if (!external && ok) lines.push("You can use Acode without an external agent. Connect a model before chatting.")
   if (ok) lines.push("Open Agent Code, choose /models and use /login or /connect as needed.")
   lines.push("Read-only checks. No harnesses started. Sign-in and network access were not tested.")
   return { ok, lines }

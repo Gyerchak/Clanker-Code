@@ -133,7 +133,7 @@ export function writeConversation(id, cwd, engine, messages) {
     atomicText(history(id), JSON.stringify(value))
     // Keep /sessions local and cheap for adapters without a native DB reader.
     // Never launch all four agents or parse entire chats to list one folder.
-    if (acpClient(engine)) {
+    if (engine === "acode" || acpClient(engine)) {
       const first = messages.find(message => message.type === "user" && !message.unsent && !message.queued)
       if (first) atomicText(indexFile(id), JSON.stringify({
         id, engine, cwd: value.cwd, lastModified: Date.now(), title: String(first.text ?? "").slice(0, 250),
@@ -152,7 +152,7 @@ export function acpConversationIndex(ids) {
     if (!name.endsWith(".json")) continue
     try {
       const row = JSON.parse(readFileSync(path.join(indexDir, name), "utf8"))
-      if (typeof row.id === "string" && row.id && acpClient(row.engine) && path.basename(indexFile(row.id)) === name)
+      if (typeof row.id === "string" && row.id && (row.engine === "acode" || acpClient(row.engine)) && path.basename(indexFile(row.id)) === name)
         rows.push(row)
     } catch {}
   }

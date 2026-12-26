@@ -1,11 +1,11 @@
-export const help = `Agent Code — Claude Code, opencode, DeepSeek Harness, Codex, Mistral Vibe, Oh My Pi, Nous Hermes Agent and Google Antigravity
+export const help = `Agent Code — built-in Acode, Claude Code, opencode, DeepSeek Harness, Codex, Mistral Vibe, Oh My Pi, Nous Hermes Agent and Google Antigravity
 
 Usage: acode [dir] [prompt] [options]
 
 Options:
   -c, --continue        Continue the most recent session in this directory
   -r, --resume [id]     Resume a session (opens the session list without an id)
-  -m, --model <model>   Pick a model (codex/@current, dsh/@current, opencode/@current, sonnet, …)
+  -m, --model <model>   Pick a model (acode/ollama/qwen3:4b, codex/@current, dsh/@current, opencode/@current, sonnet, …)
                         Also vibe/@current, omp/@current, hermes/@current, antigravity/@current
   -p, --prompt <text>   Send a prompt on start
       --background      Run without a window (headless) with the Remote server on; stop it with SIGTERM
