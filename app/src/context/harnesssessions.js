@@ -9,6 +9,7 @@ import { log } from "./log"
 import { findBinary } from "./platform"
 import { acpClient } from "./acpclients"
 import { acpConversationIndex } from "./conversations"
+import { compactionNotice } from "./compaction.js"
 
 // ---------------------------------------------------------------------------
 // Session history for the other harnesses (DeepSeek Harness, opencode, Codex). Their sessions live in Agent Code's
@@ -634,10 +635,11 @@ export function nativeHistory(engine, id, cwd) {
       const file = path.resolve(row.rollout_path)
       if (!file.startsWith(path.resolve(home, "sessions") + path.sep) || !file.endsWith(".jsonl")) return
       for (const line of readFileSync(file, "utf8").split("\n")) {
-        if (!line.includes('"response_item"') || !line.includes('"message"')) continue
+        if (!line.includes('"compacted"') && (!line.includes('"response_item"') || !line.includes('"message"'))) continue
         let item
         try { item = JSON.parse(line) } catch { continue }
-        if (item.type === "response_item" && item.payload?.type === "message")
+        if (item.type === "compacted") messages.push(compactionNotice(item.payload?.compaction_response_id))
+        else if (item.type === "response_item" && item.payload?.type === "message")
           add(item.payload.role, item.payload.content, item.timestamp)
       }
     }

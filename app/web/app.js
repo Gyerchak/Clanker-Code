@@ -325,6 +325,12 @@ function keepOpen(box, key, expanded = false) {
 }
 
 function renderPart(part, key, level) {
+  if (part.type === "compaction") {
+    const div = document.createElement("div")
+    div.className = "compaction"
+    div.textContent = part.text
+    return div
+  }
   if (part.type === "text") {
     const div = document.createElement("div")
     div.className = "md"

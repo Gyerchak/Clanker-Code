@@ -1,3 +1,5 @@
+import { appendCompaction } from "./compaction.js"
+
 // session/load replays a stream of historical events. Build the transcript
 // outside the reactive store so a tool delta never repaints prior turns.
 export class TranscriptReplay {
@@ -34,6 +36,11 @@ export class TranscriptReplay {
       const part = parts[i]
       if (part.type === "tool") this.tools.set(part.id, part)
     }
+  }
+
+  compact(notice) {
+    if (this.turn) appendCompaction(this.turn, notice, 0)
+    else if (this.messages.at(-1)?.id !== notice.id) this.messages.push(notice)
   }
 
   closeTurn() {

@@ -1,5 +1,10 @@
 # Changelog
 
+## v5.72.1 — 2026-12-26
+
+- The **Session compacted** divider stays where compaction finished, even in the middle of a reply. New output and queued follow-ups appear below it. Folding older steps keeps the divider visible.
+- Terminal, web and phone views restore recorded compaction markers when you reopen a conversation. Replaying a marker sends no extra prompt.
+
 ## v5.72.0 — 2026-12-26
 
 - Open **Subagents** or `/workers` to see the harness, model and reasoning variant between a worker’s name and activity. Search by any of those fields. Narrow windows adapt the layout and show the selected task when its description is clipped.

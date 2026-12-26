@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { transcriptRows } from "../src/context/transcriptrows.js"
+import { foldedHistory, transcriptRows } from "../src/context/transcriptrows.js"
 
 const tool = (id, fields = {}) => ({ type: "tool", name: "Read", status: "completed", id, ...fields })
 
@@ -64,4 +64,14 @@ test("streamed reasoning replaces the token fallback once and keeps the surround
       assert.equal(visible()[0], msg.reasoningActivity)
     } finally { dispose() }
   })
+})
+
+test("folding earlier steps or completed tools never buries a compaction", () => {
+  const first = { type: "compaction", id: "first" }
+  const second = { type: "compaction", id: "second" }
+  const parts = [{ reasoningTokens: 10 }, tool(1), tool(2), first, tool(3), tool(4), second, tool(5)]
+  assert.deepEqual(transcriptRows(parts, "low", new Set()).rows, [parts[0], parts[1], first, parts[4], second, parts[7]])
+  assert.deepEqual(foldedHistory(parts, 1, 7), [2, first, 2, second, 1])
+  assert.deepEqual(foldedHistory(parts, 1, 3), [2, first])
+  assert.deepEqual(foldedHistory(parts, 1, 0), [])
 })

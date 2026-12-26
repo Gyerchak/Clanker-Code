@@ -158,6 +158,7 @@ function transcript() {
       lines.push(`## Assistant (${message.model})`, "")
       for (const part of message.parts) {
         if (part.type === "text") lines.push(part.text, "")
+        if (part.type === "compaction") lines.push(`> ${part.text}`, "")
         if (part.type === "tool") lines.push(`> ${part.name} ${JSON.stringify(part.input).slice(0, 300)}`, "")
       }
     }

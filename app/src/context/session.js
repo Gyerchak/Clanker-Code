@@ -1,6 +1,7 @@
 import { extraModes, enabledRows, localChoice, availableSetups, useSetup } from "./setupchoices.js"
 import { waitingPrompt, moveWaiting, editWaiting } from "./promptqueue.js"
 import { TranscriptReplay } from "./replay.js"
+import { appendCompaction, compactionNotice, hasCompaction, insertCompaction } from "./compaction.js"
 import { breakEnd, nextWeekly, weeklyLabel } from "./weekly"
 import { currentClaudeModels } from "./modelpicker"
 import { pathToFileURL } from "node:url"
@@ -2715,7 +2716,7 @@ export function createSession(seed             ) {
       let messages = portableHistory(earlier, engine)
       if (!messages && !engine) {
         try {
-          messages = convertHistory(await getSessionMessages(earlier, { dir: store.cwd }))
+          messages = convertHistory(await getSessionMessages(earlier, { dir: store.cwd, includeSystemMessages: true }))
         } catch {}
       }
       if (!messages?.length) continue
@@ -3067,7 +3068,7 @@ export function createSession(seed             ) {
     // Claude keeps the full tool transcript itself. A compact text fallback
     // avoids duplicating large tool responses and thinking on every turn.
     const replay = target ? own : own.map((m) => m.type === "assistant"
-      ? { ...m, parts: m.parts.filter((part) => part.type === "text") } : m)
+      ? { ...m, parts: m.parts.filter((part) => part.type === "text" || part.type === "compaction") } : m)
     writeConversation(id, store.cwd, target?.harness, replay)
   }
 
@@ -3818,7 +3819,7 @@ export function createSession(seed             ) {
     if (beforeTool && oc?.harness === "codex") {
       for (let i = turn.parts.length - 1; i >= 0; i--) {
         const part = turn.parts[i]
-        if (part.type === "tool" || part.plan) break
+        if (part.type === "tool" || part.type === "compaction" || part.plan) break
         if (part.type === "text") part.progress = true
       }
     }
@@ -4162,9 +4163,17 @@ export function createSession(seed             ) {
         followPlan(update.currentModeId === "plan")
         return
       case "compaction_update": {
-        if (replaying || !oc) return
-        const id = update.compactionId
+        if (!oc) return
+        const id = update.compactionId ?? (update.status === "in_progress" ? undefined : oc.compaction)
         if (id && oc.finishedCompactions.has(id)) return
+        if (replaying) {
+          // A historical boundary must not reset live memory or prompt state.
+          if (update.status === "completed") {
+            if (id) oc.finishedCompactions.add(id)
+            replaying.compact(compactionNotice(id))
+          }
+          return
+        }
         if (update.status === "in_progress") {
           oc.compaction = id
           setStore("compacting", true)
@@ -4182,7 +4191,7 @@ export function createSession(seed             ) {
           oc.baseline = {}
           rememberPromptParts(oc.id, [])
           resetMemoryContext(api)
-          pushNotice("Session compacted", "compaction")
+          markCompacted(compactionNotice(id))
           emit("compacted")
         } else if (update.status === "failed") {
           pushNotice(`Compacting the conversation failed${update.error?.message ? `: ${update.error.message}` : ""}`, "warning")
@@ -5724,7 +5733,7 @@ export function createSession(seed             ) {
       })
       .catch((error) => log("session spend", error))
     try {
-      const history = await getSessionMessages(id, { dir: store.cwd })
+      const history = await getSessionMessages(id, { dir: store.cwd, includeSystemMessages: true })
       if (disposed) return false
       const messages = convertHistory(history)
       setStore("messages", messages.length ? messages : readConversation(id, store.cwd) ?? [])
@@ -5864,7 +5873,7 @@ export function createSession(seed             ) {
     if (!current) return false
     // Claude Code can only continue from messages after the latest compaction (older ones were summarized).
     const at = store.messages.findIndex((m) => m.type === "user" && m.id === messageID)
-    if (store.messages.slice(at).some((m) => m.type === "notice" && m.variant === "compaction")) {
+    if (store.messages.slice(at).some(hasCompaction)) {
       emit("toast", { message: "Can't undo past a compaction: the conversation before it was summarized.", variant: "warning" })
       return false
     }
@@ -6512,11 +6521,7 @@ export function createSession(seed             ) {
         resetMemoryContext(api)
         compactFailed = false
         compactRequested = true
-        const meta = message.compact_metadata ?? {}
-        pushNotice(
-          `Session compacted${meta.trigger === "auto" ? " automatically" : ""} · ${Number(meta.pre_tokens ?? 0).toLocaleString()} tokens summarized`,
-          "compaction",
-        )
+        markCompacted(compactionNotice(message.uuid, message.compact_metadata ?? message.compactMetadata))
         setStore("compacting", false)
         // A compaction records the system prompt again, from this process's instructions.
         rememberPromptParts(store.sessionID, startedParts)
@@ -6634,6 +6639,17 @@ export function createSession(seed             ) {
       default:
         return
     }
+  }
+
+  function markCompacted(notice) {
+    const turn = lastTurn()
+    if (turn && turn.end === undefined) {
+      thinkingEnds()
+      updateTurn(m => appendCompaction(m, notice, Date.now()))
+    } else {
+      setStore("messages", messages => insertCompaction(messages, notice))
+    }
+    setStore("activityRevision", value => (value ?? 0) + 1)
   }
 
   function pushNotice(text        , variant                          , markdown = false) {
@@ -7282,7 +7298,7 @@ export function createSession(seed             ) {
       if (msg.model === "<synthetic>") {
         const text = syntheticText(msg)
         if (text && !turn.error) turn.error = text
-        if (turn.error && isLimitError(turn.error) && !turn.repeat && limitShownSince(store.messages, store.messages.findIndex((item) => item.id === turn.id))) turn.repeat = true
+        if (turn.error && isLimitError(turn.error) && !turn.repeat && !hasCompaction(turn) && limitShownSince(store.messages, store.messages.findIndex((item) => item.id === turn.id))) turn.repeat = true
         return
       }
       const used = syncedParts
@@ -7705,7 +7721,7 @@ export function subagentLogs(cwd, sessionId) {
 function refusalOnly(message) {
   if (message.type === "notice") return isLimitError(message.text)
   if (message.type !== "assistant" || !message.error || !isLimitError(message.error)) return false
-  return !(message.parts ?? []).some((part) => part.type === "tool" || (part.type === "text" && String(part.text ?? "").trim()))
+  return !(message.parts ?? []).some((part) => part.type === "tool" || part.type === "compaction" || (part.type === "text" && String(part.text ?? "").trim()))
 }
 
 /** Whether a limit refusal is already shown since the user last wrote (before `before`, an index into the list). */
@@ -7742,11 +7758,12 @@ function convertHistory(history                                                )
   for (const entry of history         ) {
     if (entry.parent_tool_use_id) continue
     const msg = entry.message
-    if (entry.type === "system" && entry.subtype === "compact_boundary") {
+    if ((entry.type === "system" && entry.subtype === "compact_boundary") || (entry.type === "user" && entry.isCompactSummary)) {
+      // The boundary and its synthetic summary represent the same event.
       if (turn) turn.end = turn.end ?? turn.start
       turn = undefined
-      if (out.at(-1)?.type !== "notice" || (out.at(-1)                 ).variant !== "compaction")
-        out.push({ type: "notice", id: entry.uuid ?? randomUUID(), text: "Session compacted", variant: "compaction" })
+      if (out.at(-1)?.variant !== "compaction")
+        out.push(compactionNotice(entry.uuid, entry.compact_metadata ?? entry.compactMetadata))
       continue
     }
     if (entry.type === "user") {
@@ -7768,14 +7785,6 @@ function convertHistory(history                                                )
       const text = userText(Array.isArray(content) ? content.filter((block) =>
         !(block?.type === "text" && (String(block.text).startsWith("<attachment ") || String(block.text).startsWith("[Agent Code memory]")))) : content)
       if (text === undefined || (!text.trim() && !attachments.length)) continue
-      if (entry.isCompactSummary) {
-        // Marks the compaction, like live sessions do (undo can't go back past it).
-        if (turn) turn.end = turn.end ?? turn.start
-        turn = undefined
-        if (out.at(-1)?.type !== "notice" || (out.at(-1)                 ).variant !== "compaction")
-          out.push({ type: "notice", id: entry.uuid ?? randomUUID(), text: "Session compacted", variant: "compaction" })
-        continue
-      }
       if (entry.isMeta) continue
       // Agent Code's own note about changed settings (sent into the conversation for the model): not the user's.
       if (/^\[Agent Code\] The user changed /.test(text)) continue

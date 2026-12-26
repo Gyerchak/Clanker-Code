@@ -79,8 +79,43 @@ export async function listSessions(options) {
   return sessions.sort((a, b) => b.lastModified - a.lastModified)
 }
 
+// Some SDK releases return system rows with a UUID but omit their subtype.
+// Keep the SDK's branch and ordering. Enrich only those exact rows whose
+// local records explicitly identify them as compaction boundaries.
+export async function restoreBoundaryTypes(history, file) {
+  const missing = new Map()
+  history.forEach((entry, index) => {
+    if (entry.type === "system" && !entry.subtype && entry.uuid) missing.set(entry.uuid, index)
+  })
+  if (!missing.size || !existsSync(file)) return history
+  const input = createReadStream(file)
+  try {
+    for await (const line of createInterface({ input, crlfDelay: Infinity })) {
+      if (!line.includes('"compact_boundary"')) continue
+      let record
+      try { record = JSON.parse(line) } catch { continue }
+      if (record.type !== "system" || record.subtype !== "compact_boundary" || record.isSidechain || record.parent_tool_use_id) continue
+      const index = missing.get(record.uuid)
+      if (index === undefined) continue
+      const meta = record.compactMetadata ?? record.compact_metadata
+      history[index] = {
+        ...history[index], subtype: "compact_boundary",
+        compactMetadata: { trigger: meta?.trigger, preTokens: meta?.preTokens ?? meta?.pre_tokens },
+      }
+      missing.delete(record.uuid)
+      if (!missing.size) break
+    }
+  } catch { /* The SDK may use another store. */ }
+  finally { input.destroy() }
+  return history
+}
+
 export async function getSessionMessages(id, options) {
-  if (hasClaudeSdk()) return claudeSdk().getSessionMessages(id, options)
+  if (hasClaudeSdk()) {
+    const history = await claudeSdk().getSessionMessages(id, options)
+    if (!options?.includeSystemMessages || !options.dir || !validId.test(id)) return history
+    return restoreBoundaryTypes(history, path.join(project(options.dir), id + ".jsonl"))
+  }
   if (!validId.test(id)) throw new Error("Invalid Claude session ID")
   const file = path.join(project(options.dir), id + ".jsonl")
   const rows = new Map()

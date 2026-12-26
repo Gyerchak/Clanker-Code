@@ -203,3 +203,88 @@ test("Codex groups ready prompts locally, without sending the switch or releasin
     } finally { tab.dispose() }
   `)
 })
+
+test("Claude history restores only confirmed compaction boundaries in the selected branch", t => {
+  const isolated = fixture(t, 'export { restoreBoundaryTypes } from "./claudesdk"')
+  const boundary = { type: "system", subtype: "compact_boundary", compact_metadata: { trigger: "auto", pre_tokens: 123, other: "private" } }
+  isolated.write("history.jsonl", [
+    '{broken "compact_boundary"',
+    ...[{ uuid: "other-branch" }, { uuid: "child", isSidechain: true }, { uuid: "cut" }]
+      .map(row => JSON.stringify({ ...boundary, ...row })),
+  ].join("\n"))
+  isolated.check(`
+    const { restoreBoundaryTypes } = await import("./window.mjs")
+    const rows = ["before","child","cut","after"].map(uuid => ({ type: "system", uuid }))
+    const history = await restoreBoundaryTypes(rows, "history.jsonl")
+    assert.equal(history.length, 4)
+    assert.deepEqual(history.map(row => row.subtype), [undefined, undefined, "compact_boundary", undefined])
+    assert.deepEqual(history[2].compactMetadata, { trigger: "auto", preTokens: 123 })
+  `)
+})
+
+test("Codex keeps completed compactions in order across streaming and replay without extra prompts", t => {
+  const isolated = fixture(t, `
+    import "./tabs"
+    export { createSession, onSessionEvent } from "./session"
+    export { harnessById } from "./harnesses"
+  `)
+  isolated.write("mock.mjs", `
+    import { createInterface } from "node:readline"
+    import { appendFileSync } from "node:fs"
+    const sessionId = "test-divider"
+    const send = msg => console.log(JSON.stringify({ jsonrpc:"2.0", ...msg }))
+    const update = data => send({ method:"session/update", params:{ sessionId, update:data } })
+    const chunk = text => update({ sessionUpdate:"agent_message_chunk", messageId:"same", content:{ type:"text", text } })
+    const compact = (status, compactionId = "ok") => update({ sessionUpdate:"compaction_update", compactionId, status })
+    for await (const line of createInterface({ input:process.stdin })) {
+      const { id, method } = JSON.parse(line)
+      if (id == null) continue
+      let result = {}
+      if (method === "initialize") result = { agentInfo:{ name:"offline", version:"0.1" }, agentCapabilities:{ loadSession:true } }
+      if (method === "session/new" || method === "session/load")
+        result = { sessionId, models:{ currentModelId:"test", availableModels:[{ modelId:"test", name:"Test" }] } }
+      if (method === "session/load" || method === "session/prompt") {
+        appendFileSync("calls", method + "\\n")
+        if (method === "session/load") update({ sessionUpdate:"user_message_chunk", content:{ type:"text", text:"start" } })
+        else result = { stopReason:"end_turn" }
+        chunk("before")
+        compact("in_progress")
+        compact("completed")
+        chunk("aft")
+        compact("completed")
+        chunk("er")
+        compact("failed", "failed")
+      }
+      send({ id, result })
+    }
+  `)
+  isolated.check(`
+    import { readFileSync } from "node:fs"
+    import { setTimeout as sleep } from "node:timers/promises"
+    const { createSession, harnessById, onSessionEvent } = await import("./window.mjs")
+    Object.assign(harnessById("codex"), { bin:path.basename(process.execPath), args:[path.resolve("mock.mjs")] })
+    const tab = createSession({ model:"codex/test", cwd:process.cwd() })
+    let events = 0
+    const off = onSessionEvent(e => { if (e.type === "compacted") events++ })
+    function check() {
+      const replies = tab.store.messages.filter(row => row.type === "assistant")
+      assert.equal(replies.length, 1)
+      assert.deepEqual(replies[0].parts.map(p => p.text), ["before", "Session compacted", "after"])
+      assert.equal(tab.store.messages.some(m => m.variant === "compaction"), false)
+      assert.equal(tab.store.compacting, false)
+      assert.equal(events, 1)
+    }
+    try {
+      await tab.start({})
+      assert.equal(tab.store.ready, true, tab.store.fatal)
+      tab.send("start", { manual:true })
+      for (let i=0; i<250 && (!events || tab.store.status !== "idle"); i++) await sleep(12)
+      check()
+      assert.equal(tab.store.messages.filter(m => m.variant === "warning").length, 1)
+      await tab.load("test-divider")
+      check()
+      assert.equal(tab.store.messages.some(m => m.variant === "warning"), false)
+      assert.equal(readFileSync("calls","utf8"), "session/prompt\\nsession/load\\n")
+    } finally { off(); tab.dispose() }
+  `)
+})

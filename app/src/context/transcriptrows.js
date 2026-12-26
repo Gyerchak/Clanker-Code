@@ -24,6 +24,24 @@ export function visibleTranscriptParts(message, showThinking) {
   })
 }
 
+// Fold old steps on each side of a boundary separately. A very long turn
+// still shows when its context changed without mounting hundreds of rows.
+export function foldedHistory(parts, start, count) {
+  const rows = []
+  let hidden = 0
+  for (let i = start; i < start + count; i++) {
+    if (parts[i].type !== "compaction") {
+      hidden++
+      continue
+    }
+    if (hidden) rows.push(hidden)
+    hidden = 0
+    rows.push(parts[i])
+  }
+  if (hidden) rows.push(hidden)
+  return rows
+}
+
 // A folded run occupies a single mounted row, keyed by its first tool.
 // Opening it keeps that row in place and adds the remaining tools in order.
 export function transcriptRows(parts, detail, openRuns) {

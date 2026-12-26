@@ -120,6 +120,7 @@ function renderParts(message, level = "low") {
     const key = JSON.stringify([state.current, message.id, level, part.type, part.id ?? index])
     if (part.type === "text") rows.push(part.progress === true
       ? disclosure(key, "update", "Progress", markdown(part.text), level !== "low") : markdown(part.text))
+    else if (part.type === "compaction") rows.push(`<div class="compaction">${escape(part.text)}</div>`)
     else if (part.type === "reasoning") {
       if (!prefs.showThinking) continue
       const label = part.done ? "Thought" + (part.ms ? " · " + Math.ceil(part.ms / 1000) + "s" : "") : "Thinking…"
@@ -169,7 +170,7 @@ function renderMessage(message) {
       (message.error ? '<div class="notice error">' + escape(message.error) + '</div>' : "") +
       (message.done ? '<div class="meta">' + escape(message.model) + '</div>' : "")
   } else {
-    box.className = "msg notice" + (message.variant === "error" ? " error" : "")
+    box.className = message.variant === "compaction" ? "msg compaction" : "msg notice" + (message.variant === "error" ? " error" : "")
     box.textContent = message.text
   }
   return box

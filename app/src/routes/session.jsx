@@ -5,7 +5,7 @@ import { workCounts, subagentTitle, taskEntries as collectTasks } from "../conte
 import { movePrompt, promptActions, scheduleWaiting } from "../component/queue"
 import { waitingPrompt, queueDate } from "../context/promptqueue"
 import { followupNotes } from "../context/followups"
-import { transcriptRows, visibleTranscriptParts } from "../context/transcriptrows"
+import { foldedHistory, transcriptRows, visibleTranscriptParts } from "../context/transcriptrows"
 export { TASK_KINDS, subagentTitle, titlecase } from "../context/tasklist"
 import { TextAttributes } from "@opentui/core"
 import { spawn } from "node:child_process"
@@ -686,6 +686,7 @@ function AssistantView(props                               ) {
   // The optional usage row summarizes the whole turn, including older steps.
   const pinned = () => allParts()[0]?.reasoningTokens ? 1 : 0
   const hiddenParts = createMemo(() => (expanded() ? 0 : Math.max(0, allParts().length - pinned() - PART_WINDOW)))
+  const history = createMemo(() => foldedHistory(allParts(), pinned(), hiddenParts()))
   const visibleParts = createMemo(() => {
     const parts = allParts()
     if (!hiddenParts()) return parts
@@ -705,13 +706,17 @@ function AssistantView(props                               ) {
     })
   return (
     <>
-      <Show when={hiddenParts() > 0}>
-        <box marginTop={1} flexShrink={0} paddingLeft={3} onMouseUp={() => setExpanded(true)}>
-          <text fg={theme.textMuted}>
-            ▲ {hiddenParts()} earlier step{hiddenParts() === 1 ? "" : "s"} in this reply · click to show
-          </text>
-        </box>
-      </Show>
+      <For each={history()}>
+        {item => typeof item === "number" ? (
+          <box marginTop={1} flexShrink={0} paddingLeft={3} onMouseUp={() => setExpanded(true)}>
+            <text fg={theme.textMuted}>▲ {item} earlier step{item === 1 ? "" : "s"} in this reply · click to show</text>
+          </box>
+        ) : (
+          <box marginTop={1} flexShrink={0}>
+            <Divider color={theme.textMuted} label={item.text} />
+          </box>
+        )}
+      </For>
       <For each={display().rows}>
         {(part) => {
           const run = () => display().groups.get(part)
@@ -873,6 +878,9 @@ function AssistantFooter(props                               ) {
 function PartView(props                                           ) {
   return (
     <Switch>
+      <Match when={props.part.type === "compaction"}>
+        <Divider color={theme.textMuted} label={props.part.text} />
+      </Match>
       <Match when={props.part.type === "text" && props.part.progress && !props.part.plan}>
         <ProgressView part={props.part} />
       </Match>

@@ -249,7 +249,8 @@ function remoteTool(part, limit) {
 }
 
 function visiblePart(part, session) {
-  return part.type !== "reasoning" || sidebarChoice(config, session.store.sessionID, "thinking") !== "hide"
+  return part.type === "text" || part.type === "tool" || part.type === "compaction" ||
+    (part.type === "reasoning" && sidebarChoice(config, session.store.sessionID, "thinking") !== "hide")
 }
 
 function remoteThought(part, limit, session) {
@@ -293,12 +294,13 @@ function plainMessages(session) {
         time: message.end || message.start || undefined,
         error: message.error,
         parts: transcriptParts(message)
-          .filter((part) => part.type === "text" || part.type === "tool" || (part.type === "reasoning" && visiblePart(part, session)))
-          .map((part) =>
-            part.type === "text"
-              ? { type: "text", text: part.text, id: part.id, progress: part.progress }
-              : part.type === "reasoning" ? remoteThought(part, 600, session) : { ...remoteTool(part, 600), file: phoneToolFile(part.input?.file_path) },
-          ),
+          .filter(part => visiblePart(part, session))
+          .map(part => {
+            if (part.type === "compaction") return { type: "compaction", id: part.id, text: part.text }
+            if (part.type === "text") return { type: "text", text: part.text, id: part.id, progress: part.progress }
+            if (part.type === "reasoning") return remoteThought(part, 600, session)
+            return { ...remoteTool(part, 600), file: phoneToolFile(part.input?.file_path) }
+          }),
       }
     if (message.type === "notice") return { type: "notice", id: message.id, text: message.text, variant: message.variant }
     if (message.type === "shell") return { type: "notice", id: message.id, text: `$ ${message.command}\n${(message.output ?? "").slice(-600)}`, variant: "info" }
@@ -1768,6 +1770,7 @@ function webMessages(session, messages = session.store.messages) {
         ms: message.end && message.start ? message.end - message.start : 0,
         error: message.error,
         parts: transcriptParts(message).filter(part => visiblePart(part, session)).map((part) => {
+          if (part.type === "compaction") return { type: "compaction", id: part.id, text: part.text }
           if (part.type === "text") return { type: "text", id: part.id, text: part.text, plan: part.plan, progress: part.progress }
           if (part.type === "reasoning") return remoteThought(part, 4000, session)
           return {

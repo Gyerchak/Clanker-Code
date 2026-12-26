@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { TranscriptReplay } from "../src/context/replay.js"
+import { compactionNotice, hasCompaction, insertCompaction } from "../src/context/compaction.js"
 
 const turn = () => ({ type: "assistant", parts: [] })
 const tool = id => ({ type: "tool", name: "Bash", id, status: "running" })
@@ -36,4 +37,42 @@ test("replayed workers keep independent call IDs and multiple turns", () => {
   assert.equal(children.a[0].parts[0].output, "alpha")
   assert.equal(children.b[0].parts[0].output, undefined)
   assert.equal(replay.tools.get("shared").output, undefined)
+})
+
+test("compaction stays inside a turn through late tool updates and resumed streaming", () => {
+  const replay = new TranscriptReplay()
+  replay.user("q0", "go")
+  replay.update(turn, t => t.parts.push(tool("read"), { type: "text", text: "before" }))
+  const first = compactionNotice("one")
+  replay.compact(first)
+  replay.compact(first)
+  assert.equal(replay.turn.parts[1].done, true)
+  replay.update(turn, t => t.parts.push({ type: "reasoning", text: "thought" }))
+  replay.compact(compactionNotice("two"))
+  assert.equal(replay.turn.parts[3].end, 0)
+  replay.update(turn, t => t.parts.push({ type: "text", text: "after" }))
+  replay.tools.get("read").status = "completed"
+  const rows = replay.finish(text => text)
+  assert.equal(rows.length, 2)
+  assert.equal(rows[1].parts[0].status, "completed")
+  assert.deepEqual(rows[1].parts.map(p => p.type), ["tool", "text", "compaction", "reasoning", "compaction", "text"])
+  assert.equal(hasCompaction(rows[1]), true)
+  assert.equal(hasCompaction(rows[0]), false)
+})
+
+test("a between-turn compaction belongs before queued and unsent inputs", () => {
+  const prior = { type: "assistant", parts: [], end: 0 }
+  const queue = [{ type: "user", queued: true }, { type: "user", unsent: true }]
+  const notice = compactionNotice("a", { trigger: "auto", pre_tokens: 777 })
+  assert.equal(notice.text, "Session compacted automatically · 777 tokens summarized")
+  const rows = insertCompaction([prior, ...queue], notice)
+  assert.deepEqual(rows, [prior, notice, ...queue])
+  assert.equal(insertCompaction(rows, notice), rows)
+  assert.equal(hasCompaction(notice), true)
+  assert.equal(hasCompaction(prior), false)
+  const replay = new TranscriptReplay()
+  replay.compact(notice)
+  replay.compact(notice)
+  replay.user("q", "next")
+  assert.deepEqual(replay.messages.map(m => m.type), ["notice", "user"])
 })
