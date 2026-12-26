@@ -2,7 +2,7 @@ import { sidebarChoice, saveSidebarChoice } from "./setupchoices.js"
 import { createSignal } from "solid-js"
 import { config, configRevision, saveConfig } from "./config"
 import { active } from "./tabs"
-import { panelLayout } from "./sidebar-layout.js"
+import { panelLayout, placements, togglePanel } from "./sidebar-layout.js"
 
 // Route and prompt mode belong to the focused tab.
 export const route = () => active().store.view
@@ -14,8 +14,8 @@ export const setPromptMode = (mode                    ) => active().setStore("pr
 export const [clock, setClock] = createSignal(Date.now())
 setInterval(() => setClock(Date.now()), 30_000).unref()
 
-const [overlayOpen, setOverlayOpen] = createSignal(false)
-export const dismissSidebars = () => setOverlayOpen(false)
+const [overlay, setOverlay] = createSignal()
+export const dismissSidebars = () => setOverlay(undefined)
 
 function viewSetting(key) {
   configRevision()
@@ -27,29 +27,40 @@ export const [showScrollbar, setShowScrollbar] = createSignal(config.scrollbar =
 
 export function sidebarPlacement() {
   configRevision()
-  return ["left", "right"].includes(config.sidebarPlacement) ? config.sidebarPlacement : "both"
+  return placements.includes(config.sidebarPlacement) ? config.sidebarPlacement : "both"
 }
 
 export function sidebarLayout(columns) {
-  return panelLayout(columns, sidebarPlacement())
+  const layout = panelLayout(columns, sidebarPlacement())
+  return !layout.docked && overlay() ? panelLayout(columns, overlay()) : layout
 }
 
 export function sidebarShown(columns) {
   configRevision()
-  return sidebarLayout(columns).docked ? config.sidebarMode !== "hide" : overlayOpen()
+  return sidebarLayout(columns).docked ? config.sidebarMode !== "hide" : !!overlay()
 }
 
 // A temporary overlay does not change the user's normal desktop layout.
 export function toggleSidebars(columns) {
-  if (!sidebarLayout(columns).docked) return setOverlayOpen(value => !value)
+  if (!sidebarLayout(columns).docked) return setOverlay(value => value ? undefined : sidebarPlacement())
   config.sidebarMode = sidebarShown(columns) ? "hide" : "auto"
   saveConfig()
+}
+
+// Mouse buttons address physical sides. Narrow overlays never overwrite
+// the docked layout, and moving to the opposite drawer needs one click.
+export function toggleSidebarSide(columns, side) {
+  const docked = sidebarLayout(columns).docked
+  const current = docked ? (sidebarShown(columns) ? sidebarPlacement() : "hide") : overlay() ?? "hide"
+  const next = togglePanel(columns, current, side)
+  if (!docked) return setOverlay(next === "hide" ? undefined : next)
+  chooseSidebars(columns, next)
 }
 
 export function chooseSidebars(columns, placement) {
   if (placement !== "hide") config.sidebarPlacement = placement
   config.sidebarMode = placement === "hide" ? "hide" : "auto"
-  setOverlayOpen(placement !== "hide" && !sidebarLayout(columns).docked)
+  setOverlay(placement !== "hide" && !sidebarLayout(columns).docked ? placement : undefined)
   saveConfig()
 }
 

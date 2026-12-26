@@ -1,5 +1,11 @@
 # Changelog
 
+## v5.76.0 — 2026-12-26
+
+- Session details and controls are now on the left. The workspace is on the right, with **Discord Bot** and **App companion** directly below **Remote connect**. The browser also puts session controls on the left and chats and connections on the right.
+- Left-click **Sidebars** to open or close the left panel. Right-click it for the right panel. Use `/sidebars` to hide or restore the layout, or `/sidebar-layout` to choose a combined panel.
+- **Thinking** now sits under **Session controls**. Its **Collapsed / Expanded** setting changes how summaries appear and leaves reasoning effort and token use unchanged.
+
 ## v5.75.0 — 2026-12-26
 
 - Click a right-sidebar usage bar to graph the account quota, or open **History** or `/usage` to compare tokens and estimated API value across Acode and Acode-box. Choose a preset or enter custom local times, move between periods, and select any named session for detail.

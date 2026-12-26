@@ -1,3 +1,4 @@
+import { botControl } from "./botstatus.js"
 import { sidebarChoice } from "./setupchoices.js"
 import { breakEnd } from "./weekly"
 // The control rows of a tab, as data: the terminal's sidebar draws them, the web app's side panel too, so both show
@@ -135,7 +136,7 @@ export function accessControl(s) {
     action: "Left access · Right harness", click: "access.settings", right: "harness.settings", ctrl: "access.sync" }
 }
 
-/** Every control row of a tab: the schedule rows, then the switches and Access. */
+/** Session, workspace and connection controls shared with the web client. */
 export function controlRows(s, phone) {
   const fallback = fableFallback()
   const back = fableUpgrade()
@@ -143,6 +144,8 @@ export function controlRows(s, phone) {
   const routing = config.subagents !== false && subagentRouting().enabled
   const resumeOn = config.autoResume !== false
   return [
+    { id:"thinking", icon:sidebarChoice(config, s.sessionID, "thinking") === "hide"?"○":"◉", on:sidebarChoice(config, s.sessionID, "thinking") !== "hide", label:"Thinking summaries", click:"session.toggle.thinking", right:"session.expand.thinking" },
+    { id:"thinking-expanded", icon:"▾", on:sidebarChoice(config, s.sessionID, "thinkingExpanded") ?? sidebarChoice(config, s.sessionID, "transcriptDetail")==="high", label:"Expand summaries", click:"session.expand.thinking" },
     ...scheduleControls(s),
     ...[preferenceControl(s), studioControl(s), memoryControl(s)].filter((row) => row.available),
     { id:"auto-learn", icon:"◉", on:sidebarChoice(config, s.sessionID, "memoryLearn")!==false, label:"Auto-learn", click:"memory.learn", right:"memory.list" },
@@ -175,10 +178,10 @@ export function controlRows(s, phone) {
       ? [
           { id: "remote", icon: phone.running ? "◉" : "○", on: phone.running, color: "success", label: phone.running ? `Remote server · ${phone.clients} connected` : "Remote server off", hint: "right click: settings", click: "remote.toggle", right: "remote.settings" },
           { id: "remoteconnect", icon: "⇄", on: false, color: "primary", label: "Remote connect", click: "remote.connect", right: "remote.connect" },
+          botControl("discord"),
+          botControl("app"),
         ]
       : []),
-    { id:"thinking", icon:sidebarChoice(config, s.sessionID, "thinking") === "hide"?"○":"◉", on:sidebarChoice(config, s.sessionID, "thinking") !== "hide", label:"Thinking", click:"session.toggle.thinking", right:"session.expand.thinking" },
-    { id:"thinking-expanded", icon:"▾", on:sidebarChoice(config, s.sessionID, "thinkingExpanded") ?? sidebarChoice(config, s.sessionID, "transcriptDetail")==="high", label:"Expand thinking", click:"session.expand.thinking" },
     accessControl(s), harnessControl(),
   ]
 }

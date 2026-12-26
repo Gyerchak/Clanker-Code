@@ -12,29 +12,44 @@
   </head>
   <body>
     <div id="app" class="app">
-      <!-- Chats sidebar (collapsible, like chat.deepseek.com's) -->
-      <aside id="left" class="left">
-        <div class="left-head">
-          <div class="brand"><img src="icon.svg" width="30" height="30" alt=""> Agent Code</div>
-          <button class="icon" id="collapse-left" data-icon="left" title="Hide chats (Ctrl+B)"></button>
+      <!-- Agent Code's panels -->
+      <aside id="left" class="left" aria-label="Session">
+        <div class="inspector-head"><strong>Session</strong><button class="icon" data-icon="left" id="close-left" title="Hide session panel"></button></div>
+        <div class="panel">
+          <button id="workflow" class="wf-launch" aria-haspopup="dialog" title="Workflow · Process map">Process map <span class="wf-count"></span></button>
+          <div class="row-buttons"><button data-command="tasks">Tasks</button><button data-command="agents">Agents</button><button data-command="memories">Memory</button><button data-command="settings">All settings</button></div>
         </div>
-        <button class="new-chat" id="new-chat"><span data-icon="new"></span> New chat</button>
-        <button id="open-commands" class="command-link" title="All terminal commands"><span data-icon="command"></span> Commands <kbd>Ctrl K</kbd></button>
-        <div class="section-title">Open tabs</div>
-        <div id="tabs" class="list"></div>
-        <div class="section-title">History</div>
-        <label class="find"><span data-icon="search"></span><input id="search" type="search" placeholder="Search chats or harnesses" /></label>
-        <div id="sessions" class="list grow"></div>
-        <div class="left-foot">
-          <button class="user" id="user-button" title="Users">
-            <span class="avatar" id="avatar">M</span>
-            <span class="user-name" id="user-name">main</span>
-          </button>
-          <button class="icon" data-icon="terminal" id="open-terminal" title="Full terminal (Ctrl+`)"></button>
-          <button class="icon" data-icon="settings" id="open-settings" title="Settings"></button>
+        <div class="panel">
+          <div class="panel-title">Session controls</div>
+          <div id="controls" class="controls"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-title">Session usage</div>
+          <div id="spending" class="wf-spending"></div>
+          <div id="context" class="facts"></div>
+          <div class="row-buttons"><button id="usage-history">History</button><button data-command="spend">Breakdown</button><button data-command="context-limit">Context limit</button></div>
+        </div>
+        <div class="panel">
+          <div class="panel-title">Usage</div>
+          <div id="usage" class="facts"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-title" id="tasks-title">Tasks</div>
+          <div id="tasks" class="facts"></div>
+        </div>
+        <div class="panel" id="checklist-panel" hidden>
+          <div class="panel-title">Checklist</div>
+          <div id="checklist" class="facts"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-title">Tab</div>
+          <div class="row-buttons">
+            <button id="stop">Stop</button>
+            <button id="restart">Restart engine</button>
+            <button id="close-tab">Close tab</button>
+          </div>
         </div>
       </aside>
-      <button id="expand-left" class="expand expand-left" data-icon="left" title="Show chats (Ctrl+B)"></button>
       <button id="scrim" aria-label="Close side panels"></button>
 
       <!-- Chat -->
@@ -42,11 +57,14 @@
         <header class="top">
           <!-- Shown when this page controls Agent Code on another computer (sits in the header's top strip). -->
           <div id="remote-badge" class="remote-badge hidden"></div>
+          <button class="icon" id="sidebars" aria-controls="left" aria-label="Sidebars, toggle left session panel" title="Left-click for session controls (Ctrl+.) · Right-click for chats (Ctrl+B)">
+            <span data-icon="left"></span><span class="caption">Sidebars</span>
+          </button>
           <div class="title" id="title">New chat</div>
           <div class="top-right">
             <span class="engine" id="engine"></span>
             <button class="icon" id="theme-toggle" data-icon="theme" title="Switch light and dark themes"></button>
-            <button class="icon" id="toggle-right" data-icon="right" title="Session controls and usage (Ctrl+.)"></button>
+            <button class="icon" id="toggle-right" data-icon="right" aria-controls="right" title="Toggle right chats panel (Ctrl+B)"></button>
           </div>
         </header>
         <section id="chat" class="chat">
@@ -95,42 +113,34 @@
         </footer>
       </main>
 
-      <!-- Agent Code's panels -->
-      <aside id="right" class="right">
-        <div class="inspector-head"><strong>Session</strong><button class="icon" data-icon="right" id="close-right" title="Hide session panel"></button></div>
-        <div class="panel">
-          <button id="workflow" class="wf-launch" aria-haspopup="dialog" title="Workflow · Process map">Process map <span class="wf-count"></span></button>
-          <div class="row-buttons"><button data-command="tasks">Tasks</button><button data-command="agents">Agents</button><button data-command="memories">Memory</button><button data-command="settings">All settings</button></div>
+      <!-- Chats sidebar (collapsible, like chat.deepseek.com's) -->
+      <aside id="right" class="right" aria-label="Chats">
+        <div class="right-head">
+          <div class="brand"><img src="icon.svg" width="30" height="30" alt=""> Agent Code</div>
+          <button class="icon" id="close-right" data-icon="right" title="Hide chats (Ctrl+B)"></button>
         </div>
-        <div class="panel">
-          <div class="panel-title">Controls</div>
-          <div id="controls" class="controls"></div>
-        </div>
-        <div class="panel">
-          <div class="panel-title">Session usage</div>
-          <div id="spending" class="wf-spending"></div>
-          <div id="context" class="facts"></div>
-          <div class="row-buttons"><button id="usage-history">History</button><button data-command="spend">Breakdown</button><button data-command="context-limit">Context limit</button></div>
-        </div>
-        <div class="panel">
-          <div class="panel-title">Usage</div>
-          <div id="usage" class="facts"></div>
-        </div>
-        <div class="panel">
-          <div class="panel-title" id="tasks-title">Tasks</div>
-          <div id="tasks" class="facts"></div>
-        </div>
-        <div class="panel" id="checklist-panel" hidden>
-          <div class="panel-title">Checklist</div>
-          <div id="checklist" class="facts"></div>
-        </div>
-        <div class="panel">
-          <div class="panel-title">Tab</div>
-          <div class="row-buttons">
-            <button id="stop">Stop</button>
-            <button id="restart">Restart engine</button>
-            <button id="close-tab">Close tab</button>
-          </div>
+        <button class="new-chat" id="new-chat"><span data-icon="new"></span> New chat</button>
+        <button id="open-commands" class="command-link" title="All terminal commands"><span data-icon="command"></span> Commands <kbd>Ctrl K</kbd></button>
+        <div class="section-title">Open tabs</div>
+        <div id="tabs" class="list"></div>
+        <div class="section-title">History</div>
+        <label class="find"><span data-icon="search"></span><input id="search" type="search" placeholder="Search chats or harnesses" /></label>
+        <div id="sessions" class="list grow"></div>
+        <details id="workspace-controls" hidden>
+          <summary class="section-title">Workspace</summary>
+          <div class="controls" id="workspace-rows"></div>
+        </details>
+        <details id="connections" hidden>
+          <summary class="section-title">Connections</summary>
+          <div class="controls" id="connection-rows"></div>
+        </details>
+        <div class="right-foot">
+          <button class="user" id="user-button" title="Users">
+            <span class="avatar" id="avatar">M</span>
+            <span class="user-name" id="user-name">main</span>
+          </button>
+          <button class="icon" data-icon="terminal" id="open-terminal" title="Full terminal (Ctrl+`)"></button>
+          <button class="icon" data-icon="settings" id="open-settings" title="Settings"></button>
         </div>
       </aside>
     </div>

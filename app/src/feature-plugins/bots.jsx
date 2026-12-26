@@ -1,3 +1,4 @@
+import { botOn, liveBots as live, setLiveBots as setLive } from "../context/botstatus"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createSignal, For, onCleanup, Show } from "solid-js"
 import { join } from "node:path"
@@ -16,13 +17,11 @@ const preferences = join(configDir, "bots")
 const names = { discord: "Discord Bot", app: "Companion" }
 const controllers = new Map()
 const [settings, setSettings] = createSignal()
-const [live, setLive] = createSignal({})
 const [activity, setActivity] = createSignal({})
 const roleLabels = { chat:"Chat", voice:"Voice", app:"App", relay:"Relay" }
 function observeRole(role, info) {
   setActivity(previous => ({ ...previous, [role]:info }))
 }
-export const botOn = mode => Boolean(live()[mode])
 const [panel, setPanel] = createSignal(loadPanel())
 let session
 

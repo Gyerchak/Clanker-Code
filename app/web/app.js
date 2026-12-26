@@ -822,6 +822,10 @@ function renderControls() {
   const rows = state.tab?.controls ?? []
   if (!box || sameSnapshot(box.rowsSnapshot, rows)) return
   box.rowsSnapshot = rows
+  const connections = $("connection-rows")
+  const workspace = $("workspace-rows")
+  connections.replaceChildren()
+  workspace.replaceChildren()
   box.innerHTML = ""
   for (const row of rows) {
     const div = document.createElement("div")
@@ -851,8 +855,12 @@ function renderControls() {
       }
       div.append(options)
     }
-    box.append(div)
+    if (["remote", "remoteconnect", "discord", "companion"].includes(row.id)) connections.append(div)
+    else if (["preferences", "studio", "memory", "auto-learn", "access", "harness"].includes(row.id)) workspace.append(div)
+    else box.append(div)
   }
+  $("workspace-controls").hidden = !workspace.childElementCount
+  $("connections").hidden = !connections.childElementCount
 }
 
 async function runCommandId(id) {
@@ -1200,7 +1208,7 @@ async function refreshSessions() {
 }
 async function selectTab(key) {
   // On a phone the chat list closes over the chat it opened.
-  if (narrow()) document.querySelector(".app").classList.add("left-hidden")
+  if (narrow()) layout("right", true)
   state.composingNew = false
   activate(key)
   render()
@@ -1554,6 +1562,15 @@ function wireWorkspace() {
   }
   $("choose-files").onclick = () => $("attach").click()
   $("theme-toggle").onclick = toggleTheme
+  $("workspace-controls").open = window.innerHeight >= 850
+  $("connections").open = window.innerHeight >= 720
+  $("sidebars").onclick = () => toggleSidebar("left")
+  $("sidebars").oncontextmenu = (event) => {
+    event.preventDefault()
+    toggleSidebar("right")
+  }
+  $("toggle-right").onclick = () => toggleSidebar("right")
+  $("close-left").onclick = () => layout("left", true)
   $("close-right").onclick = () => layout("right", true)
   $("scrim").onclick = () => { layout("left", true); layout("right", true) }
   $("all-options").onclick = () => {
@@ -1574,9 +1591,10 @@ function wireWorkspace() {
   }
   const fit = () => {
     for (const part of ["left", "right"]) {
-      const preference = localStorage.getItem(`acode.web.${part}`)
-      const hidden = narrow() || (preference ? preference === "hidden" : part === "right")
-      $("app").classList.toggle(`${part}-hidden`, hidden)
+      // Older versions saved chats on the left and session controls on the right.
+      const legacy = part === "left" ? "right" : "left"
+      const preference = localStorage.getItem(sidebarKey(part)) ?? localStorage.getItem(`acode.web.${legacy}`)
+      setSidebarHidden(part, narrow() || (preference ? preference === "hidden" : part === "left"))
     }
   }
   window.matchMedia("(max-width: 900px)").addEventListener("change", fit)
@@ -1609,12 +1627,25 @@ function activate(key, carryDraft = false) {
   document.querySelector(".slash-box")?.classList.add("hidden")
 }
 
+function sidebarKey(part) {
+  return part === "left" ? "acode.web.sessionPanel" : "acode.web.chatsPanel"
+}
+
+function setSidebarHidden(part, hidden) {
+  $("app").classList.toggle(`${part}-hidden`, hidden)
+  $(part).inert = hidden
+  $(part === "left" ? "sidebars" : "toggle-right").setAttribute("aria-expanded", String(!hidden))
+}
+
+function toggleSidebar(part) {
+  layout(part, !$("app").classList.contains(`${part}-hidden`))
+}
+
 function layout(part, hidden) {
-  const app = document.querySelector(".app")
-  if (narrow() && !hidden) app.classList.add(part === "left" ? "right-hidden" : "left-hidden")
-  app.classList.toggle(`${part}-hidden`, hidden)
+  if (narrow() && !hidden) setSidebarHidden(part === "left" ? "right" : "left", true)
+  setSidebarHidden(part, hidden)
   // What a phone does is not what the computer's window should remember.
-  if (!narrow()) localStorage.setItem(`acode.web.${part}`, hidden ? "hidden" : "shown")
+  if (!narrow()) localStorage.setItem(sidebarKey(part), hidden ? "hidden" : "shown")
 }
 
 function wire() {
@@ -1639,7 +1670,7 @@ function wire() {
     if (first) void showWorker(first.key)
   }
   $("status-limits").onclick = () => {
-    layout("right", false)
+    layout("left", false)
     $("usage").scrollIntoView({ block: "center", inline: "nearest" })
   }
   $("tasks").onclick = (event) => {
@@ -1726,11 +1757,8 @@ function wire() {
     }
   })
   document.documentElement.classList.toggle("light", localStorage.getItem("acode.web.theme") !== "dark")
-  $("collapse-left").onclick = () => layout("left", true)
-  $("expand-left").onclick = () => layout("left", false)
-  $("toggle-right").onclick = () => layout("right", !document.querySelector(".app").classList.contains("right-hidden"))
   $("new-chat").onclick = async () => {
-    if (narrow()) layout("left", true)
+    if (narrow()) layout("right", true)
     state.composingNew = true
     activate(undefined)
     state.tab = undefined
@@ -1874,10 +1902,10 @@ function wire() {
     if (term.open) return
     if (event.ctrlKey && event.key === "b") {
       event.preventDefault()
-      layout("left", !document.querySelector(".app").classList.contains("left-hidden"))
+      toggleSidebar("right")
     } else if (event.ctrlKey && event.key === ".") {
       event.preventDefault()
-      layout("right", !document.querySelector(".app").classList.contains("right-hidden"))
+      toggleSidebar("left")
     } else if (event.ctrlKey && event.key === "`") {
       event.preventDefault()
       void openTerminal()
@@ -2024,7 +2052,7 @@ async function main() {
       const chat = $("chat")
       chat.scrollTop = chat.scrollHeight - chat.clientHeight - view.bottom
     }
-    if (target?.panel === "controls") layout("right", false)
+    if (target?.panel === "controls") layout("left", false)
     const panels = {harness:"harness.settings", studio:"preferences.studio", styles:"preferences.styles",
       preferences:"preferences.list", direction:"preferences.direction"}
     if (target && Object.hasOwn(panels,target.panel) && state.active === target.key) await runCommandId(panels[target.panel])

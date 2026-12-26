@@ -73,7 +73,7 @@ export function SetupPicker(props) {
       [key + " · " + value.join(", ")] : [])
     if (controls) {
       list.push("Transcript · " + controls.transcriptDetail + " · thinking " + controls.thinking +
-        (controls.thinkingExpanded == null ? "" : controls.thinkingExpanded ? " expanded" : " compact"))
+        (controls.thinkingExpanded == null ? "" : controls.thinkingExpanded ? " expanded" : " collapsed"))
       list.push("Auto-learn · " + (controls.memoryLearn ? "on" : "off") + " · delivery " + controls.queueBatch)
       const tests = Object.entries(controls.testingPreferences ?? {}).filter(([,v])=>v!=="auto")
       list.push("Testing · " + (tests.map(([k,v])=>k+" "+v).join(", ") || "automatic"))

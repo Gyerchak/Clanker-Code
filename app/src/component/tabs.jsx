@@ -5,7 +5,7 @@ import { runCommand, shortcut } from "../context/keymap"
 import { active, closeTab, focusTab, moveTabTo, tabs } from "../context/tabs"
 import { tabOffset } from "../context/windows"
 import { theme } from "../context/theme"
-import { sidebarShown } from "../context/app"
+import { sidebarShown, toggleSidebarSide } from "../context/app"
 import { Spinner } from "./spinner"
 
 const MAX_TITLE = 22
@@ -74,7 +74,7 @@ export function TabBar() {
   // Budget the always-visible controls before deciding which tabs fit.
   const showNames = () => dimensions().width >= 70
   const actionsWidth = () => showNames() ? 37 : 12
-  const nextHint = () => shortcut("tab.next") + " next  "
+  const nextHint = () => hover() === "sidebars" ? "Left click · Session   Right click · Workspace  " : shortcut("tab.next") + " next  "
   // Keep a window of tabs around the focused one when they don't all fit.
   const visible = createMemo(() => {
     const list = tabs()
@@ -234,7 +234,9 @@ export function TabBar() {
         backgroundColor={hover() === "sidebars" ? theme.backgroundElement : undefined}
         onMouseOver={() => setHover("sidebars")}
         onMouseOut={() => setHover(undefined)}
-        onMouseUp={event => runCommand(event.button === 2 ? "session.sidebars.layout" : "session.sidebar.toggle")}
+        onMouseUp={event => {
+          if (event.button === 0 || event.button === 2) toggleSidebarSide(dimensions().width, event.button === 0 ? "left" : "right")
+        }}
       >
         <text selectable={false} fg={sidebarShown(dimensions().width) ? theme.primary : theme.textMuted}>
           {showNames() ? "◫ Sidebars" : "◫"}

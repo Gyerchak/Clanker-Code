@@ -3089,7 +3089,7 @@ function DialogSettings() {
       set: write("backgroundCompaction"),
       restart: true,
     },
-    { key: "sidebars", title: "Sidebars…", description: "split workspace and session, combine on one side or hide", get: () => true, set: () => {} },
+    { key: "sidebars", title: "Sidebars…", description: "left session, right workspace, both or a combined panel", get: () => true, set: () => {} },
     { key: "scrollbar", title: "Scrollbar", description: "show the transcript scrollbar", get: () => showScrollbar(), set: () => toggleScrollbar() },
     { key: "testing", title:"Testing preferences…", description:"choose how to check each kind of work", get:()=>false, set:()=>runCommand("testing.open") },
     { key: "thinking", title: "Thinking blocks", description: "show available summaries and reported thinking activity", get: () => config.thinking !== "hide", set: () => toggleThinking() },
@@ -4384,7 +4384,7 @@ export function App() {
     },
     { id: "session.sidebars.layout", title: "Sidebars · layout", category: "Session", slash: "sidebar-layout",
       run: () => dialog.replace(() => <DialogSidebars />) },
-    { id: "session.expand.thinking", title:"Expand thinking summaries", category:"Session", slash:"thinking-expand", run:toggleExpandedThinking },
+    { id: "session.expand.thinking", title:"Expand or collapse thinking summaries", category:"Session", slash:"thinking-expand", run:toggleExpandedThinking },
     { id: "session.toggle.thinking", title: "Toggle thinking blocks", category: "Session", slash: "thinking", run: () => toggleThinking() },
     {
       id: "session.toggle.scrollbar",

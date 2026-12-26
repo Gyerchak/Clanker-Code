@@ -190,13 +190,11 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   In Settings, **Thinking blocks** shows provider summaries and **Transcript detail** controls folding.
   High detail opens summaries automatically in the terminal. Thinking time measures visible event
   intervals, including concurrent workers. A provider can work silently between updates.
-- **Sidebars** appear on Home and in sessions. The left panel groups setups, agents, memory,
-  connections and access. The right panel shows the model, usage, files, work, queue and schedules.
-  Scroll each panel independently. Left-click the Sidebars button in the tab strip, use `/sidebars`
-  or press **Ctrl+X B** to hide or restore the panels. The original `/sidebar` shortcut still works.
-- Right-click **Sidebars** or use **Settings → Sidebars** or `/sidebar-layout` to choose both,
-  one combined panel on the left or right, or hidden. Both sides fit from 110 columns. At 80–109
-  columns the panels combine on the right. Below 80 columns, open the overlay and close it with Esc.
+- **Sidebars** puts the session on the left and the workspace on the right, both on Home and in a conversation. Left-click **Sidebars** to toggle the left panel. Right-click the same button to toggle the right panel. The remaining panel keeps its width.
+- The left panel groups the model, usage, files, work and **Session controls**. **Thinking** shows or hides summaries and activity supplied by the harness. **Collapsed** and **Expanded** set how those summaries open. They only affect the display. They leave the model's reasoning effort, context and token use unchanged.
+- The right panel groups setups, agents, memory, **Connections** and harness settings. Find **Discord Bot** and **App companion** directly below **Remote connect**.
+- Use `/sidebars`, `/sidebar` or **Ctrl+X B** to hide or restore the current layout. **Settings → Sidebars** or `/sidebar-layout` offers both panels, either individual panel, both groups combined on either side, or hidden. At 80–109 columns the default combines the panels on the left. When only one side fits, clicking the other side switches directly to it. Below 80 columns, panels open as temporary drawers. **Esc** dismisses them.
+- In the web client, **Sidebars** uses the same mouse buttons. **Ctrl+.** toggles the session panel and **Ctrl+B** toggles chats. Tap the chats button to open the right panel on touchscreens.
 - On Linux, `acode-window` reads explicit Alacritty TOML dimensions with Python 3.11+ and adds the
   old sidebar width. A 100 × 30 default opens at 136 × 30, leaving 64 columns for chat between
   two 36-column panels. `ACODE_WINDOW_BASE=100x30` supplies the original size for Alacritty, Kitty,
@@ -225,7 +223,7 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   available sandbox and approval presets. Changes require confirmation and wait for an active turn to finish. Syncing Agent
   Code preferences leaves the native preset alone. Install, download, test and question settings
   guide the agent. They cannot guarantee that the harness asks before each action.
-- Click a **Usage** bar in the right sidebar to graph the corresponding quota. Open **History** or `/usage` for activity across providers. On a phone, use **Map → Usage**. The graph reads local records without sending a model prompt.
+- Click a **Usage** bar in the left sidebar to graph the corresponding quota. Open **History** or `/usage` for activity across providers. On a phone, use **Map → Usage**. The graph reads local records without sending a model prompt.
   - Pick **1h**, **5h**, **24h**, **7d**, **30d**, **All** or **Custom**. Custom times use your local clock and exclude the end minute. Earlier and Later move by one full period. Hover over the chart or use the arrow keys to inspect an interval.
   - **Quota %** shows the last observed account reading in each interval. Gaps mean no reading. Changes of limit window are marked. The account may also include usage outside Agent Code. A plan selection narrows the activity list to the related provider and harness, which may have other billing arrangements.
   - Choose **Tokens** or **API $** to compare **Acode** with **Acode-box**. Select a named session to focus its activity and inspect input, output, cached and subagent tokens. The API value is an estimate, including for subscriptions. Missing rates make a total partial. Cached and worker tokens are already included in the total.

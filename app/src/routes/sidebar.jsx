@@ -2,7 +2,7 @@ import { agentIdentity } from "../../phone/tree.js"
 import { setupName } from "../component/setups"
 import { shownContext } from "../context/meter-motion"
 import { isSolInstant } from "../context/solinstant"
-import { botOn } from "../feature-plugins/bots"
+import { botControl } from "../context/botstatus"
 import { quotaNote, quotaReset } from "../../phone/quota.js"
 import { thinkingText } from "../context/usagebreakdown.js"
 import { recentWork, workCounts } from "../context/tasklist"
@@ -134,6 +134,14 @@ function Meter(props                                             ) {
   // Two separators and the widest reading (~99.99%) must fit on one row.
   const available = () => Math.min(26, sidebarLayout(dimensions().width).content - 9)
   const label = () => truncate(props.label, Math.max(1, available() - 4))
+  const sinceHit = window => {
+    const count = (window.sinceHitTokens?.toLocaleString() ?? "—") + " tokens"
+    const width = sidebarLayout(dimensions().width).content
+    const full = count + " since last limit hit"
+    if (full.length <= width) return full
+    const short = count + " since last hit"
+    return short.length <= width ? short : count + "\nsince last limit hit"
+  }
   return (
     <Show when={props.window}>
       {(w                       ) => (
@@ -151,9 +159,7 @@ function Meter(props                                             ) {
             {note => <text fg={theme.textMuted}>{note()}</text>}
           </Show>
           <Show when={w().sinceHitTokens != null || w().primary}>
-            <text fg={theme.textMuted}>
-              {w().sinceHitTokens?.toLocaleString() ?? "—"} tokens{sidebarLayout(dimensions().width).content < 36 ? "\n" : " "}since last limit hit
-            </text>
+            <text fg={theme.textMuted}>{sinceHit(w())}</text>
           </Show>
         </box>
       )}
@@ -610,25 +616,59 @@ function FollowupRow(props) {
   )
 }
 
+function ThinkingRow() {
+  const hints = useContext(ControlHint)
+  const [hover, setHover] = createSignal(false)
+  const hint = () => thinkingOpen() ? "Collapse summaries by default" : "Expand summaries by default"
+  onCleanup(() => hints?.clear(hint))
+  return (
+    <box flexDirection="row" gap={1} flexShrink={0}>
+      <box flexGrow={1}>
+        <PlanRow icon={showThinking() ? "◉" : "○"} label="Thinking" on={showThinking()} color={theme.success}
+          click="session.toggle.thinking" right="session.expand.thinking"
+          action={showThinking() ? "Hide thinking summaries" : "Show thinking summaries"} />
+      </box>
+      <box flexShrink={0} backgroundColor={hover() ? theme.backgroundElement : theme.backgroundPanel}
+        onMouseOver={() => { setHover(true); hints?.show(hint) }}
+        onMouseOut={() => { setHover(false); hints?.clear(hint) }}
+        onMouseUp={event => {
+          if (event.button === 0 || event.button === 2) runCommand("session.expand.thinking")
+        }}>
+        <text fg={thinkingOpen() || hover() ? theme.primary : theme.textMuted} selectable={false}>
+          {thinkingOpen() ? "▾ Expanded" : "▸ Collapsed"}
+        </text>
+      </box>
+    </box>
+  )
+}
+
 function SessionControls() {
+  const dimensions = useTerminalDimensions()
   const followup = createMemo(() => followupControl(store))
   const waiting = createMemo(() => active().waitingItems().length)
   return (
-    <box flexShrink={0}>
-      <SchedulesRow />
-      <ResumeRow />
-      <StopAfterRow />
-      <PauseBar />
-      <PlanRow icon="≡" label="Prompt queue" on={!!waiting()} color={theme.primary}
-        extra={" · " + waiting()} click="prompts.queue" right="prompts.schedule" action="Open · Right schedule" />
-      <Show when={followup()}>{row => <FollowupRow row={row()} />}</Show>
-      <AutoResumeToggle />
-      <Show when={showFableControls(store)}>
-        <FableFallbackToggle />
-        <FableReturnToggle />
-      </Show>
-      <OrchestratorToggle />
-      <PlanRow icon="≈" label="Context cost" on color={theme.textMuted} click="setup.context" right="setup.context" action="Local token breakdown" />
+    <box flexShrink={0} gap={dimensions().height >= 36 ? 1 : 0}>
+      <box flexShrink={0}>
+        <ThinkingRow />
+        <PlanRow icon="≈" label="Context cost" on color={theme.textMuted} click="setup.context" right="setup.context" action="Local token breakdown" />
+        <OrchestratorToggle />
+      </box>
+      <box flexShrink={0}>
+        <PlanRow icon="≡" label="Prompt queue" on={!!waiting()} color={theme.primary}
+          extra={" · " + waiting()} click="prompts.queue" right="prompts.schedule" action="Open · Right schedule" />
+        <Show when={followup()}>{row => <FollowupRow row={row()} />}</Show>
+      </box>
+      <box flexShrink={0}>
+        <SchedulesRow />
+        <ResumeRow />
+        <StopAfterRow />
+        <PauseBar />
+        <AutoResumeToggle />
+        <Show when={showFableControls(store)}>
+          <FableFallbackToggle />
+          <FableReturnToggle />
+        </Show>
+      </box>
     </box>
   )
 }
@@ -638,18 +678,11 @@ function WorkspaceControls(props) {
   return (
     <box flexShrink={0}>
       <RemoteRow />
-      <SwitchRow on={botOn("discord")} label={botOn("discord") ? "Discord Bot on" : "Discord Bot off"} shortLabel="Discord Bot" toggle="discord.toggle" settings="discord.settings" />
-      <SwitchRow on={botOn("app")} label={botOn("app") ? "App companion on" : "App companion off"} shortLabel="Companion" toggle="companion.toggle" settings="companion.settings" />
       <RemoteConnectRow />
-      <box flexDirection="row" gap={1} paddingLeft={1} flexShrink={0}>
-        <box flexGrow={1} onMouseUp={()=>runCommand("session.toggle.thinking")}>
-          <text fg={showThinking()?theme.success:theme.textMuted} wrapMode="none" truncate>{showThinking()?"◉  Thinking":"○  Thinking"}</text>
-        </box>
-        <box onMouseUp={()=>runCommand("session.expand.thinking")}>
-          <text fg={thinkingOpen()?theme.primary:theme.textMuted}>{thinkingOpen()?"▾ Expanded":"▸ Compact"}</text>
-        </box>
-      </box>
+      <PlanRow {...botControl("discord")} color={theme.success} />
+      <PlanRow {...botControl("app")} color={theme.success} />
       <box flexShrink={0} paddingTop={props.split ? 1 : 0}>
+        <Show when={props.split}><text fg={theme.text} attributes={TextAttributes.BOLD}>Harness</text></Show>
         <AccessRow />
         <PlanRow {...harnessControl()} color={theme.primary} />
       </box>
@@ -681,18 +714,19 @@ function Footer(props) {
   return (
     <ControlHint.Provider value={props.scrolling ? undefined : hints}>
       <box flexShrink={0} paddingTop={1}>
-        <Show when={props.split}>
-          <text fg={hint() ? theme.primary : theme.text} wrapMode="none" truncate>
-            <b>{hint()?.() || (props.workspace ? "Connections" : "Session controls")}</b>
-          </text>
-        </Show>
+        <text fg={hint() ? theme.primary : theme.text} wrapMode="none" truncate>
+          <b>{hint()?.() || (props.workspace ? "Connections" : "Session controls")}</b>
+        </text>
         <Show when={!props.workspace}>
           <Slot name="sidebar_footer" mode="single_winner" session_id={store.sessionID ?? ""}>
             <SessionControls />
           </Slot>
         </Show>
         <Show when={!props.split}>
-          <text fg={hint() ? theme.primary : theme.textMuted} wrapMode="none" truncate>{hint()?.() || location()}</text>
+          <box paddingTop={1} flexDirection="row" gap={1}>
+            <text fg={theme.text} attributes={TextAttributes.BOLD}>Connections</text>
+            <text fg={theme.textMuted} flexGrow={1} wrapMode="none" truncate>{location()}</text>
+          </box>
         </Show>
         <Show when={props.workspace || !props.split}>
           <WorkspaceControls split={props.split} />
@@ -805,7 +839,8 @@ function SessionDetails() {
 function Sidebar(props) {
   const dimensions = useTerminalDimensions()
   const compact = () => dimensions().height <= 32
-  const scrollFooter = () => dimensions().height < (props.layout.split ? 21 : 25)
+  const separate = () => !props.layout.combined
+  const scrollFooter = () => dimensions().height < (props.layout.combined ? 32 : props.workspace ? 21 : 24)
   const running = createMemo(() => {
     let count = 0
     // taskEntries puts live calls first.
@@ -829,7 +864,7 @@ function Sidebar(props) {
         <WorkspaceHeader compact={compact()} />
       </Show>
       <scrollbox flexGrow={1} minHeight={0} horizontalScrollbarOptions={{ visible: false }} verticalScrollbarOptions={{ visible: false }}>
-        <box flexShrink={0} gap={compact() ? 0 : 1} paddingRight={1} paddingTop={props.layout.split ? 1 : 0}>
+        <box flexShrink={0} gap={compact() ? 0 : 1} paddingRight={1} paddingTop={separate() ? 1 : 0}>
           <Switch>
             <Match when={props.workspace}>
               <Slot name="sidebar_workspace" session_id={store.sessionID ?? ""} />
@@ -847,20 +882,20 @@ function Sidebar(props) {
               </Show>
             </Match>
             <Match when={true}>
-              <Show when={!props.layout.split}>
+              <Show when={!separate()}>
                 <Slot name="sidebar_workspace" session_id={store.sessionID ?? ""} />
               </Show>
-              <Show when={props.layout.split}><SessionDetails /></Show>
+              <Show when={separate()}><SessionDetails /></Show>
               <Slot name="sidebar_content" session_id={store.sessionID ?? ""} />
             </Match>
           </Switch>
         </box>
         <Show when={scrollFooter()}>
-          <Footer workspace={props.workspace} split={props.layout.split} scrolling />
+          <Footer workspace={props.workspace} split={separate()} scrolling />
         </Show>
       </scrollbox>
       <Show when={!scrollFooter()}>
-        <Footer workspace={props.workspace} split={props.layout.split} />
+        <Footer workspace={props.workspace} split={separate()} />
       </Show>
     </box>
   )
@@ -880,7 +915,7 @@ function Overlay(props) {
     <box position="absolute" top={0} left={0} right={0} bottom={0} zIndex={1500}
       alignItems={props.layout.left ? "flex-start" : "flex-end"}
       backgroundColor={RGBA.fromInts(0, 0, 0, 70)} onMouseUp={dismissSidebars}>
-      <Sidebar layout={props.layout} entries={props.entries} />
+      <Sidebar workspace={props.layout.right && !props.layout.combined} layout={props.layout} entries={props.entries} />
     </box>
   )
 }
@@ -894,11 +929,11 @@ export function Sidebars(props) {
   return (
     <box flexDirection="row" flexGrow={1} minHeight={0}>
       <Show when={shown() && layout().docked && layout().left}>
-        <Sidebar workspace={layout().split} layout={layout()} entries={props.entries} />
+        <Sidebar layout={layout()} entries={props.entries} />
       </Show>
       {props.children}
       <Show when={shown() && layout().docked && layout().right}>
-        <Sidebar layout={layout()} entries={props.entries} />
+        <Sidebar workspace={!layout().combined} layout={layout()} entries={props.entries} />
       </Show>
       <Show when={shown() && !layout().docked}>
         <Overlay layout={layout()} entries={props.entries} />
@@ -912,9 +947,11 @@ export function DialogSidebars() {
   return <DialogSelect title="Sidebars" filter={false}
     current={config.sidebarMode === "hide" ? "hide" : sidebarPlacement()}
     options={[
-      { title: "Both sides", value: "both", description: "Workspace left · Session right at 110+ columns" },
-      { title: "Left only", value: "left", description: "Combine both groups on the left" },
-      { title: "Right only", value: "right", description: "Combine both groups on the right" },
+      { title: "Both sides", value: "both", description: "Session left · Workspace right at 110+ columns" },
+      { title: "Session only", value: "session", description: "Left · usage, files, work and controls" },
+      { title: "Workspace only", value: "workspace", description: "Right · setups, memory and connections" },
+      { title: "Combined left", value: "left", description: "Both groups in one panel on the left" },
+      { title: "Combined right", value: "right", description: "Both groups in one panel on the right" },
       { title: "Hidden", value: "hide", description: "Give the full width to chat" },
     ]}
     onSelect={item => { chooseSidebars(dimensions().width, item.value); dialog.pop() }}
