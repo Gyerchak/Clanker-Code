@@ -1,32 +1,45 @@
 // Treat identity fields as tokens. Do not search prompts, descriptions,
 // credentials or arbitrary substrings such as "precursor" and "grokking".
-const excluded = /(?:^|[^a-z0-9])(?:grok(?:[0-9]+(?:fast|mini|beta)?|code)?|x[. _-]?ai|cursor(?:[0-9]+|ai|agent|cli|acp|ide|composer)?)(?:$|[^a-z0-9])/i
+const excluded = /(?:^|[^a-z0-9])(grok(?:[ ._-]?build|[0-9]+(?:fast|mini|beta)?|code)?|(?:space[ ._-]?)?x[. _-]?ai|cursor(?:[0-9]+|ai|agent|cli|acp|ide|composer)?)(?=$|[^a-z0-9])/i
 
-function blocked(value) {
-  if (typeof value !== "string") return false
-  if (excluded.test(value)) return true
+function brand(value) {
+  if (typeof value !== "string") return
   if (value.includes("%")) {
     try { value = decodeURIComponent(value) } catch {}
   }
   // DeepSeek selectors can be JSON tuples with escaped characters.
-  return excluded.test(value.replace(/\\u([\da-f]{4})/gi, (_, code) => String.fromCharCode(parseInt(code,16))))
+  const word = excluded.exec(value.replace(/\\u([\da-f]{4})/gi, (_, code) => String.fromCharCode(parseInt(code,16))))?.[1]
+  if (word) return /cursor|build/i.test(word) ? "Cursor" : "Grok"
 }
 
-export function excludedModel(...parts) {
-  return parts.some(part => {
-    if (!part || typeof part !== "object") return blocked(part)
-    if (Array.isArray(part)) return part.some(blocked)
-    return [part.id, part.name, part.label, part.value, part.slug, part.model, part.modelId,
+export function modelBrand(...parts) {
+  for (const part of parts) {
+    const values = Array.isArray(part) ? part : !part || typeof part !== "object" ? [part] : [
+      part.id, part.name, part.label, part.value, part.slug, part.model, part.modelId,
       part.displayName, part.display_name, part.resolvedModel, part.owned_by, part.providerId, part.group,
-      part.provider, part.provider?.id, part.provider?.name].some(blocked)
-  })
+      part.provider, part.provider?.id, part.provider?.name]
+    for (const value of values) {
+      const result = brand(value)
+      if (result) return result
+    }
+  }
+}
+
+export const excludedModel = (...parts) => !!modelBrand(...parts)
+
+export function endpointBrand(value) {
+  if (!value) return
+  try {
+    const url = new URL(value)
+    return modelBrand(url.hostname, url.pathname)
+  } catch { return }
 }
 
 export function eligibleEndpoint(value) {
   if (!value) return true
   try {
     const url = new URL(value)
-    return !blocked(url.hostname) && !blocked(url.pathname)
+    return !modelBrand(url.hostname, url.pathname)
   } catch { return false }
 }
 
@@ -37,19 +50,33 @@ export const eligibleModels = values => Array.isArray(values) ? values.filter(va
 // A gateway may give an excluded backend an opaque ID. Remember that fact
 // during the session, including updates containing just the current value.
 export function modelChoices(rows, current) {
-  const denied = new Set(rows.filter(row => excludedModel(row)).map(row => row.id))
+  const brands = new Map(rows.filter(row => excludedModel(row)).map(row => [row.id, modelBrand(row)]))
+  const denied = new Set(brands.keys())
   const list = rows.filter(row => !denied.has(row.id))
-  return { current, list, ...(denied.size && { denied:[...denied] }) }
+  return { current, list, ...(denied.size && { denied:[...denied], deniedBrands:Object.fromEntries(brands) }) }
 }
 
 // Keep opaque aliases scoped to the provider that advertised them. A fresh
 // successful scan replaces its previous evidence, including removed aliases.
 const aliases = new Map()
 export function discoveredModels(provider, rows, key = "id") {
-  const denied = new Set(rows.filter(row => excludedModel(row)).map(row => row[key]))
+  const denied = new Map(rows.filter(row => excludedModel(row)).map(row => [row[key], modelBrand(row)]))
   if (denied.size) aliases.set(provider, denied)
   else aliases.delete(provider)
   return rows.filter(row => !denied.has(row[key]))
+}
+
+export function routeBrand(value, providers = {}, choices) {
+  const direct = modelBrand(value)
+  if (direct || typeof value !== "string") return direct
+  if (choices?.denied?.includes(value)) return choices.deniedBrands?.[value] ?? "Grok"
+  const path = value.replace(/^acode\//, "").split("#",1)[0].split("/")
+  for (let i=0; i<(path[0]==="opencode" ? 2 : 1); i++) {
+    const id = path[i], entry = providers?.[id]
+    const kind = modelBrand(entry?.name) || endpointBrand(entry?.baseURL) || endpointBrand(entry?.options?.baseURL) ||
+      aliases.get(id)?.get(path.slice(i+1).join("/"))
+    if (kind) return kind
+  }
 }
 
 export function routeExcluded(value, providers = {}, choices) {

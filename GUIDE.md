@@ -227,7 +227,9 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   - Pick **1h**, **5h**, **24h**, **7d**, **30d**, **All** or **Custom**. Custom times use your local clock and exclude the end minute. Earlier and Later move by one full period. Hover over the chart or use the arrow keys to inspect an interval.
   - **Quota %** shows the last observed account reading in each interval. Gaps mean no reading. Changes of limit window are marked. The account may also include usage outside Agent Code. A plan selection narrows the activity list to the related provider and harness, which may have other billing arrangements.
   - Choose **Tokens** or **API $** to compare **Acode** with **Acode-box**. Select a named session to focus its activity and inspect input, output, cached and subagent tokens. The API value is an estimate, including for subscriptions. Missing rates make a total partial. Cached and worker tokens are already included in the total.
-  - In the terminal, press **Tab** to change the metric, **M** for the meter, **S** for the source, **C** for custom dates and **[** or **]** to change period. Use **↑/↓** and **Enter** to select a session. **X** clears the session and source filters.
+  - Click **All providers**, **All harnesses** or **All models** to search and select a filter. In the terminal **P**, **H** and **L** cycle through those choices. Hold **Shift** with the shortcut to search. **X** clears the activity filters and keeps the selected time period.
+  - Activity filters apply to the graph, totals and named sessions. Selecting a model hides account quota, since account readings cannot be divided between models.
+  - Press **Tab** to change the metric, **M** for the meter, **S** for the source, **C** for custom dates and **[** or **]** to change period. Use **↑/↓** and **Enter** to select a session.
   - Agent Code stores time, usage, model, source and short session labels in `usage-history.sqlite` in the shared state folder (normally `~/.local/state/agent-code`). A label can come from the first line of a chat. Paired clients can view the same history. The log does not store transcripts, attachments or tool output. History stays after a chat closes or is deleted.
   - Opening history imports dated records from supported saved sessions in that installation or box. Older records without source or time information cannot be placed on the chart. To clear the log, close all windows and boxes and remove the database and any adjacent `-wal` and `-shm` files. Retained native histories can populate the graph again.
 - **Session total** in the sidebar accumulates tokens and API value across the linked conversation,
@@ -245,11 +247,13 @@ manual memory edits send no prompt. Model inference and content sent with a futu
 - **Session compacted** marks the point where the harness finished summarizing the conversation.
   The divider stays inside a long reply as new steps arrive. Reopening a chat restores each
   boundary recorded in its history.
+- **Break** is the last Session control, immediately below **Auto-resume**. Click to pause or resume and right-click to schedule.
 - **Follow-ups** sits above **Auto-resume** in Codex sessions. Left-click to switch between **Queue** and **Steer** when supported. Right-click or type `/queue` to choose a mode. Phones have the same choices in Settings.
   - **Queue** is the default. Selecting Queue releases confirmed held messages on this tab.
   - **Send queued together** in `/queue` or phone Settings switches between **Yes** (join ready prompts into one message in queue order) and **No** (a separate turn for each). The terminal also has a quick switch beside Follow-ups. Changing it is local and never releases a held note. Sent messages and replies count toward normal usage. Native commands keep their own turn.
   - **Org (Organized)** below Together sends ready prompts as one numbered message in queue order. It needs no organizing model call. Turning Org off restores ordinary grouping.
   - **Ctrl+click** two compatible waiting messages to merge them. Ctrl+click an up or down arrow to move to the first or last position. The message actions menu also has both moves.
+  - **Send now** on a waiting message takes that item out of its group. Eligible Codex text can join an active turn. Otherwise the selected message goes next on its own. Attachments stay with it. An in-flight or uncertain delivery cannot be sent twice.
   - **Prompt queue** opens with `/prompts`. Edit and drag waiting messages, or right-click to schedule them. Use `/send-at` for a new timed prompt.
   - **Steer mid-turn** sends plain text to an active Codex turn. Files, unsupported input and confirmed refusals go into the queue. If delivery is uncertain, check the thread before resending.
   - **Hold for later** keeps input locally until you send a new idle message or choose **Queue held messages**. Only this option intentionally waits for another manual send.
@@ -257,6 +261,8 @@ manual memory edits send no prompt. Model inference and content sent with a futu
 - **Tools** in the Tasks list includes file operations, searches and MCP calls from the main conversation and its workers. Each call counts once. Select an entry to see its available output. Search covers older calls too, even when only the recent ones are displayed.
 - Open **Workflow map** in the sidebar, **Map** beside Tasks, or type `/map` or `/workflow`.
   - The map opens on active work. Click **Show all** or press **A** to include every recorded agent, task and tool call in this session, even after everything has finished. **Active only** or **A** switches back. Animated links lead to running work.
+  - **Full screen** (**F**) uses the terminal or browser viewport. **−** and **+** zoom, **Fit all** (**0**) fits the entire graph, and **Esc** leaves full screen before closing the map. Dense branches wrap into connected rows.
+  - **Plan** appears below the map button for the current request. Click it to see ordered steps, progress and the original proposal when available. Queued and held messages leave the plan in place until the next request starts. The display reads existing data locally.
   - Click a card for its transcript or output. Each agent shows its model and reasoning variant. **Default** means the model’s own setting. **Unknown** means the agent supplied no value. **History** opens a separate timeline.
   - In the terminal, use ↑/↓ to select, ←/→ to follow a branch, Enter to inspect, Tab for history, W for workers and T for all work. Use Home, End or Page Up/Down to move through a large map. In a browser or on your phone, drag to pan and use −, Fit and + to zoom. Viewing the map uses no inference tokens.
 - **Codex usage** shows the windows Codex reports. A single weekly bar means no separate five-hour meter was reported. A tilde marks an estimate. A dash in the bar means the last reading expired. Agent Code requests updated status without starting a model turn. When usage drops and the deadline moves forward, **Window changed** shows when Agent Code first observed it.
@@ -285,6 +291,7 @@ manual memory edits send no prompt. Model inference and content sent with a futu
 - Right-click **Creative mode** below Styles, or open [Video Creator](app/docs/creator.md) with `/video-creator`. Leave Creative mode off for an ordinary workflow. [REA](app/docs/rea.md) works independently.
 - Open **Profiles** on the workflow map or use `/worker-profiles` to inherit the orchestrator's working instructions, match a task locally, or select a preset by role. Extra worker instructions start off.
 - Select **Session Token Costs .md** below Harness settings or open `/token-costs` for current usage and local estimates.
+- Open **/testing** for **All** categories or one type of work. Choose **Always** at the top for every revision. Other approaches cover reproducibility, comparison, state changes and risk. **Default** adds no testing instruction.
 - Open **Studio workflows** in Preferences or type `/studio`. Search by tool or outcome.
   **Ctrl+O** shows a guide and local tools. **Enter** selects a workflow, **Ctrl+S** selects it
   alone and **Ctrl+E** opens styles. In technical preferences, **Ctrl+T** finds related workflows.

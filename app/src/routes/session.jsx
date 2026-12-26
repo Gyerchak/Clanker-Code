@@ -1,8 +1,9 @@
+import { IncidentLog } from "../component/incidentlog"
 import { agentIdentity } from "../../phone/tree.js"
 import { createTaskFeed } from "../context/taskfeed"
 import { indexedChildren } from "../context/codexusage"
 import { workCounts, subagentTitle, taskEntries as collectTasks } from "../context/tasklist"
-import { movePrompt, promptActions, scheduleWaiting, selectedPrompt, selectForMerge } from "../component/queue"
+import { movePrompt, sendPromptNow, promptActions, scheduleWaiting, selectedPrompt, selectForMerge } from "../component/queue"
 import { waitingPrompt, queueDate } from "../context/promptqueue"
 import { followupNotes } from "../context/followups"
 import { foldedHistory, transcriptRows, visibleTranscriptParts } from "../context/transcriptrows"
@@ -586,6 +587,7 @@ function openLink(url        ) {
 let draggingPrompt
 function UserMessageView(props                          ) {
   const renderer = useRenderer()
+  let sendPressed = false
   const [hover, setHover] = createSignal(false)
   const color = createMemo(() => agentColor(agentIndex(store.mode === "plan" ? "plan" : "build")))
   return (
@@ -658,6 +660,17 @@ function UserMessageView(props                          ) {
               <Show when={waitingPrompt(props.message) && !store.child}>
                 <box flexDirection="row" gap={1}
                   onMouseUp={e=>{ e.stopPropagation(); if (e.button===2) scheduleWaiting(active(),props.message.id) }}>
+                  <Show when={!props.message.solo} fallback={<text fg={theme.success}>Next · separate turn</text>}>
+                    <text bg={theme.primary} fg={theme.selectedListItemText}
+                      onMouseDown={e=>{sendPressed=e.button===0 && !e.modifiers?.ctrl}}
+                      onMouseDrag={()=>{sendPressed=false}}
+                      onMouseUp={e=>{
+                        const pressed=sendPressed
+                        sendPressed=false
+                        if(pressed && e.button===0 && !dialog.open && !renderer.getSelection()?.getSelectedText())
+                          sendPromptNow(active(),props.message.id,props.message.queueRevision)
+                      }}> Send now </text>
+                  </Show>
                   <Show when={selectedPrompt(active()) === props.message.id}>
                     <text fg={theme.success}>Selected · Ctrl+click another to merge</text>
                   </Show>
@@ -1002,6 +1015,7 @@ function ReasoningView(props                         ) {
 function NoticeView(props                            ) {
   return (
     <Switch>
+      <Match when={props.message.variant === "local-record"}><IncidentLog /></Match>
       <Match when={props.message.variant === "compaction"}>
         <Divider color={theme.textMuted} label={props.message.text} />
       </Match>

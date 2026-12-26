@@ -13,7 +13,6 @@ import {
   PlanSection,
   PluginsSection,
   TasksSection,
-  TodoSection,
   UsageSection,
 } from "../routes/sidebar"
 import { DialogPlugins } from "./plugins"
@@ -114,7 +113,6 @@ export const builtins            = [
   section("sidebar.mcp", 200, () => <McpSection />),
   section("sidebar.tasks", 300, () => <TasksSection />),
   section("sidebar.plan", 350, () => <PlanSection />),
-  section("sidebar.todo", 400, () => <TodoSection />),
   section("sidebar.files", 500, () => <FilesSection />),
   section("sidebar.tree", 550, () => <FileTreeSection />),
   { id: "acode-agents", tui: agentsPlugin },

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, symlinkSync, writeFileSync, renameSync } from "nod
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { z } from "zod"
-import { testingChoices, testingKinds, testingPrompt, testingStrategies } from "../src/context/testing.js"
+import { reviewAllowed, setTestingChoice, testingChoices, testingKinds, testingPrompt, testingStrategies } from "../src/context/testing.js"
 import { startReview, reviewTools } from "../src/context/humanreview.js"
 
 function fixture(t) {
@@ -31,6 +31,51 @@ test("testing choices stay exclusive and global access takes precedence",()=>{
   assert.match(prompt,/Video · Skip testing/)
   assert.match(prompt,/Listen through/)
   assert.match(prompt,/Reproduce the failure/)
+})
+
+test("testing depth is ordered and each active strategy gives category-specific examples", () => {
+  assert.deepEqual(testingStrategies.map(s => s.key),
+    ["always", "full", "repeat", "compare", "edges", "risk", "focused", "auto", "human", "never"])
+  assert.equal(testingStrategies.find(s => s.key === "auto").title, "Default")
+  const access = { runTests: true }
+  for (const strategy of testingStrategies) {
+    const saved = setTestingChoice({}, "all", strategy.key)
+    assert.deepEqual(Object.keys(saved), testingKinds.map(k => k.key))
+    const prompt = testingPrompt(saved, access)
+    assert.equal(testingPrompt(saved, { runTests: false }), undefined)
+    if (strategy.key === "auto") {
+      assert.equal(prompt, undefined)
+      continue
+    }
+    assert.match(prompt, /Never claim an unperformed check passed/)
+    assert.equal(prompt.includes("human_review"), strategy.key === "human")
+    for (const kind of testingKinds) {
+      assert.equal(saved[kind.key], strategy.key)
+      assert.equal(reviewAllowed(kind.key, saved, access), strategy.key === "human")
+      assert.equal(reviewAllowed(kind.key, saved, { runTests: false }), false)
+      if (["human", "never"].includes(strategy.key)) assert.doesNotMatch(prompt, / example · /)
+      else {
+        assert.ok(strategy.examples[kind.key])
+        assert.ok(prompt.includes(kind.title + " example · " + strategy.examples[kind.key]))
+        assert.ok(prompt.includes(strategy.hint))
+      }
+    }
+  }
+})
+
+test("one category overrides All without mutating saved choices or enabling review elsewhere", () => {
+  const saved = setTestingChoice({}, "all", "compare")
+  const mixed = setTestingChoice(saved, "sound", "human")
+  assert.equal(saved.sound, "compare")
+  assert.equal(mixed.sound, "human")
+  assert.equal(mixed.video, "compare")
+  const prompt = testingPrompt(mixed, { runTests: true })
+  assert.match(prompt, /Sound · Use human_review/)
+  assert.match(prompt, /Video example/)
+  assert.doesNotMatch(prompt, /Sound example/)
+  assert.deepEqual(setTestingChoice(mixed, "bogus", "never"), mixed)
+  assert.deepEqual(setTestingChoice(mixed, "all", "bogus"), mixed)
+  assert.deepEqual(setTestingChoice(mixed, "all", "auto"), testingChoices({}))
 })
 
 test("loopback review pins attachments and returns bounded answers only",async t=>{

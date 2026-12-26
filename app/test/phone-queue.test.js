@@ -1,5 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import { sendNowButton } from "../phone/transcript.js"
 import { createQueue } from "../phone/workflow.js"
 
 test("phone switches queued delivery independently of held messages and mode", async () => {
@@ -40,4 +41,15 @@ test("phone switches queued delivery independently of held messages and mode", a
   assert.deepEqual(requests.at(-1), { action: "release" })
   update({ engine: "claude" })
   assert.equal(element.hidden, true)
+})
+
+test("Send now targets the displayed revision once while the request is pending", async t => {
+  globalThis.document = { createElement: () => ({}) }
+  t.after(() => { delete globalThis.document })
+  const requests = []
+  const button = sendNowButton({ id:"first", sendRevision:3 }, "thread", body => requests.push(body))
+  const event = { stopPropagation() {} }
+  await Promise.all([button.onclick(event), button.onclick(event)])
+  assert.deepEqual(requests, [{ action:"sendNow", id:"first", revision:3, sessionId:"thread" }])
+  assert.equal(button.disabled,false)
 })

@@ -91,3 +91,74 @@ export function compactAgentModel(model, cells) {
   const name = family[1][0].toUpperCase()+family[1].slice(1)
   return name+" "+family[2]+(family[3] ? "."+family[3] : "")
 }
+
+// Pack sibling subtrees onto shelves. Each wrapped group reserves a gutter
+// for its own connector, so a later row never links through an earlier card.
+// Coordinates are in card pitches. Input order, ownership and keys stay intact.
+export function packedTree(tree, aspect) {
+  function arrange(outer, inner = outer) {
+    const boxes = new Map()
+    for (let i = tree.nodes.length - 1; i >= 0; i--) {
+      const node = tree.nodes[i]
+      const limit = node.level && node.children.every(child => !child.children.length) ? inner : outer
+      let width = 1, height = 1, used = 0, top = 1
+      for (const child of node.children) {
+        const box = boxes.get(child)
+        if (used && used + box.width > limit) {
+          top = height
+          used = 0
+        }
+        box.left = used
+        box.top = top
+        used += box.width
+        width = Math.max(width, used)
+        height = Math.max(height, top + box.height)
+      }
+      const gutter = top > 1 ? .2 : 0
+      boxes.set(node, { left: 0, top: 0, width: width + gutter, height, gutter })
+    }
+    const { width, height } = boxes.get(tree.nodes[0])
+    return { boxes, width, height, cost: Math.max(width / aspect, height) }
+  }
+  // Search for a wrap width that maximizes the scale in the target viewport.
+  let low = 1, high = tree.lanes, best = arrange(high)
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2)
+    const candidate = arrange(mid)
+    if (candidate.cost < best.cost) best = candidate
+    if (candidate.width < candidate.height * aspect) low = mid + 1
+    else high = mid
+  }
+  // A wide group of tools can otherwise reserve almost the entire row
+  // for one worker. Try narrower tool rows while leaving room for siblings.
+  if (tree.levels >= 3 && tree.nodes.length >= 16) {
+    const target = Math.sqrt(tree.nodes.length * aspect)
+    for (let columns = 2; columns <= 6; columns++) {
+      const base = Math.max(1, Math.floor(target / columns))
+      for (const inner of [base, base + 1]) {
+        const candidate = arrange(columns * (inner + .2) + .001, inner)
+        if (candidate.cost < best.cost) best = candidate
+      }
+    }
+  }
+  for (const node of tree.nodes) {
+    const box = best.boxes.get(node)
+    box.x = box.left + (box.width + box.gutter) / 2
+    box.y = box.top
+    // Centre each shelf independently, including a short last row.
+    for (let first = 0; first < node.children.length;) {
+      const row = best.boxes.get(node.children[first]).top
+      let end = first + 1
+      while (end < node.children.length && best.boxes.get(node.children[end]).top === row) end++
+      const last = best.boxes.get(node.children[end - 1])
+      const offset = (box.width - box.gutter - last.left - last.width) / 2
+      for (let j = first; j < end; j++) {
+        const next = best.boxes.get(node.children[j])
+        next.left += box.left + box.gutter + offset
+        next.top += box.top
+      }
+      first = end
+    }
+  }
+  return best
+}

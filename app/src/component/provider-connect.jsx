@@ -1,3 +1,4 @@
+import { warnIfExcluded } from "../context/provideralerts.js"
 import { readAuthFile } from "../context/auth"
 import { config, saveConfig } from "../context/config"
 import { customProviderId, fallbackModels, providerEndpoint, validProviderId } from "../context/customprovider"
@@ -33,12 +34,14 @@ function promptModels(id, entry) {
   dialog.replace(() => <DialogPrompt title={"Fallback model IDs · " + entry.name}
     placeholder="e.g. qwen3:7b, vendor/model" value={entry.models?.join(", ")} onConfirm={value => {
       let models
+      if (warnIfExcluded(value)) return
       try { models = fallbackModels(value) } catch (error) { return toast.error(error) }
       persist(id, { ...entry, models }, undefined, false)
     }} />)
 }
 
 function persist(id, entry, key, suggestFallback = true) {
+  if (entry && warnIfExcluded(id,entry.name,entry.baseURL)) return
   if (key !== undefined) {
     try { saveKey(id, key || undefined) } catch { return toast.error("Could not update the provider key store.") }
   }
@@ -67,6 +70,7 @@ export function openProviderSetup(id) {
     return dialog.replace(() => <DialogPrompt title="Server URL" placeholder="http://localhost:1234/v1"
       onConfirm={value => {
         let endpoint
+        if (warnIfExcluded(value)) return
         try { endpoint = providerEndpoint(value) } catch (error) { return toast.error(error) }
         const { baseURL, name } = endpoint
         chooseProtocol(endpoint.protocol, protocol => enterKey(endpoint, key => {

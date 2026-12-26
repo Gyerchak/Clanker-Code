@@ -1,8 +1,8 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { taskEntries, taskOutput, workCounts } from "../src/context/tasklist.js"
-import { liveTree } from "../phone/tree.js"
-import { processMap, timelineSegment, workflowSnapshot } from "../src/context/workflow.js"
+import { liveTree, packedTree } from "../phone/tree.js"
+import { overview, processMap, timelineSegment, workflowSnapshot } from "../src/context/workflow.js"
 
 const tool = (id, name, fields) => ({ id, type: "tool", name, status: "running", ...fields })
 const message = (...parts) => ({ type: "assistant", parts })
@@ -139,4 +139,57 @@ test("Show all keeps completed branches in the graph and only marks paths to liv
   assert.equal(finished.nodes.some(node => node.live), false)
   assert.equal(liveTree(workers, calls).nodes.length, 1)
   assert.equal(liveTree([], [], { all: true }).lanes, 1)
+})
+
+test("packing a busy workflow wraps connected subtrees and adapts to portrait and landscape", () => {
+  const agents = Array.from({ length: 10 }, (_, n) => worker("a" + n, 1, 2, n === 1 ? "a0" : null))
+  const tasks = Array.from({ length: 180 }, (_, n) => ({ key: "t" + n, owner: "a" + (n % 10), running: n % 5 === 0 }))
+  const tree = liveTree(agents, tasks, { all: true })
+  const portrait = packedTree(tree, .3)
+  const landscape = packedTree(tree, 1.5)
+  assert(portrait.width < landscape.width)
+  assert(landscape.height < portrait.height)
+  for (const { boxes, width, height } of [portrait, landscape]) {
+    assert(width < tree.lanes / 4)
+    assert.equal(boxes.size, 191)
+    const rows = new Map()
+    for (const n of tree.nodes) {
+      const { x, y } = boxes.get(n)
+      assert(x >= .5 && x <= width - .499 && y >= 0 && y < height)
+      for (const child of n.children) assert(boxes.get(child).y > y)
+      if (!rows.has(y)) rows.set(y, [])
+      for (const other of rows.get(y)) assert(Math.abs(x - other) >= .999)
+      rows.get(y).push(x)
+    }
+  }
+})
+
+test("terminal overview preserves selection when there are more processes than screen cells", () => {
+  const tasks = Array.from({ length: 1500 }, (_, n) => ({ key: "t" + n, running: n % 3 === 0 }))
+  const tree = liveTree([], tasks, { all: true })
+  const selected = tree.nodes.at(-1)
+  for (const [width, height] of [[48, 9], [128, 24], [170, 55]]) {
+    const { card, cards, wires } = overview(tree, width, height, selected)
+    assert.equal(cards.reduce((sum, cell) => sum + cell.count, 0), tree.nodes.length)
+    assert(cards.some(cell => cell.node === selected))
+    assert(cards.every(({ left, top }) => left >= 0 && left + card <= width && top >= 0 && top < height))
+    assert.equal(wires.length, height)
+    assert(wires.every(row => row.length === width))
+  }
+})
+
+test("parallel workers can wrap their tool rows separately to fill a wide viewport",()=>{
+  const workers=Array.from({length:12},(_,i)=>worker("a"+i,1,2))
+  const tasks=Array.from({length:140},(_,i)=>({key:"s"+i,owner:"a"+(i%12),kind:"shell",running:true}))
+  const tree=liveTree(workers,tasks,{all:true})
+  const scene=packedTree(tree,1.14)
+  assert.equal(scene.boxes.size,153)
+  assert.ok(scene.width<=18 && scene.height<=16)
+  const rows=new Map()
+  for (const {x,y} of scene.boxes.values()){
+    const occupied=rows.get(y)??[]
+    for(const existing of occupied) assert.ok(Math.abs(existing-x)>.99)
+    occupied.push(x)
+    rows.set(y,occupied)
+  }
 })

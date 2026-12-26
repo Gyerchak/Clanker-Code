@@ -1,7 +1,7 @@
 import { openUsageHistory } from "./history.js"
 import { quotaValue, quotaNote } from "./quota.js"
 export { quotaValue, quotaNote }
-import { agentIdentity, compactAgentModel, liveTree, workerTitleParts } from "./tree.js"
+import { agentIdentity, compactAgentModel, liveTree, packedTree, workerTitleParts } from "./tree.js"
 export { workerTitleParts }
 
 // The same read-only activity view is used on the web and in the phone PWA.
@@ -198,33 +198,39 @@ function processMap(flow, tasks, tab, expanded) {
 
 // A vertical tree on a pannable surface. The links and motion are rendered
 // by the browser. Refreshes with identical activity preserve the entire DOM.
-function liveMap(flow, tasks, tab, all) {
+function liveMap(flow, tasks, tab, all, aspect) {
   const tree = liveTree(flow.nodes, tasks, { all: !!all })
   const count = tree.nodes.filter(n => n.running).length
   const total = tree.nodes.length - 1
   const summary = all ? number(total) + " shown · " + number(count) + " running" :
     count ? number(count) + " running" : "No active work"
   const head = '<div class="wf-tools"><strong>' + summary + '</strong>' +
+    '<button data-full aria-keyshortcuts="f" title="Toggle full screen (F)">Full screen</button>' +
     '<button data-profiles>Profiles</button>' +
     '<button data-all aria-keyshortcuts="a" title="Toggle all activity (A)">' + (all ? "Active only" : "Show all") + '</button>' +
-    (total ? '<span class="wf-zoom"><button data-scale="out" aria-label="Zoom out">−</button><button data-scale="fit">Fit</button>' +
-    '<button data-scale="in" aria-label="Zoom in">+</button></span>' : '') + '<button data-history>History ›</button></div>' +
+    (total ? '<span class="wf-zoom"><button data-scale="out" aria-label="Zoom out" aria-keyshortcuts="-" title="Zoom out (−)">−</button><button data-scale="fit" title="Fit all branches (0)" aria-keyshortcuts="0">Fit all</button>' +
+    '<button data-scale="in" aria-label="Zoom in" aria-keyshortcuts="+" title="Zoom in (+)">+</button></span>' : '') + '<button data-history>History ›</button></div>' +
     (all?.error ? '<div role="alert">Could not load all tasks. <button class="wf-more" data-retry>Retry</button></div>' :
       all?.loading ? '<small role="status">Loading all tasks…</small>' : '')
   if (!total) return head + sessionHeader(tab, flow.counts ?? tab.counts) + '<div class="wf-empty">' +
     (all ? '<b>No activity yet</b>' : '<b>Waiting for activity</b><span>Running agents and tasks will appear here.</span>') + '</div>'
   const cardWidth = 232, laneWidth = cardWidth + 18
   const agentHeight = 108, levelHeight = agentHeight + 42, padding = 13
-  const width = tree.lanes * laneWidth, height = (tree.levels - 1) * levelHeight + agentHeight + padding * 2
-  const x = n => (n.lane + .5) * laneWidth
-  const y = n => n.level * levelHeight + agentHeight / 2 + padding
+  const layout = packedTree(tree, aspect * levelHeight / laneWidth)
+  const width = layout.width * laneWidth, height = (layout.height - 1) * levelHeight + agentHeight + padding * 2
+  const x = n => layout.boxes.get(n).x * laneWidth
+  const y = n => layout.boxes.get(n).y * levelHeight + agentHeight / 2 + padding
   const halfHeight = n => n.level === 0 || n.worker ? agentHeight / 2 : 40
   let edges = "", cards = ""
   const kinds = { shell: "Shell", terminal: "Terminal", monitor: "Monitor", workflow: "Workflow", tool: "Tool" }
   for (const n of tree.nodes) {
     for (const child of n.children) {
       const halfway = y(n) + levelHeight / 2
-      const d = 'M' + x(n) + ' ' + (y(n) + halfHeight(n)) + ' C' + x(n) + ' ' + halfway + ' ' + x(child) + ' ' + halfway + ' ' + x(child) + ' ' + (y(child) - halfHeight(child))
+      const box = layout.boxes.get(n)
+      const route = y(child) === y(n) + levelHeight
+        ? ' C' + x(n) + ' ' + halfway + ' ' + x(child) + ' ' + halfway + ' ' + x(child) + ' ' + (y(child) - halfHeight(child))
+        : ' V' + halfway + ' H' + (box.left + box.gutter / 2) * laneWidth + ' V' + (y(child) - levelHeight / 2) + ' H' + x(child) + ' V' + (y(child) - halfHeight(child))
+      const d = 'M' + x(n) + ' ' + (y(n) + halfHeight(n)) + route
       edges += '<path d="' + d + '"/>'
       if (child.live) edges += '<path class="wf-flow" d="' + d + '"/>'
     }
@@ -247,7 +253,7 @@ function liveMap(flow, tasks, tab, all) {
       (detail ? '<small>' + esc(detail) + '</small>' : '') + '</button>'
   }
   return head + '<div class="wf-world" data-scope="' + (all ? "all" : "active") + '" tabindex="0" aria-label="Workflow map. Drag to pan or use arrow keys."><div class="wf-bounds">' +
-    '<div class="wf-tree" style="width:' + width + 'px;height:' + height + 'px"><svg aria-hidden="true" width="' + width + '" height="' + height + '">' +
+    '<div class="wf-tree" data-entries="' + total + '" style="width:' + width + 'px;height:' + height + 'px"><svg aria-hidden="true" width="' + width + '" height="' + height + '">' +
     edges + '</svg>' + cards + '</div></div></div>'
 }
 
@@ -272,7 +278,7 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
   const pages = Array.from(dialog.querySelectorAll("[data-page]"))
   const summary = button.querySelector(".wf-count")
   const expanded = new Set()
-  let tab, page = "map", prior = "", zoom, drag, all
+  let tab, page = "map", prior = "", zoom, drag, all, aspect = 1.6
   // Only the map needs the older calls. Keep one request in flight and
   // discard its result if the user closed the sheet or changed scope.
   async function fetchCalls(snapshot) {
@@ -289,10 +295,10 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
     if (snapshot === all && page === "map") render()
   }
   function mapContent(flow, tasks, counts) {
-    if (!all) return liveMap(flow, tasks, tab)
+    if (!all) return liveMap(flow, tasks, tab, undefined, aspect)
     // Polls also update token usage and elapsed times. Avoid rebuilding a
     // potentially large tree when none of its inputs changed.
-    const signature = JSON.stringify([tasks, counts, flow.nodes, tab.paused, tab.status, agentIdentity({ level: 0 }, tab),
+    const signature = JSON.stringify([aspect, tasks, counts, flow.nodes, tab.paused, tab.status, agentIdentity({ level: 0 }, tab),
       tab.spend?.current?.label, all.loading, all.error])
     if (all.signature === signature) return prior
     all.signature = signature
@@ -317,7 +323,7 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
       // The bounded snapshot now covers everything, including after a rewind.
       all = {}
     }
-    return liveMap(flow, tasks, tab, all)
+    return liveMap(flow, tasks, tab, all, aspect)
   }
   function toggleAll() {
     all = all ? undefined : {}
@@ -329,14 +335,15 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
     const tree = world.querySelector(".wf-tree")
     const bounds = tree.parentNode
     const fit = Math.min(1, world.clientWidth / tree.offsetWidth, world.clientHeight / tree.offsetHeight)
-    const initial = world.clientWidth <= 520 ? 1 : Math.max(.75, fit)
+    const initial = Number(tree.dataset.entries) > 4 ? fit : world.clientWidth <= 520 ? 1 : Math.max(.75, fit)
     const previous = Number(tree.dataset.zoom) || initial
     if (command === "fit") zoom = "fit"
-    else if (command === "in") zoom = Math.min(2, Math.max(.35, previous * 1.25))
-    else if (command === "out") zoom = Math.max(Math.min(.35, fit), previous * .8)
-    const scale = zoom === "fit" ? fit : zoom ?? initial
+    else if (command === "in") zoom = Math.min(2, previous * 1.4)
+    else if (command === "out") zoom = previous / 1.4 <= fit ? "fit" : previous / 1.4
+    const scale = zoom === "fit" ? fit : Math.max(fit, zoom ?? initial)
     const cx = (world.scrollLeft + world.clientWidth / 2) / Math.max(1, world.scrollWidth)
     const cy = (world.scrollTop + world.clientHeight / 2) / Math.max(1, world.scrollHeight)
+    tree.classList.toggle("wf-mini", scale < .5)
     tree.dataset.zoom = scale
     tree.style.transform = "scale(" + scale + ")"
     bounds.style.width = tree.offsetWidth * scale + "px"
@@ -344,7 +351,28 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
     world.scrollLeft = position?.left ?? ((command === "fit" || position ? .5 : cx) * world.scrollWidth - world.clientWidth / 2)
     world.scrollTop = position?.top ?? (command === "fit" ? 0 : cy * world.scrollHeight - world.clientHeight / 2)
   }
-  new ResizeObserver(() => resizeMap()).observe(report)
+  new ResizeObserver(() => {
+    const world = report.querySelector(".wf-world")
+    if (!world?.clientHeight) return
+    const ratio = Math.round(world.offsetWidth / world.offsetHeight * 10) / 10
+    if (aspect !== ratio) {
+      aspect = Math.max(.1, ratio)
+      render()
+    }
+    resizeMap()
+  }).observe(report)
+  function fullscreen(on) {
+    dialog.classList.toggle("wf-full", on)
+    const button = report.querySelector("[data-full]")
+    if (button) {
+      button.textContent = on ? "Exit full screen" : "Full screen"
+      button.setAttribute("aria-pressed", String(on))
+    }
+  }
+  function toggleFull() {
+    fullscreen(!dialog.classList.contains("wf-full"))
+    resizeMap()
+  }
   report.addEventListener("pointerdown", event => {
     const world = event.target.closest(".wf-world")
     if (!world || event.pointerType !== "mouse" || event.button || event.target.closest("button")) return
@@ -404,9 +432,10 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
       const position = sameMap ? { left: world.scrollLeft, top: world.scrollTop } : { top: 0 }
       drag = undefined
       report.innerHTML = prior = content
+      fullscreen(dialog.classList.contains("wf-full"))
       resizeMap(undefined, position)
       if (focused) {
-        const attr = ["group", "scale", "entry", "all", "history"].find(key => key in focused.dataset)
+        const attr = ["full", "group", "scale", "entry", "all", "history"].find(key => key in focused.dataset)
         const target = attr ? report.querySelector('[data-' + attr + '="' + CSS.escape(focused.dataset[attr]) + '"]') :
           focused === world ? report.querySelector(".wf-world") : null
         ;(target ?? report.querySelector("[data-live], [data-all]"))?.focus({ preventScroll: true })
@@ -416,6 +445,7 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
   }
   function select(next) {
     if (all) all.signature = undefined
+    if (next !== "map") fullscreen(false)
     page = next
     dialog.querySelector(".wf-scroll").scrollTop = 0
     render()
@@ -431,16 +461,26 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
   button.addEventListener("click", () => open())
   dialog.onclose = () => {
     if (dialog.open) return
+    fullscreen(false)
     all = drag = undefined
     prior = ""
     report.replaceChildren()
   }
   dialog.onkeydown = event => {
     event.stopPropagation()
-    if (page === "map" && event.key.toLowerCase() === "a" && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey) {
-      event.preventDefault()
-      toggleAll()
-    }
+    if (page !== "map" || event.altKey || event.ctrlKey || event.metaKey) return
+    const key = event.key.toLowerCase()
+    const command = { "+": "in", "=": "in", "-": "out", "0": "fit" }[key]
+    if (command) resizeMap(command)
+    else if (!event.repeat && key === "a") toggleAll()
+    else if (!event.repeat && key === "f") toggleFull()
+    else return
+    event.preventDefault()
+  }
+  dialog.oncancel = event => {
+    if (!dialog.classList.contains("wf-full")) return
+    event.preventDefault()
+    fullscreen(false)
   }
   dialog.querySelector(".wf-close").onclick = () => dialog.close()
   pages.forEach(node => node.onclick = () => select(node.dataset.page))
@@ -449,6 +489,7 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
       dialog.close()
       return profiles()
     }
+    if (event.target.closest("[data-full]")) return toggleFull()
     if (event.target.closest("[data-all]")) return toggleAll()
     if (event.target.closest("[data-retry]")) {
       all = {}

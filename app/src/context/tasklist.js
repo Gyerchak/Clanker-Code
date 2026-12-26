@@ -125,7 +125,7 @@ function workerEntry(part, row, task, nested, engine) {
 // memoizes this per part so one status change doesn't re-read every tool.
 export function taskPart(part) {
   if (isSubagentTool(part.name)) return { worker: part }
-  if (!part.id) return part.name === "ExitPlanMode" ? { plan: part } : undefined
+  if (!part.id) return
   if (launch.test(part.name)) return
   const id = part.id
   if (part.terminalInteraction || poll.test(part.name)) return { id, poll: true }
@@ -138,7 +138,7 @@ export function taskPart(part) {
   return {
     id, kind, title, running: working(part), failed: part.status === "error" || !!part.result?.exitCode,
     detail: detail || (part.result?.exitCode != null ? "exit " + part.result.exitCode : undefined),
-    start: part.start, end: part.end, plan: part.name === "ExitPlanMode" ? part : undefined,
+    start: part.start, end: part.end,
   }
 }
 

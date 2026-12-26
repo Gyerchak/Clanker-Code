@@ -9,15 +9,15 @@
 .uh .wf-scroll { padding-top: 6px; }
 .uh small { color: var(--hint); font-size: 12px; }
 .uh button:disabled { opacity: .48; cursor: default; }
-.uh-filters, .uh-period, .uh-ranges, .uh-metrics { display: flex; gap: 5px; }
+.uh-period, .uh-ranges, .uh-metrics { display: flex; gap: 5px; }
 .uh select, .uh-period button, .uh-metrics button, .uh-list button {
   font: inherit; text-align: center; padding: 6px; background: var(--element);
   color: var(--text); border-radius: 9px; border: 1px solid transparent;
   min-height: 38px; min-width: 0; flex: 1; overflow-wrap: anywhere;
 }
 .uh select { text-align: left; border-color: var(--border); }
-.uh select:first-child { flex: 2; }
-.uh select:last-child { min-width: 114px; }
+.uh-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.uh select:last-child { grid-column: 1 / -1; }
 .uh-period { margin-top: 10px; }
 .uh-period > button { flex: none; }
 .uh-ranges { flex: 1; }

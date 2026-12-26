@@ -153,9 +153,9 @@ textarea#input { width: 100%; resize: none; border: 0; outline: none; background
 #tasks .task b { color: var(--muted); }
 #tasks .task.running b { color: var(--success); }
 #tasks .task.failed b { color: var(--error); }
-#worker-view { width: min(720px, 94vw); max-height: 85dvh; padding: 18px; border: 1px solid var(--border); border-radius: 14px; color: var(--text); background: var(--panel); }
-#worker-view::backdrop { background: #000a; }
-#worker-view header { display: flex; justify-content: space-between; gap: 12px; align-items: center; overflow-wrap: anywhere; }
+#plan-view, #worker-view { width: min(720px, 94vw); max-height: 85dvh; padding: 18px; border: 1px solid var(--border); border-radius: 14px; color: var(--text); background: var(--panel); }
+#plan-view::backdrop, #worker-view::backdrop { background: #000a; }
+#plan-view header, #worker-view header { display: flex; justify-content: space-between; gap: 12px; align-items: center; overflow-wrap: anywhere; }
 #worker-close { background: var(--element); border: none; border-radius: 8px; padding: 3px 12px; font-size: 20px; }
 #worker-messages { overflow: auto; overflow-wrap: anywhere; max-height: 60dvh; margin-top: 16px; }
 #worker-messages > pre { white-space: pre-wrap; font: 13px/1.5 var(--mono); }
@@ -460,7 +460,14 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .9; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
-#workflow { width: 100%; margin-bottom: 8px; }
+#plan[hidden] { display: none; }
+#plan::before { content: "☑"; }
+#plan-body { overflow-wrap: anywhere; }
+#plan-body li { margin: 8px 0; }
+#plan-body .completed { color: var(--success); }
+#plan-body .in_progress { color: var(--warning); }
+#plan-close { min-width: 40px; min-height: 40px; font-size: 22px; }
+#workflow, #plan { width: 100%; margin-bottom: 8px; }
 #spending { margin-bottom: 8px; }
 
 /* Keep preference summaries and preview buttons legible on touch screens. */

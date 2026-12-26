@@ -144,7 +144,13 @@ test("Codex groups ready prompts locally, without sending the switch or releasin
         } else respond(id, {stopReason:"end_turn"})
         continue
       }
-      if (method === "initialize") respond(id,{agentInfo:{name:"offline",version:"0.1"},agentCapabilities:{}})
+      if (method === "_session/steering") {
+        const text = params.prompt[0].text
+        appendFileSync("steered",text+"\\n")
+        respond(id,{outcome:text==="declined" ? "promptRequired" : text==="uncertain" ? undefined : "injected"})
+      }
+      else if (method === "initialize") respond(id,{agentInfo:{name:"@agentclientprotocol/codex-acp",version:"2.16.1"},
+        _meta:{steering:{supported:true}},agentCapabilities:{}})
       else if (method === "session/new") respond(id,{
         sessionId:"queue-test", models:{currentModelId:"test",availableModels:[{modelId:"test",name:"Test"}]},
       })
@@ -203,14 +209,40 @@ test("Codex groups ready prompts locally, without sending the switch or releasin
       assert.equal(queueTogether(tab.store),true)
       await sleep(50)
       assert.equal(requests().length,1)
+      for (const text of ["inserted","uncertain","declined"]) {
+        send(text)
+        const row = tab.waitingItems().at(-1)
+        assert.equal(tab.sendWaiting(row.id),"steering")
+        assert.equal(tab.sendWaiting(row.id),false)
+        await waitFor(()=>tab.store.messages.find(m=>m.id===row.id)?.followup!=="steering")
+        assert.equal(tab.sendWaiting(row.id),false)
+      }
+      assert.equal(readFileSync("steered","utf8"),"inserted\\nuncertain\\ndeclined\\n")
+      assert.equal(tab.store.messages.find(m=>m.text==="uncertain").followup,"unknown")
+      tab.send("file",{manual:true,pastes:["file"],attachments:[{kind:"text",name:"note",text:"body"}]})
+      const file = tab.waitingItems().at(-1)
+      assert.ok(tab.lockWaiting(file.id))
+      assert.equal(tab.sendWaiting(file.id),false)
+      assert.ok(tab.changeWaiting(file.id,"edit","edited","file"))
+      assert.deepEqual(file.pastes,[])
+      tab.unlockWaiting(file.id)
+      assert.equal(tab.sendWaiting(file.id),false,"stale button")
+      tab.setStore("permissionBlocked",true)
+      assert.equal(tab.sendWaiting(file.id,file.queueRevision),false)
+      tab.setStore("permissionBlocked",false)
+      assert.equal(tab.sendWaiting(file.id,file.queueRevision),"next")
+      assert.equal(tab.sendWaiting(file.id,file.queueRevision),false)
+      assert.equal(requests().length,1)
       writeFileSync("release","ok")
       await waitFor(()=>tab.store.status==="idle" && requests().length>=2)
-      assert.deepEqual(requests()[1],[{type:"text",text:"first note\\n\\nsecond note"}])
+      assert.deepEqual(requests()[1],[{type:"text",text:"declined"}])
+      assert.deepEqual(requests()[2],[{type:"text",text:"[note]\\nbody\\n[end of note]"},{type:"text",text:"edited"}])
+      assert.deepEqual(requests()[3],[{type:"text",text:"first note\\n\\nsecond note"}])
       assert.equal(tab.waitingItems().length,1)
       assert.equal(tab.waitingItems()[0].followup,"hold")
       setQueueTogether(tab.store,false)
       assert.equal(tab.waitingItems().length,1)
-      assert.equal(requests().length,2)
+      assert.equal(requests().length,4)
       const later=Date.now()+60000
       for (const [text,at] of [["early",later],["late",later+5000],["same",later],["/compact",later]])
         assert.ok(tab.schedulePrompt(text,at))
@@ -219,7 +251,12 @@ test("Codex groups ready prompts locally, without sending the switch or releasin
       assert.ok(tab.changeWaiting(early.id,"merge",same.id))
       assert.equal(tab.waitingItems()[1].scheduledAt,later)
       assert.equal(config.sessionUnsent[tab.store.sessionID].find(row=>row.id===early.id).text,"early\\n\\nsame")
-      for (const {id} of [early,late,command]) assert.ok(tab.changeWaiting(id,"remove"))
+      assert.equal(tab.sendWaiting(early.id,tab.waitingItems()[1].queueRevision),"sending")
+      await waitFor(()=>tab.store.status==="idle" && requests().length===5)
+      assert.equal(requests().at(-1).at(-1).text,"early\\n\\nsame")
+      assert.equal(tab.sendWaiting(early.id),false)
+      assert.ok(!config.sessionUnsent[tab.store.sessionID].some(row=>row.id===early.id))
+      for (const {id} of [late,command]) assert.ok(tab.changeWaiting(id,"remove"))
       for (const [together,expected] of [[false,["A","B"]],[true,["A\\n\\nB"]],["organized",["1. A\\n\\n2. B"]]]) {
         if (together==="organized") setQueueOrganized(tab.store,true)
         else setQueueTogether(tab.store,together)
@@ -501,5 +538,44 @@ test("Acode never prompts again on refresh, HTTP failure, cancellation or pause 
       assert.equal(calls.length,3)
       assert.equal(tab.waitingItems()[0].followup,"hold")
     } finally { tab.dispose() }
+  `)
+})
+
+
+test("copying merged prompts maps repeated attachment tokens to their own files in order", t => {
+  const isolated = fixture(t, 'export { textWithPaths, selectionWithPaths } from "./attachments"')
+  isolated.check(`
+    const { textWithPaths, selectionWithPaths } = await import("./window.mjs")
+    const attachments = ["first.png","second image.png"].map(path=>({path,token:"[Image 1]"}))
+    const text = "one [Image 1]\\n\\ntwo [Image 1]"
+    const expected = "one first.png\\n\\ntwo 'second image.png'"
+    assert.equal(textWithPaths(text, attachments), expected)
+    assert.equal(selectionWithPaths(text,[{type:"user",text,attachments}]), expected)
+    assert.equal(textWithPaths("one [Image 1]", attachments), "one first.png\\n'second image.png'")
+  `)
+})
+
+test("the unlisted local record works before startup and never queues a provider request", t => {
+  const isolated = fixture(t, `
+    import "./tabs"
+    export { createSession } from "./session"
+    export { config } from "./config"
+  `)
+  isolated.check(`
+    const {createSession,config}=await import("./window.mjs")
+    const tab=createSession({model:"codex/fixture",cwd:process.cwd()})
+    const original=JSON.stringify(config.promptHistory)
+    try {
+      tab.setStore("permissionBlocked",true)
+      tab.send("/grok",{manual:true})
+      assert.equal(tab.store.messages.length,1)
+      assert.equal(tab.store.messages[0].variant,"local-record")
+      assert.equal(tab.store.view,"session")
+      assert.equal(tab.waitingItems().length,0)
+      assert.equal(tab.schedulePrompt("/grok", Date.now()+60000),false)
+      assert.equal(JSON.stringify(config.promptHistory),original)
+      assert.ok(!tab.store.booting)
+    } finally { tab.dispose() }
+    process.exit(0)
   `)
 })

@@ -74,3 +74,11 @@ test("organized batches number only grouped text and keep native commands separa
   })
   assert.equal(combineQueued(items.slice(count), "organized").text, "/compact")
 })
+
+test("Send now keeps a separate turn even if the user reorders it", () => {
+  for (const policy of ["all", "organized", "one"]) {
+    const queue = [{text:"held", merged:true}, {text:"forced", solo:true}, {text:"last"}]
+    assert.equal(nextPromptBatch(queue, "claude", isCommand, policy).count, 1)
+    assert.equal(nextPromptBatch(queue.slice(1), "codex", isCommand, policy).count, 1)
+  }
+})

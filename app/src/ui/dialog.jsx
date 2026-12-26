@@ -5,6 +5,7 @@ import { useRenderer, useTerminalDimensions } from "@opentui/solid"
 import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import { theme } from "../context/theme"
+import { readClipboardText } from "../context/clipboard"
 import { matchesId, shortcut, useLayer,              } from "../context/keymap"
 
 
@@ -113,6 +114,9 @@ export const dialog = {
     })
     setTimeout(() => refocus?.(), 1)
   },
+  setFullscreen(value) {
+    if (dialog.open) setDialogStore("stack", dialog.depth - 1, "fullscreen", value)
+  },
   setSize(size            ) {
     setDialogStore("size", size)
   },
@@ -158,6 +162,7 @@ export function DialogHost() {
       return false
     },
   })
+  const full = () => dialog.top?.fullscreen
   let dismiss = false
   return (
     <Show when={dialogStore.stack.length > 0}>
@@ -166,7 +171,7 @@ export function DialogHost() {
           dismiss = !!renderer.getSelection()
         }}
         onMouseUp={() => {
-          if (dismiss) {
+          if (dismiss || renderer.getSelection()?.getSelectedText()) {
             dismiss = false
             return
           }
@@ -177,7 +182,7 @@ export function DialogHost() {
         alignItems="center"
         position="absolute"
         zIndex={3000}
-        paddingTop={Math.floor(dimensions().height / (dialogStore.size==="medium" ? 4 : 9))}
+        paddingTop={full() ? 0 : Math.floor(dimensions().height / (dialogStore.size==="medium" ? 4 : 9))}
         left={0}
         top={0}
         backgroundColor={RGBA.fromInts(0, 0, 0, 150)}
@@ -188,8 +193,9 @@ export function DialogHost() {
             dismiss = false
             e.stopPropagation()
           }}
-          width={dialogWidth(dialogStore.size)}
-          maxWidth={dimensions().width - 2}
+          width={full() ? dimensions().width : dialogWidth(dialogStore.size)}
+          height={full() ? dimensions().height : "auto"}
+          maxWidth={dimensions().width - (full() ? 0 : 2)}
           backgroundColor={theme.backgroundPanel}
           paddingTop={1}
         >
@@ -444,7 +450,7 @@ export function DialogSelect   (props
           props.search?.(value)
           props.onFilter?.(value)
         },
-        close: () => dialog.pop(),
+        close: () => props.onDismiss ? props.onDismiss() : dialog.pop(),
       },
     )
   })
@@ -476,6 +482,7 @@ export function DialogSelect   (props
   // Dragging a row onto another (`onReorder`): rows are one line each, so the pointer's line names the row.
   let dragValue
   let dragMoved = false
+  let sidePressed
   const rowAt = (y) => {
     const child = scroll?.getChildren().find((item) => item.id?.startsWith("dialog-option-") && item.y === y)
     return child ? flat()[Number(child.id.slice(14))] : undefined
@@ -557,7 +564,7 @@ export function DialogSelect   (props
                 {action.label}<span style={{ fg: theme.textMuted }}> {action.keybind}</span>
               </text>}
             </For>
-            <text fg={theme.textMuted} onMouseUp={() => dialog.pop()}>esc</text>
+            <text fg={theme.textMuted} onMouseUp={() => props.onDismiss ? props.onDismiss() : dialog.pop()}>esc</text>
           </box>
         </box>
         <Show when={props.tabs?.length}>
@@ -718,7 +725,11 @@ export function DialogSelect   (props
                           <text
                             flexShrink={0}
                             fg={active() ? fg() : theme.primary}
+                            onMouseDown={event => { sidePressed = event.button === 0 && !event.modifiers?.ctrl ? option : undefined }}
+                            onMouseDrag={() => { sidePressed = undefined }}
                             onMouseUp={(event) => {
+                              if (props.onReorder && (event.button !== 0 || dragMoved || sidePressed !== option)) return
+                              sidePressed = undefined
                               event?.stopPropagation?.()
                               dragValue = undefined
                               props.side.run(option)
@@ -797,7 +808,8 @@ export function DialogPrompt(props                                              
         return true
       }
       if (props.secret && event.name !== "escape" && input) {
-        if (event.ctrl && event.name === "u") mask("")
+        if (event.ctrl && event.name === "v") mask(secret + (readClipboardText()?.trim() ?? ""))
+        else if (event.ctrl && event.name === "u") mask("")
         else if (event.name === "backspace") mask(secret.slice(0, -1))
         else if (!event.ctrl && !event.meta && !event.super && /^[ -~]+$/.test(event.sequence ?? "")) mask(secret + event.sequence)
         return true
@@ -817,6 +829,7 @@ export function DialogPrompt(props                                              
       </box>
       <input
         value={initial}
+        selectable={!props.secret}
         onPaste={(event) => {
           if (!props.secret) return
           event.preventDefault()

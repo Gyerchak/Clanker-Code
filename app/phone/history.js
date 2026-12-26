@@ -107,8 +107,11 @@ export function openUsageHistory(get, meter = "") {
     <div class="wf-head"><strong>Usage history</strong><button class="wf-close" aria-label="Close history" autofocus>×</button></div>
     <div class="wf-scroll">
       <div class="uh-filters">
-        <select aria-label="Provider and window"><option value="">All providers</option></select>
+        <select aria-label="Provider"><option value="">All providers</option></select>
         <select aria-label="Activity source"><option value="all">Both apps</option><option value="acode">Acode</option><option value="box">Acode-box</option></select>
+        <select aria-label="Harness"><option value="">All harnesses</option></select>
+        <select aria-label="Model"><option value="">All models</option></select>
+        <select aria-label="Quota window"><option value="">All plans</option></select>
       </div>
       <div class="uh-period">
         <div class="uh-ranges"></div>
@@ -133,7 +136,7 @@ export function openUsageHistory(get, meter = "") {
       </div>
     </div>`
   const find = selector => dialog.querySelector(selector)
-  const [provider, source] = dialog.querySelectorAll("select")
+  const [provider, source, engine, model, plan] = dialog.querySelectorAll("select")
   const [earlier, later] = dialog.querySelectorAll(".uh-dates button")
   const custom = find(".uh-period > button")
   const form = find("#uh-custom")
@@ -145,7 +148,7 @@ export function openUsageHistory(get, meter = "") {
   form.querySelector("span").textContent = Intl.DateTimeFormat().resolvedOptions().timeZone
   const result = find(".uh-result")
   const status = find('[role="status"]')
-  const query = { range: "24h", offset: 0, meter, source: "all", session: "", bins: 48 }
+  const query = { range: "24h", offset: 0, meter, provider: "", engine: "", model: "", source: "all", session: "", bins: 48 }
   let metric = meter ? "quota" : "tokens", request = 0, data, sessionName
   const buttons = {}
   function updateChart() {
@@ -165,9 +168,8 @@ export function openUsageHistory(get, meter = "") {
     buttons[key] = append(find(".uh-metrics"), "button", label)
     buttons[key].onclick = () => {
       metric = key
-      if (key === "quota" && !query.meter) {
-        provider.value = data.meters[0].id
-        return load({ meter: provider.value, session: "" })
+      if (key === "quota" && (!query.meter || query.session)) {
+        return load({ meter: query.meter || data.meters[0].id, session: "" })
       }
       updateChart()
     }
@@ -212,6 +214,7 @@ export function openUsageHistory(get, meter = "") {
     status.textContent = "Loading usage…"
     result.hidden = true
     earlier.disabled = later.disabled = true
+    engine.disabled = model.disabled = plan.disabled = true
     find(".uh-dates span").textContent = ""
     for (const button of dialog.querySelectorAll(".uh-period button"))
       button.setAttribute("aria-pressed", button.value === query.range)
@@ -221,9 +224,17 @@ export function openUsageHistory(get, meter = "") {
       if (!response.bins?.length) throw new Error(response.error || "No history available")
       data = response
       status.textContent = data.error || ""
-      provider.length = 1
-      for (const m of data.meters) provider.add(new Option(m.name, m.id))
-      provider.value = query.meter = data.meter || ""
+      for (const [select, key] of [[provider, "provider"], [engine, "engine"], [model, "model"]]) {
+        select.length = 1
+        for (const value of data[key + "s"]) select.add(new Option(value, value))
+        select.value = query[key] = data[key]
+        select.disabled = select.length === 1
+      }
+      plan.length = 1
+      for (const m of data.meters) plan.add(new Option(m.name, m.id))
+      plan.value = query.meter = data.meter || ""
+      plan.hidden = !data.meters.length
+      plan.disabled = false
       query.session = data.session || ""
       const format = query.range === "custom" ? fullDate : date
       find(".uh-dates span").textContent = format.format(data.start) + " – " + format.format(data.end)
@@ -280,9 +291,16 @@ export function openUsageHistory(get, meter = "") {
   }
   earlier.onclick = () => load({ offset: query.offset + 1 })
   later.onclick = () => load({ offset: query.offset - 1 })
-  provider.onchange = () => {
-    metric = provider.value ? "quota" : "tokens"
-    load({ meter: provider.value, session: "" })
+  function activity(changes) {
+    if (metric === "quota") metric = "tokens"
+    load({ meter: "", session: "", ...changes })
+  }
+  provider.onchange = () => activity({ provider: provider.value, engine: "", model: "" })
+  engine.onchange = () => activity({ engine: engine.value, model: "" })
+  model.onchange = () => activity({ model: model.value })
+  plan.onchange = () => {
+    metric = plan.value ? "quota" : "tokens"
+    load({ meter: plan.value, session: "" })
   }
   source.onchange = () => {
     if (metric === "quota") metric = "tokens"

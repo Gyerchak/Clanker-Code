@@ -1,16 +1,25 @@
 # Testing preferences
 
-Open **/testing**. Use **Tab** or **Shift+Tab** to move between Debug, Text, Photo, Video, Sound and Other. Select a row with the arrow keys and press **Enter** to save. You can also click a category and then a row. The bracketed column is active. Each column has one filled circle. Changes are saved under `testingPreferences` in the active configuration. Open a fresh session to pick up newly enabled tools.
+Open **/testing** or choose **Testing** in the sidebar. The **All** tab sets one approach for all six categories. Use **Tab** or **Shift+Tab** to move between All, Debug, Text, Photo, Video, Sound and Other. Each category shows examples for that kind of work. Choose a row with **↑/↓** and press **Enter** to save, or click a tab and then a row. **Esc** closes the dialog.
+
+A filled circle marks the saved choice. When categories differ, **All** shows **Mixed** and lists the categories beside their choices. Saving a row on All replaces every category choice. To keep exceptions, choose the common approach first and then set individual categories.
 
 | Choice | How it affects the work |
 | --- | --- |
-| Automatic | Leave the testing approach to the agent. |
-| Focused check | Inspect the changed part and its most likely failure. |
-| Full local pass | Cover the result, related regressions and edge cases locally. |
-| Manual human reviewer | Ask for short verdicts in a local browser window. |
+| Always | Check each relevant change, repeat after fixes and check the whole result before delivery. |
+| Full local pass | Cover the final result locally, including edge cases and related regressions. |
+| Reproducibility | Repeat from the same starting state with recorded inputs and settings. Flag differences between runs. |
+| Compare versions | Compare against an available baseline under matching conditions and flag unexpected differences. Report a missing baseline. |
+| Boundaries & state | Exercise limits and transitions, such as retrying after failure or seeking across a cut. |
+| Risk & regression | Start with the costliest failure, then check a past defect or related behavior that should stay unchanged. |
+| Focused check | Check the edit and one likely failure. |
+| Default | Let the agent choose. This adds no testing instructions and keeps the existing `auto` setting. |
+| Manual human reviewer | Ask for feedback in a local browser window and wait for the reviewer. Report any missing feedback. |
 | Never run tests | Skip this category and mark it untested. |
 
-For a video with a revised soundtrack, for example, you can choose Focused check for Video and Manual human reviewer for Sound. The selections guide the agent through its instructions. They do not sandbox general shell commands. Turning **Run tests** off in the active model's access settings suppresses these instructions and disables the reviewer tool.
+For a video with a revised soundtrack, choose **Compare versions** on Video to check matching frames and audio cues. Choose **Manual human reviewer** on Sound to ask someone to listen to the mix.
+
+Choices are saved under `testingPreferences` in the active configuration or setup. Open a fresh session to pick up newly enabled tools. The selections guide the agent through its instructions. They do not grant permissions, sandbox shell commands or prove a check ran. Turning **Run tests** off in the active model's access settings suppresses these instructions and disables the reviewer tool while preserving saved choices.
 
 ## Review a result
 

@@ -1,3 +1,4 @@
+import { packedTree } from "../../phone/tree.js"
 import { isWorker, workCounts } from "./tasklist.js"
 
 // Pure projection of events already collected by the tab. No polling, model
@@ -134,4 +135,60 @@ export function processMap(entries, flow, { live = false, expanded = new Set(), 
     if (worker) push(node.key, (prefix + (last ? "  " : "│ ")).slice(-10), depth + 1)
   }
   return { ...flow, nodes, startedAt, elapsedMs: startedAt ? Math.max(0, lastTime - startedAt) : 0 }
+}
+
+// Terminal overview. At very high density multiple nodes can occupy the
+// same cell. Preserve the selected member and navigate the original tree.
+export function overview(tree, width, height, selected) {
+  const { boxes, width: cols, height: rows } = packedTree(tree, width / height / 4)
+  const pitch = width / cols
+  const stride = (height - 1) / Math.max(1, rows - 1)
+  const card = Math.max(1, Math.min(32, Math.floor(pitch) - 2))
+  // Combine adjoining segments before choosing a line glyph. A junction
+  // shared by siblings must not erase the previous child's vertical edge.
+  const grid = Array.from({ length: height }, () => new Uint8Array(width))
+  const glyphs = " ╵╶└╷│┌├╴┘─┴┐┤┬┼"
+  const cells = new Map()
+  const x = box => Math.min(width - 1, Math.floor(box.x * pitch))
+  const y = box => Math.round(box.y * stride)
+  const horizontal = (left, right, row) => {
+    for (let i = Math.min(left, right); i < Math.max(left, right); ++i) {
+      grid[row][i] |= 2
+      grid[row][i + 1] |= 8
+    }
+  }
+  const vertical = (col, start, end) => {
+    for (let i = start; i < end; i++) {
+      grid[i][col] |= 4
+      grid[i + 1][col] |= 1
+    }
+  }
+  for (const node of tree.nodes) {
+    const box = boxes.get(node)
+    const col = x(box), row = y(box)
+    const key = row * width + col
+    const cell = cells.get(key)
+    if (!cell) cells.set(key, { node, left: Math.max(0, col - Math.floor(card / 2)), top: row, count: 1 })
+    else {
+      cell.count++
+      if (node === selected || (node.running && cell.node !== selected)) cell.node = node
+    }
+    if (!node.children.length) continue
+    const rail = Math.floor((box.left + box.gutter / 2) * pitch)
+    const joint = Math.round((box.y + .5) * stride)
+    vertical(col, row, joint)
+    if (box.gutter) {
+      horizontal(rail, col, joint)
+      vertical(rail, joint, Math.round((boxes.get(node.children.at(-1)).y - .5) * stride))
+    }
+    for (const child of node.children) {
+      const next = boxes.get(child)
+      const branch = Math.round((next.y - .5) * stride)
+      horizontal(next.y === box.y + 1 ? col : rail, x(next), branch)
+      vertical(x(next), branch, y(next))
+    }
+  }
+  const cards = Array.from(cells.values())
+  for (const cell of cards) grid[cell.top].fill(0, cell.left, cell.left + card)
+  return { cards, wires: grid.map(line => Array.from(line, bits => glyphs[bits]).join("")), card }
 }

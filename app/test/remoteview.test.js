@@ -2,7 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { createStore } from "solid-js/store"
 import { createMemo, createSignal } from "solid-js"
-import { createRemoteView, screenReader, taskSnapshot, workflowTasks } from "../src/context/remoteview.js"
+import { createRemoteView, followupSnapshot, transcriptWindow, screenReader, taskSnapshot, workflowTasks } from "../src/context/remoteview.js"
 import { taskEntries } from "../src/context/tasklist.js"
 import { workflowSnapshot } from "../src/context/workflow.js"
 
@@ -55,6 +55,12 @@ test("remote follow-up status accounts for earlier edits even with unchanged len
   assert.notEqual(prev.signature,view.queue().signature)
   assert.equal(view.queue().heldCount,0)
   assert.equal(view.queue().queuedCount,1)
+  const queued = view.queue()
+  set("messages",0,"queueRevision",1)
+  assert.notEqual(queued.signature,view.queue().signature)
+  const edited = view.queue()
+  set("messages",0,"solo",true)
+  assert.notEqual(edited.signature,view.queue().signature)
   set("messages",0,"id","b")
   assert.match(view.queue().signature,/b/)
 })
@@ -111,4 +117,10 @@ test("the full map requests every task summary on demand without copying tool ou
   assert.equal(tasks.at(-1).running, true)
   assert.equal(tasks.some(task => task.worker), false)
   assert.doesNotMatch(JSON.stringify(tasks), /private/)
+})
+
+test("remote transcript keeps old waiting rows and includes recent ones once", () => {
+  const messages = ["scheduled","unknown","hold"].map(followup => ({type:"user", id:followup, unsent:true, followup}))
+  const {waiting} = followupSnapshot(messages)
+  assert.deepEqual(transcriptWindow(messages, 1, waiting).map(row=>row.id), ["scheduled","hold"])
 })

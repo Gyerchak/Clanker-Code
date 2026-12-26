@@ -38,10 +38,21 @@ Open **Profiles** on the map, the Orchestrator settings or `/worker-profiles`. T
 
 The map displays reported mode, personality, harness, model and variant where available. Opening it and matching a preset are local. Instructions actually sent to a worker use context. Claude workers receive them at dispatch. Native ACP workers require the adapter to expose and use the worker profile tool. Configuring a profile cannot add native delegation to an engine without that capability.
 
+## Workflow map and current plan
+
+Press **F** to fill the terminal or browser viewport. Use **Show all** to include completed work, **0** to fit the graph, **+** and **−** to zoom. **Esc** leaves full screen first. On very dense terminal maps a single cell can represent several nodes. Use the arrow keys to visit each node or switch to Details.
+
+The **Plan** button below the map opens the latest plan from the main conversation. It follows native plan events, todo tools, explicit plan lists and Markdown checkboxes. Updates replace previous versions. A queued prompt does not retire the plan until delivery. A plan can reappear when reopening a conversation if the harness saved it in the transcript. Acode makes no extra request to generate checkboxes. The existing opt-in planning instructions are independent of this display.
+
+## Editing text
+
+Use Ctrl+A in an editor, Ctrl+C to copy and Ctrl+X to cut a selection. Pasting or typing over a selection takes one undo step. Ctrl+Z undoes and Ctrl+Y or Ctrl+Shift+Z redoes. Esc clears a selection first. An active selection takes precedence over clearing a draft or closing a dialog. Copies of prompt attachments use their original paths.
+
 ## Manage delivery
 
 Open **Prompt queue** or `/prompts`. Drag a waiting row by its handle, or open it to edit, move, remove or schedule it. Chat also offers drag handles and actions. Ctrl+S saves a multiline edit. In-flight requests and uncertain deliveries cannot be edited or silently resent.
 
+- **Send now** is available on an individual queued, held or scheduled prompt. In the terminal use the row in chat, the message actions or the button in `/prompts`. On the web and phone, use the button on the message. Eligible Codex text can steer a running turn. Other messages are sent separately as soon as the engine is free. Active permissions, pauses and pending confirmations still apply.
 - In Codex, open **Follow-ups** (`/queue`) and toggle **Send queued together**. Use **Yes** for one combined message, with blank lines between prompts, or **No** for a separate turn per prompt. Switch while a turn is running to change the next delivery. The same choice appears in phone Settings and beside Follow-ups in the terminal.
 - Switch on **Org (Organized)** to number ready requests in queue order and send them as one message. Org enables Together. Turning Together off clears Org. Numbering is local and uses no extra model turn.
 - Ctrl+click two waiting rows to merge them at the earlier position. Attachments and expanded pastes travel with the text. Prompts must have compatible delivery rules and times. Ctrl+click a move arrow to jump to the beginning or end, or choose **Move first** or **Move last** in the message actions.

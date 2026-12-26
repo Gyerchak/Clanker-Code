@@ -1,3 +1,4 @@
+import { latestPlan } from "./current-plan.js"
 import { createMemo, mapArray } from "solid-js"
 import { taskEntries, taskPart } from "./tasklist.js"
 
@@ -38,13 +39,6 @@ export function createTaskFeed(store, indexed) {
     [id, projectMessages(() => store.children?.[id])])
   const children = createMemo(() => new Map(branches().map(([id, read]) => [id, read()])))
   const entries = createMemo(() => taskEntries(store, indexed(store), { messages: messages(), children: children() }))
-  const plan = createMemo(() => {
-    const turns = messages()
-    for (let i = turns.length - 1; i >= 0; i--) {
-      if (turns[i].type !== "assistant") continue
-      const part = turns[i].parts.findLast(item => typeof item.plan?.input?.plan === "string")
-      if (part) return part.plan
-    }
-  })
+  const plan = createMemo(() => latestPlan(store.messages))
   return { entries, plan }
 }

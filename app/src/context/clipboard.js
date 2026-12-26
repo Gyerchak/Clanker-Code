@@ -21,12 +21,16 @@ export function clipboardProblem()                     {
   return "Pasting images needs wl-clipboard: sudo pacman -S wl-clipboard (files and text work without it)."
 }
 
-/** Read an image or text from the system clipboard (Wayland, X11, macOS, Windows). */
-export function readClipboard()                                             {
-  if (isWindows) {
-    const text = run("powershell", ["-NoProfile", "-NonInteractive", "-Command", "Get-Clipboard -Raw"])
-    return typeof text === "string" ? { mime: "text/plain", data: text.replace(/\r\n$/, "") } : undefined
-  }
+/** Text-only fields never request image bytes. */
+export function readClipboardText() {
+  const text = isWindows
+    ? run("powershell", ["-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; [Console]::Write((Get-Clipboard -Raw))"])
+    : (process.env.WAYLAND_DISPLAY ? run("wl-paste", ["--no-newline"]) : undefined) ??
+      run("xclip", ["-selection", "clipboard", "-o"]) ?? run("xsel", ["--clipboard", "--output"]) ?? run("pbpaste", [])
+  return text?.replace(/\r\n?/g, "\n")
+}
+
+export function readClipboard() {
   const wayland = !!process.env.WAYLAND_DISPLAY
   if (wayland) {
     const types = String(run("wl-paste", ["--list-types"]) ?? "")
@@ -35,16 +39,14 @@ export function readClipboard()                                             {
       const data = run("wl-paste", ["--type", image.trim()], true)
       if (data?.length) return { mime: image.trim(), data: data.toString("base64") }
     }
-    const text = run("wl-paste", ["--no-newline"])
-    if (typeof text === "string") return { mime: "text/plain", data: text }
   }
-  const targets = String(run("xclip", ["-selection", "clipboard", "-t", "TARGETS", "-o"]) ?? "")
+  const targets = isWindows || wayland ? "" : String(run("xclip", ["-selection", "clipboard", "-t", "TARGETS", "-o"]) ?? "")
   const image = targets.split("\n").find((type) => /^image\/(png|jpeg|gif|webp)$/.test(type.trim()))
   if (image) {
     const data = run("xclip", ["-selection", "clipboard", "-t", image.trim(), "-o"], true)
     if (data?.length) return { mime: image.trim(), data: data.toString("base64") }
   }
-  const text = run("xclip", ["-selection", "clipboard", "-o"]) ?? run("pbpaste", [])
+  const text = readClipboardText()
   if (typeof text === "string") return { mime: "text/plain", data: text }
   return undefined
 }
@@ -66,6 +68,8 @@ export function copyText(renderer                                , text        )
       }
     } catch {}
   }
-  if (!copied) copied = renderer.copyToClipboardOSC52(text)
+  if (!copied) {
+    try { copied = renderer.copyToClipboardOSC52(text) } catch { return false }
+  }
   return copied
 }

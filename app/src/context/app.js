@@ -125,6 +125,7 @@ export const actions = {
 }
 
 export const refs = {
+  promptCopy: undefined,
   prompt: undefined                                  ,
   scroll: undefined                                   ,
 }

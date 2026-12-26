@@ -1,4 +1,7 @@
+import { localRecordCommand } from "../context/localrecord.js"
+import { alertProvider } from "../context/provideralerts.js"
 import { setupName } from "./setups"
+import { insertEditText } from "../context/editkeys.js"
 import { beforeCursor, completeMention, pasteMarks, replacePromptRange } from "../context/transcriptedit.js"
 import { quotaValue, quotaReset } from "../../phone/quota.js"
 import { workLabels, workLayout } from "../context/footerlayout"
@@ -12,7 +15,7 @@ import { providerKind, providerName, providers, splitModel } from "../context/pr
 import { modelVariants } from "../context/variants"
 import { catalog, modelMeta } from "../context/catalog"
 import { local, pollLocal } from "../context/local"
-import { useRenderer, useTerminalDimensions } from "@opentui/solid"
+import { useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createSignal, For, Index, Match, on, onCleanup, Show, Switch } from "solid-js"
 import { createStore } from "solid-js/store"
 import { spawn } from "node:child_process"
@@ -25,7 +28,7 @@ import { active, currentAgent, interrupt, modelLabel, pickModel, store } from ".
 import { autoModelEligible } from "../context/startup"
 import { agentColor, syntax, theme, tint } from "../context/theme"
 import { listFiles, rankFiles } from "../context/files"
-import { clipboardProblem, copyText, readClipboard } from "../context/clipboard"
+import { clipboardProblem, readClipboard } from "../context/clipboard"
 import { harnessById } from "../context/harnesses"
 import { attachmentToken, clipboardImage, pastedPaths, readAttachment, textWithPaths } from "../context/attachments"
 import { AttachmentChip } from "./attachment"
@@ -81,7 +84,6 @@ export function WorkSummary(props) {
 export function Prompt(props                                         ) {
   // The tab this prompt belongs to (the prompt remounts when the focused tab changes).
   const session = active()
-  const renderer = useRenderer()
   let input
   let anchor
   const dimensions = useTerminalDimensions()
@@ -204,6 +206,13 @@ export function Prompt(props                                         ) {
       setText("")
       return
     }
+    if (localRecordCommand(trimmed)) {
+      setText("")
+      clearPastes()
+      clearAttachments()
+      session.send(trimmed, {manual:true})
+      return
+    }
     // Like opencode: up to 200 prompts; past the newest 100 only those without attachments or pastes.
     const placeholder = /\[(Image|PDF|File|Folder|Pasted) [^\]]*\]/
     config.promptHistory = [raw, ...history().filter((item) => item !== raw)]
@@ -282,7 +291,7 @@ export function Prompt(props                                         ) {
     for (let n = 2; draft.attachments.has(token); n++) token = attachmentToken(item, same + n)
     draft.attachments.set(token, item)
     setStore("attached", [...draft.attachments.keys()])
-    if (!input.isDestroyed) input.insertText(token + " ")
+    if (!input.isDestroyed) insertEditText(input, token + " ")
   }
 
   function detach(token        ) {
@@ -321,7 +330,7 @@ export function Prompt(props                                         ) {
 
   /** A click inside a paste placeholder expands it (the cursor lands where the click was). */
   function expandAtCursor() {
-    if (input.isDestroyed || !draft.pastes.size) return
+    if (input.isDestroyed || input.hasSelection() || !draft.pastes.size) return
     const text = input.plainText
     const cursor = beforeCursor(input).length
     for (const token of draft.pastes.keys()) {
@@ -352,7 +361,7 @@ export function Prompt(props                                         ) {
   function insertPaste(text        ) {
     const lines = text.split("\n").length
     if (lines < 3 && text.length < 800) {
-      input.insertText(text)
+      insertEditText(input, text)
       return
     }
     const token = `[Pasted ~${lines} lines]`
@@ -362,7 +371,7 @@ export function Prompt(props                                         ) {
     draft.pastes.set(unique, text)
     setStore("pasted", [...draft.pastes.keys()])
     // A space after it, like opencode, so typing continues outside the highlighted unit.
-    input.insertText(unique + " ")
+    insertEditText(input, unique + " ")
     markPastes()
   }
 
@@ -433,7 +442,7 @@ export function Prompt(props                                         ) {
           return [{ display: "/" + best, value: best, description: best === command.slash ? text : `${text} (also /${command.slash})`, kind: "command"          }]
         }),
         ...store.commands
-          .filter((command) => !localNames.has(command.name) && fit(command.name) <= 2)
+          .filter((command) => command.name.toLowerCase() !== "grok" && !localNames.has(command.name) && fit(command.name) <= 2)
           .map((command) => ({
             display: (store.engine === "codex" && command.name.startsWith("$") ? "" : "/") + command.name + (command.argumentHint ? ` ${command.argumentHint}` : ""),
             value: command.name,
@@ -480,7 +489,7 @@ export function Prompt(props                                         ) {
       // The exact name of a command was typed: Enter means that command, never a different suggestion (typing
       // /resume with nothing paused must not run /autoresume).
       const typed = auto.query
-      const named = (name) => allCommands().some((item) => item.slash === name || item.slashAliases?.includes(name)) || store.commands.some((item) => item.name === name)
+      const named = (name) => localRecordCommand("/"+name) || allCommands().some((item) => item.slash === name || item.slashAliases?.includes(name)) || store.commands.some((item) => item.name === name)
       if (submitAfter && typed && option.value.toLowerCase() !== typed && named(typed)) {
         setAuto("visible", false)
         submit()
@@ -529,16 +538,8 @@ export function Prompt(props                                         ) {
         title: "Clear prompt",
         category: "Prompt",
         palette: false,
-        run: (event) => {
+        run: () => {
           if (!input.plainText) return false
-          // Ctrl+C after keyboard selection must leave the unsent draft intact.
-          if (event?.ctrl && event.name === "c" && input.hasSelection()) {
-            const selected = input.getSelectedText()
-            const files = [...draft.attachments].filter(([token]) => selected.includes(token)).map(([token, item]) => ({ token, path: item.path }))
-            const copied = copyText(renderer, textWithPaths(expandPastes(selected).text, files))
-            toast.show({ variant: copied ? "info" : "warning", message: copied ? "Copied to clipboard" : "Couldn't copy to clipboard", duration: 1500 })
-            return
-          }
           setText("")
           clearPastes()
           clearAttachments()
@@ -683,7 +684,10 @@ export function Prompt(props                                         ) {
   })
   onCleanup(() => {
     offDraft()
-    if (refs.prompt === input) refs.prompt = undefined
+    if (refs.prompt === input) {
+      refs.prompt = undefined
+      refs.promptCopy = undefined
+    }
   })
 
   // ---------------------------------------------------------------------------
@@ -1008,6 +1012,7 @@ export function Prompt(props                                         ) {
               ]}
               onContentChange={() => {
                 const value = input.plainText
+                if (value && !draft.text && promptMode() === "normal") alertProvider(session.selectedBrand?.())
                 // OpenTUI emits an empty change on mount. A slow session/load
                 // can still be fetching the draft when the debounce expires.
                 const initialBlank = !value && !draft.text && !session.store.ready
@@ -1042,6 +1047,11 @@ export function Prompt(props                                         ) {
               ref={(r                    ) => {
                 input = r
                 refs.prompt = r
+                refs.promptCopy = selected => {
+                  const files = [...draft.attachments].filter(([token]) => selected.includes(token))
+                    .map(([token, item]) => ({ token, path: item.path }))
+                  return textWithPaths(expandPastes(selected).text, files)
+                }
                 setTimeout(() => {
                   if (!r.isDestroyed && !dialog.open) {
                     r.focus()

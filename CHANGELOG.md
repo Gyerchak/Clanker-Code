@@ -1,5 +1,14 @@
 # Changelog
 
+## v5.78.0 — 2026-12-26
+
+- Send now picks one queued, held or scheduled prompt. Compatible text can steer a running Codex turn. Other messages go next on their own, with attachments intact.
+- Usage history filters by provider, harness and model. Select the filter name to search, or cycle with P, H and L. X clears activity filters without changing the date range.
+- Workflow maps now have Full screen, Fit all and zoom controls. Dense branches wrap into rows. Plan opens the current request’s ordered steps and progress without asking the model for another answer.
+- Break and Resume sit at the bottom of Session controls below Auto-resume. Testing offers All categories, Always, Default, comparisons, reproducibility, boundaries and regression checks.
+- Copying a selection preserves the draft and open editor. Cut, paste, undo and redo handle Unicode and replaced selections. Copying merged prompts keeps repeated attachment labels paired with their own paths.
+- Excluded routes stay blocked. Provider warnings are local and use no additional model calls.
+
 ## v5.77.0 — 2026-12-26
 
 - Creative mode sits below Styles. Right-click Video Creator to configure the camera, performance, output, sound and review. Ordinary workflows start blank. Visual production starts silent.

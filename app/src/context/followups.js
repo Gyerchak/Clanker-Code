@@ -39,13 +39,16 @@ export function nextPromptBatch(queue, engine, isCommand, batch) {
   if (!queue.length) return { native: false, count: 0 }
   const command = item => !item.merged && isCommand(item.text)
   if (command(queue[0])) return { native: true, count: 1 }
+  // An explicit Send now stays separate, even after a subsequent reorder.
+  if (queue[0].solo) return { native: false, count: 1 }
+  const boundary = item => item.solo || command(item)
   if (!batchTogether(engine, batch)) {
     const manual = queue.findIndex(item => !item.merged)
     if (manual < 0) return { native: false, count: queue.length }
-    return { native: false, count: command(queue[manual]) ? manual : manual + 1 }
+    return { native: false, count: boundary(queue[manual]) ? manual : manual + 1 }
   }
-  const boundary = queue.findIndex(command)
-  return { native: false, count: boundary < 0 ? queue.length : boundary }
+  const end = queue.findIndex(boundary)
+  return { native: false, count: end < 0 ? queue.length : end }
 }
 
 export function supportsSteering(hello) {

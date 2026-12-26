@@ -1,9 +1,12 @@
+import { activeBrand, alertProvider, configuredBrand } from "./provideralerts.js"
+import { localRecordCommand, recordNotice } from "./localrecord.js"
+import { recordPlan, removePlan } from "./current-plan.js"
 import { extraModes, enabledRows, localChoice, availableSetups, useSetup } from "./setupchoices.js"
 import { waitingPrompt, moveWaiting, editWaiting } from "./promptqueue.js"
 import { TranscriptReplay } from "./replay.js"
 import { appendCompaction, compactionNotice, hasCompaction, insertCompaction } from "./compaction.js"
 import { breakEnd, nextWeekly, weeklyLabel } from "./weekly"
-import { eligibleModels, excludedClaudeRoute, excludedModel, routeExcluded } from "./modelpolicy.js"
+import { eligibleModels, excludedClaudeRoute, excludedModel, routeBrand, routeExcluded } from "./modelpolicy.js"
 import { currentClaudeModels } from "./modelpicker"
 import { pathToFileURL } from "node:url"
 import { acpTools } from "./acptools"
@@ -2829,6 +2832,7 @@ export function createSession(seed             ) {
     resetMemoryContext(api)
     if (disposed) return
     if (routeExcluded(store.model, config.providers)) {
+      alertProvider(routeBrand(store.model, config.providers))
       setStore("ready", false)
       setStore("booting", false)
       setStore("fatal", "This model is excluded. Pick a different model in /models.")
@@ -2933,6 +2937,7 @@ export function createSession(seed             ) {
     const providerVars = routed ? await routerEnv(sessionKey, store.model) : external ? await providerEnv(store.model, sessionKey) : undefined
     if (gen !== generation) return
     if (excludedClaudeRoute(process.env, providerVars)) {
+      alertProvider(configuredBrand({}, [], [], {...process.env,...providerVars}))
       setStore("booting", false)
       setStore("fatal", "An excluded Claude Code provider or model override is active. Check your model environment or choose another harness.")
       return
@@ -3723,6 +3728,11 @@ export function createSession(seed             ) {
       result = { ...result, configOptions: result.configOptions.filter(item => typeof item?.id === "string") }
     }
     const models = acpModels(result, oc.caps.models)
+    if (models) {
+      const match = routeBrand(models.current, config.providers, models)
+      const previous = oc.caps.models
+      if (match && match !== routeBrand(previous?.current, config.providers, previous)) alertProvider(match)
+    }
     const effort = acpEffort(result)
     oc.caps = { ...oc.caps, models: models ?? oc.caps.models, effort: effort ?? oc.caps.effort, modes: acpModes(result, oc.harness) ?? oc.caps.modes }
     if (models && rememberHarnessModels(oc.harness, models)) refreshHarnessModels(oc.harness, true)
@@ -4045,7 +4055,8 @@ export function createSession(seed             ) {
   // Markdown plans arrive as successive snapshots. Each proposal gets one
   // transcript part, separate from the task checklist and from later replies.
   function acpPlan(plan, key) {
-    if (typeof plan?.content !== "string" || !plan.content) return
+    if (typeof plan?.content !== "string") return
+    if (!plan.content) return key ? undefined : updateTurn(turn => recordPlan(turn, plan))
     const id = "plan:" + (plan.planId ?? "current")
     const apply = (turn) => {
       const previous = turn.parts.find((part) => part.id === id && part.plan)
@@ -4062,7 +4073,10 @@ export function createSession(seed             ) {
       childTurn(key, apply)
     } else {
       if (!replaying) thinkingEnds()
-      updateTurn(apply)
+      updateTurn(turn => {
+        apply(turn)
+        recordPlan(turn, plan)
+      })
     }
   }
 
@@ -4222,6 +4236,9 @@ export function createSession(seed             ) {
         return
       }
       case "plan_removed":
+        if (replaying) removePlan(replaying.turn, update.planId)
+        else if (lastTurn()?.planSnapshot) setStore("messages", store.messages.lastIndexOf(lastTurn()),
+          produce(turn => removePlan(turn, update.planId)))
         if (oc && oc.checklistId === update.planId) {
           oc.checklistId = undefined
           setStore("todos", [])
@@ -4232,6 +4249,7 @@ export function createSession(seed             ) {
         const plan = update.plan ?? update
         if (plan.type === "markdown") return acpPlan(plan)
         if (!Array.isArray(plan.entries)) return
+        updateTurn(turn => recordPlan(turn, plan))
         if (oc) oc.checklistId = plan.planId
         setStore(
           "todos",
@@ -4391,16 +4409,16 @@ export function createSession(seed             ) {
     const index = unsent.findIndex((item) => item.id === id && item.followup === "steering")
     if (index < 0) return
     const accepted = state === "steered"
-    const { text, extra } = unsent[index]
+    const { text, extra, solo } = unsent[index]
     const queue = state === "queue"
     if (accepted || queue) unsent.splice(index, 1)
     else unsent[index].followup = state
     if (queue) {
       // The adapter explicitly declined insertion. This message preceded
       // any prompts that arrived while its acknowledgement was pending.
-      ocQueue.unshift({ id, text, pastes: extra.pastes, images: [], attachments: [] })
+      ocQueue.unshift({ id, text, solo, pastes: extra.pastes, images: [], attachments: [] })
     }
-    setStore("messages", (m) => m.id === id, { followup: queue ? undefined : state, unsent: !accepted && !queue, queued: queue })
+    setStore("messages", (m) => m.id === id, { followup: queue ? undefined : state, unsent: !accepted && !queue, queued: queue, solo: queue && solo })
     saveUnsent()
     if (accepted && ocPrompting) liveTokens(text.length, true)
     if (state === "unknown") pushNotice("Codex did not confirm delivery. Check the conversation before resending.", "warning")
@@ -4426,13 +4444,15 @@ export function createSession(seed             ) {
       !extra.images?.length && !extra.attachments?.length && !!text.trim() && !text.trimStart().startsWith("/")
     if (mode === "steer" && !steer) return false
     const id = holdUnsent(text, extra, true, steer ? "steering" : "hold")
-    if (steer) {
-      const session = oc
-      void steerText(session, text).then((state) => {
-        if (oc === session && !disposed) settleFollowup(id, state)
-      })
-    }
+    if (steer) requestSteer(id, text)
     return true
+  }
+
+  function requestSteer(id, text) {
+    const session = oc
+    void steerText(session, text).then((state) => {
+      if (oc === session && !disposed) settleFollowup(id, state)
+    })
   }
 
   function takeFollowups(discard = false, merge = true) {
@@ -4515,6 +4535,7 @@ export function createSession(seed             ) {
       setStore("messages", (m) => m.type === "user" && ids.has(m.id), produce((m     ) => {
         m.unsent = true
         m.queued = false
+        m.solo = false
         if (hold) m.followup = hold
         m.unsentNote = auth || hold ? undefined : "NOT SENT · goes out with your next message"
       }))
@@ -4890,16 +4911,64 @@ export function createSession(seed             ) {
     }, delay || (blocked() ? 5000 : 1))
     scheduleTimer.unref?.()
   }
+  // Claim exactly one local row. Bypass batching and hold mode, never the
+  // engine's single-turn constraint or an outstanding steering acknowledgement.
+  function sendWaiting(id, revision = 0) {
+    const item = queuedItem(id)
+    const row = store.messages.find(m => m.id === id && waitingPrompt(m))
+    if (!item || !row || item.solo || editingPrompt === id || (row.queueRevision ?? 0) !== revision ||
+        disposed || store.child || store.permissionBlocked || store.pause || store.authRequired || store.fatal ||
+        store.revert || store.resumeAt !== undefined || store.routing || store.booting || !store.ready ||
+        (!oc && !current) || dispatchBlocked(oc)) return false
+    const { text } = item
+    const { images = [], attachments = [], pastes } = item.extra ?? item
+    if (text.trim() === "/compact" && (images.length || attachments.length || pastes?.length || store.compacting ||
+        oc?.manualCompact || ocQueue.some(other => other !== item && other.text === "/compact") ||
+        (oc && oc.harness !== "codex" && !store.commands.some(cmd => cmd.name === "compact")))) return false
+    const steering = unsent.some(entry => entry.followup === "steering")
+    const steer = oc?.steering && ocPrompting && !steering && !changes.pending() && !oc.command &&
+      !store.compacting && !lastTurn()?.interrupted && !images.length && !attachments.length &&
+      !!text.trim() && !text.trimStart().startsWith("/")
+    const source = ocQueue.includes(item) ? ocQueue : unsent
+    source.splice(source.indexOf(item), 1)
+    if (steer) unsent.push({ id, text, solo: true, extra: { pastes }, followup: "steering" })
+    else {
+      const next = ocQueue.findIndex(entry => !entry.solo)
+      ocQueue.splice(next < 0 ? ocQueue.length : next, 0, { id, text, images, attachments, pastes, solo: true })
+    }
+    saveUnsent()
+    armScheduled()
+    // An old scheduled row can precede many completed turns. Keep the
+    // selected prompt next to its actual reply, in dispatch order.
+    setStore("messages", list => {
+      const rows = list.filter(m => m.id !== id)
+      const next = rows.findIndex(m => m.queued && (steer || !m.solo))
+      rows.splice(next < 0 ? rows.length : next, 0, { ...row, queued: !steer, unsent: !!steer,
+        queueRevision: revision + 1, solo: !steer, followup: steer ? "steering" : undefined, scheduledAt: undefined, unsentNote: undefined })
+      return rows
+    })
+    if (steer) {
+      requestSteer(id, text)
+      return "steering"
+    }
+    if (ocPrompting || steering || store.status === "running") return "next"
+    setStore("status", "running")
+    emit("status", { status: "running" })
+    if (oc) void promptOpencode()
+    else deliverSdkQueue()
+    return "sending"
+  }
+
   function changeWaiting(id, action, arg, before) {
     const item = queuedItem(id)
-    if (!item || disposed || store.child) return false
+    if (!item || disposed || store.child || (before !== undefined && before !== item.text)) return false
     const index = ocQueue.indexOf(item)
     const source = index >= 0 ? ocQueue : unsent
     const extra = index >= 0 ? {images:item.images, attachments:item.attachments, pastes:item.pastes} : item.extra
     if (action === "merge") {
       const target = queuedItem(arg)
       if (!target || target === item || !source.includes(target) || [id,arg].includes(editingPrompt) ||
-          item.followup !== target.followup || item.at !== target.at || item.merged || target.merged) return false
+          item.followup !== target.followup || item.at !== target.at || item.merged || target.merged || item.solo || target.solo) return false
       // Keep the earlier row's identity, position and delivery rules even on reverse clicks.
       const rows = waitingItems()
       const a = rows.findIndex(row => row.id === id), b = rows.findIndex(row => row.id === arg)
@@ -4917,7 +4986,7 @@ export function createSession(seed             ) {
       const files = pair.flatMap(row => row.files ?? [])
       const attachments = pair.flatMap(row => row.attachments ?? [])
       setStore("messages", list => list.filter(row => row.id !== second.id).map(row =>
-        row.id === first.id ? { ...row, text, files, attachments, pastes: payload.pastes } : row))
+        row.id === first.id ? { ...row, queueRevision: (row.queueRevision ?? 0) + 1, text, files, attachments, pastes: payload.pastes } : row))
     } else if (action === "move") {
       const target = queuedItem(arg)
       if (!target || target === item) return false
@@ -4934,15 +5003,24 @@ export function createSession(seed             ) {
       let i=0
       setStore("messages", list => list.map(row => byId.has(row.id) ? rows[i++] : row))
     } else if (action === "edit") {
-      if (!editWaiting(item, arg, before, nativeCommand)) return false
-      setStore("messages", m=>m.id===id, {text:arg, files:[...arg.matchAll(/(?:^|\s)@([^\s]+)/g)].map(match=>match[1])})
+      if (localRecordCommand(arg) || !editWaiting(item, arg, before, oc ? nativeCommand : sdkCommand)) return false
+      // Removed or rewritten pasted text must not survive in SDK inline_pastes.
+      const payload = item.extra ?? item
+      payload.pastes = payload.pastes?.filter(paste => arg.includes(paste))
+      setStore("messages", m=>m.id===id, m => ({
+        text:arg, pastes:payload.pastes, queueRevision:(m.queueRevision ?? 0)+1,
+        files:[...arg.matchAll(/(?:^|\s)@([^\s]+)/g)].map(match=>match[1]),
+      }))
     } else if (action === "schedule") {
       if (!Number.isSafeInteger(arg) || arg <= Date.now() || extra?.images?.length || extra?.attachments?.some(a=>!a.path)) return false
       if (index >= 0) {
         ocQueue.splice(index,1)
         unsent.push({id,text:item.text,extra,followup:"scheduled",at:arg})
       } else Object.assign(item,{followup:"scheduled",at:arg})
-      setStore("messages",m=>m.id===id,{queued:false,unsent:true,followup:"scheduled",scheduledAt:arg})
+      setStore("messages",m=>m.id===id,m=>({
+        queued:false,solo:false,unsent:true,followup:"scheduled",scheduledAt:arg,
+        queueRevision:(m.queueRevision ?? 0)+1,
+      }))
     } else if (action === "release" || action === "remove") {
       if (action === "release" && (store.permissionBlocked || store.pause || store.revert || store.authRequired || store.resumeAt || store.fatal)) return false
       source.splice(source.indexOf(item),1)
@@ -4955,7 +5033,7 @@ export function createSession(seed             ) {
     return true
   }
   function schedulePrompt(text, at) {
-    if (!text?.trim() || !Number.isSafeInteger(at) || at <= Date.now() || disposed || store.child) return false
+    if (!text?.trim() || localRecordCommand(text) || !Number.isSafeInteger(at) || at <= Date.now() || disposed || store.child) return false
     const id = holdUnsent(text, {}, true, "scheduled")
     return changeWaiting(id, "schedule", at)
   }
@@ -5254,10 +5332,21 @@ export function createSession(seed             ) {
 
   function dispatchBlocked(session) {
     const models = session?.caps?.models
-    return routeExcluded(store.model, config.providers) || routeExcluded(models?.current, config.providers, models)
+    return !!activeBrand(store,config.providers,models) || routeExcluded(store.model, config.providers) || routeExcluded(models?.current, config.providers, models)
   }
 
+  const selectedBrand = () => activeBrand(store,config.providers,oc?.caps?.models)
   function send(text        , extra            = {}) {
+    // This local command precedes queues, model selection, permissions and
+    // startup. Only a display notice is created, never a user turn.
+    if (localRecordCommand(text)) {
+      batch(() => {
+        setStore("messages", list => [...list, { ...recordNotice(), id:randomUUID() }])
+        setStore("view", "session")
+      })
+      return
+    }
+    if (extra.manual) alertProvider(selectedBrand())
     if (dispatchBlocked(oc)) {
       pushNotice("Prompt held. Choose an allowed model in /models.", "warning")
       return holdUnsent(text, extra, true)
@@ -5283,7 +5372,7 @@ export function createSession(seed             ) {
       void commitRevert().then(() => send(text, extra))
       return
     }
-    if (current && !store.fatal && !store.authRequired && unsent.some(item=>!item.followup)) {
+    if (!extra.solo && current && !store.fatal && !store.authRequired && unsent.some(item=>!item.followup)) {
       if (unsent.some(item=>item.id===editingPrompt)) return holdUnsent(text,extra,true)
       flushUnsent()
       if (text===NETWORK_PROMPT || text===RESUME_PROMPT) return
@@ -5390,7 +5479,7 @@ export function createSession(seed             ) {
     const ids = new Set(items.map(item=>item.id))
     setStore("messages",list=>list.filter(row=>!ids.has(row.id)))
     const { text, ...extra } = combineQueued(items, queuePolicy(store))
-    send(text, { ...extra, dequeued:true })
+    send(text, { ...extra, dequeued:true, solo: items[0].solo })
   }
 
   /** Inject context without triggering a turn (used by shell mode, like Claude Code's `!` prefix). */
@@ -5486,7 +5575,11 @@ export function createSession(seed             ) {
 
   let switchingModel = false
   async function setModel(value) {
-    if (disposed || routeExcluded(value, config.providers)) return false
+    if (disposed) return false
+    if (routeExcluded(value, config.providers)) {
+      alertProvider(routeBrand(value, config.providers))
+      return false
+    }
     const via = harnessModel(value)
     const crossing = value !== store.model && !(via && oc?.harness === via.harness.id) &&
       (!!splitModel(value) || !!splitModel(store.model))
@@ -6317,6 +6410,7 @@ export function createSession(seed             ) {
       // Unsolicited ACP updates cannot acknowledge queued user messages.
       setStore("messages", (m) => m.type === "user" && !!m.queued && (delivered ? delivered.has(m.id) : !store.engine && !ocQueue.some(item=>item.id===m.id)), produce((m     ) => {
         m.queued = false
+        m.solo = false
         m.time = Date.now()
       }))
       // Keep later queued messages below the reply that precedes them. This
@@ -7661,6 +7755,7 @@ export function createSession(seed             ) {
   }
 
   const api = Object.assign(self, {
+    selectedBrand,
     costInventory() {
       const tools = oc?.harness === "acode" ? oc.client.availableTools() :
         oc ? (oc.bridge ? oc.tools : []) : sessionTools(api, (name, description, schema) => ({name,description,schema}))
@@ -7703,7 +7798,7 @@ export function createSession(seed             ) {
     },
     notice: pushNotice,
     discardFollowups: () => takeFollowups(true),
-    queueHeld, waitingItems, changeWaiting, schedulePrompt, lockWaiting, unlockWaiting,
+    queueHeld, waitingItems, sendWaiting, changeWaiting, schedulePrompt, lockWaiting, unlockWaiting,
     start,
     stop,
     ensureStarted,

@@ -138,3 +138,60 @@ test("meter histories stay distinct and a redacted label never exposes a token",
   assert.equal(app.read({meter:"codex/10080"},now).bins.at(-1).quota,31)
   assert.equal(app.read({meter:"codex/300"},now).bins.at(-1).quota,36)
 })
+
+test("provider, harness and model filter requests before grouping sessions, totals and bars", t => {
+  const { app, box } = fixture(t)
+  app.record({ id: "mixed", engine: "acode", rows: [
+    row("first", now - 61 * minute, { provider: "local", model: "small" }),
+    row("second", now - minute, { provider: "local", model: "large", child: true }),
+    row("third", now, { model: "large", amount: undefined }),
+  ] })
+  box.record({ id: "more", engine: "opencode", rows: [
+    row("fourth", now, { provider: "local", model: "small" }),
+  ] })
+  app.observe("claude", window(now, 15), "week")
+  const query = { range: "1h", provider: "local" }
+  const data = app.read(query, now)
+  assert.deepEqual(data.providers, ["anthropic", "local", "openai"])
+  assert.deepEqual(data.engines, ["acode", "opencode"])
+  assert.deepEqual(data.models, ["large", "small"])
+  assert.deepEqual(data.meters, [])
+  assert.equal(data.earliest, now - 61 * minute)
+  assert.equal(data.total.tokens, 200)
+  assert.equal(data.total.subTokens, 100)
+  assert.equal(data.total.amount, .25)
+  assert.equal(data.total.partial, false)
+  assert.deepEqual(data.sessions.map(s => [s.engine, s.tokens, s.last]),
+    [["opencode", 100, now], ["acode", 100, now - minute]])
+  assert.equal(data.bins.at(-1).box.tokens, 100)
+  assert.equal(data.bins.at(-1).acode.tokens, 100)
+  assert.equal(app.read({ ...query, source: "box" }, now).total.tokens, 100)
+  assert.equal(app.read({ ...query, session: sessionKey("acode", "mixed") }, now).total.tokens, 100)
+  assert.equal(app.read({ ...query, engine: "acode", model: "small" }, now).total.tokens, 0)
+  assert.deepEqual(app.read({ ...query, engine: "opencode" }, now).models, ["small"])
+  assert.equal(app.read({ ...query, model: "large" }, now).total.tokens, 100)
+  assert.equal(app.read({ ...query, offset: 1 }, now).total.tokens, 100)
+  assert.equal(app.read({ ...query, provider: "" }, now).total.tokens, 300)
+  assert.equal(app.read({ ...query, provider: "local' OR 1=1" }, now).total.tokens, 0)
+})
+
+test("provider selection spans billing routes, while quota stays specific to a compatible account", t => {
+  const { app } = fixture(t)
+  app.observe("codex", window(now, 41))
+  app.observe("go", window(now, 77), "weekly")
+  app.record({ id: "native", engine: "codex", rows: [row("native", now)] })
+  app.record({ id: "api", engine: "acode", rows: [row("api", now)] })
+  const query = { provider: "openai" }
+  const data = app.read(query, now)
+  assert.deepEqual(data.meters.map(m => m.id), ["codex/300"])
+  assert.equal(data.total.tokens, 200)
+  assert.equal(data.bins.at(-1).quota, null)
+  const plan = { ...query, meter: "codex/300" }
+  assert.equal(app.read(plan, now).total.tokens, 100)
+  assert.equal(app.read(plan, now).bins.at(-1).quota, 41)
+  for (const patch of [{ engine: "acode" }, { model: "test" }, { provider: "opencode-go" }]) {
+    const filtered = app.read({ ...plan, ...patch }, now)
+    assert.equal(filtered.meter, "")
+    assert.equal(filtered.bins.at(-1).quota, null)
+  }
+})

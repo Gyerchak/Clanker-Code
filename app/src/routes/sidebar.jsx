@@ -327,78 +327,62 @@ export function TasksSection(props) {
   )
 }
 
-export function PlanDialog(props                  ) {
+function PlanItems(props) {
+  return <For each={props.items}>{(item, index) =>
+    <text wrapMode="word" fg={item.status === "in_progress" ? theme.warning : item.status === "completed" ? theme.success : theme.text}>
+      {index() + 1}. {item.status === "completed" ? "[✓]" : item.status === "in_progress" ? "[•]" : "[ ]"} {item.content}
+    </text>
+  }</For>
+}
+
+function planProgress(plan) {
+  return plan?.items ? plan.done + "/" + plan.items.length : plan?.approval ?? ""
+}
+
+export function PlanDialog() {
   const dimensions = useTerminalDimensions()
+  const [source, setSource] = createSignal(false)
   return (
-    <box paddingLeft={4} paddingRight={4} paddingBottom={1} gap={1}>
-      <box flexDirection="row" justifyContent="space-between">
-        <text fg={theme.text} attributes={TextAttributes.BOLD}>
-          Plan
-        </text>
-        <text fg={theme.textMuted} onMouseUp={() => dialog.pop()}>
-          esc
-        </text>
+    <box paddingLeft={3} paddingRight={3} paddingBottom={1} gap={1}>
+      <box flexDirection="row" gap={2}>
+        <text fg={theme.primary} attributes={TextAttributes.BOLD}>Plan</text>
+        <text fg={theme.secondary} flexGrow={1}>{planProgress(currentPlan())}</text>
+        <text fg={theme.textMuted} onMouseUp={() => dialog.pop()}>esc</text>
       </box>
-      <scrollbox maxHeight={Math.max(8, dimensions().height - 12)} scrollbarOptions={{ visible: false }}>
-        <markdown syntaxStyle={syntax()} content={props.plan} fg={theme.markdownText} bg={theme.backgroundPanel} conceal={true} />
-      </scrollbox>
+      <Show when={currentPlan()} fallback={<text fg={theme.textMuted}>No current plan.</text>}>
+        {plan => <scrollbox maxHeight={Math.max(4, dimensions().height - 10)}>
+          <Show when={plan().items}>
+            <PlanItems items={plan().items} />
+            <text fg={theme.textMuted}>[✓] Completed   [•] In progress   [ ] Pending</text>
+            <Show when={plan().approval}><text fg={theme.secondary}>{plan().approval}</text></Show>
+          </Show>
+          <Show when={plan().items && plan().markdown}>
+            <text fg={theme.primary} onMouseUp={() => setSource(value => !value)}>{source() ? "▼ Full plan" : "▶ Full plan"}</text>
+          </Show>
+          <Show when={(!plan().items || source()) && plan().markdown}>
+            {text => <markdown syntaxStyle={syntax()} content={text()} fg={theme.markdownText} bg={theme.backgroundPanel} conceal={true} />}
+          </Show>
+        </scrollbox>}
+      </Show>
     </box>
   )
 }
 
+const openPlan = () => dialog.replace(() => <PlanDialog />, undefined, "xlarge")
+
 export function PlanSection() {
-  const plan = currentPlan
-  const title = createMemo(() => {
-    const text = String(plan()?.input.plan ?? "")
-    const heading = text.match(/^#+\s+(.+)$/m)
-    return (heading?.[1] ?? text.split("\n").find((line) => line.trim()) ?? "").trim()
-  })
-  return (
-    <Show when={plan() || store.mode === "plan"}>
-      <Section title="Plan">
-        <Show
-          when={plan()}
-          fallback={<text fg={theme.textMuted}>Planning… (read-only)</text>}
-        >
-          <box onMouseUp={() => dialog.replace(() => <PlanDialog plan={String(plan() .input.plan)} />, undefined, "xlarge")}>
-            <text fg={theme.text} wrapMode="word">
-              {title()}
-            </text>
-            <text fg={theme.textMuted}>
-              {plan() .status === "completed" ? "approved" : plan() .status === "error" ? "rejected" : "awaiting approval"} · click to view
-            </text>
-          </box>
-        </Show>
-      </Section>
-    </Show>
-  )
+  return <Show when={store.mode === "plan" && !currentPlan()}>
+    <Section title="Plan"><text fg={theme.textMuted}>Planning… (read-only)</text></Section>
+  </Show>
 }
 
-export function TodoSection() {
-  return (
-    <Show when={store.todos.length}>
-      <Section
-        title="Todo"
-        collapsible={store.todos.length > 2}
-        right={
-          <text fg={theme.textMuted}>
-            {store.todos.filter((todo) => todo.status === "completed").length}/{store.todos.length}
-          </text>
-        }
-      >
-        <For each={store.todos}>
-          {(todo) => (
-            <text
-              fg={todo.status === "in_progress" ? theme.warning : todo.status === "completed" ? theme.textMuted : theme.text}
-              wrapMode="word"
-            >
-              {todo.status === "completed" ? "[✓]" : todo.status === "in_progress" ? "[•]" : "[ ]"} {todo.content}
-            </text>
-          )}
-        </For>
-      </Section>
-    </Show>
-  )
+function TodoSection() {
+  return <Show when={currentPlan()?.items}>
+    {items => <Section title="Todo" collapsible={items().length > 2}
+      right={<text fg={theme.textMuted}>{planProgress(currentPlan())}</text>}>
+      <PlanItems items={items()} />
+    </Section>}
+  </Show>
 }
 
 export function FilesSection() {
@@ -666,12 +650,12 @@ function SessionControls() {
         <SchedulesRow />
         <ResumeRow />
         <StopAfterRow />
-        <PauseBar />
-        <AutoResumeToggle />
         <Show when={showFableControls(store)}>
           <FableFallbackToggle />
           <FableReturnToggle />
         </Show>
+        <AutoResumeToggle />
+        <PauseBar />
       </box>
     </box>
   )
@@ -814,6 +798,13 @@ function SessionHeader(props) {
       </box>
       <SideTabs compact={props.compact} running={props.running} />
       <WorkflowButton running={props.running} />
+      <Show when={currentPlan()}>
+        {plan => <box flexDirection="row" gap={1} paddingLeft={1} paddingRight={1} backgroundColor={theme.backgroundElement}
+          onMouseUp={e => { if (e.button === 0) openPlan() }}>
+          <text fg={theme.primary} flexGrow={1} wrapMode="none" truncate>☑  Plan</text>
+          <text fg={theme.secondary} wrapMode="none" truncate>{planProgress(plan())}  ›</text>
+        </box>}
+      </Show>
     </box>
   )
 }
@@ -884,7 +875,7 @@ function Sidebar(props) {
               <TasksSection entries={props.entries} full />
               <PlanSection />
               <TodoSection />
-              <Show when={!props.entries.length && !store.todos?.length}>
+              <Show when={!props.entries.length && !currentPlan()}>
                 <text fg={theme.textMuted}>No tasks, plan or checklist in this session yet.</text>
               </Show>
             </Match>

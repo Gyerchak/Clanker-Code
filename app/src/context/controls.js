@@ -148,10 +148,11 @@ export function controlRows(s, phone) {
   const mix = currentMix(config, s.sessionID)
   const creative = creatorState(mix)
   const delivery = followupControl(s)
+  const schedules = scheduleControls(s)
   return [
     { id:"thinking", icon:sidebarChoice(config, s.sessionID, "thinking") === "hide"?"○":"◉", on:sidebarChoice(config, s.sessionID, "thinking") !== "hide", label:"Thinking summaries", click:"session.toggle.thinking", right:"session.expand.thinking" },
     { id:"thinking-expanded", icon:"▾", on:sidebarChoice(config, s.sessionID, "thinkingExpanded") ?? sidebarChoice(config, s.sessionID, "transcriptDetail")==="high", label:"Expand summaries", click:"session.expand.thinking" },
-    ...scheduleControls(s),
+    ...schedules.filter(row => row.id !== "break"),
     ...[preferenceControl(s), studioControl(s)].filter((row) => row.available),
     { id:"styles", icon:"◈", on:!!mix.creativeStyle?.length, label:"Styles", extra:mix.creativeStyle?.length ? " · "+mix.creativeStyle.length : "", click:"preferences.styles" },
     { id:"creative",icon:creative.enabled?"◉":"○",on:creative.enabled,label:"Creative mode",click:"creative.toggle",right:"creative.settings" },
@@ -165,15 +166,6 @@ export function controlRows(s, phone) {
       { id:"together", icon:"≡", on:delivery.together, label:"Together · " + (delivery.together ? "Yes" : "No"), click:"codex.queue.together", right:"codex.queue" },
       { id:"organized", icon:"№", on:delivery.organized, label:"Org (Organized) · " + (delivery.organized ? "Yes" : "No"), click:"codex.queue.organized", right:"codex.queue", action:"Send ready prompts together as numbered requests" },
     ] : []),
-    {
-      id: "autoresume",
-      icon: resumeOn ? "◉" : "○",
-      on: resumeOn,
-      color: "success",
-      label: resumeOn ? `Auto-resume on · ${config.autoResumeMode === "one" ? "one at a time" : "all tabs"}` : "Auto-resume off",
-      click: "auto.resume.toggle",
-      right: "auto.resume.mode",
-    },
     ...(showFableControls(s) ? [
       { id: "fallback", icon: fallback.enabled ? "◉" : "○", on: fallback.enabled, color: "success", label: fallback.enabled ? "Fable fallback on" : "Fable fallback off", click: "fable.fallback.toggle", right: "fable.fallback.settings" },
       { id: "backtofable", icon: back.enabled ? "◉" : "○", on: back.enabled, color: "success", label: back.enabled ? "Back to Fable on" : "Back to Fable off", click: "fable.upgrade.toggle", right: "fable.upgrade.settings" },
@@ -188,6 +180,16 @@ export function controlRows(s, phone) {
       click: "orchestrator.toggle",
       right: "orchestrator.settings",
     },
+    {
+      id: "autoresume",
+      icon: resumeOn ? "◉" : "○",
+      on: resumeOn,
+      color: "success",
+      label: resumeOn ? `Auto-resume on · ${config.autoResumeMode === "one" ? "one at a time" : "all tabs"}` : "Auto-resume off",
+      click: "auto.resume.toggle",
+      right: "auto.resume.mode",
+    },
+    ...schedules.filter(row => row.id === "break"),
     ...(phone
       ? [
           { id: "remote", icon: phone.running ? "◉" : "○", on: phone.running, color: "success", label: phone.running ? `Remote server · ${phone.clients} connected` : "Remote server off", hint: "right click: settings", click: "remote.toggle", right: "remote.settings" },

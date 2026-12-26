@@ -7,7 +7,7 @@ import { actions } from "../context/app"
 import { config } from "../context/config"
 import { runCommand, useLayer } from "../context/keymap"
 import { theme } from "../context/theme"
-import { processMap, timelineSegment, workflowSnapshot } from "../context/workflow"
+import { overview, processMap, timelineSegment, workflowSnapshot } from "../context/workflow"
 import { dialog, dialogWidth, truncate } from "../ui/dialog"
 
 function duration(ms) {
@@ -217,6 +217,14 @@ const clamp = (n, max) => Math.max(0, Math.min(n, max))
 function LiveMap(props) {
   const screen = useTerminalDimensions()
   const [selected, select] = createSignal()
+  const [zoom, setZoom] = createSignal()
+  const full = () => dialog.top?.fullscreen
+  const fullscreen = () => dialog.setFullscreen(!full())
+  const close = () => full() ? fullscreen() : dialog.pop()
+  const view = next => {
+    dialog.setFullscreen(false)
+    props.view(next)
+  }
   const [hover, setHover] = createSignal()
   const [frame, tick] = createSignal(0)
   const tree = createMemo(() => {
@@ -244,7 +252,7 @@ function LiveMap(props) {
     props.toggle()
   }
   const inspect = node => {
-    if (!node.level) return props.view("history")
+    if (!node.level) return view("history")
     const entry = props.entries.find(e => e.key === node.key)
     if (entry) actions.task(entry)
   }
@@ -255,6 +263,10 @@ function LiveMap(props) {
       if (event.name === "down" || event.name === "j") move(1)
       else if (event.name === "up" || event.name === "k") move(-1)
       else if (event.name === "a") toggle()
+      else if (event.name === "f" || (event.name === "escape" && full())) fullscreen()
+      else if (event.name === "0") zoomTo(0)
+      else if (["+", "=", "plus", "equal"].includes(event.name)) zoomTo(level() + 1)
+      else if (["-", "minus"].includes(event.name)) zoomTo(level() - 1)
       else if (event.name === "p") props.profiles(current().role)
       else if (event.name === "home") select(null)
       else if (event.name === "end") select(nodes().at(-1).key)
@@ -263,22 +275,28 @@ function LiveMap(props) {
       else if (event.name === "left") select(current().from ?? null)
       else if (event.name === "right") select(current().children[0]?.key ?? current().key)
       else if (event.name === "return" || event.name === "enter") inspect(current())
-      else if (event.name === "tab" || event.name === "h") props.view("history")
-      else if (event.name === "w") props.view("workers")
+      else if (event.name === "tab" || event.name === "h") view("history")
+      else if (event.name === "w") view("workers")
       else if (event.name === "t") runCommand("tasks.all")
       else return false
       return true
     },
   })
-  const width = () => Math.max(12, Math.min(screen().width - 2, dialogWidth("xlarge")) - 6)
-  const height = () => Math.max(4, Math.floor(screen().height * .75) - 9)
+  const width = () => Math.max(12, full() ? screen().width - 2 : Math.min(screen().width - 2, dialogWidth("xlarge")) - 6)
+  const height = () => Math.max(4, (full() ? screen().height : Math.floor(screen().height * .75)) - 11)
+  const level = () => zoom() ?? (tree().lanes * 4 > height() || tree().levels * 23 > width() + 7 ? 0 : 1)
+  const zoomTo = next => {
+    setHover(undefined)
+    setZoom(clamp(next, 2))
+  }
+  const fit = createMemo(() => !empty() && level() === 0 && overview(tree(), width(), height(), current()))
   const cardHeight = n => !n.level || n.worker ? 4 : 3
   const identity = n => n.level ? agentIdentity(n) : props.identity
   const shown = createMemo(() => nodes().find(node => node.key === hover()) ?? current())
   const geometry = createMemo(() => {
     const { levels, lanes } = tree()
-    const cols = Math.max(1, Math.min(levels, Math.floor((width() + 7) / 23)))
-    const card = Math.min(32, Math.floor((width() + 7) / cols) - 7)
+    const cols = Math.max(1, Math.min(levels, Math.floor((width() + 7) / (level() === 2 ? 40 : 23))))
+    const card = Math.min(level() === 2 ? 54 : 32, Math.floor((width() + 7) / cols) - 7)
     const stride = height() >= lanes * 6 - 2 ? 6 : height() >= lanes * 5 - 1 ? 5 : 4
     const step = card + 7
     const left = Math.floor((width() - cols * step + 7) / 2)
@@ -331,7 +349,7 @@ function LiveMap(props) {
     "↑↓ select  ←→ branch  enter open",
     "↑↓ move  enter open", "↑↓ move", "↑↓",
   ].find(text => text.length + counts().length + 2 <= width())
-  return <box paddingLeft={3} paddingRight={3} gap={1} paddingBottom={1}
+  return <box paddingLeft={full() ? 1 : 3} paddingRight={full() ? 1 : 3} gap={1} paddingBottom={1}
     onMouseScroll={e => move(e.scroll?.direction === "up" ? -1 : 1)}>
     <box flexDirection="row" gap={2}>
       <text fg={theme.primary} attributes={TextAttributes.BOLD} flexGrow={1} wrapMode="none" truncate>⑂  {props.all ? "All work map" : "Live map"}</text>
@@ -342,12 +360,21 @@ function LiveMap(props) {
         </text>
       </box>
       <text fg={theme.primary} onMouseUp={() => props.profiles()}>{width() >= 55 ? "p  Profiles" : "Profiles"}</text>
-      <Show when={width() >= 43}><text fg={theme.secondary} onMouseUp={() => props.view("history")}>History</text></Show>
-      <Show when={width() >= 66}><text fg={theme.primary} onMouseUp={() => props.view("workers")}>Workers</text></Show>
-      <text fg={theme.textMuted} onMouseUp={() => dialog.pop()}>esc</text>
+      <Show when={width() >= 43}><text fg={theme.secondary} onMouseUp={() => view("history")}>History</text></Show>
+      <Show when={width() >= 66}><text fg={theme.primary} onMouseUp={() => view("workers")}>Workers</text></Show>
+      <text fg={theme.textMuted} onMouseUp={close}>esc</text>
+    </box>
+    <box flexDirection="row" gap={1}>
+      <text fg={theme.primary} backgroundColor={theme.backgroundElement} onMouseUp={fullscreen}>{full() ? " f Exit full screen " : " f Full screen "}</text>
+      <Show when={!empty()}>
+        <text fg={theme.primary} backgroundColor={theme.backgroundElement} onMouseUp={() => zoomTo(level() - 1)}>{" − "}</text>
+        <text fg={level() === 0 ? theme.secondary : theme.primary} backgroundColor={theme.backgroundElement} onMouseUp={() => zoomTo(0)}>{" 0 Fit all "}</text>
+        <text fg={theme.primary} backgroundColor={theme.backgroundElement} onMouseUp={() => zoomTo(level() + 1)}>{" + "}</text>
+        <Show when={width() >= 58}><text fg={theme.textMuted}>{["Overview", "Details", "Large"][level()]}</text></Show>
+      </Show>
     </box>
     <Show when={!empty()} fallback={
-      <box padding={1} backgroundColor={theme.backgroundElement} onMouseUp={() => props.view("history")}>
+      <box padding={1} backgroundColor={theme.backgroundElement} onMouseUp={() => view("history")}>
         <text fg={theme.primary} wrapMode="none" truncate>◇ Main session · {props.identity.context}</text>
         <text fg={theme.text} wrapMode="none" truncate>{props.identity.model} <span style={{ fg: theme.accent }}>· {props.identity.variant}</span></text>
         <text fg={theme.text}>{props.all ? "No work recorded yet." : props.entries.length
@@ -356,6 +383,7 @@ function LiveMap(props) {
       </box>
     }>
       <box width={width()} height={height()} backgroundColor={theme.background}>
+        <Show when={fit()} fallback={<>
         <For each={geometry().links}>{line =>
           <text position="absolute" left={line.left} top={line.row} fg={line.liveIn || line.liveOut ? theme.secondary : theme.textMuted} wrapMode="none" width={7}>
             {line.liveIn ? ["●──","─●─","──●","───","───","───"][phase()] : line.input ? "───" : "   "}{line.joint}{line.liveOut ? ["──›","──›","──›","●─›","─●›","──▶"][phase()] : line.output ? "──›" : "   "}
@@ -389,6 +417,25 @@ function LiveMap(props) {
             <text fg={color()} wrapMode="none" truncate>{subtitle(node)}</text>
           </box>
         }}</For>
+        </>}>
+          {layout => <>
+            <For each={layout().wires}>{(line, i) =>
+              <text position="absolute" left={0} top={i()} width={width()} fg={theme.border} wrapMode="none">{line}</text>
+            }</For>
+            <For each={layout().cards}>{cell => {
+              const node = cell.node
+              const focus = () => node === current() || hover() === node.key
+              const symbol = !node.level ? "◆" : node.failed ? "×" : node.worker ? "◇" : node.running ? "▶" : "▪"
+              return <text position="absolute" left={cell.left} top={cell.top} width={layout().card} wrapMode="none" truncate
+                fg={focus() ? theme.primary : node.failed ? theme.error : node.running ? theme.secondary : node.worker ? theme.accent : theme.textMuted}
+                backgroundColor={focus() ? theme.backgroundElement : theme.backgroundPanel}
+                onMouseOver={() => setHover(node.key)} onMouseOut={() => setHover(undefined)}
+                onMouseUp={e => { if (!e.button) inspect(node); else if (e.button === 2) props.profiles(node.role) }}>
+                {layout().card < 4 ? symbol : symbol + " " + (cell.count > 1 ? cell.count + " items" : label(node))}
+              </text>
+            }}</For>
+          </>}
+        </Show>
       </box>
       <box onMouseUp={() => inspect(current())}>
         <text fg={theme.text} wrapMode="none" truncate><span style={{ fg: theme.primary }}>{nodes().indexOf(shown()) + 1}/{nodes().length}  </span>{shown().title}</text>

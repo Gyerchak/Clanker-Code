@@ -1,3 +1,4 @@
+import { waitingPrompt } from "./promptqueue.js"
 import { createReaction, createRoot } from "solid-js"
 import { isWorker, recentWork, taskEntries } from "./tasklist.js"
 import { workflowSnapshot } from "./workflow.js"
@@ -18,14 +19,23 @@ function lazyProjection(build, invalidate) {
 
 export function followupSnapshot(messages) {
   let heldCount = 0, queuedCount = 0
-  const flags = []
+  const flags = [], waiting = []
   for (const msg of messages) {
     if (msg.type !== "user") continue
+    if (waitingPrompt(msg)) waiting.push(msg)
     if (msg.followup === "hold") heldCount++
     else if (msg.queued) queuedCount++
-    if (msg.queued || msg.unsent) flags.push([msg.id, msg.followup, !!msg.queued, !!msg.unsent])
+    if (msg.queued || msg.unsent) flags.push([msg.id, msg.followup, !!msg.queued, !!msg.unsent, msg.queueRevision, msg.solo])
   }
-  return { heldCount, queuedCount, signature: JSON.stringify(flags) }
+  return { heldCount, queuedCount, waiting, signature: JSON.stringify(flags) }
+}
+
+// Held and scheduled prompts can predate the rolling transcript window.
+export function transcriptWindow(messages, limit, waiting) {
+  const tail = messages.slice(-limit)
+  if (messages.length <= limit || !waiting.length) return tail
+  const shown = new Set(tail.map(row => row.id))
+  return [...waiting.filter(row => !shown.has(row.id)), ...tail]
 }
 
 function taskCard({ key, kind, title, detail, running, failed, harness, model, variant, indexed, owner, start, end, mode, profile }) {

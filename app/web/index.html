@@ -17,6 +17,7 @@
         <div class="inspector-head"><strong>Session</strong><button class="icon" data-icon="left" id="close-left" title="Hide session panel"></button></div>
         <div class="panel">
           <button id="workflow" class="wf-launch" aria-haspopup="dialog" title="Workflow · Process map">Process map <span class="wf-count"></span></button>
+          <button id="plan" class="wf-launch" aria-haspopup="dialog" hidden>Plan <span class="wf-count"></span></button>
           <div class="row-buttons"><button data-command="tasks">Tasks</button><button data-command="agents">Agents</button><button data-command="memories">Memory</button><button data-command="settings">All settings</button></div>
         </div>
         <div class="panel">
@@ -36,10 +37,6 @@
         <div class="panel">
           <div class="panel-title" id="tasks-title">Tasks</div>
           <div id="tasks" class="facts"></div>
-        </div>
-        <div class="panel" id="checklist-panel" hidden>
-          <div class="panel-title">Checklist</div>
-          <div id="checklist" class="facts"></div>
         </div>
         <div class="panel">
           <div class="panel-title">Tab</div>
@@ -252,6 +249,10 @@
       </form>
     </div>
 
+    <dialog id="plan-view" aria-labelledby="plan-title">
+      <header><strong id="plan-title">Plan</strong><button id="plan-close" aria-label="Close plan" autofocus>×</button></header>
+      <div id="plan-body" class="md"></div>
+    </dialog>
     <dialog id="worker-view" aria-labelledby="worker-title">
       <header><strong id="worker-title"></strong><button id="worker-close" aria-label="Close worker" autofocus>×</button></header>
       <div id="worker-identity"></div>

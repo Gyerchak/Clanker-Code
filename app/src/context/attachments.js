@@ -301,14 +301,31 @@ export function displayPath(file        ) {
  * and attachments the text doesn't mention appended, so the copy pasted into another prompt attaches them again.
  */
 export function textWithPaths(text        , attachments                          ) {
-  let out = text
-  const extra           = []
+  return replacePaths(text, attachments, true)
+}
+
+// Merging queued messages can put several independent "[Image 1]" tokens
+// in the same prompt. Consume their files in attachment order.
+function replacePaths(text, attachments, append = false) {
+  const tokens = new Map()
+  const used = new Set()
   for (const item of attachments ?? []) {
-    if (!item.path) continue
-    const path = displayPath(item.path)
-    if (item.token && out.includes(item.token)) out = out.split(item.token).join(path)
-    else if (!out.includes(item.path)) extra.push(path)
+    if (!item.token || !item.path) continue
+    if (!tokens.has(item.token)) tokens.set(item.token, [])
+    tokens.get(item.token).push(item)
   }
+  let out = text
+  for (const [token, files] of tokens) {
+    let i = 0
+    out = out.replaceAll(token, () => {
+      const file = files[Math.min(i++, files.length - 1)]
+      used.add(file)
+      return displayPath(file.path)
+    })
+  }
+  if (!append) return out
+  const extra = (attachments ?? []).filter(item => item.path && !used.has(item) && !out.includes(item.path))
+    .map(item => displayPath(item.path))
   return extra.length ? `${out}${out.trim() ? "\n" : ""}${extra.join(" ")}` : out
 }
 
@@ -326,8 +343,7 @@ export function selectionWithPaths(selected        , messages              ) {
       .filter((line        ) => line.length >= 8)
   const ordered = [...prompts.filter((message) => words(message).some((line) => selected.includes(line))), ...prompts]
   let out = selected
-  for (const message of ordered)
-    for (const item of message.attachments) if (item.path && item.token && out.includes(item.token)) out = out.split(item.token).join(displayPath(item.path))
+  for (const message of ordered) out = replacePaths(out, message.attachments)
   return out
 }
 

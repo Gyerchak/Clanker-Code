@@ -195,3 +195,47 @@
   flex: 1;
   border-top: 1px solid var(--border);
 }
+
+.wf-dialog.wf-full[open]:has(.wf-report) {
+  width: 100%; height: 100dvh; max-height: 100dvh; border: 0; border-radius: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.wf-full .wf-head, .wf-full .wf-nav { display: none; }
+.wf-full .wf-scroll, .wf-full .wf-report { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.wf-full .wf-scroll { padding: 8px; scrollbar-gutter: auto; }
+.wf-full .wf-world { height: auto; flex: 1; min-height: 100px; }
+.wf-mini path { vector-effect: non-scaling-stroke; stroke-width: 1px; }
+.wf-mini button.wf-card { border-width: 4px; background: color-mix(in srgb, var(--signal) 16%, var(--panel)); }
+.wf-mini button.wf-card.wf-failed { --signal: var(--wf-error); }
+
+#provider-alert {
+  position: fixed; z-index: 1200; pointer-events: none;
+  top: max(12px, env(safe-area-inset-top)); right: 12px;
+  max-width: min(390px, calc(100vw - 24px)); box-sizing: border-box;
+  padding: 14px 18px; border-left: 3px solid #fab283;
+  background: #191919; color: #eee; white-space: pre-line;
+  font: 14px/1.55 ui-monospace, monospace; box-shadow: 0 6px 24px #0006;
+}
+#provider-alert::first-line { color: #fab283; font-weight: bold; }
+
+button.send-now {
+  display: block; margin-top: 8px; padding: 5px 11px;
+  color: var(--primary, #fab283); background: var(--element);
+  border: 1px solid currentColor; border-radius: 6px;
+  font: 600 13px/1.5 var(--mono, monospace); cursor: pointer;
+}
+button.send-now:hover, button.send-now:focus-visible { background: var(--primary, #fab283); color: #141414; }
+button.send-now:disabled { opacity: .6; cursor: wait; }
+@media (pointer: coarse) { button.send-now { min-height: 42px; } }
+
+.local-record { color: var(--text); overflow-wrap: anywhere; white-space: normal; }
+.local-record h3 { font-size: 1.18em; margin: 0 0 .45rem; color: var(--primary, var(--accent)); }
+.local-record h4 { font-size: 1.06em; margin: 1.5rem 0 .5rem; color: var(--text); }
+.local-record p { margin: .25rem 0; }
+.local-record section { margin: .95rem 0; }
+.local-record b { color: var(--text); }
+.local-record small { margin-right: .75rem; font-variant-numeric: tabular-nums; }
+.local-record a { color: var(--secondary, var(--blue)); font-size: .92em; }
+.local-record figure { margin: 1rem 0; }
+.local-record img { background: white; max-width: 100%; height: auto; padding: 6px; box-sizing: border-box; }
+.local-record footer { border-top: 1px solid var(--border); padding-top: 12px; color: var(--text); }

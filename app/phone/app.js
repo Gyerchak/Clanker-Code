@@ -1,4 +1,5 @@
-import { patchTranscript, sameSnapshot, originalButton, showOriginal } from "./transcript.js"
+import { renderRecord, renderProviderAlert } from "./transcript.js"
+import { sendNowButton, patchTranscript, sameSnapshot, originalButton, showOriginal } from "./transcript.js"
 import { agentIdentity } from "./tree.js"
 import { activityNote, createWorkflow, createQueue, identityLine, quotaWindows, quotaValue, workerTitleParts } from "./workflow.js"
 // Agent Code on a phone: shows the tabs and chats of Agent Code running on a computer, sends prompts and files, stops, pauses
@@ -157,6 +158,15 @@ function renderMessage(message) {
     const tag = message.followup || (message.unsent ? "Not sent" : message.queued ? "Queued" : "")
     box.innerHTML = escape(message.text) + (tag ? '<div class="queue-state">' + escape(tag) + '</div>' : "") +
       (message.attachments ?? []).map(item => fileLink(item.path, item.name)).join("")
+    if (message.sendRevision !== undefined) {
+      const key = state.current
+      box.append(sendNowButton(message, state.detail.sessionId, async body => {
+        try {
+          await api("tabs/" + encodeURIComponent(key) + "/queue", body)
+          if (state.current === key) await refreshTab()
+        } catch (error) { showError(error) }
+      }))
+    }
     if (prefs.showFiles && state.serverFiles) {
       for (const [index,file] of (message.attachments ?? []).entries()) if (file.image) {
         const button=originalButton(file,state.current,message.id,index,state.token)
@@ -171,12 +181,14 @@ function renderMessage(message) {
       (message.done ? '<div class="meta">' + escape(message.model) + '</div>' : "")
   } else {
     box.className = message.variant === "compaction" ? "msg compaction" : "msg notice" + (message.variant === "error" ? " error" : "")
-    box.textContent = message.text
+    if (message.variant==="local-record") renderRecord(box,message)
+    else box.textContent = message.text
   }
   return box
 }
 
 function renderChat() {
+  renderProviderAlert(state.detail?.providerAlert)
   const chat = $("chat")
   const detail = state.detail
   renderActivity()

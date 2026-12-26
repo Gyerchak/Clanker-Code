@@ -1,13 +1,14 @@
 import { sidebarChoice, saveSidebarChoice } from "../context/setupchoices.js"
-import { createSignal } from "solid-js"
+import { useTerminalDimensions } from "@opentui/solid"
+import { createMemo, createSignal, Show } from "solid-js"
 import { accessFor } from "../context/access"
 import { config, configRevision, saveConfig } from "../context/config"
 import { registerPromptPart, registerToolPart } from "../context/session"
 import { active, tabs } from "../context/tabs"
-import { testingChoices, testingKinds, testingPrompt, testingStrategies } from "../context/testing.js"
+import { setTestingChoice, testingChoices, testingKinds, testingPrompt, testingStrategies } from "../context/testing.js"
 import { reviewTools } from "../context/humanreview.js"
 import { theme } from "../context/theme"
-import { dialog, DialogSelect } from "../ui/dialog"
+import { dialog, DialogSelect, dialogWidth, truncate } from "../ui/dialog"
 
 function choices() {
   configRevision()
@@ -18,43 +19,56 @@ export function testingSummary() {
   const values = Object.values(choices())
   return values.every(v => v === values[0])
     ? testingStrategies.find(s => s.key === values[0]).title
-    : values.filter(v => v !== "auto").length + " custom choices"
+    : "Mixed · " + values.filter(v => v !== "auto").length + " of " + values.length + " custom"
 }
 
+const scopes = [{ key: "all", title: "All" }, ...testingKinds]
+
 function TestingTable() {
-  const [kind, setKind] = createSignal("debug")
-  const [row, setRow] = createSignal(choices().debug)
-  const title = () => testingKinds.find(k => k.key === kind()).title
-  const changeKind = key => {
-    // Re-clicking the active tab leaves the keyboard cursor where it is.
-    if (key === kind()) return
-    setKind(key)
-    setRow(choices()[key])
+  const screen = useTerminalDimensions()
+  const [kind, setKind] = createSignal("all")
+  const saved = createMemo(choices)
+  const all = () => kind() === "all"
+  const title = () => scopes.find(k => k.key === kind()).title
+  const current = () => {
+    if (!all()) return saved()[kind()]
+    const values = Object.values(saved())
+    return values.every(v => v === values[0]) ? values[0] : undefined
   }
   const select = option => {
-    setRow(option.value)
-    saveSidebarChoice(config, active().store.sessionID, "testingPreferences", { ...choices(), [kind()]: option.value })
+    const next = setTestingChoice(saved(), kind(), option.value)
+    saveSidebarChoice(config, active().store.sessionID, "testingPreferences", next)
     saveConfig()
     for (const tab of tabs()) tab.refreshProfile()
   }
-  const options = () => {
-    const selected = choices()
-    return testingStrategies.map(s => ({
+  const options = () => testingStrategies.map(s => {
+    const assigned = all() && !current() ? testingKinds.filter(k => saved()[k.key] === s.key) : []
+    const width = Math.min(screen().width - 2, dialogWidth("large")) - 32
+    const names = assigned.map(k => k.title).join(", ")
+    const summary = assigned.length ? "● " + names : s.examples?.[kind()] ?? s.description
+    return {
       value: s.key,
-      title: s.title.padEnd(22) + testingKinds.map(k => {
-        const marker = selected[k.key] === s.key ? "●" : "○"
-        const cell = k.title[0] + marker
-        return k.key === kind() ? " [" + cell + "] " : "  " + cell + "  "
-      }).join(""),
-    }))
-  }
-  return <DialogSelect title={"Testing · " + title()} filter={false} flatten
-    tabs={testingKinds}
-    tab={kind()} onTab={changeKind} current={choices()[kind()]} options={options()}
-    onMove={o => setRow(o.value)} onSelect={select}
-    footer={<text fg={theme.textMuted}>{accessFor(active().store).runTests
-      ? testingStrategies.find(s => s.key === row())?.hint + " Enter saves."
-      : "Run tests is off for this model. Your choices remain saved."}</text>} />
+      title: s.title.padEnd(22),
+      description: truncate(summary, Math.max(4, width)),
+    }
+  })
+  // Each tab restores its own saved row even when adjacent choices match.
+  return <Show when={kind()} keyed>{scope =>
+    <DialogSelect title={"Testing · " + (all() ? "All categories" : title()) + (current() ? "" : " · Mixed")}
+      filter={false} flatten tabs={scopes} tab={scope}
+      onTab={key => { if (scopes.some(k => k.key === key)) setKind(key) }}
+      current={current()} initialSelection={current() ?? "auto"} options={options()} onSelect={select}
+      footer={<box flexShrink={1}>
+        <text fg={theme.textMuted}>
+          <span style={{ fg: theme.primary }}>Enter</span>
+          {all() ? " applies to all six categories" : " saves for " + title() + " only"}
+          {screen().width >= 70 ? "   ·   ↑↓ choose   ·   Tab switch" : ""}
+        </text>
+        <Show when={!accessFor(active().store).runTests}>
+          <text fg={theme.warning}>Run tests is off for this model. Saved choices are inactive.</text>
+        </Show>
+      </box>} />
+  }</Show>
 }
 
 export function openTesting(nested = false) {

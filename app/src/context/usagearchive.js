@@ -181,11 +181,30 @@ function queryHistory(db, query = {}, now = Date.now()) {
   const source = ["acode", "box"].includes(query.source) ? query.source : "all"
   const session = /^[a-f0-9]{32}$/.test(query.session) ? query.session : ""
   const count = field(query.bins, 6, 120, 48)
-  const meters = db.prepare("SELECT id,name,provider,engine FROM meters ORDER BY name").all()
+  // Discover choices across periods so an empty interval never loses the
+  // active filter. Keep provider/model on requests, harness on sessions.
+  const routes = db.prepare(`SELECT DISTINCT provider, engine, model
+    FROM activity JOIN sessions ON sessions.id=activity.session`).all()
+  const windows = db.prepare("SELECT id,name,provider,engine FROM meters ORDER BY name").all()
+  const choices = values => [...new Set(values.filter(Boolean))].sort()
+  const provider = short(query.provider)
+  const engine = short(query.engine, 40)
+  const model = short(query.model, 180)
+  const providers = choices([...routes.map(r => r.provider), ...windows.map(w => w.provider)])
+  const matching = routes.filter(r => !provider || r.provider === provider)
+  const engines = choices(matching.map(r => r.engine))
+  const models = choices(matching.filter(r => !engine || r.engine === engine).map(r => r.model))
+  // Model-level activity cannot be converted into a plan reading. Go is
+  // shared across harnesses, other meters belong to one harness.
+  const meters = windows.filter(w => !model && (!provider || w.provider === provider) &&
+    (!engine || w.engine === "go" || w.engine === engine))
   const selected = meters.find(m => m.id === query.meter)
   const meter = selected?.id || ""
   const args = [], where = []
   if (source !== "all") { where.push("source=?"); args.push(source) }
+  if (provider) { where.push("provider=?"); args.push(provider) }
+  if (engine) { where.push("engine=?"); args.push(engine) }
+  if (model) { where.push("model=?"); args.push(model) }
   // An OpenAI API key and a Codex login are different billing routes.
   // Never claim that tokens in a session imply a specific quota percentage.
   if (selected) {
@@ -207,7 +226,8 @@ function queryHistory(db, query = {}, now = Date.now()) {
     start: edge(i), end: edge(i + 1), quota: null, estimated: false, reset: false, acode: totals(), box: totals(),
   }))
   const result = { start, end, earliest: Number.isFinite(earliest) ? earliest : null,
-    range, offset, source, session, meter, meters, bins, acode: totals(), box: totals(), total: totals() }
+    range, offset, source, session, provider, providers, engine, engines, model, models, meter, meters,
+    bins, acode: totals(), box: totals(), total: totals() }
   const interval = from + "at>=? AND at<?" + filter
   const params = [start, end, ...args]
   const sessions = db.prepare(`SELECT session AS id, source, engine, name, max(at) AS last, ${aggregate}` +

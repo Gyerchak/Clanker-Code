@@ -2,6 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { transformSync } from "esbuild"
+import * as alerts from "../src/context/provideralerts.js"
 import * as helpers from "../src/context/customprovider.js"
 
 test("endpoint roots preserve gateway prefixes and detect a pasted API format", () => {
@@ -38,6 +39,7 @@ function setup() {
     "../context/auth": { readAuthFile: () => keys },
     "../context/config": { config, saveConfig() {} },
     "../context/customprovider": helpers,
+    "../context/provideralerts.js": alerts,
     "../context/harnesses": { HARNESSES: [{ id: "custom-test-2" }] },
     "../context/providers": {
       providers: { list: [], statuses: {} }, refreshProviders: async () => {},
@@ -81,6 +83,22 @@ test("add, load fallback models, update a key and remove without exposing keys",
   ui.prompt().onConfirm()
   assert.deepEqual(ui.config.providers, {})
   assert.deepEqual(ui.keys, { "custom-test": "existing" })
+})
+
+test("excluded destinations warn before credentials, persistence or discovery", () => {
+  const ui = setup()
+  const stop = alerts.watchProviders(() => undefined)
+  try {
+    ui.open()
+    const prompt = ui.prompt()
+    for (const [url,brand] of [["https://api.x.ai/v1","Grok"],["https://api.cursor.sh","Cursor"]]) {
+      prompt.onConfirm(url)
+      assert.equal(alerts.providerAlert().brand,brand)
+      assert.equal(ui.prompt(),prompt)
+      assert.deepEqual(ui.config.providers,{})
+      assert.deepEqual(ui.keys,{ "custom-test":"existing" })
+    }
+  } finally { stop() }
 })
 
 test("local servers accept an empty key", () => {

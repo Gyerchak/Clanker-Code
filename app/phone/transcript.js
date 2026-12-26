@@ -121,3 +121,81 @@ export function originalButton(file,tab,id,index,token) {
   button.onclick=()=>showOriginal(token,{tab,image:id,index},file.name)
   return button
 }
+
+export function sendNowButton(message, sessionId, send) {
+  const button = document.createElement("button")
+  button.type = "button"
+  button.className = "send-now"
+  button.textContent = "Send now"
+  button.title = "Steer if available, otherwise send separately next turn"
+  button.onclick = async event => {
+    event.stopPropagation()
+    if (button.disabled) return
+    button.disabled = true
+    try {
+      await send({ action: "sendNow", id: message.id, revision: message.sendRevision, sessionId })
+    } finally { button.disabled = false }
+  }
+  return button
+}
+
+// This notice contains local text, HTTPS sources and published excerpts.
+// Keep it separate from attachment downloads and never render message HTML.
+export function renderRecord(node, message) {
+  const data = message.record
+  if (!data) { node.textContent = message.text; return }
+  node.classList.add("local-record")
+  node.replaceChildren()
+  function line(tag, text, parent = node) {
+    const row = document.createElement(tag)
+    row.textContent = text
+    parent.append(row)
+    return row
+  }
+  function link(label, url, parent = node) {
+    if (!url.startsWith("https://")) return
+    const a = line("a", label + " ↗", parent)
+    a.href = url
+    a.target = "_blank"
+    a.rel = "noopener noreferrer"
+  }
+  line("h3", message.text)
+  line("p", data.disclaimer)
+  link("Original chat", data.sharedChat)
+  for (const section of data.sections) {
+    line("h4", section.title)
+    for (const entry of section.entries) {
+      const row = line("section", "")
+      line("small", entry.date, row)
+      line("b", entry.title, row)
+      line("p", entry.fact, row)
+      link(entry.source, entry.href, row)
+    }
+  }
+  for (const entry of message.excerpts ?? []) {
+    const figure = line("figure", "")
+    const img = document.createElement("img")
+    img.src = "data:image/png;base64," + entry.png
+    img.alt = entry.caption
+    img.width = entry.width
+    img.height = entry.height
+    figure.append(img)
+    line("figcaption",entry.caption,figure)
+  }
+  line("footer", data.roast)
+}
+
+let providerTimer, alertUntil
+export function renderProviderAlert(item) {
+  if (alertUntil===item?.until) return
+  clearTimeout(providerTimer)
+  document.getElementById("provider-alert")?.remove()
+  alertUntil=item?.until
+  if (!item || alertUntil<=Date.now()) return
+  const node=document.createElement("aside")
+  node.id="provider-alert"
+  node.setAttribute("role","status")
+  node.textContent=[item.joke,item.text,item.date+" · "+item.source+" · /grok"].join("\n")
+  document.body.append(node)
+  providerTimer=setTimeout(()=>node.remove(),Math.min(60000,alertUntil-Date.now()))
+}

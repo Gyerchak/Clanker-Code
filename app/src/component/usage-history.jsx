@@ -4,10 +4,16 @@ import { batch, createEffect, createMemo, createSignal, For, onCleanup, Show } f
 import { useLayer } from "../context/keymap"
 import { theme } from "../context/theme"
 import { readUsageHistory, usageSessionId } from "../context/usagehistory"
-import { dialog, dialogWidth, truncate } from "../ui/dialog"
+import { dialog, DialogSelect, dialogWidth, truncate } from "../ui/dialog"
 
 const ranges = ["1h", "5h", "24h", "7d", "30d", "all"]
 const sources = { all: "Both", acode: "Acode", box: "Acode-box" }
+const dimensions = [
+  { key: "provider", shortcut: "p", label: "All providers" },
+  { key: "engine", shortcut: "h", label: "All harnesses" },
+  { key: "model", shortcut: "l", label: "All models" },
+]
+const allActivity = { provider: "", engine: "", model: "", meter: "" }
 const metrics = { tokens: "Tokens", amount: "API $", quota: "Quota %" }
 const next = (list, value) => list[(list.indexOf(value) + 1) % list.length]
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumSignificantDigits: 3 })
@@ -142,11 +148,12 @@ export function UsageHistory(props) {
   const here = createMemo(() => props.tab?.store.sessionID && usageSessionId(props.tab.store.sessionID))
   const width = () => Math.min(dialogWidth("xlarge"), screen().width - 2) - 4
   const budget = () => Math.floor(screen().height * .75)
-  const height = () => Math.max(2, Math.min(14, Math.floor((budget() - 9) * .55)))
-  const capacity = () => Math.max(1, Math.min(15, budget() - height() - 11))
-  const [filters, setFilters] = createSignal({ range: "24h", offset: 0, meter: props.meter || "", source: "all", session: "" })
+  const height = () => Math.max(2, Math.min(14, Math.floor((budget() - 10) * .55)))
+  const capacity = () => Math.max(1, Math.min(15, budget() - height() - 12))
+  const [filters, setFilters] = createSignal({ ...allActivity, range: "24h", offset: 0, meter: props.meter || "", source: "all", session: "" })
   const [metric, setMetric] = createSignal(props.meter ? "quota" : "tokens")
   const [editor, setEditor] = createSignal()
+  const [picker, setPicker] = createSignal()
   const edit = () => {
     const end = data()?.end ?? Date.now()
     const start = data()?.start ?? end - 86400000
@@ -194,7 +201,7 @@ export function UsageHistory(props) {
   const selected = () => rows()[current()]
   const first = () => Math.max(0, Math.min(current() - Math.floor(capacity() / 2), rows().length - capacity()))
   const move = n => setRow(rows()[Math.max(0, Math.min(rows().length - 1, current() + n))]?.id)
-  const meter = () => data()?.meters.find(m => m.id === filters().meter)?.name || (filters().meter ? "Plan" : "All providers")
+  const meter = () => data()?.meters.find(m => m.id === filters().meter)?.name || (filters().meter ? "Plan" : "All plans")
   const change = patch => batch(() => {
     const keepSession = "range" in patch || "offset" in patch
     setFilters(old => ({ ...old, session: keepSession ? old.session : "", ...patch }))
@@ -213,7 +220,22 @@ export function UsageHistory(props) {
     setCursor(undefined)
     setMetric(value)
   })
+  const pickActivity = (key, value) => batch(() => {
+    setPicker()
+    if (value === filters()[key]) return
+    if (metric() === "quota") setMetric("tokens")
+    change({ meter: "", model: "", ...(key === "provider" ? { engine: "" } : {}), [key]: value })
+  })
+  const cycleActivity = key => {
+    const options = data()?.[key + "s"]
+    if (options?.length) pickActivity(key,next(["", ...options], filters()[key]))
+  }
+  const browse = dimension => {
+    const options = data()?.[dimension.key + "s"] ?? []
+    if (options.length || filters()[dimension.key]) setPicker({ ...dimension, options })
+  }
   const cycleMeter = () => {
+    if (!filters().meter && !data()?.meters.length) return
     const id = next(["", ...(data()?.meters.map(m => m.id) ?? [])], filters().meter)
     if (!id && metric() === "quota") setMetric("tokens")
     change({ meter: id })
@@ -234,8 +256,15 @@ export function UsageHistory(props) {
   useLayer({
     priority: 101, commands: () => [],
     handler: e => {
+      if (picker()) {
+        if (e.name !== "escape") return false
+        setPicker()
+        return true
+      }
       if (editor() || e.ctrl || e.meta) return false
-      if (/^[1-6]$/.test(e.name)) change({ range: ranges[Number(e.name) - 1], offset: 0 })
+      const dimension = dimensions.find(d => d.shortcut === e.name)
+      if (dimension) e.shift ? browse(dimension) : cycleActivity(dimension.key)
+      else if (/^[1-6]$/.test(e.name)) change({ range: ranges[Number(e.name) - 1], offset: 0 })
       else if (e.name === "[" || e.sequence === "[") period(filters().offset + 1)
       else if (e.name === "]" || e.sequence === "]") period(filters().offset - 1)
       else if (e.name === "left") setCursor(Math.max(0, index() - 1))
@@ -250,7 +279,10 @@ export function UsageHistory(props) {
       else if (e.name === "m") cycleMeter()
       else if (e.name === "s") changeSource()
       else if (e.name === "r") retry(n => n + 1)
-      else if (e.name === "x") change({ source: "all" })
+      else if (e.name === "x") {
+        if (metric() === "quota") setMetric("tokens")
+        change({ ...allActivity, source: "all" })
+      }
       else return false
       return true
     },
@@ -272,11 +304,26 @@ export function UsageHistory(props) {
     onMouseScroll={e => move(e.scroll?.direction === "up" ? -1 : 1)}>
     <Show when={editor()}>{times => <RangeEditor start={times().start} end={times().end}
       cancel={() => setEditor()} apply={patch => { change(patch); setEditor() }} />}</Show>
-    <Show when={!editor()}>
+    <Show when={picker()}>{field => <DialogSelect
+      title={"Usage · " + field().label.toLowerCase()} current={filters()[field().key]}
+      options={[{title:field().label,value:""}, ...field().options.map(value=>({title:value,value}))]}
+      onDismiss={()=>setPicker()} onSelect={option=>pickActivity(field().key,option.value)}
+    />}</Show>
+    <Show when={!editor() && !picker()}>
     <box flexDirection="row" gap={2}>
       <text fg={theme.primary} attributes={TextAttributes.BOLD} flexGrow={1} wrapMode="none" truncate>Usage history</text>
-      <text fg={theme.secondary} onMouseUp={cycleMeter} wrapMode="none" truncate>{truncate(meter(), Math.max(8, width() - 23))} ▾</text>
+      <Show when={filters().meter || data()?.meters.length}>
+        <text fg={theme.secondary} onMouseUp={cycleMeter} wrapMode="none" truncate>{truncate(meter(), Math.max(8, width() - 23))} ▾</text>
+      </Show>
       <text fg={theme.textMuted} onMouseUp={() => dialog.pop()}>esc</text>
+    </box>
+    <box flexDirection="row" gap={1}>
+      <For each={dimensions}>{d =>
+        <text fg={filters()[d.key] ? theme.primary : data()?.[d.key + "s"].length ? theme.secondary : theme.textMuted} wrapMode="none" truncate
+          onMouseUp={e => e.button === 2 ? cycleActivity(d.key) : browse(d)}>
+          {d.shortcut + " " + truncate(filters()[d.key] || d.label, Math.max(2, Math.floor((width() - 2) / 3) - 4)) + " ▾"}
+        </text>
+      }</For>
     </box>
     <box flexDirection="row" gap={roomy() ? 2 : 1}>
       <For each={ranges}>{range => <text fg={filters().range === range ? theme.primary : theme.textMuted}

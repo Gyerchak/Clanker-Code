@@ -1,3 +1,6 @@
+import { useRenderer } from "@opentui/solid"
+import { copyText } from "../context/clipboard"
+import { textWithPaths } from "../context/attachments"
 import { queuePolicy, queueOrganized, queueTogether, setQueuePolicy } from "../context/queueconfig"
 import { createMemo, createSignal } from "solid-js"
 import { queueTime, queueDate } from "../context/promptqueue.js"
@@ -9,7 +12,7 @@ import { theme } from "../context/theme"
 const warn = message => toast.show({variant:"warning",message})
 const stale = () => warn("The prompt has changed or already left the queue.")
 const short = msg => msg.text.replace(/\s+/g," ").trim().slice(0,59) || "Attached files"
-const status = msg => msg.scheduledAt ? queueDate(msg.scheduledAt) : msg.followup === "hold" ? "Held" : msg.queued ? "Waiting" : "Unsent"
+const status = msg => msg.solo ? "Next · separate turn" : msg.scheduledAt ? queueDate(msg.scheduledAt) : msg.followup === "hold" ? "Held" : msg.queued ? "Waiting" : "Unsent"
 const here = (tab,thread) => active() === tab && thread === tab.store.sessionID && !tab.store.child
 const [mergeSelection, setMergeSelection] = createSignal()
 export function selectedPrompt(tab) {
@@ -56,14 +59,29 @@ export function scheduleWaiting(tab, id) {
   }}/>,undefined,"xlarge")
 }
 
+export function sendPromptNow(tab, id, revision) {
+  const result = active() === tab && tab.sendWaiting(id, revision)
+  if (!result) {
+    warn("Cannot send this prompt. Check the queue, connection and session permissions.")
+    return false
+  }
+  if (selectedPrompt(tab) === id) setMergeSelection(undefined)
+  if (result === "next") toast.show({variant:"info", message:"Sending separately after the current turn"})
+  return true
+}
+
 export function promptActions(tab, id) {
   const msg=tab.waitingItems().find(item=>item.id===id)
   if(!msg)return stale()
-  const before=msg.text,thread=tab.store.sessionID
+  const before=msg.text,thread=tab.store.sessionID,revision=msg.queueRevision
   const change=(action,arg)=>here(tab,thread) && tab.changeWaiting(id,action,arg,before)
-  dialog.push(()=><DialogSelect title={"Waiting prompt · "+short(msg)}
+  dialog.push(()=>{
+    const renderer = useRenderer()
+    return <DialogSelect title={"Waiting prompt · "+short(msg)}
     options={[
       {title:"Edit prompt",value:"edit",description:"keeps position and attachments"},
+      {title:"Copy prompt",value:"copy",description:"includes attachment paths"},
+      ...(!msg.solo ? [{title:"Send now",value:"send",description:"steer if available, otherwise next turn"}] : []),
       {title:"Move up",value:"up"},{title:"Move down",value:"down"},
       {title:"Move first",value:"first"},{title:"Move last",value:"last"},
       {title:"Schedule…",value:"time",description:"local time or date and time"},
@@ -73,6 +91,11 @@ export function promptActions(tab, id) {
     onSelect={option=>{
       if(!here(tab,thread))return stale()
       switch(option.value){
+        case "send": if(!sendPromptNow(tab,id,revision))return;break
+        case "copy":
+          if (!copyText(renderer, textWithPaths(msg.text, msg.attachments))) return warn("Cannot access the clipboard.")
+          toast.show({variant:"success",message:"Prompt copied"})
+          break
         case "edit":
           if (!tab.lockWaiting(id)) return stale()
           return dialog.push(()=><DialogText title="Edit waiting prompt" value={before} onConfirm={value=>{
@@ -88,7 +111,8 @@ export function promptActions(tab, id) {
       }
       dialog.pop()
     }}
-    onRightClick={()=>scheduleWaiting(tab,id)} />,undefined,"large")
+    onRightClick={()=>scheduleWaiting(tab,id)} />
+  },undefined,"large")
 }
 
 export function batchDialog() {
@@ -105,10 +129,11 @@ export function batchDialog() {
 export function PromptQueue() {
   const tab=active(), thread=tab.store.sessionID
   const items=createMemo(()=>tab.waitingItems().map((msg,i)=>({
-    value:msg.id,title:short(msg),footer:status(msg),gutter:<text fg={theme.primary}>{selectedPrompt(tab)===msg.id ? "Merge" : "≡"} {i+1}</text>
+    value:msg.id,revision:msg.queueRevision,side:!msg.solo,title:short(msg),footer:status(msg),gutter:<text fg={theme.primary}>{selectedPrompt(tab)===msg.id ? "Merge" : "≡"} {i+1}</text>
   })))
   return <DialogSelect title={"Prompt queue · "+items().length+" · "+(queueOrganized(tab.store) ? "Organized" : queueTogether(tab.store) ? "All at once" : "One by one")}
     options={items()} flatten emptyText="Nothing waiting · Ctrl+N to schedule a prompt"
+    side={{ label:"Send now", run:o=>here(tab,thread)&&sendPromptNow(tab,o.value,o.revision) }}
     onCtrlClick={o=>here(tab,thread)&&selectForMerge(tab,o.value)}
     onReorder={(id,target)=>here(tab,thread)&&tab.changeWaiting(id,"move",target)}
     onSelect={o=>promptActions(tab,o.value)} onRightClick={o=>scheduleWaiting(tab,o.value)}

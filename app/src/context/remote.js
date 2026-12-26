@@ -1,10 +1,14 @@
+import { providerAlert } from "./provideralerts.js"
+import { localRecordCommand, remoteNotice } from "./localrecord.js"
+import { latestPlan } from "./current-plan.js"
 import { sidebarChoice } from "./setupchoices.js"
 import { mainProfile } from "./workerprofiles.js"
 import { imageAvailable, openChatImage } from "./originalimage.js"
 import { claudeAvailable } from "./claudesdk"
 import { currentClaudeModels, modelOrder } from "./modelpicker"
 import { transcriptParts } from "./transcriptparts"
-import { createRemoteView, followupSnapshot, screenReader, taskSnapshot, workflowTasks } from "./remoteview.js"
+import { createRemoteView, followupSnapshot, transcriptWindow, screenReader, taskSnapshot, workflowTasks } from "./remoteview.js"
+import { waitingPrompt } from "./promptqueue.js"
 import { followupNotes, followupModes } from "./followups"
 import { currentFollowupMode, queueOrganized, queueTogether, setFollowupMode, setQueueOrganized, setQueueTogether } from "./queueconfig"
 import { execFileSync, spawn, spawnSync } from "node:child_process"
@@ -280,13 +284,27 @@ function phoneToolFile(file) {
   return file
 }
 
+function queueFields(message, session) {
+  return {
+    queued: !!message.queued, unsent: !!message.unsent,
+    followup: message.solo ? "Next · separate turn" : followupNotes[message.followup],
+    sendRevision: !session.store.child && !message.solo && waitingPrompt(message) ? message.queueRevision ?? 0 : undefined,
+  }
+}
+
+function recentMessages(session, limit) {
+  const s = session.store
+  const waiting = signatureTimer ? viewFor(s).queue().waiting : session.waitingItems()
+  return transcriptWindow(s.messages, limit, waiting)
+}
+
 function plainMessages(session) {
-  return session.store.messages.slice(-200).map((message) => {
+  return recentMessages(session, 200).map((message) => {
     if (message.type === "user")
       return {
         type: "user",
         id: message.id,
-        text: message.text, queued: !!message.queued, unsent: !!message.unsent, followup: followupNotes[message.followup],
+        text: message.text, ...queueFields(message, session),
         attachments: attachmentLinks(message,true),
       }
     if (message.type === "assistant")
@@ -306,7 +324,7 @@ function plainMessages(session) {
             return { ...remoteTool(part, 600), file: phoneToolFile(part.input?.file_path) }
           }),
       }
-    if (message.type === "notice") return { type: "notice", id: message.id, text: message.text, variant: message.variant }
+    if (message.type === "notice") return remoteNotice(message)
     if (message.type === "shell") return { type: "notice", id: message.id, text: `$ ${message.command}\n${(message.output ?? "").slice(-600)}`, variant: "info" }
     return { type: "notice", id: message.id, text: "" }
   })
@@ -363,6 +381,7 @@ function tabActivity(session) {
 function tabDetail(session) {
   return {
     ...tabActivity(session),
+    providerAlert: providerAlert(),
     messages: plainMessages(session),
     permissions: session.store.permissions.map((item) => ({ id: item.id, tool: item.tool, suppressOnce: item.suppressOnce, suppressAlways: item.suppressAlways, title: item.title ?? item.displayName ?? item.tool, detail: toolTitle({ input: item.input }) })),
   }
@@ -707,6 +726,15 @@ async function handleApi(request, response, url, who) {
     const body = await readBody(request)
     switch (parts[3]) {
       case "queue": {
+        if (body.action === "sendNow") {
+          if (typeof body.id !== "string" || !Number.isSafeInteger(body.revision) ||
+              body.sessionId !== session.store.sessionID || findSession(parts[2]) !== session)
+            return json(response, 409, { error: "The queue has changed. Check this conversation." })
+          const result = session.sendWaiting(body.id, body.revision)
+          if (!result) return json(response, 409, { error: "Check the queue, connection and session permissions." })
+          broadcast("tab", { key: session.key })
+          return json(response, 200, { ok: true, result })
+        }
         if (session.store.engine !== "codex") return json(response, 400, { error: "Select a Codex session first." })
         if (Object.hasOwn(body, "together") || Object.hasOwn(body, "organized")) {
           const key = Object.hasOwn(body, "organized") ? "organized" : "together"
@@ -730,6 +758,10 @@ async function handleApi(request, response, url, who) {
         return json(response, 200, { ok: true, ...change })
       }
       case "send": {
+        if (localRecordCommand(body.text)) {
+          session.send(body.text, {manual:true})
+          return json(response, 200, {ok:true})
+        }
         const attachments = await saveUploads(body.attachments)
         const text = String(body.text ?? "").trim() || (attachments.length ? "See the attached files." : "")
         if (!text) return json(response, 400, { error: "empty" })
@@ -885,7 +917,7 @@ function checkChanges() {
     const sig = `${config.thinking}:${config.thinkingExpanded}:${sidebarChoice(config, session.store.sessionID, "transcriptDetail")}:${session.store.activityRevision}:${controls}:${Object.keys(session.store.tasks ?? {}).join(",")}:${messages.length}:${last?.type === "assistant" ? last.parts.length : 0}:${grows}:${last?.error ?? ""}:${flags}:${session.store.status}:${session.store.permissions.length}:${!!session.store.pause}`
     const previous = signatures.get(session.key)
     const tail = messages.at(-1)
-    const fields = [sig, viewFor(s).workRevision(), s.sessionID, s.ready, s.fatal, s.model, s.modelId, s.effort, s.nativeEffort, s.mode, session.currentAgent().id, s.automaticMode, mainProfile(config, s.sessionID), s.pause?.until,
+    const fields = [sig, providerAlert()?.until, viewFor(s).workRevision(), s.sessionID, s.ready, s.fatal, s.model, s.modelId, s.effort, s.nativeEffort, s.mode, session.currentAgent().id, s.automaticMode, mainProfile(config, s.sessionID), s.pause?.until,
       s.pause?.reason, last?.id, last?.end, lastPart?.text, lastPart?.output, tail?.id, tail?.text, tail?.output, tail?.running,
       s.permissions[0]?.id, s.canSteer, s.engine === "codex" && queueTogether(s), s.engine === "codex" && queueOrganized(s)]
     if (!previous || fields.some((value, i) => value !== previous[i])) {
@@ -1773,10 +1805,10 @@ const WEB_SETTINGS = [
   { key: "smallSessions", title: "Claude Code auto-compaction", fallback: true },
 ]
 
-function webMessages(session, messages = session.store.messages) {
-  return messages.slice(-300).filter((message) => !message.repeat).map((message) => {
+function webMessages(session, messages) {
+  return (messages ? messages.slice(-300) : recentMessages(session, 300)).filter((message) => !message.repeat).map((message) => {
     if (message.type === "user")
-      return { type: "user", id: message.id, time: message.time, text: message.text, queued: !!message.queued, unsent: !!message.unsent, followup: followupNotes[message.followup], attachments: attachmentLinks(message) }
+      return { type: "user", id: message.id, time: message.time, text: message.text, ...queueFields(message, session), attachments: attachmentLinks(message) }
     if (message.type === "assistant")
       return {
         type: "assistant",
@@ -1798,7 +1830,7 @@ function webMessages(session, messages = session.store.messages) {
           }
         }),
       }
-    if (message.type === "notice") return { type: "notice", id: message.id, text: message.text, variant: message.variant }
+    if (message.type === "notice") return remoteNotice(message)
     if (message.type === "shell") return { type: "notice", id: message.id, text: `$ ${message.command}\n${(message.output ?? "").slice(-1500)}`, variant: "command" }
     return { type: "notice", id: message.id, text: "" }
   })
@@ -1889,8 +1921,9 @@ function webTab(session, full) {
     ...(full ? { controls: controlRows(s, phoneServerState()).map(({ color, ...row }) => row), ...webActivity(s) } : {}),
     ...(full
       ? {
+          providerAlert: providerAlert(),
           messages: webMessages(session),
-          todos: (s.todos ?? []).map(({ content, status }) => ({ content, status })),
+          plan: latestPlan(s.messages),
           permissions: s.permissions.map((item) => ({ id: item.id, tool: item.tool, suppressOnce: item.suppressOnce, suppressAlways: item.suppressAlways, title: item.title ?? item.displayName ?? item.tool, detail: toolTitle({ input: item.input }) })),
           instantVariant: isSolInstant(s.model),
           efforts: s.engine && s.nativeEfforts?.length ? s.nativeEfforts.filter(item => item !== "default" || isSolInstant(s.model)) : modelVariants(s.model) ?? s.models?.find((model) => model.value === s.model)?.supportedEffortLevels ?? [],

@@ -1,7 +1,7 @@
 import { agentIdentity } from "../phone/tree.js"
 import { WorkingModes } from "./component/working-modes"
 import { BotPanel, openBots, toggleBot } from "./feature-plugins/bots"
-import { PromptQueue, promptActions, scheduleWaiting, batchDialog, movePrompt } from "./component/queue"
+import { PromptQueue, sendPromptNow, promptActions, scheduleWaiting, batchDialog, movePrompt } from "./component/queue"
 import { codexPresets, nativeLabel } from "./context/nativechanges.js"
 import { openCodexSkills } from "./component/codex-skills"
 import { sdkDefaults } from "./context/sdkdefaults.js"
@@ -16,18 +16,21 @@ import { mainProfile } from "./context/workerprofiles.js"
 import { followupMode, followupModes } from "./context/followups"
 import { currentFollowupMode, queueOrganized, queueTogether, setFollowupMode, setQueueOrganized, setQueueTogether } from "./context/queueconfig"
 import { freezeEntry, weeklyLabel } from "./context/weekly"
-import { copyText } from "./context/clipboard"
+import { copyText, readClipboardText } from "./context/clipboard"
+import { currentSelection, editKey, insertEditText, selectionKey } from "./context/editkeys.js"
 import { forgetConversation, memoryEnabled, readConversation } from "./context/conversations"
 import { showFableControls } from "./context/controls"
 import { engineInstalled, modelInstalled } from "./context/startup"
+import { ProviderAlert } from "./component/incidentlog"
+import { configuredBrand, watchProviders, warnIfExcluded } from "./context/provideralerts.js"
 import { allowedProvider } from "./context/modelpolicy.js"
 import { currentClaudeModels, modelOrder, providerOrder } from "./context/modelpicker"
 import { findBinary, isWindows, openCommand, spawnOptions } from "./context/platform"
 import { dataDir } from "./context/paths"
 import { ACCESS, accessEngine, accessEngineName, accessEngines, accessFor, setAccess, syncAccess } from "./context/access"
-import { TextAttributes } from "@opentui/core"
+import { decodePasteBytes, stripAnsiSequences, TextAttributes } from "@opentui/core"
 import { authFile, harnessModel, harnessStatus, importFromOpencode, providerKind, providerName, providers, modelRoutes, modelScanSummary, refreshModelLists, refreshHarnessModels, refreshProviders, saveKey, splitModel } from "./context/providers"
-import { discoverHarness, harnessById, harnessSetup, harnessTick } from "./context/harnesses"
+import { discoverHarness, HARNESSES, harnessById, harnessSetup, harnessTick } from "./context/harnesses"
 import { isSolInstant } from "./context/solinstant"
 import { sessionStore, listMemories, openMemories } from "./feature-plugins/memorytools"
 import { codexStats, deleteHarnessSession, nativeHistory, renameHarnessSession } from "./context/harnesssessions"
@@ -35,7 +38,7 @@ import { knownSessionSpend, scanAllSpend } from "./context/spendhistory"
 import { otherWindows, sendTabs } from "./context/windows"
 import { billingLabel, catalog, CLAUDE_IDS, contextText, modelMeta, priceText, refreshCatalog, SUBAGENT_TIERS, tierModels } from "./context/catalog"
 import { sessionUsage, spendDetails } from "./context/apivalue"
-import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/solid"
+import { useKeyboard, usePaste, useRenderer, useTerminalDimensions } from "@opentui/solid"
 import { opencodeBinary } from "./context/acp"
 import { desktopState, onRemoteEvent, remoteDevices, remoteLoginQr, remotePairing, remoteSettings, remoteState, revokeAllDevices, revokeDevice, setRemoteSetting, setRemoteUsers, setSinglePassword, setupDesktop, startRemoteServer, stopDesktop, stopRemoteServer } from "./context/remote"
 import { autostartState, installAutostart, removeAutostart } from "./context/autostart"
@@ -1286,6 +1289,7 @@ function DialogConnect() {
             placeholder={option.value === "ollama" ? "http://127.0.0.1:11434" : "sk-…"}
             onConfirm={(value) => {
               const entry = { ...(config.providers?.[option.value] ?? {}) }
+              if (option.value === "ollama" && warnIfExcluded(value.trim())) return
               if (option.value === "ollama") entry.baseURL = value.trim() || undefined
               else {
                 // Keys live in Agent Code's own key store, never in config.json.
@@ -1952,6 +1956,7 @@ function DialogMessage(props                       ) {
       flatten
       options={[
         ...(waiting() ? [{title:"Edit, move or remove…",value:"queue.edit",description:"Ctrl+click two prompts to merge"},
+          ...(!message()?.solo ? [{title:"Send now",value:"queue.send",description:"steer if available, otherwise next turn"}] : []),
           {title:"Move first",value:"queue.first",description:"Ctrl+click ↑"},
           {title:"Move last",value:"queue.last",description:"Ctrl+click ↓"},
           {title:"Schedule prompt…",value:"queue.schedule"}] : []),
@@ -1964,6 +1969,7 @@ function DialogMessage(props                       ) {
         const msg = message()
         dialog.clear()
         if (!msg) return
+        if (option.value === "queue.send") return sendPromptNow(active(),msg.id,msg.queueRevision)
         if (option.value === "queue.first") return movePrompt(active(),msg.id,"first")
         if (option.value === "queue.last") return movePrompt(active(),msg.id,"last")
         if (option.value === "queue.edit") return promptActions(active(),msg.id)
@@ -4108,6 +4114,10 @@ export function App() {
   appRenderer = renderer
   const dimensions = useTerminalDimensions()
 
+  onMount(() => {
+    const stop = watchProviders(() => configuredBrand(config, tabs(), HARNESSES, process.env))
+    onCleanup(stop)
+  })
   setDialogRefocus(() => focusPrompt())
   // Once: say why dragging files onto this window does nothing, and what opens one where it works.
   onMount(() => {
@@ -4899,17 +4909,43 @@ export function App() {
 
   useLayer({ commands })
 
-  // Copy-on-select, like opencode. The selection stays: in the prompt it can still be typed over or deleted; it
-  // goes with the next click. Each selection is copied once (a click that ends without a new one copies nothing).
+  function copySelection({text, editor}) {
+    // Only transcript selections should look up placeholders in old messages.
+    if (editor === refs.prompt && editor) text = refs.promptCopy?.(text) ?? text
+    else if (!editor && !dialog.open) text = selectionWithPaths(text, store.messages)
+    const copied = copyText(renderer, text)
+    toast.show({ variant: copied ? "info" : "warning", message: copied ? "Copied to clipboard" : "Couldn't copy to clipboard", duration: 1500 })
+    return copied
+  }
+
+  // Selection wins over close, exit, clear and the leader key. A modal's
+  // explicit shortcuts still take precedence over ordinary editor commands.
+  useLayer({ priority: 103, commands: () => [], handler: event => selectionKey(event, renderer, copySelection) })
+  useLayer({ priority: 100.5, commands: () => [], handler: event => {
+    const editor = renderer.currentFocusedEditor
+    if (!editor || (dialog.open && editor === refs.prompt)) return false
+    return editKey(event, editor, editor === refs.prompt, input => {
+      const text = readClipboardText()
+      if (text) insertEditText(input, stripAnsiSequences(text))
+      else toast.show({variant:"warning",message:"No clipboard text available. Try terminal paste."})
+    })
+  } })
+
+  usePaste(event => {
+    const editor = renderer.currentFocusedEditor
+    if (!editor?.selectable || editor === refs.prompt || !editor.hasSelection()) return
+    event.preventDefault()
+    insertEditText(editor, stripAnsiSequences(decodePasteBytes(event.bytes)).replace(/\r\n?/g, "\n"))
+  })
+
   let copiedSelection
   const onMouseUp = () => {
     const selection = renderer.getSelection()
-    const selected = selection?.getSelectedText()
-    if (!selected || selection === copiedSelection) return
+    if (!selection || selection === copiedSelection) return
+    const selected = currentSelection(renderer)
+    if (!selected) return
     copiedSelection = selection
-    // A copied prompt carries its files' paths, not their placeholders.
-    const text = selectionWithPaths(selected, store.messages)
-    if (copyText(renderer, text)) toast.show({ variant: "info", message: "Copied to clipboard", duration: 1500 })
+    copySelection(selected)
   }
 
   // Plugin routes: a registered name renders instead of home/session.
@@ -4951,6 +4987,7 @@ export function App() {
       </Show>
       <BotPanel />
       <DialogHost />
+      <ProviderAlert />
       <ToastHost />
     </box>
   )

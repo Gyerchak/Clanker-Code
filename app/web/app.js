@@ -1,5 +1,6 @@
+import { renderRecord, renderProviderAlert } from "./phone/transcript.js"
 import { openUsageHistory } from "./phone/history.js"
-import { patchTranscript, sameSnapshot, originalButton } from "./phone/transcript.js"
+import { sendNowButton, patchTranscript, sameSnapshot, originalButton } from "./phone/transcript.js"
 import { quotaReset } from "./phone/quota.js"
 import { agentIdentity } from "./phone/tree.js"
 import { activityNote, createWorkflow, identityLine, quotaNote, quotaValue, renderSpend, sinceHitLabel, workerTitleParts } from "./phone/workflow.js"
@@ -464,6 +465,15 @@ function renderMessage(message) {
       tag.textContent = message.followup ?? (message.unsent ? "not sent yet · goes out when the engine is up" : "queued")
       div.append(tag)
     }
+    if (message.sendRevision !== undefined) {
+      const key = state.active
+      div.append(sendNowButton(message, state.tab.sessionId, async body => {
+        try {
+          await post("tabs/" + encodeURIComponent(key) + "/queue", body)
+          if (state.active === key) await refreshTab()
+        } catch (error) { toast(error.message) }
+      }))
+    }
     return div
   } else if (message.type === "assistant") {
     const div = document.createElement("div")
@@ -501,7 +511,8 @@ function renderMessage(message) {
     const div = document.createElement("div")
     div.className = `msg-notice ${message.variant ?? ""}`
     div.hidden = !message.text?.trim()
-    div.textContent = message.text ?? ""
+    if (message.variant==="local-record") renderRecord(div,message)
+    else div.textContent = message.text ?? ""
     return div
   }
 }
@@ -641,20 +652,39 @@ async function showWorker(key) {
   }
 }
 
+$("plan").onclick = () => $("plan-view").showModal()
+$("plan-close").onclick = () => $("plan-view").close()
+$("plan-view").onkeydown = event => event.stopPropagation()
+
+function renderPlan(tab) {
+  const view = $("plan-view")
+  const button = $("plan")
+  const plan = tab?.plan
+  if (view.tab !== tab?.key || !plan) view.close()
+  view.tab = tab?.key
+  button.hidden = !plan
+  if (sameSnapshot(view.snapshot, plan)) return
+  view.snapshot = plan
+  if (!plan) return $("plan-body").replaceChildren()
+  const progress = plan.items ? plan.done + "/" + plan.items.length : ""
+  button.querySelector(".wf-count").textContent = progress || plan.approval || "›"
+  $("plan-title").textContent = ["Plan", progress, plan.approval].filter(Boolean).join(" · ")
+  const steps = plan.items?.map(item => {
+    const [mark, label] = item.status === "completed" ? ["✓", "Completed"] :
+      item.status === "in_progress" ? ["●", "In progress"] : ["○", "Pending"]
+    return '<li class="' + item.status + '"><span aria-label="' + label + '" title="' + label + '">' + mark + '</span> ' + escape(item.content) + '</li>'
+  }).join("")
+  const source = plan.markdown && markdown(plan.markdown)
+  $("plan-body").innerHTML = (steps ? "<ol>" + steps + "</ol>" : "") +
+    (source && steps ? "<details><summary>Full plan</summary>" + source + "</details>" : source || "")
+}
+
 function renderPanels() {
-  const tab = state.tab
   renderControls()
   renderContext()
   renderUsage()
   renderTasks()
-  const todos = tab?.todos ?? []
-  if (sameSnapshot($("checklist").items, todos)) return
-  $("checklist").items = todos
-  $("checklist-panel").hidden = !todos.length
-  $("checklist").innerHTML = todos.map((item) => {
-    const mark = item.status === "completed" ? "✓" : item.status === "in_progress" ? "●" : "○"
-    return `<div>${mark} ${escape(item.content)}</div>`
-  }).join("")
+  renderPlan(state.tab)
 }
 
 /** Provider readings and local estimates use the same notation as the terminal. */
@@ -1157,6 +1187,7 @@ function renderComposer() {
 }
 
 function render() {
+  renderProviderAlert(state.tab?.providerAlert)
   renderTabs()
   renderSessions()
   renderMessages()
