@@ -24,6 +24,14 @@ Keep a compact record for complex work. Each row should connect a claim to the e
 - Establish continuity before reconciling differences. Identify the edition, adaptation, localization, platform, time period or canonical scope of the particular claim. Use the book, episode, game text, official transcript or licensed reference where accessible, with a precise chapter, episode, quest or similar locator. Publisher and creator statements can clarify publication intent or franchise policy. Determine whether they establish the event or merely comment on it.
 - Search original titles and spellings along with localized names when they vary. If translations differ, show which source supports which reading and label your own translated wording when it bears on the conclusion.
 
+## Video evidence
+
+- Match the original publisher, episode or recording, edition, language and runtime. A compilation, dub or edited replay can change timing or omit the setup. Record the source URL or supplied filename and the time range on that specific version.
+- Use chapter markers, captions or a transcript to locate relevant moments. Check spoken claims against the actual audio when possible. Flag generated captions and translations. Silent footage can support visual observations only.
+- Review the surrounding action at playback speed. For fast changes inspect the lead-in, the event and the result at higher temporal resolution. Check alternate explanations such as a cut, speed change, overlay, occlusion or camera motion. A frame cannot establish the order of two events on its own.
+- For authorized local video in Agent Code, use `/references` to prepare multiple files or run `node tools/studio.mjs reference INPUT.mp4 --out Overview` from the application directory. Match tiles in `reference.png` to `reference.md`. To examine a short interval, run `node tools/studio.mjs reference INPUT.mp4 --start 12.5 --seconds 2 --samples 36 --out Detail`. Times remain relative to the original. The scan is picture-only. Check suspected cuts and precise timings against the source. Never claim to have watched a sequence solely from the scan.
+- For each decisive observation give the interval, the observed detail, its relevance and the remaining uncertainty. In a software demonstration, corroborate behavior against the same release or reproduce it locally. In fictional continuity, separate events on screen from interpretations of motive. When a video is unavailable, look for official transcripts, documentation or accessible primary accounts and state what they cannot verify.
+
 ## Worked output patterns
 
 - **Versioned feature support.** For a question about compatibility with a legacy runtime, give the supported versions and cite the release note and versioned API reference for the cutoff. If the current docs advertise the feature without a minimum version, check the last legacy release or verify behavior with the installed runtime before drawing a conclusion.

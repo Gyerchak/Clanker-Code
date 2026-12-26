@@ -239,11 +239,21 @@ export function gotoTab(index        ) {
 // Closed tabs, newest last, so the last one can be opened again (like a browser's ctrl+shift+t).
 const closedTabs = []
 
+export function tabCloseWarning(session) {
+  const reason = session.updateBlocker()
+  if (!reason) return
+  const count = session.waitingItems().length
+  const waiting = count ? ` ${count} waiting prompt${count === 1 ? "" : "s"} will stay with this chat.` : ""
+  return `Close this tab and interrupt ${reason}?${waiting}`
+}
+
 /** Open the tab that was closed last again. False when there is none. */
 export async function reopenTab() {
-  const last = closedTabs.pop()
+  const last = closedTabs.at(-1)
   if (!last) return false
-  await openSession(last.id, last.title)
+  if (!await openSession(last.id, last.title)) return false
+  const index = closedTabs.indexOf(last)
+  if (index >= 0) closedTabs.splice(index, 1)
   return true
 }
 
@@ -251,7 +261,7 @@ export async function reopenTab() {
 export function closeTabsRight(session = active()) {
   const list = tabs()
   const index = list.indexOf(session)
-  const victims = list.slice(index + 1).filter((tab) => tab.store.status !== "running" && !tab.store.permissions.length && !tab.store.questions.length)
+  const victims = list.slice(index + 1).filter((tab) => !tabCloseWarning(tab))
   for (const tab of victims) closeTab(tab)
   return victims.length
 }
@@ -419,10 +429,11 @@ export function handoffTabs() {
   writeTabs()
   return {
     focus: active().key,
+    closed: closedTabs.map(tab => tab.id),
     defaultModel: app.defaultModel,
     tabs: tabs().map(({ key, store: s }) => ({
       key, id: s.sessionID, model: s.model, effort: s.effort, mode: s.mode,
-      empty: !s.dormant && !namedWorkspace(s) && !s.messages.some((m) => m.type === "user"),
+      empty: s.emptyHandoff || (!s.dormant && !namedWorkspace(s) && !s.messages.some((m) => m.type === "user")),
       unseen: s.unseen, view: s.view, agentMode: s.agentMode, promptMode: s.promptMode,
     })),
   }
@@ -430,6 +441,8 @@ export function handoffTabs() {
 
 export async function restoreHandoff(saved) {
   const first = active()
+  if (Array.isArray(saved.closed))
+    closedTabs.splice(0, closedTabs.length, ...saved.closed.slice(-20).filter(id => typeof id === "string" && id).map(id => ({ id })))
   const index = await restoreIndex(saved.tabs.filter(item => !item.empty).map(item => item.id))
   const restored = await Promise.all(saved.tabs.map(async (item) => {
     const tab = createSession({
@@ -446,6 +459,9 @@ export async function restoreHandoff(saved) {
       }
     } else {
       tab.setStore("sessionID", item.id ?? randomUUID())
+      // An adapter may allocate an ID before it has a thread on disk.
+      // Retain its local settings, but never load that ID as history.
+      tab.setStore("emptyHandoff", true)
       tab.setStore("dormant", true)
     }
     tab.setStore("unseen", item.unseen)
@@ -484,11 +500,14 @@ export function flushTabs() {
 function writeTabs() {
   persistTimer = undefined
   {
-    const mine = tabs()
-      // A dormant tab of another harness has no transcript until it is opened: it is still a saved tab.
-      .filter(({ store }) => store.sessionID && (store.dormant || namedWorkspace(store) ||
-        (store.booting && store.engine && config.sessionEngines?.[store.sessionID]) ||
-        store.messages.some(m => m.type === "user")))
+    const mine = tabs().filter(({ store }) => {
+      if (!store.sessionID) return false
+      // Dormant history has no rows until focused. A pristine tab handed
+      // across an update has no persistent thread to reopen, even at boot.
+      if (!store.emptyHandoff && (store.dormant || namedWorkspace(store) ||
+        (store.booting && store.engine && config.sessionEngines?.[store.sessionID]))) return true
+      return store.messages.some(m => m.type === "user")
+    })
     // Other windows on this folder see this window's tabs; what is saved for the next start is every window's.
     publishTabs(mine.map((tab) => ({ id: tab.store.sessionID, title: tab.store.title })))
     const open = allWindowTabs()
@@ -559,7 +578,7 @@ createRoot(() => {
     else if (event.type === "idle" && event.session.store.unseen !== "attention") event.session.setStore("unseen", "done")
   })
   onSessionEvent((event) => {
-    if (event.type === "sent" || event.type === "idle") persistTabs()
+    if (event.type === "sent" || event.type === "idle" || event.type === "replaced") persistTabs()
   })
 })
 

@@ -20,6 +20,12 @@ An asterisk means temporary edits. Change their lifetime to manual reload, leavi
 
 Each picker can expose **FULLAUTO**. It starts hidden. It matches words in ordinary prompts against the selected pool or all eligible entries locally. Choosing a mode supplies instructions within the existing access settings. For a strict planning session, select Plan yourself.
 
+## Put active choices in order
+
+In `/mix`, drag one numbered layer onto another to change the order in the working profile. Open a layer such as **Preferences** to move its selected entries the same way. **Ctrl+Up** and **Ctrl+Down** move the highlighted entry. You can also reorder active dictionaries and expression sets. The first creative style leads. Use **Preview composed prompt** to check the result before the next request.
+
+The same controls in `/agents` and `/setups` change the Tab and Shift+Tab cycles. **Ctrl+S** still controls which entries belong to each cycle.
+
 ## Understand context
 
 Open **Session Token Costs .md** on the right, one row below Harness settings, or use `/context-cost` or `/token-costs`. The report shows context occupancy, measured session usage by provider, cache reads and writes, worker usage and available API prices. A partial estimate indicates missing pricing or incomplete records. Worker tokens are included once in the total.
@@ -49,6 +55,10 @@ The **Plan** button below the map opens the latest plan from the main conversati
 Use Ctrl+A in an editor, Ctrl+C to copy and Ctrl+X to cut a selection. Pasting or typing over a selection takes one undo step. Ctrl+Z undoes and Ctrl+Y or Ctrl+Shift+Z redoes. Esc clears a selection first. An active selection takes precedence over clearing a draft or closing a dialog. Copies of prompt attachments use their original paths.
 
 ## Manage delivery
+
+Closing a working tab asks for confirmation, including when you click its close button. **Close tabs to the right** skips tabs with pending work or drafts. Use **Ctrl+Shift+T** or `/reopen` to reopen the last closed chat, even across a live update. After quitting the app, use `/sessions` to find the original chat.
+
+While a reply is running, waiting prompts are saved under that chat. Reopening the chat can send ready prompts when the engine connects. The request that was in flight is excluded from automatic replay. Check the last reply before asking to continue interrupted work. If an attachment was available only in memory, copy the saved text and attach the file again.
 
 Open **Prompt queue** or `/prompts`. Drag a waiting row by its handle, or open it to edit, move, remove or schedule it. Chat also offers drag handles and actions. Ctrl+S saves a multiline edit. In-flight requests and uncertain deliveries cannot be edited or silently resent.
 

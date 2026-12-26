@@ -54,16 +54,23 @@ function measure(data,prev) {
     centroid:[round(cx/(edge||1)),round(cy/(edge||1))],colors}
 }
 
-export function inspectPicture(file,count=12) {
+export function inspectPicture(file,count=12,range) {
   if(!Number.isInteger(count)||count<3||count>48)throw Error("Use 3 to 48 overview samples.")
   const meta=probe(file)
-  const hz=meta.duration ? Math.min(1790/meta.duration,Math.max(6,count/meta.duration),meta.fps||24) : 0
+  const start=range?.start??0
+  if(range && (!Number.isFinite(start)||start<0||start>=meta.duration||
+     !Number.isFinite(range.seconds)||range.seconds<=0))
+    throw Error("Use --start inside the video and a positive --seconds duration.")
+  const duration=range?Math.min(range.seconds,meta.duration-start):meta.duration
+  const seek=range?["-ss",String(start),"-t",String(duration)]:[]
+  const hz=duration ? Math.min(1790/duration,Math.max(6,count/duration),meta.fps||24) : 0
   const filter=[hz?"fps="+hz+":round=up":null,"scale="+width+":"+height+":flags=area","setsar=1"].filter(Boolean).join(",")
-  const data=run("ffmpeg",[...local,"-nostdin","-i",resolve(file),"-an","-sn","-map","0:v:0","-vf",filter,
+  const data=run("ffmpeg",[...local,"-nostdin",...seek,"-i",resolve(file),"-an","-sn","-map","0:v:0","-vf",filter,
     "-frames:v",hz?"1800":"1","-pix_fmt","rgb24","-f","rawvideo","pipe:1"])
   if(!data.length||data.length%stride)throw Error("No complete frames decoded.")
   const frame=i=>data.subarray(i*stride,(i+1)*stride)
-  const rows=Array.from({length:data.length/stride},(_,i)=>({index:i,time:hz?round(i/hz):0,...measure(frame(i),i?frame(i-1):null)}))
+  const length=range?Math.min(data.length/stride,Math.ceil(duration*hz)):data.length/stride
+  const rows=Array.from({length},(_,i)=>({index:i,time:hz?round(start+i/hz):0,...measure(frame(i),i?frame(i-1):null)}))
   const changes=rows.slice(1).map(r=>r.delta).sort((a,b)=>a-b)
   // A hard change against a shared background is often smaller than a
   // flash. Compare with the local rhythm as well as a global floor.
@@ -103,6 +110,7 @@ export function inspectPicture(file,count=12) {
   }
   const report={meta,stats,recurrences,sampleHz:round(hz),decoded:rows.length,overview,
     possibleCuts:cuts.sort((a,b)=>a.time-b.time).map(row=>({at:row.time,change:row.delta}))}
+  if(range)report.range={start,end:round(start+duration)}
   // Restore source aspect on the sheet. All metrics are computed before padding.
   const cols=Math.min(4,overview.length),lines=Math.ceil(overview.length/cols)
   const tiles=Buffer.concat(overview.map(row=>frame(row.index)))
@@ -120,6 +128,7 @@ export function writePicture(dir,base,{report,sheet}) {
   write("json",JSON.stringify(report,null,2)+"\n")
   write("md",["# Picture study","![Selected frames]("+base+".png)",
     "Read across, then down. The overview includes frames around up to six large transitions. Verify each suspected cut at source speed. A flash or pan can also cause a large change.",
+    ...(report.range?["Selected interval "+report.range.start+"–"+report.range.end+" seconds. Tile times are approximate offsets from the start of the original video."]:[]),
     "Sampled "+report.decoded+" frames at "+report.sampleHz+" Hz. "+report.possibleCuts.length+" possible cuts. Near holds occupy "+Math.round(report.stats.held*100)+"% of sampled transitions.",
     "| Tile | Seconds | Change | Edge centre x,y | Dominant colours |\n|---|---|---|---|---|\n"+
     report.overview.map((r,i)=>"| "+(i+1)+" | "+r.time+" | "+r.delta+" | "+r.centroid.join(", ")+" | "+r.colors.join(" ")+" |").join("\n"),

@@ -10,7 +10,6 @@ import { toast } from "../ui/toast"
 
 const row = (title, value, description, footer) => ({ title, value, description, footer })
 const mark = value => value ? "on" : "off"
-const indexLabel = (list, id) => list.includes(id) ? "#" + (list.indexOf(id) + 1) : "off"
 const prefix = ":communication/"
 const kindTitle = { dictionary: "Dictionaries", expressions: "Expressions", answers: "Chat answers" }
 
@@ -168,7 +167,7 @@ function Library(props) {
         row("Simplified explanations", ":simplified", "Display and include short explanations", mark(s.simplified)),
       ] : []),
       row(dictionary ? "Add own dictionary" : "Add own expression set", ":add", "Create an editable collection"),
-      ...list().map(item => ({ ...row(item.name, item.id, item.entries.length + " entries · right click to browse", indexLabel(s[kind], item.id)),
+      ...list().map(item => ({ ...row(item.name, item.id, item.entries.length + " entries · right click to browse", mark(s[kind].includes(item.id))),
         category: item.builtin ? "Built in" : "Your collections" })),
     ]
   })
@@ -186,6 +185,7 @@ function Library(props) {
     })
   }
   return <DialogSelect title={kindTitle[kind] + " · select to activate"} options={options()} memoryKey={prefix + kind}
+    order={control.read()[kind]} onOrder={ids => control.change(s => ({ ...s, [kind]: ids }))}
     onRightClick={browse} onSelect={option => {
       const { value } = option
       if (value === ":add") return add()

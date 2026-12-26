@@ -1,0 +1,77 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import { mkdtemp, writeFile, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { build } from "esbuild"
+import { reaAfterRead, reaAnalysis, reaInstructions } from "../src/context/rea-policy.js"
+
+test("REA requires supported local inspections only while enabled and reports missing access", () => {
+  assert.equal(reaInstructions(), undefined)
+  assert.equal(reaInstructions({ enabled:false }), undefined)
+  const settings = { enabled:true, analysis:"api" }
+  assert.match(reaInstructions(settings), /Always use rea_inspect/)
+  assert.match(reaInstructions(settings), /Selected analysis is api/)
+  assert.match(reaInstructions(settings, false), /unavailable.*\/rea/)
+  assert.doesNotMatch(reaInstructions(settings, false), /Always use/)
+  assert.equal(reaAnalysis("main.MJS"), "javascript")
+  assert.equal(reaAnalysis("schema.graphql"), "api")
+  assert.equal(reaAnalysis("schema.json", "api"), "api")
+  assert.equal(reaAnalysis("movie.bk2", "javascript"), "artifact")
+})
+
+test("REA remembers explicit checks until a workspace edit and skips ambiguous JSON", async () => {
+  const follow = reaAfterRead(process.cwd())
+  const inspect = input => ({ content: input.analysis })
+  await follow("rea_inspect", { file:"main.js" })
+  const read = file_path => follow("Read", {file_path}, inspect)
+  assert.equal(await read("./main.js"), undefined)
+  await follow("Edit", { file_path:"main.js" })
+  assert.match(await read("main.js"), /javascript/)
+  assert.equal(await read("main.js"), undefined)
+  assert.equal(await read("package.json"), undefined)
+  assert.match(await read("api/openapi.json"), /api/)
+})
+
+// Use real workspace reads and Acode permission handling without loading any provider.
+test("Acode checks REA permission separately after a successful supported read", async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "rea-read-"))
+  t.after(() => rm(cwd, {force:true, recursive:true}))
+  await writeFile(join(cwd,"example.js"), "const value = 2")
+  const bundle = await build({
+    entryPoints:[fileURLToPath(new URL("../src/context/acodeclient.js",import.meta.url))],
+    bundle:true, platform:"node", format:"esm", write:false,
+    plugins:[{name:"offline",setup(builder) {
+      builder.onLoad({filter:/[\\/]context[\\/](providers|proxy|version|conversations)\.js$/}, () => ({
+        contents:"export function directProvider() {} export function streamProvider() {} export function appVersion() {} export function readConversation() {}"
+      }))
+    }}],
+  })
+  const { AcodeClient } = await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].contents).toString("base64"))
+  const permissions = []
+  let enabled = true, allow = false, calls = 0
+  const client = new AcodeClient(cwd, { update() {} }, {
+    mode:() => "build", enabled:() => enabled,
+    permission(tool) {
+      permissions.push(tool.name)
+      return {behavior:tool.name === "Read" || allow ? "allow" : "deny"}
+    },
+    tools:[{ name:"rea_inspect", schema:{}, run() {
+      calls++
+      return {content:[{type:"text",text:"checked"}]}
+    }}],
+  })
+  const read = file_path => client.execute({name:"Read", input:{file_path}}, client.availableTools(), new AbortController().signal, reaAfterRead(cwd))
+  assert.equal((await read("../example.js")).is_error, true)
+  const denied = await read("example.js")
+  assert.match(denied.content, /REA inspection failed.*Permission denied/)
+  assert.match(denied.content, /const value/)
+  assert.equal(calls, 0)
+  allow = true
+  assert.match((await read("example.js")).content, /checked/)
+  enabled = false
+  assert.doesNotMatch((await read("example.js")).content, /REA/)
+  assert.equal(calls, 1)
+  assert.deepEqual(permissions, ["Read","Read","rea_inspect","Read","rea_inspect","Read"])
+})

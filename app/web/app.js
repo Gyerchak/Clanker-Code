@@ -1215,7 +1215,7 @@ function renderDialog() {
     const footer = `<span class="foot">${escape(option.footer ?? "")}</span>`
     const copy = identity ? `<span class="dlg-worker">${title}${identityLine(identity)}${description}${footer}</span>` : title + description
     row.innerHTML = `<span class="mark">${escape(option.mark ?? "")}</span>${copy}<span class="chips"></span>${identity ? "" : footer}`
-    if (d.reorder) {
+    if (d.reorder && option.draggable !== false) {
       row.draggable = true
       row.ondragstart = event => event.dataTransfer.setData("application/acode-row", option.value)
       row.ondragover = event => event.preventDefault()
@@ -1236,7 +1236,7 @@ function renderDialog() {
       chips.append(button)
     }
     if (option.side) chip(option.side, () => void dialogAct("side", { value: option.value }))
-    for (const action of d.actions ?? []) if (action.requiresSelection !== false && !option.family) chip(action.label, () => void dialogAct("action", { value: option.value, keybind: action.keybind }))
+    for (const action of d.actions ?? []) if (action.requiresSelection !== false && !option.family && (!action.orderOnly || option.draggable)) chip(action.label, () => void dialogAct("action", { value: option.value, keybind: action.keybind }))
     const draft = option.reviewDraft === true && option.value === "draft"
     row.onclick = event => {
       if (draft) {
@@ -1430,7 +1430,11 @@ async function selectTab(key) {
   $("input").focus()
 }
 async function closeTab(key) {
-  await post("web/close", { key })
+  const draft = key === state.active ? { text: $("input").value, files: state.files } : drafts.get(key)
+  if ((draft?.text || draft?.files?.length) && !confirm("Close this tab and discard its browser draft?")) return
+  let result = await post("web/close", { key })
+  if (result.warning && confirm(result.warning)) result = await post("web/close", { key, confirmed: true })
+  if (!result.ok) return
   await refreshBoot()
   drafts.delete(key)
   await refreshTab()

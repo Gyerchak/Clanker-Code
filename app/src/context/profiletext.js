@@ -21,3 +21,12 @@ export function profileIntro(keys) {
 export function selectedSlugs(values, renamed) {
   return [...new Set((Array.isArray(values) ? values : []).map(slug => Object.hasOwn(renamed, slug) ? renamed[slug] : slug))]
 }
+
+// Saved order only ranks known layers. Newly available layers retain their
+// library order, and a stale or duplicate key cannot inject a second section.
+export function profileLayers(layers, mix) {
+  if (!Array.isArray(mix.layerOrder)) return layers
+  const byKey = new Map(layers.map(layer => [layer.key, layer]))
+  const keys = new Set([...mix.layerOrder, ...byKey.keys()])
+  return Array.from(keys, key => byKey.get(key)).filter(Boolean)
+}

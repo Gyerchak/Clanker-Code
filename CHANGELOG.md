@@ -1,5 +1,12 @@
 # Changelog
 
+## v5.82.0 — 2026-12-26
+
+- Reopen a closed chat with /reopen or Ctrl+Shift+T even after a live update. Empty tabs start fresh. Closing a working tab asks for confirmation, and waiting prompts are saved while a reply runs.
+- Drag numbered selections in /mix to reorder active instruction sections, preferences and skills. Ctrl+Up and Ctrl+Down move a selection. Modes, setups and communication lists support the same controls.
+- When REA is on, Acode checks supported source and schema reads through the normal permission flow. External agents receive the requirement on each ordinary prompt. Manual inspection stays local in /rea.
+- Web Research now checks video evidence against timestamps and distinguishes pictures, captions and audio. Studio reference accepts --start and --seconds for close inspection of a specific interval.
+
 ## v5.81.0 — 2026-12-26
 
 - Web Research traces technical claims, numbers and fictional continuity to versioned documentation, original data and primary sources. Choose it in Agents → Skills or use the Research and sources preset.

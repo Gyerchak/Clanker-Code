@@ -90,13 +90,13 @@ export function methodNote(input) {
 export function productionMix(mix = {}) {
   const state=creatorState(mix)
   if (!state.enabled && !mix.creative) return mix
-  const workflow=(mix.workflow ?? []).filter(key=>key!=="video-creator")
   const enabled=state.enabled && !mix.preferencesPaused
   const video=enabled && state.video && !["model","still"].includes(state.output)
-  if(video) workflow.push("video-creator")
+  const workflow = video ? [...new Set([...(mix.workflow ?? []), "video-creator"])]
+    : (mix.workflow ?? []).filter(key => key !== "video-creator")
   const method=enabled && (state.renderer==="Blender" ? "blender" : state.renderer==="C++ / Vulkan" ? "cpp-animation" : undefined)
   // These are derived on each request. Preserve the user's explicit workflow list.
-  const selected=(mix.toolWorkflows ?? []).filter(card=>!method || !["blender","cpp-animation"].includes(card))
+  const selected=(mix.toolWorkflows ?? []).filter(card=>!method || card===method || !["blender","cpp-animation"].includes(card))
   const cards = video || method
     ? [...new Set([...selected, ...(video?videoCards:[]), ...(method?[method]:[])])] : mix.toolWorkflows
   return { ...mix, workflow, ...(cards ? {toolWorkflows:cards} : {}) }

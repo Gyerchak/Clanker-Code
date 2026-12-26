@@ -38,7 +38,7 @@ import { nativeChanges, codexApprovalOption, openingPermission } from "./nativec
 import { attachmentMeta } from "./attachments"
 import { modPlugins, modsShows } from "./mods"
 import { billingLabel, catalog, codexContext, modelMeta, setCatalog, SUBAGENT_TIERS, tierModels } from "./catalog"
-import { config, saveConfig, syncQueuePreference } from "./config"
+import { config, flushConfig, saveConfig, syncQueuePreference } from "./config"
 import { effectiveLimit, formatLimit, limitChoice } from "./contextlimit"
 import { VARIANT } from "./local"
 import { log } from "./log"
@@ -2529,7 +2529,7 @@ export function createSession(seed             ) {
   // Claude's original prompt stays fixed until compaction. Deliver one change
   // with the next ordinary message, without interrupting or starting a turn.
   function refreshLiveProfile() {
-    const ids = ["acode-agents", "acode-memory", "acode-memory-tools", "acode-tools-prefer", "acode-testing"]
+    const ids = ["acode-agents", "acode-memory", "acode-memory-tools", "acode-tools-prefer", "acode-testing", "rea"]
     const parts = liveParts.filter((part) => !ids.includes(part.id))
     for (const id of ids) {
       try {
@@ -3077,6 +3077,7 @@ export function createSession(seed             ) {
         setStore("agents", reconcile(init.agents ?? []))
         if (init.account) setStore("account", init.account)
         if (init.output_style) setStore("outputStyle", init.output_style)
+        setStore("emptyHandoff", false)
         setStore("ready", true)
         setStore("booting", false)
       })
@@ -3272,7 +3273,7 @@ export function createSession(seed             ) {
   async function startAcp(gen        , options              , harness     , model        ) {
     // A conversation of this harness (by the model it was saved with; opencode's own ids start "ses_").
     const own = (id         ) => !!id && id !== handedFrom && (harnessSession(id) === harness.id || (store.engine === harness.id && id === store.sessionID))
-    const resume = [options.resume, store.sessionID].find(own)
+    const resume = store.emptyHandoff ? undefined : [options.resume, store.sessionID].find(own)
     const previous = store.engine !== harness.id ? handOver(harness.name) : undefined
     setStore("engine", harness.id)
     setStore("account", undefined)
@@ -3617,6 +3618,7 @@ export function createSession(seed             ) {
       if (gen !== generation || oc?.client !== client) return
       batch(() => {
         setStore("sessionID", id)
+        setStore("emptyHandoff", false)
         setStore("modelId", model.slice(model.lastIndexOf("/") + 1))
         if (harness.id === "codex" && !oc.contextReported)
           predictCodexContext(model, resume === id ? restored ?? store.context?.tokens ?? 0 : 0)
@@ -3639,6 +3641,7 @@ export function createSession(seed             ) {
       rememberSessionEngine(id, harness.id)
       rememberSessionEffort(id, store.effort)
       markHarnessSession(harness.id, id)
+      if (resume && resume !== id) emit("replaced")
       // One read subscribes this connection to subsequent quota/status_update events.
       if (caps.quota) {
         const refresh = async () => {
@@ -4458,7 +4461,7 @@ export function createSession(seed             ) {
 
   function takeFollowups(discard = false, merge = true) {
     if (!discard && unsent.some((item) => item.id === editingPrompt || item.followup === "steering")) return 0
-    const items = unsent.filter((item) => item.followup === "hold" || (discard && item.followup === "unknown"))
+    const items = unsent.filter((item) => item.followup === "hold" || (discard && ["unknown","incomplete"].includes(item.followup)))
     if (!items.length) return 0
     const ids = new Set(items.map((item) => item.id))
     for (let i = unsent.length - 1; i >= 0; i--) if (ids.has(unsent[i].id)) unsent.splice(i, 1)
@@ -4520,6 +4523,7 @@ export function createSession(seed             ) {
       if (!store.title) setStore("title", text.split("\n")[0].slice(0, 80))
     })
     ocQueue.push({ id, text, pastes: extra.pastes, images: extra.images ?? [], attachments: extra.attachments ?? [] })
+    if (running) saveUnsent()
     emit("sent", { id })
     emit("status", { status: "running" })
     if (!running) void promptOpencode()
@@ -4579,7 +4583,11 @@ export function createSession(seed             ) {
       skip.add("acode-memory-tools")
     }
     if (!bridge || !tools.some((t) => t.name === "todowrite")) skip.add("planning")
-    if (store.engine === "acode") return behaviourParts([], { sessionId: id, session: api }, skip)
+    const context = { sessionId: id, session: api, reaAvailable: !!bridge && tools.some(t => t.name === "rea_inspect") }
+    if (store.engine === "acode") {
+      if (!bridge) skip.add("rea") // Chat has no tools.
+      return behaviourParts([], context, skip)
+    }
     const policy = subagentPolicy(store.engine)
     const rule = orchestrator(store.engine)
     const routing = subagentRouting(store.engine)
@@ -4631,7 +4639,7 @@ export function createSession(seed             ) {
     if (skip.has("acode-memory-tools") && promptParts.has("acode-memory-tools") && memoryEnabled(id)) {
       extra.push({ id: "memory-manual", text: "Open notes from this conversation are provided as reference material. The user can manage them in /memories." })
     }
-    const parts = behaviourParts(extra, { sessionId: id, session: api }, skip)
+    const parts = behaviourParts(extra, context, skip)
     return parts
   }
 
@@ -4715,7 +4723,7 @@ export function createSession(seed             ) {
     session.awaitingEdit = false
     session.command = native
     const compact = ocQueue[0].text === "/compact"
-    const items = ocQueue.splice(0, count)
+    const items = dequeue(count)
     session.manualCompact = compact
     session.progress = false
     ocPrompting = true
@@ -4751,7 +4759,8 @@ export function createSession(seed             ) {
     const profileRevision = session.profileRevision
     const { parts, note } = native || session.harness === "acode" ? {} : harnessInstructions(session)
     const queued = native ? 0 : session.contextQueue.length
-    const instructions = [note, ...session.contextQueue.slice(0, queued)].filter(Boolean).join("\n\n")
+    const rea = parts?.find(part => part.id === "rea")?.text
+    const instructions = [note, rea && !note?.includes(rea) && rea, ...session.contextQueue.slice(0, queued)].filter(Boolean).join("\n\n")
     if (instructions) prompt.push({ type: "text", text: HARNESS_INSTRUCTIONS_START + "\n\n" + instructions + "\n\n" + HARNESS_INSTRUCTIONS_END })
     const memory = !native && promptParts.has("acode-memory-tools") && pendingMemory(api)
     if (memory) prompt.push({ type: "text", text: memory.text })
@@ -4961,7 +4970,7 @@ export function createSession(seed             ) {
   }
 
   function changeWaiting(id, action, arg, before) {
-    const item = queuedItem(id)
+    const item = queuedItem(id) ?? (action === "remove" && unsent.find(row => row.id === id && row.followup === "incomplete"))
     if (!item || disposed || store.child || (before !== undefined && before !== item.text)) return false
     const index = ocQueue.indexOf(item)
     const source = index >= 0 ? ocQueue : unsent
@@ -5050,17 +5059,32 @@ export function createSession(seed             ) {
     emit("attention", { kind: "login" })
   }
 
-  /** Messages not sent yet are kept per session (text, pastes, attached files by path): a restart doesn't lose them. */
+  // Persist the waiting tail even if the process never reaches stop().
+  // Remove a batch from disk before handing it to a provider. The turn in
+  // flight may already have run tools and must never be replayed as queued.
+  function dequeue(count) {
+    const items = ocQueue.splice(0, count)
+    if (config.sessionUnsent?.[store.sessionID]?.some(row => items.some(item => item.id === row.id))) saveUnsent()
+    flushConfig()
+    return items
+  }
+
   function saveUnsent() {
     const id = store.sessionID
     if (!id) return
     const all = { ...(config.sessionUnsent ?? {}) }
-    if (unsent.length)
-      all[id] = unsent.map((item) => ({
-        id: item.id, text: item.text, pastes: item.extra?.pastes, at: item.at,
-        followup: item.followup === "steering" ? "unknown" : item.followup,
-        attachments: (item.extra?.attachments ?? []).filter((file) => file.path).map(({ data, ...rest }) => rest),
-      }))
+    if (unsent.length || ocQueue.length)
+      all[id] = [...unsent, ...ocQueue].map(item => {
+        const { pastes, attachments = [], images } = item.extra ?? item
+        let followup = item.followup === "steering" ? "unknown" : item.followup
+        if (!followup && !item.extra && store.engine === "acode") followup = "hold"
+        // Never submit a partial request if clipboard bytes cannot be restored.
+        if (followup !== "unknown" && (images?.length || attachments.some(file => !file.path))) followup = "incomplete"
+        return {
+          id: item.id, text: item.text, pastes, at: item.at, followup,
+          attachments: attachments.filter(file => file.path).map(({ data, ...rest }) => rest),
+        }
+      })
     else delete all[id]
     config.sessionUnsent = all
     saveConfig()
@@ -5072,6 +5096,7 @@ export function createSession(seed             ) {
     // its unsent backlog is still in memory. Restore each local row once.
     const listed = new Set(store.messages.map((m) => m.id))
     for (const item of saved) {
+      if (ocQueue.some(m => m.id === item.id)) continue
       if (!unsent.some((m) => m.id === item.id))
         unsent.push({ id: item.id, text: item.text, followup: item.followup, at: item.at, extra: { pastes: item.pastes, attachments: item.attachments ?? [] } })
       if (!listed.has(item.id)) setStore("messages", (list) => [...list, {
@@ -5426,6 +5451,7 @@ export function createSession(seed             ) {
     })
     if (running) {
       ocQueue.push({id, text, pastes:extra.pastes, images:extra.images ?? [], attachments:extra.attachments ?? []})
+      saveUnsent()
       emit("sent", { id })
       return
     }
@@ -5440,6 +5466,9 @@ export function createSession(seed             ) {
     const ordinary = !compact && !/^\/[\w-]+(?:\s|$)/.test(text)
     if (ordinary) prepareAutomatic(text)
     if (ordinary && profileDirty) refreshLiveProfile()
+    const rea = ordinary && liveParts.find(part => part.id === "rea")?.text
+    if (rea && config.rea?.enabled === true)
+      content.push({type:"text", text: HARNESS_INSTRUCTIONS_START + "\n\n" + rea + "\n\n" + HARNESS_INSTRUCTIONS_END})
     const memory = ordinary && promptParts.has("acode-memory-tools") && pendingMemory(api)
     if (memory) content.push({ type: "text", text: memory.text })
     const carry = compact ? undefined : pendingCarry(1)
@@ -5476,7 +5505,7 @@ export function createSession(seed             ) {
       return
     }
     const {count} = nextPromptBatch(ocQueue, "claude", sdkCommand, queuePolicy(store))
-    const items = ocQueue.splice(0,count)
+    const items = dequeue(count)
     const ids = new Set(items.map(item=>item.id))
     setStore("messages",list=>list.filter(row=>!ids.has(row.id)))
     const { text, ...extra } = combineQueued(items, queuePolicy(store))
@@ -5900,6 +5929,7 @@ export function createSession(seed             ) {
     batch(() => {
       setStore("messages", [])
       setStore("children", {})
+      setStore("emptyHandoff", false)
       setStore("sessionID", undefined)
       setStore("title", undefined)
       setStore("cost", 0)

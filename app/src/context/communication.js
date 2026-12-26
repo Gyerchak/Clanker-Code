@@ -125,12 +125,7 @@ export function cycleDisplay(settings) {
 
 export const toggleChoice = (list, value) => list.includes(value) ? list.filter(item => item !== value) : [...list, value]
 
-export function moveChoice(list, from, to) {
-  if (from === to || !list.includes(from) || !list.includes(to)) return list
-  const result = list.filter(item => item !== from)
-  result.splice(list.indexOf(to), 0, from)
-  return result
-}
+export { moveChoice } from "./choice-order.js"
 
 // Only custom collections are writable. A copy takes its own rows and ID,
 // leaving the active set and the source translations untouched.

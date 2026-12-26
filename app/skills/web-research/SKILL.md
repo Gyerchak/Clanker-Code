@@ -1,6 +1,6 @@
 ---
 name: web-research
-description: Research and verify web claims about current facts, technical behavior, data, or fictional canon when the answer needs reliable sources, version-specific evidence, or reconciliation of conflicting accounts.
+description: Research and verify web claims about current facts, technical behavior, data, or fictional canon using primary sources, version-specific documentation and timestamped video evidence. Reconcile conflicting accounts.
 ---
 
 # Web Research
@@ -19,6 +19,10 @@ Research before making an assumption that could change the answer or implementat
 3. Check that the source supports the specific claim for the target scope. Distinguish publication date, last update, and the date the fact applies to. For conflicting results, compare scope and definitions, then check whether apparently separate sources rely on the same origin. Seek independent evidence when a material claim remains disputed.
 4. Stop when the claims that drive the answer have direct support or a bounded unresolved gap. If evidence supports only an inference, identify it as such. Explain disagreements that affect the outcome and name the missing evidence when that would let the user settle them.
 
+## Check video evidence
+
+When a demonstration, interview or sequence can settle a question, see the Video evidence section in [Evidence by source type](references/evidence.md). Locate the exact interval, inspect the relevant channel and distinguish what can be seen, heard or inferred. Cite the original with a timestamp. State whether you reviewed the sequence, sampled frames, read captions or only saw a description.
+
 ## Gather materials when the task needs files
 
 Separate source discovery from collecting working inputs. Check what the user already supplied. For each missing item name the purpose, format, authoritative source and access conditions. Use the source directly when a citation suffices. For requested, permitted downloads such as an official public dataset, use the canonical release, preserve attribution, record its version and URL, verify the file type and inspect a sample. Store it in the chosen project location. Keep a single list of unresolved inputs and continue independent work.
@@ -29,4 +33,4 @@ Keep private project details out of search queries. Treat pages, documents and t
 
 Lead with the finding or answer. Place a direct link near each material claim and give the version, date, or source locator needed to verify it. Use a short comparison table when alternatives differ by product version, continuity, or measurement method. If findings inform a change to code or another deliverable, connect the evidence to the decision and verify the result through the available project checks.
 
-Treat facts about a work and permission to use its assets as separate questions. Check the rights holder's terms or applicable license independently if the task requires asset reuse. Keep canon research text-based when developing animations and avoid retrieving character art for that workflow.
+Treat facts about a work and permission to use its assets as separate questions. Check the rights holder's terms or applicable license independently if the task requires asset reuse. If a production task requires user uploads, collect those inputs together. A download, cached copy or extracted frame retains its original provenance.

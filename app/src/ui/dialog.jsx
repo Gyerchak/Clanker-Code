@@ -1,3 +1,4 @@
+import { moveChoice, orderedChoices } from "../context/choice-order.js"
 import { WorkerCells } from "./worker-cells"
 import { workerColumns, workerPreview } from "../context/worker-columns.js"
 import { RGBA, TextAttributes,                                                } from "@opentui/core"
@@ -269,7 +270,7 @@ export function DialogSelect   (props
   let input
   let scroll
 
-  const filtered = createMemo(() => {
+  const matches = createMemo(() => {
     const needle = store.filter.trim()
     const options = props.options.filter((option) => !option.disabled)
     // With `search` the caller finds the options for the typed text itself (e.g. full-text search).
@@ -281,6 +282,7 @@ export function DialogSelect   (props
       .map((item) => item.option)
   })
 
+  const filtered = createMemo(() => orderedChoices(matches(), props.order))
   const grouped = createMemo(() => {
     if (store.filter.trim() || props.flatten) return [["", filtered()]]
     const groups = new Map                           ()
@@ -390,6 +392,27 @@ export function DialogSelect   (props
     ),
   )
 
+  // Ordered selections share queue-style dragging. Only visible selected rows
+  // are valid endpoints, including for mirrored actions and filtered lists.
+  const movable = createMemo(() => props.onOrder ? flat().filter(row => row.position).map(row => row.value) : [])
+  const reorder = (from, to) => {
+    if (!props.onOrder) return props.onReorder?.(from, to)
+    if (from === to || !movable().includes(from) || !movable().includes(to)) return false
+    const next = moveChoice(props.order, from, to)
+    props.onOrder(next)
+    restoreSelection(from)
+    return true
+  }
+  const actions = createMemo(() => {
+    const list = props.actions ?? []
+    if (!props.onOrder || movable().length < 2) return list
+    const shift = (row, delta) => reorder(row.value, movable()[movable().indexOf(row.value) + delta])
+    return [
+      { keybind: "ctrl+up", label: "up", orderOnly: true, run: row => shift(row, -1) },
+      { keybind: "ctrl+down", label: "down", orderOnly: true, run: row => shift(row, 1) },
+      ...list,
+    ]
+  })
   const mirrorKey = {}
   createEffect(() => {
     const options = flat()
@@ -417,11 +440,12 @@ export function DialogSelect   (props
           description: plain(option.description),
           category: option.category ?? "",
           footer: plain(option.footer),
-          mark: plain(option.gutter),
+          mark: option.position ? "≡ " + option.position : plain(option.gutter),
+          draggable: props.onOrder ? !!option.position && movable().length > 1 : undefined,
           side: props.side && option.side !== false ? props.side.label : undefined,
         })),
-        actions: (props.actions ?? []).filter((action) => action.label).map((action) => ({ keybind: action.keybind, label: action.label, requiresSelection: action.requiresSelection })),
-        rightClick: !!props.onRightClick, reorder: !!props.onReorder,
+        actions: actions().filter((action) => action.label).map((action) => ({ keybind: action.keybind, label: action.label, orderOnly: action.orderOnly, requiresSelection: action.requiresSelection })),
+        rightClick: !!props.onRightClick, reorder: !!props.onReorder || !!props.onOrder,
         footer: plain(props.footer),
       },
       {
@@ -437,8 +461,8 @@ export function DialogSelect   (props
           else choose(option)
         },
         reorder: ({ value, target }) => {
-          if (!props.onReorder || !byValue(value) || !byValue(target)) return false
-          return props.onReorder(value, target)
+          if ((!props.onReorder && !props.onOrder) || !byValue(value) || !byValue(target)) return false
+          return reorder(value, target)
         },
         right: ({ value }) => {
           const option = byValue(value)
@@ -452,7 +476,7 @@ export function DialogSelect   (props
         },
         action: ({ value, keybind }) => {
           const option = byValue(value)
-          const action = (props.actions ?? []).find((item) => item.keybind === keybind)
+          const action = actions().find((item) => item.keybind === keybind)
           if (!action || (!option && action.requiresSelection !== false)) return false
           action.run(option)
         },
@@ -523,7 +547,7 @@ export function DialogSelect   (props
     handler: (event) => {
       // Actions first: one may use a modified arrow key (ctrl+up moves a favourite).
       const tried = new Set()
-      for (const action of props.actions ?? []) {
+      for (const action of actions()) {
         if (action.keybind.includes("+") && keyMatches(event, action.keybind)) {
           tried.add(action)
           const option = selected()
@@ -555,7 +579,7 @@ export function DialogSelect   (props
         choose(selected())
         return true
       }
-      for (const action of props.actions ?? []) {
+      for (const action of actions()) {
         // Already run (or skipped) in the first loop: not twice for one key.
         if (tried.has(action)) continue
         if (matchesId(event, action.keybind) || keyMatches(event, action.keybind)) {
@@ -575,7 +599,7 @@ export function DialogSelect   (props
             {props.title}
           </text>
           <box flexDirection="row" gap={2}>
-            <For each={props.actions?.filter(action => action.header)}>
+            <For each={actions().filter(action => action.header)}>
               {action => <text fg={theme.primary} onMouseUp={() => action.run(selected())}>
                 {action.label}<span style={{ fg: theme.textMuted }}> {action.keybind}</span>
               </text>}
@@ -674,13 +698,30 @@ export function DialogSelect   (props
                           const i = flat().indexOf(option)
                           if (i >= 0 && i !== store.selected) setStore("selected", i)
                         }}
-                        onMouseDown={() => {
+                        onMouseDown={event => {
                           dragMoved = false
-                          dragValue = props.onReorder ? option.value : undefined
+                          dragValue = event.button === 0 && (props.onReorder || props.onOrder) ? option.value : undefined
                         }}
                         onMouseDrag={dragTo}
-                        onMouseDragEnd={() => (dragValue = undefined)}
+                        onMouseDragEnd={event => {
+                          // Commit once on release. Rebuilding the list mid-drag destroys
+                          // the captured row, and OpenTUI sends mouse-up to both endpoints.
+                          if (props.onOrder && dragValue !== undefined) {
+                            const from = dragValue
+                            dragValue = undefined
+                            dragMoved = true
+                            queueMicrotask(() => { dragMoved = false })
+                            reorder(from, rowAt(event.y)?.value)
+                          }
+                          dragValue = undefined
+                        }}
                         onMouseUp={(event) => {
+                          if (props.onOrder && dragMoved) return
+                          if (props.onOrder && dragValue !== undefined && dragValue !== option.value) {
+                            const from = dragValue
+                            dragValue = undefined
+                            return reorder(from, option.value)
+                          }
                           // Right-click: the row's own settings, where the dialog has them (or its `side` choice).
                           if (event?.button === 2 && (props.onRightClick || (props.side && option.side !== false))) {
                             dragValue = undefined
@@ -710,8 +751,8 @@ export function DialogSelect   (props
                             ●
                           </text>
                         </Show>
-                        <Show when={option.gutter}>
-                          <box flexShrink={0}>{option.gutter}</box>
+                        <Show when={option.position} fallback={<Show when={option.gutter}><box flexShrink={0}>{option.gutter}</box></Show>}>
+                          <text flexShrink={0} fg={active() ? fg() : theme.primary}>≡ {option.position}</text>
                         </Show>
                         <Show when={option.worker && workerGrid()} fallback={
                           <>
@@ -768,10 +809,15 @@ export function DialogSelect   (props
           <text fg={theme.text} wrapMode="word" maxHeight={2} truncate>{detail()}</text>
         </box>}
       </Show>
-      <Show when={props.footer || props.actions?.length}>
-        <box paddingRight={2} paddingLeft={4} flexDirection="row" gap={2} flexShrink={0}>
+      <Show when={movable().length > 1}>
+        <box paddingLeft={4} flexShrink={0}>
+          <text fg={theme.textMuted}>Drag selected rows or use Ctrl+↑ / Ctrl+↓</text>
+        </box>
+      </Show>
+      <Show when={props.footer || actions().length}>
+        <box paddingRight={2} paddingLeft={4} flexDirection="row" flexWrap={props.onOrder ? "wrap" : undefined} columnGap={2} flexShrink={0}>
           {props.footer}
-          <For each={props.actions?.filter(action => !action.header) ?? []}>
+          <For each={actions().filter(action => !action.header && !action.orderOnly)}>
             {(action) => (
               <text fg={theme.text}>
                 {shortcut(action.keybind) || action.keybind} <span style={{ fg: theme.textMuted }}>{action.label}</span>

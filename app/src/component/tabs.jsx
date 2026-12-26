@@ -2,7 +2,8 @@ import { TextAttributes } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { runCommand, shortcut } from "../context/keymap"
-import { active, closeTab, focusTab, moveTabTo, tabs } from "../context/tabs"
+import { active, closeTab, focusTab, moveTabTo, tabCloseWarning, tabs } from "../context/tabs"
+import { dialog, DialogConfirm } from "../ui/dialog"
 import { tabOffset } from "../context/windows"
 import { theme } from "../context/theme"
 import { sidebarShown, toggleSidebarSide } from "../context/app"
@@ -16,6 +17,17 @@ function label(session         ) {
 }
 
 export const tabBarVisible = () => true
+
+export function requestTabClose(session) {
+  const message = tabCloseWarning(session)
+  if (!message) return closeTab(session)
+  dialog.replace(() => (
+    <DialogConfirm title={"Close tab · " + label(session)} message={message} onConfirm={() => {
+      dialog.clear()
+      closeTab(session)
+    }}/>
+  ))
+}
 
 /** One-row tab strip: open sessions, plus buttons for a new tab and the session list. */
 export function TabBar() {
@@ -31,6 +43,7 @@ export function TabBar() {
   const [dragging, setDragging] = createSignal()
   const [floatX, setFloatX] = createSignal()
   let dragged = false
+  let pressedClose
   let grabOffset = 0
   let downX = 0
   const floatLeft = (session, x) => {
@@ -115,6 +128,7 @@ export function TabBar() {
               backgroundColor={slot() ? theme.background : dragging() === session ? theme.backgroundElement : focused() ? theme.backgroundElement : undefined}
               ref={(r) => boxes.set(session, r)}
               onMouseDown={(event) => {
+                pressedClose = undefined
                 dragged = false
                 setFloatX(undefined)
                 downX = event.x
@@ -169,15 +183,18 @@ export function TabBar() {
               <text
                 fg={ink(hovered() ? theme.error : theme.textMuted)}
                 onMouseOver={over}
+                onMouseDown={(event) => {
+                  event.stopPropagation()
+                  pressedClose = event.button === 0 ? session : undefined
+                }}
+                onMouseOut={() => { pressedClose = undefined }}
                 onMouseUp={(event                             ) => {
                   event.stopPropagation()
-                  // The end of a drag, not a click on ✕.
-                  if (dragged) {
-                    dragged = false
-                    drop()
-                    return
-                  }
-                  closeTab(session)
+                  const click = pressedClose === session && event.button === 0
+                  pressedClose = undefined
+                  dragged = false
+                  drop()
+                  if (click) requestTabClose(session)
                 }}
               >
                 {hovered() || focused() ? "✕" : " "}

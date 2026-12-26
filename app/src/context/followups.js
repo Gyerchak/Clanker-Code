@@ -84,4 +84,5 @@ export const followupNotes = {
   steering: "STEERING · awaiting Codex",
   steered: "STEERED · current turn",
   unknown: "DELIVERY UNCERTAIN · copy to resend",
+  incomplete: "NOT SENT · copy and reattach missing files",
 }

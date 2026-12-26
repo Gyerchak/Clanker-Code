@@ -235,15 +235,19 @@ export function registerBuiltin(plugin                                          
   })
 }
 
-/** Start built-ins, then external plugins from config (after the first render, so the UI never waits on them). */
+// Session startup takes a snapshot of registered tools. Wait for the built-ins
+// that supply them, without putting third-party plugin loading on that path.
 export async function startPlugins(value             ) {
   renderer = value
-  for (const item of config.plugin ?? []) entries.push(externalEntry(item))
+  const builtins = entries.slice()
+  const external = (config.plugin ?? []).map(externalEntry)
+  entries.push(...external)
   publish()
-  for (const entry of entries) {
-    if (!isEnabled(entry)) continue
-    await activate(entry)
+  async function start(list) {
+    for (const entry of list) if (isEnabled(entry)) await activate(entry)
   }
+  await start(builtins)
+  void start(external).catch(error => log("external plugins error", error))
 }
 
 export async function stopPlugins() {

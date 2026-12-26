@@ -88,7 +88,6 @@ import {
   active,
   app,
   backgroundTasks,
-  closeTab,
   closeTabsRight,
   releaseTab,
   reopenTab,
@@ -130,7 +129,7 @@ import { ModBand, ModStatus } from "./component/mods"
 import { cycleChild, openChild, Session, TASK_KINDS, taskEntries } from "./routes/session"
 import { dialog, DialogConfirm, DialogHost, DialogPrompt, DialogSelect, setDialogRefocus, truncate } from "./ui/dialog"
 import { toast, ToastHost } from "./ui/toast"
-import { TabBar, tabBarVisible } from "./component/tabs"
+import { requestTabClose, TabBar, tabBarVisible } from "./component/tabs"
 import { DialogSidebars, nextSideTab, Sidebars } from "./routes/sidebar"
 import { Slot } from "./plugin/slots"
 import { pluginRoute, routeRender, showPluginRoute } from "./plugin/routes"
@@ -2982,7 +2981,7 @@ function DialogCodexQueue() {
   const organized = () => queueOrganized(tab.store)
   const unavailable = () => !tab.store.ready || !tab.store.canSteer
   const ready = () => tab.store.messages.filter(m => m.followup === "hold").length
-  const held = () => tab.store.messages.filter((m) => m.followup === "hold" || m.followup === "unknown").length
+  const held = () => tab.store.messages.filter((m) => ["hold", "unknown", "incomplete"].includes(m.followup)).length
   return (
     <DialogSelect
       title="Codex follow-ups during a turn"
@@ -3024,7 +3023,7 @@ function DialogCodexQueue() {
         if (option.value === "discard") return dialog.push(() => (
           <DialogConfirm
             title="Discard local notes"
-            message="Remove held messages and local copies of unconfirmed messages from this session? Messages already received by Codex stay in its history."
+            message="Remove held, incomplete and unconfirmed messages from this session? Messages already received by Codex stay in its history."
             onConfirm={() => {
               tab.discardFollowups()
               dialog.pop()
@@ -4732,6 +4731,7 @@ export function App() {
     {
       id: "tab.reopen",
       title: "Reopen closed tab",
+      slash: "reopen",
       category: "Tabs",
       run: async () => {
         if (!(await reopenTab())) toast.show({ variant: "info", message: "No closed tab to reopen", duration: 2000 })
@@ -4758,21 +4758,7 @@ export function App() {
       title: "Close tab",
       category: "Tabs",
       slash: "close",
-      run: () => {
-        const session = active()
-        const busy = session.store.status === "running" || session.store.permissions.length > 0 || session.store.questions.length > 0
-        if (!busy) return closeTab(session)
-        dialog.replace(() => (
-          <DialogConfirm
-            title="Close tab"
-            message="This session is still running. Close the tab and interrupt it?"
-            onConfirm={() => {
-              dialog.clear()
-              closeTab(session)
-            }}
-          />
-        ))
-      },
+      run: () => requestTabClose(active()),
     },
     ...Array.from({ length: 9 }, (_, i) => ({
       id: `tab.goto.${i + 1}`,

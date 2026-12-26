@@ -1977,7 +1977,7 @@ export function setWebShutdown(fn) {
 }
 
 async function webApi(request, response, url, parts, who) {
-  const { app, closeTab, focusTab, openSession, refreshSessions, active } = await import("./tabs")
+  const { app, closeTab, tabCloseWarning, focusTab, openSession, refreshSessions, active } = await import("./tabs")
   const what = parts[2]
   if (request.method === "GET") {
     if (what === "workflow") return workflowResponse(findSession(url.searchParams.get("tab")), url, response)
@@ -2070,9 +2070,12 @@ async function webApi(request, response, url, parts, who) {
     case "focus":
       if (session) focusTab(session)
       return json(response, 200, { ok: !!session })
-    case "close":
+    case "close": {
+      const warning = session && tabCloseWarning(session)
+      if (warning && body.confirmed !== true) return json(response, 200, { ok: false, warning })
       if (session) closeTab(session)
       return json(response, 200, { ok: !!session })
+    }
     case "refresh-models": {
       const { refreshModelLists, modelScanSummary } = await import("./providers")
       const { refreshCatalog } = await import("./catalog")

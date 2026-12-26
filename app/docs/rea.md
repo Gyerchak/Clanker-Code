@@ -2,7 +2,11 @@
 
 Use **REA** below Creative mode, or open `/rea` from any terminal session. The switch starts off. Left-click to enable the tool after a version check. Right-click for analysis type, file selection, runtime paths and timeout. Changing either executable path disables the tool until the next check.
 
-**Inspect a file** shows the report locally without a model request. The optional `rea_inspect` agent tool reads one workspace file when enabled and requested. An agent sees the returned report as part of its conversation. Turning REA off cancels running inspections and blocks new calls through Agent Code.
+**Inspect a file** shows the report locally without a model request. Turn on REA to require `rea_inspect` for relevant supported workspace files. The agent sees each report it requests. Turning REA off cancels running inspections and blocks new calls through Agent Code.
+
+In the built-in Acode Plan and Build modes, a successful Read of a JS, MJS, CJS, GraphQL schema or OpenAPI/Swagger-named JSON file triggers a separate permission check and inspection. The tool reuses a check within the turn until an edit or shell command invalidates it. A denied inspection is reported with the read. Chat mode has no tools.
+
+External agents receive the requirement on each ordinary prompt. Their tool calls depend on the adapter, model and permissions. Check the activity log for `rea_inspect` and its result. If the tool is unavailable, open `/rea` for the local check. The toggle does not restart a conversation or submit another prompt.
 
 ## Install the optional runtime
 

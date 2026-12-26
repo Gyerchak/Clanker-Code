@@ -31,7 +31,7 @@ import { readWorkflows, workflowRoots, readiness, previewWorkflow, workflowPromp
 import { indexStyles } from "../context/stylecatalog.js"
 import { accessFor, accessEngineName } from "../context/access"
 import { inventoryRoot, localInventory, toolkitSections, toolPrompt, searchToolkit } from "../context/toolprofile.js"
-import { preferenceSection, profileIntro, selectedSlugs } from "../context/profiletext.js"
+import { preferenceSection, profileIntro, profileLayers, selectedSlugs } from "../context/profiletext.js"
 import { studioControl, preferenceControl, preferenceMode, preferenceModes, memoryControl } from "../context/preferences"
 import { PlanRow } from "../component/control-row"
 import { runCommand } from "../context/keymap"
@@ -50,7 +50,7 @@ import { toast } from "../ui/toast"
 
 
 
-// Order = order in the composed prompt (broad context first, reference material last).
+// Default order in the composed prompt (broad context first, reference material last).
 const LAYERS          = [
   { id: "1-profile", key: "profile", title: "About you", heading: "The user", hint: "who you are", single: true },
   { id: "2-role", key: "role", title: "Role", heading: "Your role", hint: "expertise and priorities" },
@@ -263,16 +263,20 @@ export function compose(mix = scopeMix(), sessionId) {
   let video = false, media = false, styles = [], hasPreference = false
   const keys = []
   const sections           = []
-  for (const layer of LAYERS) {
+  const separateTools = Array.isArray(mix.layerOrder)
+  const tools = picked({key:"instruments"},mix)
+  for (const layer of profileLayers(LAYERS, mix)) {
     if (layer.preference && mix.preferencesPaused) continue
-    if (layer.key === "instruments") continue
-    if (layer.key === "toolSkills") {
-      const slugs=picked(layer,mix)
-      const tools=picked({key:"instruments"},mix)
-      if(!slugs.length && !tools.length)continue
-      const available=options(layer,slugs)
-      const cards=slugs.map(slug=>available.find(row=>row.slug===slug)).filter(Boolean)
-      const body=skillText(cards,tools)
+    if (layer.key === "instruments" || layer.key === "toolSkills") {
+      const references = layer.key === "instruments"
+      if (references && !separateTools) continue
+      const slugs = references ? [] : picked(layer, mix)
+      const available = options(layer, slugs)
+      const cards = slugs.map(slug => available.find(row => row.slug === slug)).filter(Boolean)
+      // Explicit references can move independently, but still appear only once.
+      const body = separateTools && !references
+        ? skillText(cards.map(card => ({ ...card, tools: card.tools.filter(name => !tools.includes(name)) })), [])
+        : skillText(cards, tools)
       if(body){
         media ||= cards.some(card=>card.medium)
         sections.push(preferenceSection(layer,body,mix,preferenceMode(mix),hasPreference))
@@ -288,7 +292,7 @@ export function compose(mix = scopeMix(), sessionId) {
     keys.push(layer.key)
     if (layer.key === "workflow") video = items.some(item => item.production === "video")
     if (layer.key === "creativeStyle") styles = items
-    if (layer.key === "toolWorkflows") media = items.some(item => item.medium)
+    if (layer.key === "toolWorkflows") media ||= items.some(item => item.medium)
     const body = layer.key === "toolWorkflows" ? workflowPrompt(items) : layer.list
       ? items.map((item) => `- **${item.title}.** ${item.body.replace(/\s*\n\s*/g, " ")}`).join("\n")
       : items.map((item) => (items.length > 1 || !layer.single ? `### ${item.title}\n\n${demote(item.body)}` : demote(item.body))).join("\n\n")
@@ -468,6 +472,8 @@ export function DialogAgents() {
       profilePicker
       title={editingSession() ? "Agents · this session" : "Agents · new sessions"}
       options={options_()}
+      order={profileLayers(LAYERS, scopeMix()).filter(layer => picked(layer).length).map(layer => layer.key)}
+      onOrder={keys => updateMix("layerOrder", keys)}
       flatten
       onRightClick={(option) => {
         if (option.value === ":setups") return openSetups()
@@ -488,6 +494,7 @@ export function DialogAgents() {
         if (option.value === "clear") {
           for (const layer of LAYERS) if (picked(layer).length) setPicked(layer, [])
           updateMix("handwritten",undefined)
+          updateMix("layerOrder",undefined)
           updateMix("communication",undefined)
           updateMix("preferencesPaused", undefined)
           updateMix("preferenceIntensity", undefined)
@@ -578,14 +585,10 @@ function StudioPicker({ state }) {
       return terms.every(t => text.includes(t))
     }
     const rows = state.rows.filter(match)
-    return rows.sort((a,b) => {
-      const i = selected.indexOf(a.slug), j = selected.indexOf(b.slug)
-      if (i >= 0 || j >= 0) return (i < 0 ? Infinity : i) - (j < 0 ? Infinity : j)
-      return a.category.localeCompare(b.category) || a.title.localeCompare(b.title)
-    }).map(item => {
+    return rows.sort((a,b) => a.category.localeCompare(b.category) || a.title.localeCompare(b.title)).map(item => {
       const i = selected.indexOf(item.slug)
       return { title: item.title, value: item.slug, category: i >= 0 ? "Selected" : item.category,
-        description: item.summary, footer: (i >= 0 ? "#" + (i+1) + " · " : "") + item.state.label,
+        description: item.summary, footer: item.state.label,
         gutter: <text fg={i >= 0 ? theme.primary : item.state.missing.length ? theme.warning : theme.textMuted}>{i >= 0 ? "[x]" : "[ ]"}</text> }
     })
   })
@@ -600,6 +603,7 @@ function StudioPicker({ state }) {
     placeholder="Search output, instrument, method or tool" options={items()}
     initialFilter={state.query} initialSelection={state.cursor} search={text => { state.query = text; setQuery(text) }}
     onMove={option => { state.cursor = option.value }} onRightClick={preview}
+    order={chosen()} onOrder={slugs => setPicked(studioLayer, slugs)}
     onSelect={option => toggle(studioLayer,option.value)}
     actions={[
       { keybind: "ctrl+o", label: "guide", run: preview },
@@ -660,9 +664,8 @@ function DialogLayer(props) {
         value: option.slug,
         category: browser && !browser.family && !query().trim() ? "Selected" : undefined,
         description: option.summary,
-        // Click order is prompt order; show it when several are picked.
-        footer: styles ? [on && (index === 0 ? "lead" : "#" + (index + 1)), "≈" + short(tokens(option.body))].filter(Boolean).join(" · ")
-          : on && chosen.length > 1 && !props.layer.single ? `#${index + 1}` : undefined,
+        // The picker numbers active choices in prompt order.
+        footer: styles ? (index === 0 ? "lead · " : "") + "≈" + short(tokens(option.body)) : undefined,
         gutter: (
           <text fg={on ? theme.primary : theme.textMuted}>{props.layer.single ? (on ? "(•)" : "( )") : on ? "[x]" : "[ ]"}</text>
         ),
@@ -705,6 +708,8 @@ function DialogLayer(props) {
       search={styles ? filter : undefined}
       title={`${browser?.family ?? props.layer.title} · ${props.layer.preference ? scopeLabel() : props.layer.hint}${styles ? " · " + (scopeMix().preferencesPaused ? "paused" : preferenceMode(scopeMix()).title) : ""}`}
       options={items()}
+      order={props.layer.single ? undefined : picked(props.layer)}
+      onOrder={props.layer.single ? undefined : slugs => setPicked(props.layer, slugs)}
       onMove={browser ? option => { browser.cursor = option.value } : undefined}
       onRightClick={preview}
       onSelect={(option) => {
@@ -811,7 +816,7 @@ function resetTemporary(reason, onlySession) {
 export function AgentsSection() {
   // The focused session's own mix (the default until the session has started).
   const mix = createMemo(() => (version(), configRevision(), perSession() ? (config.sessionAgentMix?.[sessionId()] ?? config.agentMix ?? {}) : (config.agentMix ?? {})))
-  const rows = createMemo(() => LAYERS.map((layer) => ({ layer, names: titlesOf(layer, mix()) })).filter((row) => row.names.length))
+  const rows = createMemo(() => profileLayers(LAYERS, mix()).map((layer) => ({ layer, names: titlesOf(layer, mix()) })).filter((row) => row.names.length))
   const total = createMemo(() => tokens(compose(mix())))
   const dimensions = useTerminalDimensions()
   const panelWidth = createMemo(() => sidebarLayout(dimensions().width).content)

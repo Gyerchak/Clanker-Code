@@ -113,6 +113,8 @@ export function WorkingModes(props) {
     ...tab.store.agents.map(row=>({title:row.name,value:"subagent:"+row.name,category:"Subagents",description:row.description})),
   ]
   return <DialogSelect title="Working modes · Tab" options={entries()} current={tab.currentAgent().id}
+    order={(configRevision(), config.activeModes ?? selected())}
+    onOrder={ids => { config.activeModes = ids; saveConfig() }}
     onRightClick={o=>options(find(o.value))}
     onSelect={o=>{
       if(o.value===":add")return write({},true)

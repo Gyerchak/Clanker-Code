@@ -17,6 +17,8 @@ In a Codex tab, use `/skills` if the skill folders are installed in your Codex s
 
 > Use $web-research to check this detail in the original book and the screen adaptation. Trace wiki and fandom citations to the chapter or episode. Flag any claim supported only by a fan page.
 
+> Use $web-research to check which control changes first in my screen recording. Give the timestamps, separate the visible changes from the narration, and verify the feature against the manual for this version.
+
 > Use $topquality to audit every setting in AGENTS.md that affects our preview. Check the installed version, official documentation and actual render path. Show which settings to keep or change and why. Leave the file as it is.
 
 > Use $topquality and $web-research to improve this deliverable. Start with the workspace instructions, check the most important assumptions against primary sources, improve the result within the brief and verify it through the real delivery path.
@@ -47,5 +49,13 @@ node tools/studio.mjs plan blender --brief "Inspect the dial and gear clearances
 ```
 
 Use a new folder for each set or plan. The first command makes a private snapshot, creates a picture sheet when FFmpeg is available and records the missing view. The second verifies the snapshot and warns about the missing view. A set containing only missing items can serve as a checklist. A plan needs at least one usable file when using `--from`. If an original changes, prepare a new set to include the new version.
+
+For video, match each numbered sheet to its `study-N.md` timing table. After locating the event, use the original clip to inspect a shorter interval in a fresh folder.
+
+```sh
+node tools/studio.mjs reference recording.mp4 --start 12.5 --seconds 2 --samples 36 --out Detail
+```
+
+Open `Detail/reference.md` and compare the tiles with playback. The range ends at 14.5 seconds or the end of the video, whichever comes first. The times refer to the original clip. Measurements are approximate and the scan excludes audio.
 
 The limit is 128 inputs including expanded groups and requests, with up to 1 GiB of source data in total. Files must be regular local files without links. For models with external dependencies keep the authored project intact. The snapshots support reference review and do not collect linked textures or other dependencies automatically.

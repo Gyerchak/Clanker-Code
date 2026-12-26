@@ -645,7 +645,10 @@ function UserMessageView(props                          ) {
           <Show when={props.message.files.length || props.message.queued || props.message.unsent || props.message.followup}>
             <box flexDirection="row" paddingTop={1} gap={1} flexWrap="wrap">
               <Show when={props.message.followup}>
-                <text fg={props.message.followup === "unknown" ? theme.warning : theme.secondary}>{props.message.scheduledAt ? "Scheduled · "+queueDate(props.message.scheduledAt) : followupNotes[props.message.followup]}</text>
+                <text fg={["unknown","incomplete"].includes(props.message.followup) ? theme.warning : theme.secondary}>{props.message.scheduledAt ? "Scheduled · "+queueDate(props.message.scheduledAt) : followupNotes[props.message.followup]}</text>
+                <Show when={props.message.followup === "incomplete" && !store.child}>
+                  <text fg={theme.textMuted} onMouseUp={() => active().changeWaiting(props.message.id,"remove")}>Dismiss</text>
+                </Show>
               </Show>
               <Show when={props.message.unsent && !props.message.followup}>
                 <text fg={theme.background}>

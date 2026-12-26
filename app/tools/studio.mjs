@@ -32,7 +32,7 @@ const help = `Agent Code Studio · all file arguments are relative to your worki
   setup-tools [--list | --json | --only ID,ID | --all] [--feature voice]
   anti-slop [check | preview] [--level balanced --only prose,code] FILE …
   compact-log [FILE | -]
-  reference VIDEO --out NEW_FOLDER [--samples 12 | --direction SESSION.json]
+  reference VIDEO --out NEW_FOLDER [--samples 12 | --direction SESSION.json] [--start SEC --seconds SEC]
   review PROJECT [--candidate VIDEO] [--reference VIDEO] [--out NEW_FOLDER]
   diagnose --style SLUG --candidate FILE [--candidate SECOND] --out NEW_FOLDER
   atelier NEW_FOLDER [STYLE_NUMBER …]

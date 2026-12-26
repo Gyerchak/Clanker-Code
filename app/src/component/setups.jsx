@@ -139,6 +139,7 @@ export function SetupPicker(props) {
     gutter:<text fg={selection().includes(r.id)?theme.success:theme.textMuted}>{selection().includes(r.id)?"[x]":"[ ]"}</text>,
   }))
   return <DialogSelect title={"Setups · "+setupName(mix())} current={current(mix())}
+    order={(configRevision(), selection())} onOrder={activeSetups => persist({activeSetups})}
     options={[...choices(),
       {title:"Save current as…",value:":save",category:"Create",description:"profile, testing, auto-learn, delivery and display"},
       {title:"New handwritten AGENTS.md…",value:":raw",category:"Create"},

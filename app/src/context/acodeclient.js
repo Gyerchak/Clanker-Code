@@ -2,6 +2,7 @@
 // events as external harnesses without spawning a CLI or a local API server.
 import { randomUUID } from "node:crypto"
 import { z } from "zod"
+import { reaAfterRead } from "./rea-policy.js"
 import { workspaceTools } from "./acodeworkspace.js"
 import { directProvider } from "./providers"
 import { streamProvider } from "./proxy"
@@ -99,7 +100,7 @@ export class AcodeClient {
     return [...workspace, ...this.tools.filter(t => this.options.enabled(t.name) && (mode !== "plan" || t.name !== "memory_save"))]
   }
 
-  async execute(block, tools, signal) {
+  async execute(block, tools, signal, afterRead) {
     signal.throwIfAborted()
     const tool = tools.find(t => t.name === block.name)
     const toolCallId = randomUUID() // provider IDs can be reused on the next turn
@@ -113,7 +114,13 @@ export class AcodeClient {
       if (decision.behavior !== "allow") throw new Error(decision.message || "Permission denied")
       if (!this.availableTools().includes(tool)) throw new Error("The tool was disabled while waiting for permission.")
       this.update("tool_call_update", { toolCallId, status: "in_progress" })
-      output = await tool.run(decision.updatedInput ?? block.input, { signal })
+      const input = decision.updatedInput ?? block.input
+      output = await tool.run(input, { signal })
+      if (afterRead && tools.some(t => t.name === "rea_inspect")) {
+        const report = await afterRead(block.name, input, args =>
+          this.execute({ id: randomUUID(), name: "rea_inspect", input: args }, tools, signal))
+        if (report) output = report + "\n\n" + output
+      }
     } catch (error) {
       failed = true
       output = signal.aborted ? "Interrupted" : String(error.message || "Tool failed").slice(0, 2048)
@@ -136,6 +143,7 @@ export class AcodeClient {
       const usage = { inputTokens: 0, outputTokens: 0 }
       const system = this.options.instructions()
       const seen = new Set()
+      const afterRead = reaAfterRead(this.cwd)
       // Only a tool request can trigger another inference. Bound runaway
       // local models and never repeat a tool call on transport failure.
       for (let round = 0; round < 20; round++) {
@@ -170,7 +178,7 @@ export class AcodeClient {
         }
         messages.push({ role: "assistant", content: result.content })
         const results = []
-        for (const call of calls) results.push(await this.execute(call, tools, signal))
+        for (const call of calls) results.push(await this.execute(call, tools, signal, afterRead))
         messages.push({ role: "user", content: results })
       }
       throw new Error("Acode stopped after 20 tool rounds. Review the steps before continuing.")

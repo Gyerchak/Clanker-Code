@@ -253,7 +253,7 @@ if (alacrittyWindow) {
 
 void render(() => <App />, renderer)
 
-void startPlugins(renderer).catch((error) => log("plugins error", error))
+await startPlugins(renderer).catch((error) => log("plugins error", error))
 
 // What the Remote server shows and where its input goes. Typed keys, pasted text and mouse reports all arrive as raw
 // terminal bytes: they are handed to the renderer's own input stream (renderer.stdin, the stream its parser listens

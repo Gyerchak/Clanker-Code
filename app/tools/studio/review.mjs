@@ -121,13 +121,15 @@ export function checkEvidence(dir,project,evidence,meta) {
 export function inspect(command,args){
   const str={type:"string"}
   const {values:v,positionals}=parseArgs({args,allowPositionals:true,options:command==="review"
-    ? {candidate:str,reference:str,out:str} : {out:str,samples:str,direction:str}})
+    ? {candidate:str,reference:str,out:str} : {out:str,samples:str,direction:str,start:str,seconds:str}})
   if(positionals.length!==1)throw Error("Choose one local "+(command==="review"?"project":"video or image"))
   const path=resolve(positionals[0])
   if(command==="reference"){
     if(!v.out)throw Error("Choose a fresh --out folder")
     const settings=v.direction?qualityOptions(read(v.direction).quality):{}
-    const picture=inspectPicture(path,Number(v.samples??settings.samples??12))
+    const range = v.start!==undefined || v.seconds!==undefined
+      ? {start:Number(v.start??0),seconds:Number(v.seconds)} : undefined
+    const picture=inspectPicture(path,Number(v.samples??settings.samples??12),range)
     mkdirSync(v.out,{mode:0o700})
     writePicture(v.out,"reference",picture)
     return {summary:resolve(v.out,"reference.md")}
