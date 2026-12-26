@@ -539,7 +539,8 @@ const span = (ms) => {
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s` : `${Math.floor(s / 3600)}h ${String(Math.floor(s / 60) % 60).padStart(2, "0")}m`
 }
 
-const workflow = createWorkflow($("workflow"), showWorker)
+const workflow = createWorkflow($("workflow"), showWorker, tab =>
+  get("web/workflow?" + new URLSearchParams({ tab: tab.key, session: tab.sessionId ?? "" })))
 
 function renderContext() {
   const tab = state.tab

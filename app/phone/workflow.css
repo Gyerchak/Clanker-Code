@@ -134,9 +134,11 @@
 
 /* Live map. The bounds clip the unscaled layout so scroll ranges reflect zoom. */
 .wf-dialog:has(.wf-report:not([hidden]) .wf-world) { width: min(94vw, 1000px); }
-.wf-tools { display: flex; align-items: center; gap: 5px; margin-bottom: 10px; }
+.wf-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-bottom: 10px; }
 .wf-tools strong { color: var(--wf-blue); margin-right: auto; }
 .wf-tools button { padding: 0 10px; min-width: 38px; min-height: 38px; border-radius: 9px; background: var(--element); }
+.wf-tools [data-all] { color: var(--wf-accent); border: 1px solid currentColor; }
+.wf-zoom { display: flex; gap: 5px; }
 .wf-tools button:hover { color: var(--wf-accent); }
 .wf-world {
   overflow: auto; overscroll-behavior: contain; cursor: grab; user-select: none;
@@ -167,10 +169,14 @@
 .wf-card .wf-variant { flex-shrink: 0; max-width: 46%; }
 .wf-card > span:first-child { display: flex; justify-content: space-between; font-size: 12px; color: var(--signal); }
 .wf-card em { font-style: normal; color: var(--wf-muted); }
+.wf-card.wf-failed em { color: var(--wf-error); }
 .wf-card b, .wf-card small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 @media (max-width: 520px) {
   .wf-dialog:has(.wf-report:not([hidden]) .wf-world) { width: 100%; }
   .wf-tools { font-size: 13px; }
+  .wf-tools:has(.wf-zoom) strong { flex-basis: 100%; }
+  .wf-tools button { padding: 0 6px; min-width: 34px; }
+  .wf-zoom { margin-inline: auto; }
 }
 
 /* Shared by inline and standalone transcript dividers on both clients. */

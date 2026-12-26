@@ -202,7 +202,8 @@ function renderChat() {
     button.onclick = () => api(`tabs/${state.current}/permission`, { id: button.dataset.id, decision: button.dataset.decision }).then(refreshTab).catch(showError)
 }
 
-const workflow = createWorkflow($("workflow"), showWorker)
+const workflow = createWorkflow($("workflow"), showWorker, tab =>
+  api("tabs/" + encodeURIComponent(tab.key) + "/workflow?session=" + encodeURIComponent(tab.sessionId ?? "")))
 const updateQueue = createQueue($("queue-settings"), async body => {
   const key = state.current
   if (!key) return

@@ -3,7 +3,7 @@ import { imageAvailable, openChatImage } from "./originalimage.js"
 import { claudeAvailable } from "./claudesdk"
 import { currentClaudeModels, modelOrder } from "./modelpicker"
 import { transcriptParts } from "./transcriptparts"
-import { createRemoteView, followupSnapshot, screenReader, taskSnapshot } from "./remoteview.js"
+import { createRemoteView, followupSnapshot, screenReader, taskSnapshot, workflowTasks } from "./remoteview.js"
 import { followupNotes, followupModes } from "./followups"
 import { currentFollowupMode, queueTogether, setFollowupMode, setQueueTogether } from "./queueconfig"
 import { execFileSync, spawn, spawnSync } from "node:child_process"
@@ -306,6 +306,14 @@ function plainMessages(session) {
     if (message.type === "shell") return { type: "notice", id: message.id, text: `$ ${message.command}\n${(message.output ?? "").slice(-600)}`, variant: "info" }
     return { type: "notice", id: message.id, text: "" }
   })
+}
+
+function workflowResponse(session, url, response) {
+  const store = session?.store
+  const expected = url.searchParams.get("session")
+  if (!store || (expected && expected !== store.sessionID))
+    return json(response, 404, { error: "This conversation is no longer available" })
+  return json(response, 200, { tasks: workflowTasks(taskEntries(store, indexedChildren(store))) })
 }
 
 function workerResponse(session, url, response) {
@@ -684,6 +692,7 @@ async function handleApi(request, response, url, who) {
     const session = findSession(parts[2])
     if (!session) return json(response, 404, { error: "no such tab" })
     if (request.method === "GET" && parts[3] === "activity") return json(response, 200, tabActivity(session))
+    if (request.method === "GET" && parts[3] === "workflow") return workflowResponse(session, url, response)
     if (request.method === "GET" && parts[3] === "worker") return workerResponse(session, url, response)
     if (request.method === "GET" && !parts[3]) return json(response, 200, tabDetail(session))
     if (request.method !== "POST") return json(response, 405, { error: "method" })
@@ -1916,6 +1925,7 @@ async function webApi(request, response, url, parts, who) {
   const { app, closeTab, focusTab, openSession, refreshSessions, active } = await import("./tabs")
   const what = parts[2]
   if (request.method === "GET") {
+    if (what === "workflow") return workflowResponse(findSession(url.searchParams.get("tab")), url, response)
     if (what === "worker") return workerResponse(findSession(url.searchParams.get("tab")), url, response)
     // The plan meters alone (the page asks every few seconds while it is open): readings plus the live estimate.
     if (what === "limits") {

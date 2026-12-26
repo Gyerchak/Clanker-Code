@@ -1,6 +1,6 @@
 // Shared geometry for the terminal, browser and phone. Workers arrive in
-// parent-first order. Idle workers survive only as links to running children.
-export function liveTree(workers, tasks) {
+// parent-first order. Active mode retains the ancestry of running work.
+export function liveTree(workers, tasks, { all = false } = {}) {
   const root = { title: "Main session", level: 0, children: [], key: null }
   const parents = new Map([[null, root]])
   const nodes = [root]
@@ -13,13 +13,16 @@ export function liveTree(workers, tasks) {
     nodes.push(node)
   }
   for (const worker of workers) add(worker, worker.parent, true)
-  for (const task of tasks) if (task.running && !task.worker) add(task, task.owner, false)
+  for (const task of tasks) if ((all || task.running) && !task.worker) add(task, task.owner, false)
   // Reserve one lane per leaf, then centre each parent over its children.
   // Both passes are iterative so a long chain can't exhaust the call stack.
   for (let i = nodes.length - 1; i >= 0; i--) {
     const node = nodes[i]
+    // A completed parent can still have a running descendant. Only paths
+    // to running work carry a pulse, even when every branch is visible.
+    node.live = !!node.running || node.children.some(child => child.live)
     node.children = node.children.filter(child => child.lanes)
-    node.lanes = node.children.reduce((sum, child) => sum + child.lanes, 0) || Number(node.running || node === root)
+    node.lanes = node.children.reduce((sum, child) => sum + child.lanes, 0) || Number(all || node.live || node === root)
   }
   const visible = [], stack = [[root, 0]]
   let levels = 1

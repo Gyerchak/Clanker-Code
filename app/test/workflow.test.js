@@ -105,3 +105,38 @@ test("live tree exposes active tasks without a worker and never guesses a missin
   assert.equal(tree.nodes[1].from, null)
   assert.equal(input[0].level, undefined)
 })
+
+test("Show all keeps completed branches in the graph and only marks paths to live work", () => {
+  const workers = workflowSnapshot([
+    worker("parent", 1, 2),
+    { ...worker("reader", 1, 2, "parent"), model: "test", variant: "low" },
+    { ...worker("review", 3, 5), failed: true },
+    { ...worker("saved"), running: false, indexed: true },
+  ], 10).nodes
+  const calls = [
+    { key: "old", owner: "reader", running: false, failed: true },
+    { key: "active", owner: "reader", running: true },
+    { key: "shell", kind: "terminal", running: false },
+    { key: "orphan", owner: "missing", running: false },
+    { key: "parent", worker: true, running: false },
+  ]
+  const all = liveTree(workers, calls, { all: true })
+  assert.deepEqual(all.nodes.map(node => node.key), [null, "parent", "reader", "old", "active", "review", "saved", "shell", "orphan"])
+  assert.deepEqual(all.nodes.filter(node => node.live).map(node => node.key), [null, "parent", "reader", "active"])
+  assert.equal(all.nodes[2].variant, "low")
+  assert.equal(all.nodes[3].from, "reader")
+  assert.equal(all.nodes[3].failed, true)
+  assert.equal(all.nodes[5].failed, true)
+  assert.equal(all.nodes[6].saved, true)
+  assert.equal(all.nodes[8].unlinked, true)
+  assert.equal(all.lanes, 6)
+  assert.equal(all.nodes[0].lane, 2.5)
+  assert.equal(calls[0].live, undefined)
+  assert.deepEqual(liveTree(workers, calls).nodes.map(node => node.key), [null, "parent", "reader", "active"])
+  calls[1].running = false
+  const finished = liveTree(workers, calls, { all: true })
+  assert.equal(finished.nodes.length, all.nodes.length)
+  assert.equal(finished.nodes.some(node => node.live), false)
+  assert.equal(liveTree(workers, calls).nodes.length, 1)
+  assert.equal(liveTree([], [], { all: true }).lanes, 1)
+})

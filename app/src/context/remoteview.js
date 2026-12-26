@@ -28,14 +28,23 @@ export function followupSnapshot(messages) {
   return { heldCount, queuedCount, signature: JSON.stringify(flags) }
 }
 
+function taskCard({ key, kind, title, detail, running, failed, harness, model, variant, indexed, owner, start, end }) {
+  return {
+    key, kind, title, detail, running, failed, ...(harness && { harness }), model, variant, owner: owner ?? null, start, end,
+    saved: !!indexed && !end && !running, worker: isWorker({ kind }),
+  }
+}
+
+// The regular activity view has all workers but limits completed calls.
+// Only a user opening the full map needs the remaining task summaries.
+export function workflowTasks(entries) {
+  return entries.filter(entry => !isWorker(entry)).map(taskCard)
+}
+
 export function taskSnapshot(entries, now) {
   const workers = [], calls = []
   for (const entry of entries) (isWorker(entry) ? workers : calls).push(entry)
-  const tasks = [...workers, ...recentWork(calls, 32)]
-    .map(({ key, kind, title, detail, running, failed, harness, model, variant, indexed, owner, start, end }) => ({
-      key, kind, title, detail, running, failed, ...(harness && { harness }), model, variant, owner: owner ?? null, start, end,
-      saved: !!indexed && !end && !running, worker: isWorker({ kind }),
-    }))
+  const tasks = [...workers, ...recentWork(calls, 32)].map(taskCard)
   const workflow = workflowSnapshot(entries, now)
   const timed = workflow.nodes.some(node => node.running && node.start)
   return { tasks, workflow, timed }

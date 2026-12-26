@@ -118,7 +118,7 @@ export const dialog = {
   },
 }
 
-function dialogWidth(size            ) {
+export function dialogWidth(size            ) {
   if (size === "xlarge") return 134
   if (size === "large") return 106
   return 60

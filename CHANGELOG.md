@@ -1,5 +1,10 @@
 # Changelog
 
+## v5.74.0 — 2026-12-26
+
+- Open `/map` and click **Show all** or press **A** to see completed, failed and running work on the same map. **Active only** returns to the live view. Opening the map starts with active work.
+- The terminal, browser and phone keep tasks under their recorded owners. Only live branches animate. Larger maps support Home, End and Page Up/Down in the terminal. The browser and phone load older task summaries on demand.
+
 ## v5.73.0 — 2026-12-26
 
 - Pick **Acode** in `/models` or open `/acode` to chat and work directly with local Ollama models and connected APIs. No separate agent CLI is required. Chat, Plan and Build support streaming, model variants, follow-ups and local history.

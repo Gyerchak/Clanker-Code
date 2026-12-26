@@ -2,7 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { createStore } from "solid-js/store"
 import { createMemo, createSignal } from "solid-js"
-import { createRemoteView, screenReader, taskSnapshot } from "../src/context/remoteview.js"
+import { createRemoteView, screenReader, taskSnapshot, workflowTasks } from "../src/context/remoteview.js"
 import { taskEntries } from "../src/context/tasklist.js"
 import { workflowSnapshot } from "../src/context/workflow.js"
 
@@ -92,4 +92,23 @@ test("mirrors distinguish cursor movement, visibility and dimensions, skip dupli
   assert.equal(read(source,400).id,4)
   assert.equal(calls,6)
   assert.equal(read({...source},450).id,5)
+})
+
+test("the full map requests every task summary on demand without copying tool output or duplicating workers", () => {
+  const entries = [{ key: "owner", kind: "subagent", title: "Reader", running: false }]
+  for (let i = 0; i < 4000; i++) entries.push({
+    key: "read-" + i, owner: "owner", kind: "tool", order: i, running: i === 3999, failed: i === 0,
+    title: "Read " + i, output: "private output", raw: "private arguments",
+  })
+  const summary = taskSnapshot(entries)
+  const tasks = workflowTasks(entries)
+  assert.equal(summary.tasks.length, 33)
+  assert.equal(summary.workflow.nodes.length, 1)
+  assert.equal(tasks.length, summary.workflow.counts.tasks.total)
+  assert.equal(new Set(tasks.map(task => task.key)).size, 4000)
+  assert.equal(tasks[0].failed, true)
+  assert.equal(tasks[0].owner, "owner")
+  assert.equal(tasks.at(-1).running, true)
+  assert.equal(tasks.some(task => task.worker), false)
+  assert.doesNotMatch(JSON.stringify(tasks), /private/)
 })
