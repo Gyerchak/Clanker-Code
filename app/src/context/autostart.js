@@ -35,7 +35,7 @@ export const startupFile = () =>
 function appRoot() {
   let dir = path.dirname(fileURLToPath(import.meta.url))
   for (let i = 0; i < 4; i++) {
-    if (existsSync(path.join(dir, "bin", "acode"))) return dir
+    if (existsSync(path.join(dir, "bin", "acode")) || existsSync(path.join(dir, "bin", "acode.exe"))) return dir
     dir = path.dirname(dir)
   }
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
@@ -49,7 +49,7 @@ function command(folder) {
   const boxScript = boxDir ? path.join(boxDir, "box", "scripts", "acode-box.sh") : undefined
   if (boxScript && existsSync(boxScript) && !isWindows) return { argv: [findBinary("bash") || "/bin/bash", boxScript, "run", "--", "--background"], env }
   if (boxDir) env.ACODE_BOX_DIR = boxDir
-  const bin = path.join(root, "bin", isWindows ? "acode.cmd" : "acode")
+  const bin = path.join(root, "bin", isWindows ? (existsSync(path.join(root, "bin", "acode.exe")) ? "acode.exe" : "acode.cmd") : "acode")
   return { argv: [bin, "--background", folder], env }
 }
 

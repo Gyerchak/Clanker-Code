@@ -1,5 +1,11 @@
 # Changelog
 
+## v5.70.0 — 2026-12-26
+
+- GitHub Releases now builds native terminal, browser and remote launchers for Linux, macOS and Windows on x64 and ARM64. Each portable archive includes Node.js, the renderer and prebuilt clients. Install your chosen coding harness separately.
+- Linux users can install a Debian or Ubuntu package, a Fedora RPM or an Arch package. The optional Linux desktop window uses GTK and VTE. Container images include OpenCode and work with Linux containers on all three platforms.
+- Added platform installation commands, checksum verification and an optional per-user Claude SDK directory. Release builds run against the public export, check all 14 files and publish SHA256SUMS.
+
 ## v5.69.0 — 2026-12-26
 
 - **Sidebars** now splits Workspace controls on the left and session activity on the right. Both panels have equal widths and scroll separately. Right-click the tab strip’s Sidebars button or use `/sidebar-layout` to combine them on either side. Use `/sidebars`, `/sidebar` or **Ctrl+X B** to toggle visibility.

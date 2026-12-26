@@ -15,7 +15,7 @@ async function fixture(t, platform = "linux") {
     mkdirSync(path.dirname(file(name)), {recursive:true})
     writeFileSync(file(name), value, {mode})
   }
-  for (const name of ["scripts/start.mjs", "scripts/doctor.mjs", "src/context/help.js", "src/context/acpclients.js"]) {
+  for (const name of ["scripts/start.mjs", "scripts/doctor.mjs", "src/context/help.js", "src/context/acpclients.js", "src/context/sdk-loader.js"]) {
     mkdirSync(path.dirname(file(name)), {recursive:true})
     copyFileSync(new URL("../" + name, import.meta.url),file(name))
   }
@@ -113,4 +113,20 @@ test("Windows PATH accepts quoted directories and .cmd shims, checking both rema
   assert.match(report.lines.join("\n"),/opencode found/)
   assert.match(report.lines.join("\n"),/dsh found/)
   assert.match(report.lines.join("\n"),/acode on PATH/)
+})
+
+test("prebuilt installs work without host npm and can load a separate per-user SDK", async t => {
+  const {check,install,put,file,env}=await fixture(t)
+  install()
+  rmSync(file("fake bin/npm"))
+  put("runtime/node","fixture",0o755)
+  const data = file("empty home/.local/share/agent-code/claude-sdk/node_modules/")
+  put(path.relative(file("."), path.join(data,sdk,"package.json")), JSON.stringify({name:sdk,main:"index.js"}))
+  put(path.relative(file("."), path.join(data,sdk,"index.js")))
+  put("fake bin/claude","exit 97",0o755)
+  const report=check()
+  assert.equal(report.ok,true)
+  assert.match(report.lines.join("\n"),/Bundled runtime · npm optional/)
+  assert.match(report.lines.join("\n"),/Claude Code · SDK found/)
+  assert.equal(check({env:{...env,XDG_DATA_HOME:file("another-account")}}).ok,false)
 })

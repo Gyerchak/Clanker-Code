@@ -2187,6 +2187,8 @@ function DialogMods() {
 /** Publish a new build after a fast-forward. Windows pick it up independently. */
 async function updateAcode() {
   const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+  if (existsSync(path.join(dir, "runtime", isWindows ? "node.exe" : "node")))
+    return toast.show({ variant: "info", message: "Install the next release from github.com/Gyerchak/agent-code/releases or update your package." })
   const git = (...args) =>
     new Promise((resolve) =>
       execFile("git", ["-C", dir, ...args], { timeout: 60_000 }, (error, stdout, stderr) => resolve({ ok: !error, out: String(stdout).trim(), err: String(stderr || error?.message || "").trim() })),
@@ -2461,7 +2463,8 @@ function rememberedServers() {
 
 /** Control Agent Code on another computer: it runs here, in this terminal, until ctrl+] brings you back. */
 async function connectRemote(renderer, address) {
-  const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", isWindows ? "acode-connect.cmd" : "acode-connect")
+  const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin")
+  const bin = path.join(dir, isWindows ? (existsSync(path.join(dir, "acode-connect.exe")) ? "acode-connect.exe" : "acode-connect.cmd") : "acode-connect")
   await runInTerminal(renderer, bin, [address], `Remote connect to ${address} — ctrl+] comes back here`)
 }
 

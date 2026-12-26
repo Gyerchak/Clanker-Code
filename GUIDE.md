@@ -11,6 +11,37 @@
 - [Communication](app/docs/communication.md) and [voice presets](app/docs/voice.md) · dictionaries, answer languages, dictation and playback.
 - [Studio tools](app/tools/README.md) · private media, Blender motion transfer, terrain maps and a playable arena interface.
 
+## Binary releases
+
+[Download a release](https://github.com/Gyerchak/agent-code/releases/latest) or follow the [platform commands](README.md#install). Match the operating system and CPU, then verify the archive with `SHA256SUMS`. These are portable folders with native executables, Node, OpenTUI, themes and the prebuilt terminal and web clients. The Linux packages also include the GTK desktop client. Optional media, speech and bot tools have their own requirements. The OS or a browser may warn that a binary is unsigned.
+
+- Run `acode --version` and `acode --doctor`. The latter reports missing harnesses. Install one and use `/login` or `/connect`. Provider CLIs may have their own runtime requirements. The container includes OpenCode.
+- Upgrade by repeating the platform installation with a newer release. A package manager tracks local packages, but no repository is added. Reinstall optional integrations if needed. The Git-based `/update` command is for source checkouts.
+- Remove Linux packages with `sudo pacman -R agent-code`, `sudo apt remove agent-code` or `sudo dnf remove agent-code`. Remove portable builds by deleting their version folder and corresponding PATH entry or link. Settings and conversations are separate.
+- On Linux, install `libgtk-3-0` and `libvte-2.91-0` on Debian/Ubuntu, `gtk3` and `vte291` on Fedora, or `gtk3` and `vte3` on Arch to use `acode-app`.
+
+### Optional Claude SDK
+
+Binary releases keep the Claude Agent SDK separate. With Node and npm installed, add it to your account when using Claude. The source installers already include it when available.
+
+**Linux and macOS**
+
+```sh
+npm install -g @anthropic-ai/claude-code
+npm install --prefix "${XDG_DATA_HOME:-$HOME/.local/share}/agent-code/claude-sdk" @anthropic-ai/claude-agent-sdk@0.3.358
+claude auth login
+```
+
+**Windows PowerShell**
+
+```powershell
+npm install -g @anthropic-ai/claude-code
+npm install --prefix "$HOME\.local\share\agent-code\claude-sdk" @anthropic-ai/claude-agent-sdk@0.3.358
+claude auth login
+```
+
+To remove the optional SDK, remove the `claude-sdk` directory created above. Keep the rest of the data directory intact.
+
 ## Installation options
 
 Start with the [quick install](README.md#install). Installers use your current user account and build in a temporary directory before replacing the application. They leave existing settings and login data in place. You can run setup again after updating Node or adding a browser.

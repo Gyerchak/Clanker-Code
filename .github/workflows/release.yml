@@ -1,0 +1,115 @@
+name: Release binaries
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: ${{ matrix.os }} / ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: linux, arch: x64, runner: ubuntu-22.04 }
+          - { os: linux, arch: arm64, runner: ubuntu-22.04-arm }
+          - { os: macos, arch: x64, runner: macos-15-intel }
+          - { os: macos, arch: arm64, runner: macos-15 }
+          - { os: windows, arch: x64, runner: windows-2025 }
+          - { os: windows, arch: arm64, runner: windows-11-arm }
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
+    env:
+      TARGET: ${{ matrix.os }}
+      ARCH: ${{ matrix.arch }}
+      ACODE_NATIVE: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.5.1"
+          architecture: ${{ matrix.arch }}
+          package-manager-cache: false
+      - name: Check platform and release version
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          test "$(node -p 'process.arch')" = "$ARCH"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "v$version" = "$GITHUB_REF_NAME"; fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          mkdir -p ../out ../payload
+      - name: Configure Visual C++
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Prepare Linux desktop client
+        if: runner.os == 'Linux'
+        run: |
+          echo "CXX=g++-12" >> "$GITHUB_ENV"
+          CXX=g++-12 bash scripts/release/desktop.sh
+      - name: Build, relocate and exercise the native launcher
+        run: |
+          npm ci --include=dev --include=optional --no-audit --no-fund --ignore-scripts
+          npm run build
+          node --test scripts/release/launcher.test.mjs
+          node scripts/release/stage.mjs ../payload/agent-code
+          node scripts/release/smoke.mjs ../payload/agent-code "$VERSION"
+      - name: Portable archive
+        run: |
+          cd ../payload
+          if [[ "$TARGET" == windows ]]; then
+            7z a -tzip -mx=5 "../out/agent-code-windows-$ARCH.zip" agent-code > /dev/null
+          else
+            COPYFILE_DISABLE=1 tar -czf "../out/agent-code-$TARGET-$ARCH.tar.gz" agent-code
+          fi
+      - name: Native Linux packages
+        if: runner.os == 'Linux'
+        run: bash scripts/release/linux.sh ../payload/agent-code "$VERSION" "$ARCH" ../out
+      - name: Build and verify the Linux container
+        if: runner.os == 'Linux'
+        run: |
+          docker build --file scripts/release/container.Dockerfile --tag agent-code:latest --tag "agent-code:$VERSION" ../payload
+          sh scripts/release/container-smoke.sh agent-code:latest
+          docker save agent-code:latest "agent-code:$VERSION" | gzip -1 > "../out/agent-code-container-$ARCH.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-code-${{ matrix.os }}-${{ matrix.arch }}
+          path: out/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+
+  publish:
+    name: Publish verified release
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: out
+          pattern: agent-code-*
+          merge-multiple: true
+      - name: Check all assets before publishing
+        run: bash app/scripts/release/publish.sh out "$GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ github.token }}

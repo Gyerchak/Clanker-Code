@@ -1,3 +1,4 @@
+import { userClaudeSdk } from "./sdk-loader.js"
 // The Claude adapter is optional. Resolve it from this installation (including
 // the bundled binary) without importing any SDK code on an ACP-only path.
 import { createRequire } from "node:module"
@@ -10,10 +11,15 @@ import { findBinary } from "./platform"
 
 const load = createRequire(import.meta.url)
 const name = "@anthropic-ai/claude-agent-sdk"
-let sdk, failure
+let sdk, failure, loadedFrom
+function sdkPath() {
+  if (loadedFrom) return loadedFrom
+  try { return loadedFrom = load.resolve(name) } catch {}
+  return loadedFrom = userClaudeSdk()
+}
 export function hasClaudeSdk() {
   if (failure) return false
-  try { return !!load.resolve(name) } catch { return false }
+  return !!sdkPath()
 }
 
 export function claudeExecutable() {
@@ -26,7 +32,7 @@ export function claudeAvailable() {
   if (cli) return path.isAbsolute(cli) ? existsSync(cli) : !!findBinary(cli)
   const platform = process.platform + "-" + process.arch
   const bin = process.platform === "win32" ? "claude.exe" : "claude"
-  const local = createRequire(load.resolve(name))
+  const local = createRequire(sdkPath())
   for (const suffix of process.platform === "linux" ? ["", "-musl"] : [""]) {
     try { if (local.resolve(name + "-" + platform + suffix + "/" + bin)) return true } catch {}
   }
@@ -35,7 +41,7 @@ export function claudeAvailable() {
 
 export function claudeSdk() {
   if (failure) throw failure
-  try { return sdk ??= load(name) } catch (cause) {
+  try { return sdk ??= load(sdkPath() ?? name) } catch (cause) {
     failure = new Error("Claude SDK unavailable. Choose a native harness in /models or restore the optional Claude SDK.", { cause })
     throw failure
   }

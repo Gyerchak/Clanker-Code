@@ -59,7 +59,9 @@ BASE="${ACODE_WINDOW_BASE:-}"
 if [ -z "$BASE" ] && [ "$APP" = alacritty ]; then BASE="$(alacritty_size)"; fi
 SIZE=""
 if [ -n "$BASE" ] && [ "$BASE" != off ]; then
-  SIZE="$("${ACODE_NODE:-node}" "$DIR/../scripts/window-size.mjs" "$BASE" 2>/dev/null)"
+  runtime="${ACODE_NODE:-node}"
+  if [ -x "$DIR/../runtime/node" ]; then runtime="$DIR/../runtime/node"; fi
+  SIZE="$("$runtime" "$DIR/../scripts/window-size.mjs" "$BASE" 2>/dev/null)"
 fi
 
 # No padding, and a window that resizes in whole character cells: nothing is left over around the app.

@@ -24,33 +24,167 @@ Run different coding agents in separate tabs. Follow their work in the terminal,
 
 ## Install
 
-You need **[Node.js 26.4 or newer](https://nodejs.org/en/download)** with npm. Check with `node -v` and `npm -v`. You only need one coding agent. Agent Code uses that agent’s login or provider key.
+[**Download a ready-to-run build**](https://github.com/Gyerchak/agent-code/releases/latest) · [Container images](#containers) · [Build from source](#source-install)
 
-### Linux or macOS
+Native builds include Node.js and the OpenTUI renderer. Use an existing coding agent or [install one](#first-session). The Linux container includes OpenCode. Choose **x64** for Intel or AMD and **arm64** for Apple silicon or ARM64. Each release includes SHA-256 checksums. The packages are unsigned.
 
-If you already use a supported agent, paste this in your terminal.
+| Platform | Native installation | Container |
+| --- | --- | --- |
+| Arch, CachyOS, EndeavourOS, Manjaro | [pacman](#arch-linux) | [Docker or Podman](#containers) |
+| Ubuntu, Mint, Pop!_OS | [apt](#ubuntu-and-debian) | [Docker or Podman](#containers) |
+| Debian and derivatives | [apt](#ubuntu-and-debian) | [Docker or Podman](#containers) |
+| Fedora and derivatives | [dnf](#fedora) | [Docker or Podman](#containers) |
+| Other glibc Linux | [Portable archive](#portable-linux-and-macos) | [Docker or Podman](#containers) |
+| macOS | [Portable archive](#portable-linux-and-macos) | [Docker Desktop](#containers) |
+| Windows | [PowerShell](#windows) | [Docker Desktop](#containers) |
+
+### Linux packages
+
+Choose your distribution and paste its block. Each block detects the CPU and checks the package before installation. Linux packages require glibc 2.35 or newer, including Ubuntu 22.04+ and Debian 12+.
+
+#### Arch Linux
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Gyerchak/agent-code/main/install.sh | sh
+(
+  set -eu
+  case "$(uname -m)" in x86_64) arch=x64 ;; arm64|aarch64) arch=arm64 ;; *) exit 1 ;; esac
+  url=https://github.com/Gyerchak/agent-code/releases/latest/download
+  file=agent-code-linux-$arch.pkg.tar.zst
+  dir=$(mktemp -d)
+  trap 'rm -rf -- "$dir"' EXIT
+  cd "$dir"
+  curl -fLO "$url/$file"
+  curl -fsSL "$url/SHA256SUMS" | awk -v file="$file" '$2 == file' | sha256sum -c -
+  sudo pacman -U "./$file"
+)
 ```
 
-**Starting with Codex?** Use this command instead to add any missing Codex CLI and ACP adapter packages with global npm.
+#### Ubuntu and Debian
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Gyerchak/agent-code/main/install.sh | ACODE_HARNESS=codex sh
+(
+  set -eu
+  case "$(uname -m)" in x86_64) arch=x64 ;; arm64|aarch64) arch=arm64 ;; *) exit 1 ;; esac
+  url=https://github.com/Gyerchak/agent-code/releases/latest/download
+  file=agent-code-linux-$arch.deb
+  dir=$(mktemp -d)
+  trap 'rm -rf -- "$dir"' EXIT
+  cd "$dir"
+  curl -fLO "$url/$file"
+  curl -fsSL "$url/SHA256SUMS" | awk -v file="$file" '$2 == file' | sha256sum -c -
+  sudo apt install "./$file"
+)
 ```
+
+#### Fedora
+
+```sh
+(
+  set -eu
+  case "$(uname -m)" in x86_64) arch=x64 ;; arm64|aarch64) arch=arm64 ;; *) exit 1 ;; esac
+  url=https://github.com/Gyerchak/agent-code/releases/latest/download
+  file=agent-code-linux-$arch.rpm
+  dir=$(mktemp -d)
+  trap 'rm -rf -- "$dir"' EXIT
+  cd "$dir"
+  curl -fLO "$url/$file"
+  curl -fsSL "$url/SHA256SUMS" | awk -v file="$file" '$2 == file' | sha256sum -c -
+  sudo dnf install "./$file"
+)
+```
+
+The commands install to `/opt/agent-code` and link the programs into `/usr/bin`. Use `acode` for the terminal or `acode-web` for a browser window. The optional `acode-app` desktop window needs GTK 3 and VTE 2.91. [Package removal and updates](GUIDE.md#binary-releases).
+
+### Portable Linux and macOS
+
+This installs into a new folder under your home directory. Keep the entire folder together. On Linux, install your distribution's `libatomic` and C++ runtime if missing. The macOS build has no Apple notarization.
+
+```sh
+acode_portable() (
+  set -eu
+  case "$(uname -s)" in Darwin) os=macos ;; Linux) os=linux ;; *) exit 1 ;; esac
+  case "$(uname -m)" in x86_64) arch=x64 ;; arm64|aarch64) arch=arm64 ;; *) exit 1 ;; esac
+  base=https://github.com/Gyerchak/agent-code/releases/latest/download
+  file=agent-code-$os-$arch.tar.gz
+  dir=$(mktemp -d)
+  trap 'rm -rf -- "$dir"' EXIT
+  cd "$dir"
+  curl -fL --retry 3 "$base/$file" -o "$file"
+  curl -fsSL "$base/SHA256SUMS" -o SHA256SUMS
+  expected=$(awk -v file="$file" '$2 == file { print $1 }' SHA256SUMS)
+  if [ "$os" = macos ]; then sum=$(shasum -a 256 "$file"); else sum=$(sha256sum "$file"); fi
+  test "${sum%% *}" = "$expected"
+  mkdir -p "$HOME/.local/opt"
+  dest="$HOME/.local/opt/agent-code-$(printf %.12s "$expected")"
+  mkdir "$dest"
+  tar -xzf "$file" --strip-components=1 -C "$dest"
+  ln -sfn "$dest" "$HOME/.local/opt/agent-code-current"
+)
+acode_portable && export PATH="$HOME/.local/opt/agent-code-current/bin:$PATH"
+```
+
+Save the `export PATH` line in your shell profile for future terminals.
 
 ### Windows
 
-[Download the ZIP](https://github.com/Gyerchak/agent-code/archive/refs/heads/main.zip), extract it and double-click **install.cmd**. Or paste this into PowerShell.
+Use PowerShell. This extracts the matching ZIP into your user account and adds its bin directory to your user PATH.
 
 ```powershell
-Invoke-RestMethod https://raw.githubusercontent.com/Gyerchak/agent-code/main/install.ps1 | Invoke-Expression
+$ErrorActionPreference = 'Stop'
+$cpu = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+if ($cpu -notin 'x64','arm64') { throw 'Unsupported CPU' }
+$base = 'https://github.com/Gyerchak/agent-code/releases/latest/download'
+$file = "agent-code-windows-$cpu.zip"
+$zip = Join-Path $env:TEMP $file
+Invoke-WebRequest "$base/$file" -OutFile $zip
+$sums = (Invoke-RestMethod "$base/SHA256SUMS").ToString() -split "`n"
+$expected = (($sums | Where-Object { $_.Trim().EndsWith("  $file") }) -split ' ')[0]
+if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected) { throw 'Checksum mismatch' }
+$root = Join-Path $env:LOCALAPPDATA ("acode-" + $expected.Substring(0,12))
+Expand-Archive -LiteralPath $zip -DestinationPath $root
+$bin = Join-Path $root 'agent-code\bin'
+$old = [Environment]::GetEnvironmentVariable('Path','User')
+[Environment]::SetEnvironmentVariable('Path', "$bin;$old", 'User')
+$env:Path = "$bin;$env:Path"
+acode --version
 ```
 
-To include Codex, set `$env:ACODE_HARNESS = "codex"` before running the PowerShell installer. Open a new terminal after installation.
+### Containers
 
-Both installers accept `codex`, `claude`, `opencode` or `dsh` for `ACODE_HARNESS`. By default they leave your agent installations alone. You can [inspect the shell installer](install.sh) or [read the PowerShell installer](install.ps1) first. On Linux and macOS the extracted ZIP also works with `sh install.sh`.
+Download [the x64 image](https://github.com/Gyerchak/agent-code/releases/latest/download/agent-code-container-x64.tar.gz) or [the ARM64 image](https://github.com/Gyerchak/agent-code/releases/latest/download/agent-code-container-arm64.tar.gz). Docker Desktop must be in Linux container mode. Load the matching archive in your downloads folder, changing `x64` to `arm64` when needed.
+
+```sh
+docker load -i agent-code-container-x64.tar.gz
+docker run --rm --pull=never agent-code:latest --doctor
+```
+
+Run the following command **from your project directory**. The container can edit that directory. Use separate private settings storage for unrelated projects.
+
+**Arch, Ubuntu, Debian and Fedora**
+
+```sh
+state="$HOME/.local/share/agent-code-container"
+mkdir -p -m 700 "$state"
+docker run --rm -it --init --pull=never --user "$(id -u):$(id -g)" -v "$state:/home/agent" -v "$PWD:/workspace" agent-code:latest
+```
+
+**macOS**
+
+```sh
+docker run --rm -it --init --pull=never -v agent-code-home:/home/agent -v "$PWD:/workspace" agent-code:latest
+```
+
+**Windows PowerShell**
+
+```powershell
+docker run --rm -it --init --pull=never -v agent-code-home:/home/agent -v "${PWD}:/workspace" agent-code:latest
+```
+
+[Container details, Podman and SELinux](app/docs/container.md)
+
+### Source install
+
+For a source checkout, install [Node.js 26.4 or newer](https://nodejs.org/en/download) with npm. [Download the repository ZIP](https://github.com/Gyerchak/agent-code/archive/refs/heads/main.zip), extract it and run `sh install.sh` on Linux/macOS or double-click `install.cmd` on Windows. The source installers also support `ACODE_HARNESS` for Codex, Claude Code, OpenCode or DeepSeek. [Installer options](GUIDE.md#installation-options).
 
 ## First session
 
@@ -65,7 +199,7 @@ Both installers accept `codex`, `claude`, `opencode` or `dsh` for `ACODE_HARNESS
 | Agent | Install missing commands | Sign in |
 | --- | --- | --- |
 | Codex | `npm install -g @openai/codex @agentclientprotocol/codex-acp` | `codex login` |
-| Claude Code | `npm install -g @anthropic-ai/claude-code` | `claude auth login` |
+| Claude Code | [Install the CLI and optional SDK](GUIDE.md#optional-claude-sdk) | `claude auth login` |
 | OpenCode | `npm install -g opencode-ai` | `opencode auth login` |
 | DeepSeek Harness | `npm install -g @deepseek-ai/dsh` | `/connect` in Agent Code |
 

@@ -5,6 +5,7 @@ import { createRequire } from "node:module"
 import { homedir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import { userClaudeSdk } from "../src/context/sdk-loader.js"
 import { acpClients } from "../src/context/acpclients.js"
 
 const root = fileURLToPath(new URL("../", import.meta.url))
@@ -70,7 +71,8 @@ export function diagnose({ env = process.env, platform = process.platform, arch 
 
   // The SDK resolves its executable relative to its own entry point. Merely
   // installing the JS wrapper or a standalone CLI does not supply both parts.
-  const sdk = resolveModule(sdkName)
+  const sdk = resolveModule(sdkName) ?? userClaudeSdk(env, home)
+  const portable = fileExists(local("runtime/" + (windows ? "node.exe" : "node")))
   const override = env.CLAUDE_CODE_PATH
   const cli = override ? (path.isAbsolute(override) ? executableFile(override) : found(override)) : found("claude")
   const bundled = sdk && !override && !cli && (platform === "linux" ? ["", "-musl"] : [""]).some(tag => {
@@ -83,11 +85,11 @@ export function diagnose({ env = process.env, platform = process.platform, arch 
   const codex = found("codex"), adapter = found("codex-acp"), opencode = found("opencode"), dsh = found("dsh")
   const clients = acpClients.map(client => ({ ...client, installed: found(client.bin) }))
   const available = claude || (codex && adapter) || opencode || dsh || clients.some(client => client.installed)
-  const ok = modern && npm && build && !absent.length && available
+  const ok = modern && (npm || portable) && build && !absent.length && available
   const lines = ["Agent Code " + (version ?? "(version unavailable)") + " · Local installation check", ""]
   const line = (pass, label, fallback = "FIX") => lines.push("  [" + (pass ? "OK" : fallback) + "] " + label)
   line(modern, "Node.js " + node + " (requires 26.4 or newer)")
-  line(npm, npm ? "npm found" : "Install npm alongside Node.js")
+  line(npm || portable, npm ? "npm found" : portable ? "Bundled runtime · npm optional" : "Install npm alongside Node.js")
   line(onPath, onPath ? "acode on PATH" : "acode missing from PATH. Add the launcher folder and reopen the terminal.", "WARN")
   line(!absent.length, absent.length ? "Missing dependencies: " + absent.join(", ") : "Runtime dependencies and native renderer found")
   line(build, build ? "Terminal and web build " + built : [
@@ -106,8 +108,8 @@ export function diagnose({ env = process.env, platform = process.platform, arch 
     line(client.installed, client.name + " · " + client.bin + " " + status(client.installed), "—")
   lines.push("")
   if (!modern) lines.push("Install Node.js 26.4+ from https://nodejs.org, then reopen the terminal.")
-  if (absent.length || !build) lines.push("In the app folder containing package.json, run npm run setup.")
-  if (cli && !sdk || !available && !claude) lines.push("To restore Claude support, run npm ci --include=dev --include=optional and then npm run build.")
+  if (absent.length || !build) lines.push(portable ? "Reinstall the matching release package." : "In the app folder containing package.json, run npm run setup.")
+  if (cli && !sdk || !available && !claude) lines.push(portable ? "For Claude support see the optional Claude SDK instructions in the release guide." : "To restore Claude support, run npm ci --include=dev --include=optional and then npm run build.")
   if (override && !cli) lines.push("Check CLAUDE_CODE_PATH or remove the override to use the bundled runtime.")
   if (codex !== adapter) lines.push("Complete Codex with npm install -g " + (codex ? "@agentclientprotocol/codex-acp" : "@openai/codex"))
   if (!available) lines.push("Install a harness, for example npm install -g opencode-ai.")
