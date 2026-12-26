@@ -60,19 +60,24 @@ export function probes({ home, env, platform, system }) {
   }
   const interpreter = dir => join(dir, windows ? "Scripts/python.exe" : "bin/python")
   const libraries = new Map()
-  function missing(python, modules) {
-    if (typeof python !== "string") return modules
+  function pythonLibraries(python, isolated = false) {
+    if (typeof python !== "string") return []
     if (!isAbsolute(python)) python = which(python)
-    if (!executable(python)) return modules
-    if (!libraries.has(python)) {
+    if (!executable(python)) return []
+    const key = isolated ? "isolated:" + python : python
+    if (!libraries.has(key)) {
       const prefix = dirname(dirname(python))
       const roots = windows ? [join(dirname(python), "Lib/site-packages"), join(prefix, "Lib/site-packages")] :
-        [join(prefix, "lib"), join(prefix, "lib64"), ...(!file(join(prefix, "pyvenv.cfg")) ? [join(home, ".local/lib")] : [])]
+        [join(prefix, "lib"), join(prefix, "lib64"), ...(!isolated && !file(join(prefix, "pyvenv.cfg")) ? [join(home, ".local/lib")] : [])]
           .flatMap(lib => names(lib, 2048).filter(v => /^python3(?:\.\d+t?)?$/.test(v))
             .flatMap(v => ["site-packages", "dist-packages"].map(s => join(lib, v, s))))
-      libraries.set(python, roots)
+      libraries.set(key, roots)
     }
-    return modules.filter(mod => !libraries.get(python).some(dir =>
+    return libraries.get(key)
+  }
+  function missing(python, modules) {
+    const roots = pythonLibraries(python)
+    return modules.filter(mod => !roots.some(dir =>
       file(join(dir, mod, "__init__.py"), constants.R_OK, true) || file(join(dir, mod + ".py")) ||
       (mod === "cv2" && names(dir, 2048).some(f => /^cv2\..*\.(so|pyd)$/.test(f) && file(join(dir, f))))))
   }
@@ -86,7 +91,7 @@ export function probes({ home, env, platform, system }) {
     const ref = read(join(base, "refs/main")).trim()
     return /^[a-zA-Z0-9_-]+$/.test(ref) && check(join(base, "snapshots", ref))
   }
-  return { which, executable, interpreter, missing, cached, audioHub }
+  return { which, executable, interpreter, pythonLibraries, missing, cached, audioHub }
 }
 
 export function hasOllamaModel(roots) {

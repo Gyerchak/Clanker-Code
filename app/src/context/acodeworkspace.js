@@ -15,7 +15,7 @@ const blocked = name => excluded.has(name.toLowerCase()) || privateFile.test(nam
 
 // Walk every component, including missing parents of a new file. Never follow a
 // link through a protected directory or a link whose target is outside cwd.
-async function resolveFile(root, name, signal, create = false) {
+export async function resolveFile(root, name, signal, create = false) {
   const relative = path.relative(root, path.resolve(root, name))
   const parts = relative ? relative.split(path.sep) : []
   if (path.isAbsolute(relative) || parts.includes("..") || parts.some(blocked)) {

@@ -74,4 +74,31 @@ test("Acode checks REA permission separately after a successful supported read",
   assert.doesNotMatch((await read("example.js")).content, /REA/)
   assert.equal(calls, 1)
   assert.deepEqual(permissions, ["Read","Read","rea_inspect","Read","rea_inspect","Read"])
+
+  await writeFile(join(cwd,"clip.mp4"),Buffer.from([0,1,2]))
+  const video = new AcodeClient(cwd, { update() {} }, {
+    mode:() => "plan", enabled:() => enabled,
+    permission(tool) {
+      permissions.push(tool.name)
+      return {behavior:allow ? "allow" : "deny"}
+    },
+    tools:[{name:"rea_animation_inspect",schema:{}, run() {
+      calls++
+      return {content:[{type:"text",text:"timing"}]}
+    }}],
+  })
+  const inspect = file_path => video.execute({name:"Read", id:"input", input:{file_path}},video.availableTools(),new AbortController().signal)
+  assert.equal((await inspect("clip.mp4")).is_error,true)
+  assert.equal(permissions.at(-1),"Read")
+  enabled = true
+  allow = false
+  assert.equal((await inspect("clip.mp4")).is_error,true)
+  assert.equal(permissions.at(-1),"rea_animation_inspect")
+  allow = true
+  assert.equal((await inspect("../clip.mp4")).is_error,true)
+  assert.equal(calls,1)
+  const videoResult = await inspect("clip.mp4")
+  assert.equal(videoResult.content,"timing")
+  assert.equal(videoResult.tool_use_id,"input")
+  assert.equal(calls,2)
 })

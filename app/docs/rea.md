@@ -8,6 +8,8 @@ In the built-in Acode Plan and Build modes, a successful Read of a JS, MJS, CJS,
 
 External agents receive the requirement on each ordinary prompt. Their tool calls depend on the adapter, model and permissions. Check the activity log for `rea_inspect` and its result. If the tool is unavailable, open `/rea` for the local check. The toggle does not restart a conversation or submit another prompt.
 
+For video timelines and storyboards use [REA-Animation](rea-animation.md), the separate switch below REA.
+
 ## Install the optional runtime
 
 The adapter uses the [REA project](https://github.com/morluto/rea) and expects the [rea-agents 7.2.0 package](https://www.npmjs.com/package/rea-agents/v/7.2.0). Run the following in a Unix shell from the application directory. In the public checkout that directory is `app/`.

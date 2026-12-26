@@ -1,9 +1,11 @@
 // Acode owns the turn loop. Its in-process adapter uses the same session
 // events as external harnesses without spawning a CLI or a local API server.
 import { randomUUID } from "node:crypto"
+import { realpath } from "node:fs/promises"
 import { z } from "zod"
+import { isReaVideo } from "../../tools/rea-animation/formats.js"
 import { reaAfterRead } from "./rea-policy.js"
-import { workspaceTools } from "./acodeworkspace.js"
+import { resolveFile, workspaceTools } from "./acodeworkspace.js"
 import { directProvider } from "./providers"
 import { streamProvider } from "./proxy"
 import { appVersion } from "./version"
@@ -102,6 +104,10 @@ export class AcodeClient {
 
   async execute(block, tools, signal, afterRead) {
     signal.throwIfAborted()
+    // Read is text-only. Route video reads through the enabled tool's own
+    // permission check and retain the original call ID for the provider.
+    if (block.name === "Read" && isReaVideo(block.input?.file_path) && tools.some(t => t.name === "rea_animation_inspect"))
+      block = { id:block.id, name:"rea_animation_inspect", input:{file:block.input.file_path} }
     const tool = tools.find(t => t.name === block.name)
     const toolCallId = randomUUID() // provider IDs can be reused on the next turn
     const call = { toolCallId, kind: tool?.kind ?? "other", name: block.name, title: block.name, rawInput: block.input }
@@ -115,6 +121,8 @@ export class AcodeClient {
       if (!this.availableTools().includes(tool)) throw new Error("The tool was disabled while waiting for permission.")
       this.update("tool_call_update", { toolCallId, status: "in_progress" })
       const input = decision.updatedInput ?? block.input
+      if (block.name === "rea_animation_inspect")
+        await resolveFile(await realpath(this.cwd), input.file, signal)
       output = await tool.run(input, { signal })
       if (afterRead && tools.some(t => t.name === "rea_inspect")) {
         const report = await afterRead(block.name, input, args =>

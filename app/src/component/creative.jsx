@@ -7,6 +7,7 @@ import { Show } from "solid-js"
 import { creatorState, creativeOptions, defaults, toggleVideo } from "../../tools/studio/creative.mjs"
 import { PlanRow } from "./control-row"
 import { reaControl } from "./rea"
+import { reaAnimationControl } from "./rea-animation"
 import { dialog, DialogSelect } from "../ui/dialog"
 import { theme } from "../context/theme"
 import { runCommand } from "../context/keymap"
@@ -43,6 +44,7 @@ export function CreativeRows(props) {
     </Show>
     <PlanRow {...antiControl(active().store)} color={theme.success}/>
     <PlanRow {...reaControl()} color={theme.success}/>
+    <PlanRow {...reaAnimationControl()} color={theme.success}/>
   </>
 }
 

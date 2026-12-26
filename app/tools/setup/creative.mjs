@@ -87,7 +87,7 @@ export function scanCreative({ home, env, manager, platform, arch, hardware, sys
   const visual = "Images and video"
   const py = env.ACODE_PYTHON || which("python3") || (windows && which("python"))
   const absent = missing(py, ["numpy", "cv2", "PIL"])
-  program("ffmpeg", visual, ["creator", "audio", "voice"], "FFmpeg with ffprobe", ["ffmpeg", "ffprobe"],
+  program("ffmpeg", visual, ["creator", "audio", "voice", "rea-animation"], "FFmpeg with ffprobe", ["ffmpeg", "ffprobe"],
     "Media import, editing, export and verification", "Run ffmpeg -version and ffprobe -version. Check ffmpeg -encoders for libx264 for video and ffmpeg -filters for rubberband for vocal pitch editing.", { source: "https://ffmpeg.org/download.html" })
   if (windows || !which("convert")) program("imagemagick", visual, art, "ImageMagick 7", ["magick"], "Studio image processing", "magick -version", optional)
   if (absent.length) {

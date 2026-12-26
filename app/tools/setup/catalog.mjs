@@ -21,6 +21,17 @@ function reaPackage(path) {
   } catch { return false }
 }
 
+// The unrelated PyPI project shares this distribution name. Look for the
+// upstream module layout and base dependencies in the same isolated install.
+function reaAnimationPackage(python, local) {
+  if (!local.executable(python)) return false
+  return local.pythonLibraries(python, true).some(dir =>
+    file(join(dir, "rea_video-0.1.0.dist-info/METADATA")) &&
+    ["__main__", "pipeline", "cli", "videomd"].every(name => file(join(dir, "rea_video", name + ".py"))) &&
+    ["numpy", "cv2", "PIL", "yaml", "videomd", "onnxruntime"].every(name =>
+      file(join(dir, name, "__init__.py"), undefined, true) || file(join(dir, name + ".py"))))
+}
+
 export async function scanCatalog({ home = homedir(), env = process.env, hardware = {},
   platform = hardware.platform || process.platform, arch = hardware.arch || process.arch,
   root = dirname(toolRoot), configDir = join(env.XDG_CONFIG_HOME || join(home, ".config"), "agent-code"),
@@ -172,6 +183,18 @@ export async function scanCatalog({ home = homedir(), env = process.env, hardwar
         "Point /rea at the absolute node_modules/rea-agents/scripts/rea.mjs path and compatible Node (^22.23.4, ^24.22.1 or >=26.12.1). Leave the activation choice to the user."],
       "Use node tools/studio.mjs rea status with ACODE_REA_CLI and ACODE_REA_NODE set to the chosen paths. Expect 7.2.0.",
       { recommended: false, kind: reuse || file(cli) ? "setup" : "install", depends: reuse ? ["node"] : ["node", "npm"], source: "https://www.npmjs.com/package/rea-agents/v/7.2.0" })
+  }
+  const defaultPython = local.interpreter(join(data, "tools/rea-animation/.venv"))
+  const animationPython = config?.reaAnimation?.pythonPath || env.ACODE_REA_ANIMATION_PYTHON || defaultPython
+  if (!reaAnimationPackage(animationPython, local)) {
+    const reuse = [env.ACODE_REA_ANIMATION_PYTHON, defaultPython].some(path => path !== animationPython && reaAnimationPackage(path, local))
+    add("rea-animation", "Analysis", ["rea-animation", "analysis"], "REA-Animation 0.1.0 runtime",
+      "The selected Python environment lacks the expected JuneYaooo/rea-video package or its dependencies.",
+      ["Follow docs/rea-animation.md. Check for an existing compatible isolated environment first.",
+        ...(reuse ? [] : ["If missing, create the dedicated agent-code/tools/rea-animation/.venv and install the official source at commit ca688a72c921df6c8f0a9bcf2b6016641b468df3 there. The PyPI project named rea-video is unrelated. Skip optional models."]),
+        "Use the absolute interpreter path in reaAnimation.pythonPath or ACODE_REA_ANIMATION_PYTHON. Leave activation to the user."],
+      "Run node tools/studio.mjs rea-animation status with ACODE_REA_ANIMATION_PYTHON set to the chosen path. Check FFmpeg and ffprobe.",
+      { recommended: false, kind: reuse || file(animationPython) ? "setup" : "install", depends: reuse ? ["node", "ffmpeg"] : ["node", "python", "ffmpeg"], source: "https://github.com/JuneYaooo/rea-video" })
   }
   for (const [id, title, dir] of [["discord", "Discord bot and voice libraries", "tools/bots"], ["minecraft", "Minecraft companion", "tools/bots/minecraft"]]) {
     const deps = json(join(root, dir, "package.json")).dependencies

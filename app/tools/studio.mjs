@@ -42,6 +42,7 @@ const help = `Agent Code Studio · all file arguments are relative to your worki
   render --direction SESSION.json|--project PLAN_DIR [--input FILE | --demo] --out NEW_FOLDER [--draft]
   figure --out NEW_FOLDER [--size HEIGHT --samples N --render]
   rea status | list | run ANALYSIS FILE
+  rea-animation status | list | run breakdown|timing|probe VIDEO
   audio | vst | voice | replace | utility | film  …     pass --help for tool options
   No installs, account changes or uploads occur when browsing. See tools/README.md.`
 const config=join(process.env.XDG_CONFIG_HOME || join(homedir(),".config"),"agent-code")
@@ -96,6 +97,7 @@ async function run([command,...args]) {
     "anti-slop":[js,"anti-slop/cli.mjs"], "compact-log":[js,"quality/compact.mjs"],
     diagnose:[py,"studio/diagnose.py"], atelier:[js,"studio/atelier.mjs"],
     figure:[js,"studio/figure.mjs"], rea:[js,"rea/index.js"], map:[py,"studio/terrain.py"],
+    "rea-animation":[js,"rea-animation/index.js"],
     voice:[js,"voice/voice.mjs"],audio:[js,"audio/audio.js"],replace:[py,"replacement/replace.py"],
     compare:[py,"visual/compare.py"],utility:[js,"utility/run.mjs"],vst:[join(local,"venv/bin/python"),"fl/render.py"]
   }

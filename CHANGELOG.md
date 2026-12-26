@@ -1,5 +1,10 @@
 # Changelog
 
+## v5.83.0 — 2026-12-26
+
+- REA-Animation sits below REA. Click to toggle, or open /rea-animation to inspect a local clip, select breakdown, timing or probe, change the timeout or choose a Python runtime.
+- The JuneYaooo/rea-video integration saves private HTML and VIDEO.md reports with a storyboard. Use /setup-tools for missing dependencies. Video inspection has its own switch and workspace tool.
+
 ## v5.82.0 — 2026-12-26
 
 - Reopen a closed chat with /reopen or Ctrl+Shift+T even after a live update. Empty tabs start fresh. Closing a working tab asks for confirmation, and waiting prompts are saved while a reply runs.

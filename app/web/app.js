@@ -891,7 +891,7 @@ function renderControls() {
       div.append(options)
     }
     if (["remote", "remoteconnect", "discord", "companion"].includes(row.id)) connections.append(div)
-    else if (["preferences", "studio", "styles", "creative", "video", "antislop", "rea", "memory", "auto-learn", "access", "harness", "sessioncost"].includes(row.id)) workspace.append(div)
+    else if (["preferences", "studio", "styles", "creative", "video", "antislop", "rea", "rea-animation", "memory", "auto-learn", "access", "harness", "sessioncost"].includes(row.id)) workspace.append(div)
     else box.append(div)
   }
   $("workspace-controls").hidden = !workspace.childElementCount

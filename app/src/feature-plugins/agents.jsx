@@ -41,6 +41,7 @@ import { sessionUsage } from "../context/apivalue"
 import { CreativeRows, CreatorDialog } from "../component/creative"
 import { creativeBrief, creatorState, productionMix, toggleVideo } from "../../tools/studio/creative.mjs"
 import { openRea, registerRea, toggleRea } from "../component/rea"
+import { openReaAnimation, registerReaAnimation, toggleReaAnimation } from "../component/rea-animation"
 import { active, tabs } from "../context/tabs"
 import { syntax, theme } from "../context/theme"
 
@@ -997,6 +998,7 @@ export const agentsPlugin         = (api) => {
   api.lifecycle.onDispose(disposeRender)
   registerRea(api, registerToolPart, registerPromptPart, (title,text) =>
     dialog.push(() => <PreviewDialog title={title} text={"```json\n" + text + "\n```"} reference />, undefined, "xlarge"))
+  registerReaAnimation(api, registerToolPart, registerPromptPart, showProduction)
   resetTemporary("restart")
   let previous = active()
   api.lifecycle.onDispose(onTabEvent(({ type, session }) => {
@@ -1048,6 +1050,8 @@ export const agentsPlugin         = (api) => {
       }},
       { name:"rea.toggle", title:"Toggle REA", category:"Tools", run:toggleRea },
       { name:"rea.settings", title:"REA · inspect a file or configure", category:"Tools", slashName:"rea", run:openRea },
+      { name:"rea-animation.toggle", title:"Toggle REA-Animation", category:"Tools", run:toggleReaAnimation },
+      { name:"rea-animation.settings", title:"REA-Animation · inspect a video or configure", category:"Tools", slashName:"rea-animation", run:openReaAnimation },
       { name:"setup.list", title:"Saved setups", category:"Agent", slashName:"setups",run:openSetups },
       { name:"setup.cycle", title:"Next setup",category:"Agent",keybind:"shift+tab",run:cycleSetup },
       { name:"setup.reload",title:"Reload saved setup",category:"Agent",keybind:"alt+r",run:reloadSetup },

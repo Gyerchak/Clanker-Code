@@ -160,6 +160,7 @@ export function controlRows(s, phone) {
     ...(creative.enabled ? [{ id:"video",icon:creative.video?"◉":"○",on:creative.video,label:"Video Creator",click:"video.toggle",right:"video.settings" }] : []),
     antiControl(s),
     { id:"rea",icon:config.rea?.enabled?"◉":"○",on:!!config.rea?.enabled,label:"REA",click:"rea.toggle",right:"rea.settings" },
+    { id:"rea-animation",icon:config.reaAnimation?.enabled===true?"◉":"○",on:config.reaAnimation?.enabled===true,label:"REA-Animation",click:"rea-animation.toggle",right:"rea-animation.settings" },
     ...[memoryControl(s)].filter((row) => row.available),
     { id:"auto-learn", icon:"◉", on:sidebarChoice(config, s.sessionID, "memoryLearn")!==false, label:"Auto-learn", click:"memory.learn", right:"memory.list" },
     { id:"promptqueue", icon:"≡", on:true, label:"Prompt queue", click:"prompts.queue", right:"prompts.schedule" },

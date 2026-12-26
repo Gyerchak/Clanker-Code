@@ -1,3 +1,4 @@
+import { inspectionReminders } from "./rea-policy.js"
 import { antiPolicy } from "./anti-slop"
 import { activeBrand, alertProvider, configuredBrand } from "./provideralerts.js"
 import { localRecordCommand, recordNotice } from "./localrecord.js"
@@ -2529,7 +2530,7 @@ export function createSession(seed             ) {
   // Claude's original prompt stays fixed until compaction. Deliver one change
   // with the next ordinary message, without interrupting or starting a turn.
   function refreshLiveProfile() {
-    const ids = ["acode-agents", "acode-memory", "acode-memory-tools", "acode-tools-prefer", "acode-testing", "rea"]
+    const ids = ["acode-agents", "acode-memory", "acode-memory-tools", "acode-tools-prefer", "acode-testing", "rea", "rea-animation"]
     const parts = liveParts.filter((part) => !ids.includes(part.id))
     for (const id of ids) {
       try {
@@ -3331,6 +3332,17 @@ export function createSession(seed             ) {
       const workerTool = workerProfileTool(config, api, makeTool, z, composeWorker)
       if (workerTool) tools.push(workerTool)
     }
+    const toolEnabled = name => {
+      if (gen !== generation) return false
+      if (name === "rea_inspect") return config.rea?.enabled === true
+      if (name === "rea_animation_inspect") return config.reaAnimation?.enabled === true
+      if (name === "anti_slop") return antiPolicy(store).on && antiPolicy(store).agent
+      if (name === "todowrite") return config.planning
+      if (name === "human_review") return accessFor(store).runTests
+      if (name === "worker_profile") return !harness.builtin && workerProfilesEnabled(config)
+      return (!harness.builtin || name.startsWith("memory_")) && memoryEnabled(store.sessionID) &&
+        (name !== "memory_save" || store.mode !== "plan")
+    }
     const shareMcp = harness.mcp || config[harness.id + "Mcp"] === true
     const mcpServers = shareMcp ? acpMcpServers().filter((server) => server.name !== ACODE_MCP) : []
     let client
@@ -3338,8 +3350,7 @@ export function createSession(seed             ) {
     let baseline
     try {
       if (!harness.builtin && tools.length) bridge = await acpTools(tools, (name) =>
-        gen === generation && oc?.client === client && !!oc?.id && harnessModel(store.model)?.harness.id === harness.id &&
-        (name === "anti_slop" ? antiPolicy(store).on && antiPolicy(store).agent : name === "worker_profile" ? workerProfilesEnabled(config) : name === "rea_inspect" ? config.rea?.enabled === true : name === "todowrite" ? config.planning : name === "human_review" ? accessFor(store).runTests : memoryEnabled(store.sessionID) && (name !== "memory_save" || store.mode !== "plan")))
+        oc?.client === client && !!oc?.id && harnessModel(store.model)?.harness.id === harness.id && toolEnabled(name))
     } catch (error) {
       pushNotice("Local tools unavailable: " + errorMessage(error), "warning")
     }
@@ -3434,8 +3445,7 @@ export function createSession(seed             ) {
         model, tools,
         mode: () => store.mode === "plan" ? "plan" : currentAgent().id,
         effort: () => store.effort,
-        enabled: name => gen === generation && (name === "anti_slop" ? antiPolicy(store).on && antiPolicy(store).agent : name === "rea_inspect" ? config.rea?.enabled === true : name === "todowrite" ? config.planning :
-          name === "human_review" ? accessFor(store).runTests : name.startsWith("memory_") && memoryEnabled(store.sessionID)),
+        enabled: toolEnabled,
         permission: (tool, input, id, signal) => requestPermission(tool.name, input, {
           toolUseID: id, signal, suppressAlwaysAllowRule: true, requireApproval: tool.kind === "execute",
         }),
@@ -4583,9 +4593,16 @@ export function createSession(seed             ) {
       skip.add("acode-memory-tools")
     }
     if (!bridge || !tools.some((t) => t.name === "todowrite")) skip.add("planning")
-    const context = { sessionId: id, session: api, reaAvailable: !!bridge && tools.some(t => t.name === "rea_inspect") }
+    const context = {
+      sessionId: id, session: api,
+      reaAvailable: !!bridge && tools.some(t => t.name === "rea_inspect"),
+      reaAnimationAvailable: !!bridge && tools.some(t => t.name === "rea_animation_inspect"),
+    }
     if (store.engine === "acode") {
-      if (!bridge) skip.add("rea") // Chat has no tools.
+      if (!bridge) { // Chat has no tools.
+        skip.add("rea")
+        skip.add("rea-animation")
+      }
       return behaviourParts([], context, skip)
     }
     const policy = subagentPolicy(store.engine)
@@ -4759,8 +4776,7 @@ export function createSession(seed             ) {
     const profileRevision = session.profileRevision
     const { parts, note } = native || session.harness === "acode" ? {} : harnessInstructions(session)
     const queued = native ? 0 : session.contextQueue.length
-    const rea = parts?.find(part => part.id === "rea")?.text
-    const instructions = [note, rea && !note?.includes(rea) && rea, ...session.contextQueue.slice(0, queued)].filter(Boolean).join("\n\n")
+    const instructions = [note, ...inspectionReminders(config, parts, note), ...session.contextQueue.slice(0, queued)].filter(Boolean).join("\n\n")
     if (instructions) prompt.push({ type: "text", text: HARNESS_INSTRUCTIONS_START + "\n\n" + instructions + "\n\n" + HARNESS_INSTRUCTIONS_END })
     const memory = !native && promptParts.has("acode-memory-tools") && pendingMemory(api)
     if (memory) prompt.push({ type: "text", text: memory.text })
@@ -5466,8 +5482,8 @@ export function createSession(seed             ) {
     const ordinary = !compact && !/^\/[\w-]+(?:\s|$)/.test(text)
     if (ordinary) prepareAutomatic(text)
     if (ordinary && profileDirty) refreshLiveProfile()
-    const rea = ordinary && liveParts.find(part => part.id === "rea")?.text
-    if (rea && config.rea?.enabled === true)
+    const rea = ordinary && inspectionReminders(config, liveParts).join("\n\n")
+    if (rea)
       content.push({type:"text", text: HARNESS_INSTRUCTIONS_START + "\n\n" + rea + "\n\n" + HARNESS_INSTRUCTIONS_END})
     const memory = ordinary && promptParts.has("acode-memory-tools") && pendingMemory(api)
     if (memory) content.push({ type: "text", text: memory.text })

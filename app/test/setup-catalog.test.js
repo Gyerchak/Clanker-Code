@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { scanCatalog } from "../tools/setup/catalog.mjs"
+import { scopeRows } from "../tools/setup/plan.mjs"
 
 function fixture(t) {
   const home = mkdtempSync(join(tmpdir(), "acode-catalog-"))
@@ -108,6 +109,49 @@ test("GPU size and platform filter unsupported engines and select an appropriate
   delete env.PATH
   const windows = await scan({ platform: "win32", hardware })
   for (const key of ["node", "npm", "ffmpeg", "audioldm2", "openutau", "dotnet", "recorder", "pedalboard"]) assert.ok(!windows.has(key))
+})
+
+test("REA-Animation checks the isolated upstream package and media tools without running Python", async t => {
+  const { env, scan, put, path } = fixture(t)
+  env.XDG_DATA_HOME = path("data")
+  const dir = "data/agent-code/tools/rea-animation/.venv"
+  const site = dir + "/lib/python3.12/site-packages/"
+  const scoped = async () => scopeRows([...(await scan()).values()], "rea-animation").map(row => row.id).sort()
+  const row = (await scan()).get("rea-animation")
+  assert.equal(row.kind, "install")
+  assert.equal(row.recommended, false)
+  assert.match(row.steps.join(" "), /ca688a72c921df6c8f0a9bcf2b6016641b468df3/)
+  assert.deepEqual(await scoped(), ["ffmpeg", "node", "python", "rea-animation"])
+  const python = put(dir + "/bin/python", "#!/bin/sh\ntouch " + path("executed"))
+  put(site + "rea_video-0.1.0.dist-info/METADATA")
+  for (const pkg of ["numpy", "cv2", "PIL", "yaml", "videomd", "onnxruntime"]) put(site + pkg + "/__init__.py", "")
+  for (const name of ["__main__", "pipeline", "cli"]) put(site + "rea_video/" + name + ".py")
+  assert.equal((await scan()).get("rea-animation").kind, "setup")
+  put(site + "rea_video/videomd.py")
+  put("bin/ffmpeg")
+  assert.deepEqual(await scoped(), ["ffmpeg"])
+  put("bin/ffprobe")
+  assert.deepEqual(await scoped(), [])
+  assert.ok((await scan()).has("rea"))
+  env.ACODE_REA_ANIMATION_PYTHON = path("missing")
+  const stale = (await scan()).get("rea-animation")
+  assert.equal(stale.kind, "setup")
+  assert.doesNotMatch(stale.steps.join(" "), /install the official source/)
+  const config = { reaAnimation: { pythonPath: python } }
+  assert.ok(!(await scan({ config })).has("rea-animation"))
+  assert.ok(!existsSync(path("executed")))
+})
+
+test("REA-Animation recognizes a Windows venv override only with its base dependencies", async t => {
+  const { env, scan, put } = fixture(t)
+  env.ACODE_REA_ANIMATION_PYTHON = put("custom/Scripts/python.exe")
+  const site = "custom/Lib/site-packages/"
+  put(site + "rea_video-0.1.0.dist-info/METADATA")
+  for (const name of ["__main__", "pipeline", "cli", "videomd"]) put(site + "rea_video/" + name + ".py")
+  for (const pkg of ["numpy", "cv2", "PIL", "yaml", "videomd"]) put(site + pkg + "/__init__.py", "")
+  assert.equal((await scan({ platform: "win32" })).get("rea-animation").kind, "setup")
+  put(site + "onnxruntime/__init__.py")
+  assert.ok(!(await scan({ platform: "win32" })).has("rea-animation"))
 })
 
 test("REA checks the exact package and offline bots check their own locked dependencies", async t => {

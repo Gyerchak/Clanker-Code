@@ -20,7 +20,7 @@ Use [the setup picker](../docs/local-tools.md) or `node studio.mjs setup-tools -
 
 ## Creative mode and evidence
 
-[Creative mode](../docs/creator.md) covers the video defaults, reference sheets, picture diagnosis and delivery review. Studio plans include an `evidence.json` for both creative and technical workflows. Record real inputs, the output and an independent check for each step. Run `node studio.mjs review TAKE --out Review01` to identify missing evidence. For an optional file inventory open [REA](../docs/rea.md).
+[Creative mode](../docs/creator.md) covers the video defaults, reference sheets, picture diagnosis and delivery review. Studio plans include an `evidence.json` for both creative and technical workflows. Record real inputs, the output and an independent check for each step. Run `node studio.mjs review TAKE --out Review01` to identify missing evidence. For an optional file inventory open [REA](../docs/rea.md). For video run `node studio.mjs rea-animation run breakdown INPUT.mp4` with [REA-Animation](../docs/rea-animation.md).
 
 For an action study try `node studio.mjs figure --out Rig01 --render`. For source analysis try `node studio.mjs reference INPUT.mp4 --out Reference01`. Visual plans default to silence. Only choose the separate audio workflows for a specific audio request.
 

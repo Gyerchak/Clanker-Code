@@ -21,6 +21,7 @@ Run different coding agents in separate tabs. Follow their work in the terminal,
 - [Web Research and TopQuality](app/docs/research.md) · verify sources, check project settings and prepare local inputs with `/references`.
 - [Creative mode](app/docs/creator.md) · open `/animation` for Blender models, stills, turntables and video or C++23 animation with Vulkan. Test your renderer with `/render-check`.
 - [REA](app/docs/rea.md) · optional local file inspection from `/rea`.
+- [REA-Animation](app/docs/rea-animation.md) · shot timing, storyboards and local video breakdowns from `/rea-animation`.
 - **Session Token Costs .md** under Harness opens `/context-cost`. The report separates usage so far from pending text estimates.
 
 - [Usage history](GUIDE.md#working-across-harnesses) · click a usage bar or open `/usage` to compare Acode and Acode-box activity by time and session.

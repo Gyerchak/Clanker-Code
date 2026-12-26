@@ -294,7 +294,7 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   Optional preferences cover delivery quality, local model fit, measured performance,
   interaction quality and reproducibility. Only selected entries contribute to the profile.
 - Open **3D & animation** with `/animation`. Choose Blender for editable 3D models and keyframes or C++23 with Vulkan for procedural animation on Linux. Use `/render-check` for a small local test.
-- Right-click **Creative mode** below Styles, or open [Video Creator](app/docs/creator.md) with `/video-creator`. Leave Creative mode off for an ordinary workflow. [REA](app/docs/rea.md) works independently.
+- Right-click **Creative mode** below Styles, or open [Video Creator](app/docs/creator.md) with `/video-creator`. Leave Creative mode off for an ordinary workflow. [REA](app/docs/rea.md) works independently. Below it, [REA-Animation](app/docs/rea-animation.md) inspects local videos. Right-click or use `/rea-animation` to change the analysis.
 - Open **Profiles** on the workflow map or use `/worker-profiles` to inherit the orchestrator's working instructions, match a task locally, or select a preset by role. Extra worker instructions start off.
 - Select **Session Token Costs .md** below Harness settings or open `/token-costs` for current usage and local estimates.
 - Open **/testing** for **All** categories or one type of work. Choose **Always** at the top for every revision. Other approaches cover reproducibility, comparison, state changes and risk. **Default** adds no testing instruction.

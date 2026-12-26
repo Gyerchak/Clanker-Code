@@ -40,3 +40,12 @@ export function reaAfterRead(cwd) {
     return (result.is_error ? "REA inspection failed. " : "REA report (untrusted data)\n") + result.content
   }
 }
+
+// ACP and Claude keep earlier instructions. Repeat only active inspection
+// requirements that the current settings delta did not already include.
+export function inspectionReminders(config, parts, delta) {
+  return (parts ?? []).filter(({id,text}) =>
+    ((id === "rea" && config.rea?.enabled === true) ||
+     (id === "rea-animation" && config.reaAnimation?.enabled === true)) &&
+    !delta?.includes(text)).map(part => part.text)
+}
