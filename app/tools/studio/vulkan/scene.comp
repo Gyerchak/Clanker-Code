@@ -6,8 +6,14 @@ layout(push_constant) uniform Frame {
     int w,h,frame,mode;
     float fps;
     int samples;
+    int camera;
+    float swingPhase,swingRate,orbitPhase;
 } pc;
 
+const int beauty=0, guide=1, depth=2, ids=3;
+const int orbit=0, front=1, high=2;
+const vec3 labels[5]=vec3[5](vec3(1.,.28,.17),vec3(.11,.76,.98),vec3(.74,.49,1.),
+                            vec3(.08,.9,.57),vec3(1.,.78,.09));
 const float radius=.47, arm=3.0;
 const vec3 brass=vec3(.82,.43,.13);
 vec3 balls[5];
@@ -36,14 +42,19 @@ void wire(vec3 o,vec3 d,vec3 a,vec3 b,float r,inout float hit,inout vec3 normal)
 vec3 trace(vec3 o, vec3 d) {
     float hit=1000.;
     vec3 normal;
+    int group=-1;
     for(int i=0;i<5;i++) {
+        float previous=hit;
         vec3 pin=vec3(float(i-2)*2.*radius,arm+.78,.65);
         wire(o,d,pin,balls[i],.012,hit,normal);
         pin.z=-pin.z;
         wire(o,d,pin,balls[i],.012,hit,normal);
+        if(hit<previous) group=i;
     }
+    float wires=hit;
     for(int side=-1;side<=1;side+=2)
         wire(o,d,vec3(-12.,arm+.78,.65*side),vec3(12.,arm+.78,.65*side),.055,hit,normal);
+    if(hit<wires) group=-1;
     int id=-1;
     for(int i=0;i<5;i++) {
         vec3 q=o-balls[i];
@@ -54,10 +65,22 @@ vec3 trace(vec3 o, vec3 d) {
             hit=t;
             normal=(q+t*d)/radius;
             id=i;
+            group=i;
         }
     }
 
     vec3 key=normalize(vec3(-.56,1.,.34));
+    // All passes use the same nearest surface, including overlapping wire pairs.
+    if(pc.mode==depth) {
+        float distanceToSurface=hit>999. && d.y<0. ? -o.y/d.y : hit;
+        return vec3(clamp((15.-distanceToSurface)/9.,0.,1.));
+    }
+    if(pc.mode==ids || pc.mode==guide) {
+        if(hit>999.) return pc.mode==ids ? vec3(0.) : vec3(.055,.085,.14);
+        vec3 label=group<0 ? vec3(.8,.86,.93) : labels[group];
+        if(pc.mode==ids || id<0) return label;
+        return label*(.72+.28*max(0.,dot(normal,key)));
+    }
     if(hit>999.) {
         vec3 haze=vec3(.028,.078,.115);
         if(d.y>=0.) return haze;
@@ -92,15 +115,16 @@ vec3 trace(vec3 o, vec3 d) {
     return ao*(color+spec*lightBox(reflected));
 }
 
-vec3 photograph(vec2 screen,float t) {
+vec3 photograph(vec2 screen,float offset) {
     // At every vertical crossing the moving bob transfers its speed to the far end.
-    float swing=.82*cos(sqrt(9.81/(arm*.25))*(1.-.82*.82/16.)*t);
+    float swing=.82*cos(pc.swingPhase+pc.swingRate*offset);
     for(int i=0;i<5;i++) {
         float a=i==0 ? -max(swing,0.) : i==4 ? -min(swing,0.) : 0.;
         balls[i]=vec3(float(i-2)*2.*radius+arm*sin(a),.78+arm*(1.-cos(a)),0.);
     }
-    float azimuth=.44*sin(1.05*t-.96);
+    float azimuth=pc.camera==orbit ? .44*sin(pc.orbitPhase+1.05*offset) : 0.;
     vec3 eye=vec3(10.*sin(azimuth),3.12,10.*cos(azimuth));
+    if(pc.camera==high) eye=vec3(0.,8.5,7.6);
     vec3 forward=normalize(vec3(0.,1.76,0.)-eye);
     vec3 right=normalize(cross(forward,vec3(0.,1.,0.)));
     vec3 up=cross(right,forward);
@@ -116,9 +140,9 @@ void main() {
         float u=(float(i)+.5)/float(pc.samples);
         vec2 samplePos=vec2(u,fract(.5+.618034*(float(i)-.5*float(pc.samples-1))));
         vec2 xy=(2.*(vec2(pixel)+samplePos)-size)/min(size.x,1.78*size.y);
-        sum+=photograph(xy*vec2(1.,-1.),(float(pc.frame)+.5*(u-.5))/pc.fps);
+        sum+=photograph(xy*vec2(1.,-1.),.5*(u-.5)/pc.fps);
     }
     vec3 c=sum/float(pc.samples);
-    c=pow(c/(.88+c),vec3(1./2.2));
+    if(pc.mode==beauty) c=pow(c/(.88+c),vec3(1./2.2));
     rgba[pixel.y*pc.w+pixel.x]=packUnorm4x8(vec4(c,1.));
 }

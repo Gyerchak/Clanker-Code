@@ -38,8 +38,11 @@ const help = `Agent Code Studio · all file arguments are relative to your worki
   atelier NEW_FOLDER [STYLE_NUMBER …]
   render-check [--json]                 check Blender, encoding and Vulkan drivers
   blender INPUT|--demo --out NEW_FOLDER [--mode model|still|turntable|animation] [--glb]
-  vulkan check | render --out NEW_FOLDER [--size 960x540 --frames 72 --fps 24]
-  render --direction SESSION.json|--project PLAN_DIR [--input FILE | --demo] --out NEW_FOLDER [--draft]
+  vulkan check | render --out NEW_FOLDER [--pass beauty|guide|depth|ids --camera orbit|front|high --tempo 1]
+  rehearse (--demo | --trusted-scene DIR) --out NEW_FOLDER [--at 9,11,13 --frames 72 --fps 24]
+  take-review GUIDE.mp4 FINAL.mp4 --out NEW_FOLDER [--at 9,11,13 | --shots shots.json]
+  film guide (--demo | --trusted-source FILE.cpp) --out NEW_FOLDER [--pass guide|wire|depth|ids|clean]
+  render --direction SESSION.json|--project PLAN_DIR [--input FILE | --demo] --out NEW_FOLDER [--draft] [--paired | --pass guide|depth|ids|beauty]
   figure --out NEW_FOLDER [--size HEIGHT --samples N --render]
   rea status | list | run ANALYSIS FILE
   rea-animation status | list | run breakdown|timing|probe VIDEO
@@ -85,10 +88,15 @@ async function run([command,...args]) {
     const {setupCommand}=await import("./setup/index.mjs")
     return setupCommand(args)
   }
+  if(command==="take-review" || command==="rehearse"){
+    const result=command==="take-review" ? (await import("./studio/take-review.mjs")).reviewTake(args)
+      : await (await import("./studio/rehearse.mjs")).rehearse(args)
+    return console.log(typeof result==="string"?result:result.summary)
+  }
   if(command==="render"){
     if(args.length===1 && ["--help","-h"].includes(args[0]))return console.log(
-      "render (--project PLAN_DIR | --direction SESSION.json) (--input FILE | --demo) --out NEW_FOLDER [--draft] [--mode model|still|turntable|animation]\n"+
-      "Blender accepts trusted local models or the Meridian demo. C++ / Vulkan renders the Exchange demo. Use --draft for a small preview.")
+      "render (--project PLAN_DIR | --direction SESSION.json) (--input FILE | --demo) --out NEW_FOLDER [--draft] [--paired | --pass guide|depth|ids|beauty] [--mode model|still|turntable|animation]\n"+
+      "Blender accepts trusted local models or the Meridian demo. C++ / Vulkan renders the Exchange demo. Use --draft for a small preview or --paired --draft for a full-duration guide and finish comparison.")
     const {renderArgs}=await import("./studio/render.mjs")
     return run(renderArgs(args))
   }
@@ -117,7 +125,8 @@ async function run([command,...args]) {
   }
   if(command==="film"){
     const [tool,...rest]=args
-    const names=["director","board","motion","vulkan-take","look"]
+    if(tool==="guide")return launch(js,join(toolRoot,"studio/film-guide.mjs"),rest)
+    const names=["guide","director","board","motion","vulkan-take","look"]
     if(!tool||tool==="--help")return console.log("film "+names.join(" | ")+" …")
     if(!names.includes(tool))throw Error("Unknown film command")
     const file=join(homedir(),".codex/skills",tool==="look"?"cpp-content-creation-local":"cpp-content-creation","scripts",tool+".mjs")

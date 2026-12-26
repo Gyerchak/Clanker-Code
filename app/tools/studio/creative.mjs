@@ -5,6 +5,8 @@ export const creativeOptions = Object.freeze(Object.fromEntries(Object.entries({
   renderer: ["match medium","Blender","C++ / Vulkan","drawn animation","local hybrid"],
   output: ["match brief","model","still","turntable","animation"],
   renderSamples: [8,1,2,4,16,32,64],
+  cppView: ["orbit","front","high"],
+  cppTempo: [1,0.25,0.5,0.75,1.25,1.5,2,3,4],
   cast: ["rig and turnaround","drawn model sheet","object study","existing performance"],
   camera: ["motivated coverage","locked stage","tracking","multi-plane","handheld"],
   animation: ["pose and physics","stepped holds","motion transfer","continuous"],
@@ -59,6 +61,11 @@ export function creatorState(mix) {
 
 export const videoCards=Object.freeze(["assets","direct","look","animation","detail","likeness"])
 
+// VideoCreator is opt-in. Keep the ordinary profile and the other media setups independent.
+export const videoQuality=Object.freeze({...defaults,enabled:true,video:true,renderer:"C++ / Vulkan",
+  output:"animation",renderSamples:16,samples:24,alternatives:3,finish:"reference-guided",
+  review:"strict",audio:"silent"})
+
 export const methods=Object.freeze({
   "match medium":"Let the brief decide. Use Blender for editable 3D assets or C++ for procedural motion.",
   "Blender":"Model, rig, light and animate in an editable scene. Export GLB, stills or video.",
@@ -81,7 +88,8 @@ export function methodNote(input) {
     "Model in real scale, check the silhouette and material response, then rig and keyframe articulated action. Keep the editable .blend. Studio blender supports model, still, turntable and authored animation. Use only a trusted local input. Export and reopen GLB when portability matters.",
   ].join(" ")
   if(q.renderer==="C++ / Vulkan")return [
-    "C++23 / Vulkan · procedural animation. Build the camera, physical motion and geometry against an integer frame clock. Check shader compilation and driver support with Studio vulkan check. Use a fresh copy of the bundled runner for original scenes. Inspect contact frames, then verify the encoded video. The included scene is an exercise, never a substitute for the brief.",
+    "C++23 / Vulkan · rehearse the action and each cut on an integer frame clock. Use one authored scene for both motion and finish. Keep the camera, timing, seed, marks and frame range aligned. Use rigged performance or drawn key poses where needed. Never deliver a debug pass or an unrelated exercise.",
+    "Vulkan study defaults · "+q.cppView+" view, "+q.cppTempo+"× action speed, "+q.renderSamples+" final samples. Guide frames use the same timeline. Compare contact, occlusion and reveal frames with Studio take-review.",
   ].join(" ")
   if(q.renderer==="match medium" && q.output!=="match brief")return outputs[q.output]
   return ""

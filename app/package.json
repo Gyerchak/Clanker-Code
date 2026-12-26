@@ -1,6 +1,6 @@
 {
   "name": "agent-code",
-  "version": "5.83.1",
+  "version": "5.84.0",
   "description": "Agent Code terminal for coding agents, Studio workflows and optional Discord companions",
   "scripts": {
     "setup": "npm ci --include=dev --include=optional --no-audit --no-fund && npm run build && node scripts/start.mjs --version",

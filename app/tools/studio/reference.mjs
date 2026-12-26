@@ -15,16 +15,16 @@ function run(cmd,args,input) {
   return result.stdout
 }
 const ratio=s=>{const [a,b]=String(s).split("/");return Number(a)/Number(b)}
-export function probe(file) {
+export function probe(file,countFrames=false) {
   const path=resolve(file)
   if(!statSync(path).isFile())throw Error("Choose a local file.")
-  const data=JSON.parse(run("ffprobe",[...local,"-of","json","-show_entries",
-    "format=duration:stream=codec_type,width,height,avg_frame_rate,duration,nb_frames","-i",path]))
+  const data=JSON.parse(run("ffprobe",[...local,...(countFrames?["-count_frames"]:[]),"-of","json","-show_entries",
+    "format=duration:stream=codec_type,width,height,avg_frame_rate,duration,nb_frames,nb_read_frames","-i",path]))
   const v=data.streams.find(s=>s.codec_type==="video")
   if(!v)throw Error("A picture stream is required.")
   const duration=Number(v.duration??data.format?.duration)
   return {width:v.width,height:v.height,duration:duration>0?duration:0,
-    fps:round(ratio(v.avg_frame_rate))||0,frames:Number(v.nb_frames)||0,audio:data.streams.some(s=>s.codec_type==="audio")}
+    fps:round(ratio(v.avg_frame_rate))||0,frames:Number(countFrames?v.nb_read_frames:v.nb_frames)||0,audio:data.streams.some(s=>s.codec_type==="audio")}
 }
 function measure(data,prev) {
   const gray=new Uint8Array(stride/3), palette=new Map()
@@ -54,9 +54,9 @@ function measure(data,prev) {
     centroid:[round(cx/(edge||1)),round(cy/(edge||1))],colors}
 }
 
-export function inspectPicture(file,count=12,range) {
+export function inspectPicture(file,count=12,range,countFrames=false) {
   if(!Number.isInteger(count)||count<3||count>48)throw Error("Use 3 to 48 overview samples.")
-  const meta=probe(file)
+  const meta=probe(file,countFrames)
   const start=range?.start??0
   if(range && (!Number.isFinite(start)||start<0||start>=meta.duration||
      !Number.isFinite(range.seconds)||range.seconds<=0))

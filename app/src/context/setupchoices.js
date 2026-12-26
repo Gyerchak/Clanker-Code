@@ -1,6 +1,6 @@
 // Portable presets contain only working-profile instructions. Connections,
 // credentials, permissions and external actions never travel with a setup.
-import { defaults, videoCards } from "../../tools/studio/creative.mjs"
+import { defaults, videoCards, videoQuality } from "../../tools/studio/creative.mjs"
 const video = ["video-creator"]
 const take = (id,name,cards,style,keywords) => ({id,name,folder:"Video creation",keywords,
   mix:{workflow:video,toolWorkflows:cards,creativeStyle:style?[style]:[],creative:{...defaults,enabled:true,video:true},preferenceIntensity:"possible"}})
@@ -12,7 +12,12 @@ export const coreSetups = [
   {id:"maps",name:"Terrain atlas",folder:"Research",keywords:"terrain relief map cartography geography elevation",mix:{toolWorkflows:["map","data"],preferenceIntensity:"best"}},
   {id:"audio",name:"Sound design",folder:"Audio",keywords:"sound audio score mix ambient music",mix:{toolWorkflows:["score","sfx","mix"],preferenceIntensity:"best"}},
   {id:"bot",name:"Community assistant",folder:"Automation",keywords:"discord bot interactive",mix:{toolWorkflows:["discord","discord-bot"],preferenceIntensity:"best"}},
-  take("video","VideoCreator",videoCards,null,"video film animate animation scene movie shot"),
+  {id:"video",name:"VideoCreator",folder:"Video creation",keywords:"video film animate animation scene movie shot storyboard previs C++",
+    mix:{workflow:["video-creator","source-first"],creativeStyle:[],creative:videoQuality,preferenceIntensity:"possible",
+      toolSkills:["motion-planning"],
+      toolWorkflows:[...videoCards,"cpp-animation","rea","topquality","web-research","evidence-review"],
+      sidebar:{testingPreferences:{video:"always",photo:"compare",sound:"full"},
+        antiSlop:{on:true,auto:true,guidance:true,agent:false,level:"strict",enabled:["evidence","design","motion"]}}}},
   {id:"model3d",name:"Blender · 3D model",folder:"Video creation",keywords:"3d model modelling modeling mesh glb blender",mix:{
     workflow:[],toolWorkflows:["assets","blender"],creative:{...defaults,enabled:true,video:false,renderer:"Blender",output:"model"},preferenceIntensity:"possible"}},
   {id:"blender-film",name:"Blender · animation",folder:"Video creation",keywords:"blender animation rig keyframe turntable",mix:{

@@ -1,19 +1,33 @@
 // Headless Vulkan 1.0 runner. One coherent readback buffer, one dispatch per frame.
 #include <vulkan/vulkan.h>
 #include <charconv>
+#include <cmath>
+#include <numbers>
 #include <cstdio>
 #include <fstream>
 #include <functional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 struct Frame {
     int32_t w, h, frame, mode;
     float fps;
     int32_t samples;
+    int32_t camera;
+    float swingPhase, swingRate, orbitPhase;
 };
-static_assert(sizeof(Frame)==24);
+static_assert(sizeof(Frame)==40);
+
+double tempo(std::string_view s) {
+    double value;
+    auto end=s.data()+s.size();
+    auto [p, ec]=std::from_chars(s.data(),end,value);
+    if(ec!=std::errc{} || p!=end || !(value>=.25 && value<=4.))
+        throw std::runtime_error("Invalid motion tempo");
+    return value;
+}
 
 int number(std::string_view s, int low, int high) {
     int value;
@@ -61,9 +75,13 @@ Target choose(VkInstance instance, VkDeviceSize bytes) {
 }
 
 int main(int argc, char** argv) try {
-    if(argc!=9) throw std::runtime_error("frames scene.spv width height fps first count mode samples");
+    if(argc!=9 && argc!=11) throw std::runtime_error("frames scene.spv width height fps first count mode samples [camera tempo]");
     Frame f{number(argv[2],1,8192),number(argv[3],1,8192),number(argv[5],0,10000000),
-            number(argv[7],0,2147483647),float(number(argv[4],1,240)),number(argv[8],1,64)};
+            number(argv[7],0,2147483647),float(number(argv[4],1,240)),number(argv[8],1,64),
+            argc==11 ? number(argv[9],0,2) : 0,0,0,0};
+    // Pendulum length 75 cm, peak angle 0.82 radians, finite amplitude correction.
+    const double rate=std::sqrt(9.81/.75)*(1.-.82*.82/16.)*(argc==11 ? tempo(argv[10]) : 1.);
+    f.swingRate=float(rate);
     int count=number(argv[6],1,1000000);
     VkDeviceSize bytes=4ull*f.w*f.h;
     std::ifstream input(argv[1],std::ios::binary|std::ios::ate);
@@ -157,6 +175,10 @@ int main(int argc, char** argv) try {
     VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER,nullptr,VK_ACCESS_SHADER_WRITE_BIT,VK_ACCESS_HOST_READ_BIT};
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO,nullptr,0,nullptr,nullptr,1,&cmd};
     for(int i=0;i<count;++i,++f.frame) {
+        // Retain subframe motion even when the frame index approaches ten million.
+        const double seconds=double(f.frame)/f.fps;
+        f.swingPhase=float(std::remainder(rate*seconds,2*std::numbers::pi));
+        f.orbitPhase=float(std::remainder(1.05*seconds-.96,2*std::numbers::pi));
         check(vkBeginCommandBuffer(cmd,&begin));
         vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,pipeline);
         vkCmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,pipelineLayout,0,1,&set,0,nullptr);

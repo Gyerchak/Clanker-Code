@@ -79,6 +79,9 @@ export function checkEvidence(dir,project,evidence,meta) {
   const strict=settings.review==="strict"
   if(strict && meta && !model){
     if(meta.width+"x"+meta.height!==settings.resolution)issues.push("Master dimensions differ from "+settings.resolution)
+    if(!still && project.clock?.frames && !meta.frames)issues.push("Unable to confirm the planned frame count")
+    else if(!still && project.clock?.frames && meta.frames!==project.clock.frames)
+      issues.push("Frame count differs from the planned "+project.clock.frames+" frames")
     const fps=project.deliveryFps ?? settings.fps
     if(!still && meta.duration && meta.frames!==1 && Math.abs(meta.fps-fps)>.06)issues.push("Frame rate differs from "+fps)
   }
@@ -139,7 +142,7 @@ export function inspect(command,args){
   if(v.candidate)evidence.delivery=resolve(v.candidate)
   const file=filled(evidence.delivery)&&resolve(path,evidence.delivery)
   const visual=!!project.quality
-  const {samples,output}=qualityOptions(project.quality)
+  const {samples,output,review}=qualityOptions(project.quality)
   if(v.reference && (!visual || output==="model"))throw Error("Use a picture plan and rendered views for reference comparisons.")
   let candidate,model,meta
   if(visual && file && statSync(file,{throwIfNoEntry:false})?.isFile()){
@@ -147,7 +150,7 @@ export function inspect(command,args){
       try { model=meta=inspectModel(file) }
       catch(error) { meta={error:"GLB inspection failed · "+error.message} }
     } else if(output!=="still" || signature(file)==="89504e470d0a1a0a") {
-      candidate=inspectPicture(file,samples)
+      candidate=inspectPicture(file,samples,undefined,review==="strict" && !!project.clock?.frames)
       meta={...candidate.report.meta,decoded:candidate.report.decoded}
     }
   }

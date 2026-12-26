@@ -244,6 +244,7 @@ function videoDirection(mix, styles, sessionId, video = true) {
       return [
         "## Studio · "+method.renderer,
         "Use the "+action+" workflow for applicable creative work. The session direction file is "+JSON.stringify(file)+".",
+        ...(action==="cpp-animation"?["For a custom subject, author a shot list and a trusted C++ scene. Use Studio film guide for a tutorial-kit source or rehearse for a Vulkan scene. Compare both movies against shots.json with take-review. The bundled exercises are diagnostic examples."]:[]),
         "Use Studio plan "+action+" with --direction and a fresh output folder. Inspect the render-check report before a costly run. Render only trusted assets and code. Use the brief's original subject and check the exported result. Keep the editable sources.",
       ].join("\n\n")
     }

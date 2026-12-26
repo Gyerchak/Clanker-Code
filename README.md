@@ -19,6 +19,7 @@ Run different coding agents in separate tabs. Follow their work in the terminal,
 - [Anti-slop](app/docs/quality.md) · right-click the switch near Creative mode for filters, draft checks, revisions and build-log summaries.
 
 - [Web Research and TopQuality](app/docs/research.md) · verify sources, check project settings and prepare local inputs with `/references`.
+- [VideoCreator rehearsal](app/docs/creator.md#videocreator-rehearsal) · start without a style, compare C++ camera and timing choices, and inspect guide and final frames together.
 - [Creative mode](app/docs/creator.md) · open `/animation` for Blender models, stills, turntables and video or C++23 animation with Vulkan. Test your renderer with `/render-check`.
 - [REA](app/docs/rea.md) · optional local file inspection from `/rea`.
 - [REA-Animation](app/docs/rea-animation.md) · shot timing, storyboards and local video breakdowns from `/rea-animation`.

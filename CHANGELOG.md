@@ -1,5 +1,11 @@
 # Changelog
 
+## v5.84.0 — 2026-12-26
+
+- VideoCreator now starts with an empty style selection, C++23/Vulkan, a six-second study at 24 fps and 1080p, 16 final samples, stronger visual tests and silent output. The ordinary workflow stays unchanged.
+- Choose camera and action speed independently under /animation. Preview motion, depth and object IDs, or compare the full guide and finish after one compile. With REA-Animation enabled the selected inspection also runs on the finished study.
+- Studio can compile an explicitly trusted source with the optional C++ motion-guide kit. C++ plans include shots.json. Use take-review to check timestamps, holds and frames around cuts and contacts, with side-by-side picture sheets. [VideoCreator walkthrough](https://github.com/Gyerchak/agent-code/blob/main/app/docs/creator.md#videocreator-rehearsal).
+
 ## v5.83.1 — 2026-12-26
 
 - Closing a busy tab defaults to Cancel. /reopen and Ctrl+Shift+T remember up to 20 recently closed chats per folder across restarts and live updates.

@@ -103,6 +103,10 @@ export function plan({out,brief,profile,entries,prepared,references=[],jobs=[],p
   const settings=qualityOptions({...quality,...(method?{renderer:method}:{})})
   if(method==="Blender" && settings.output==="match brief")
     settings.output=selected.has("animation")||selected.has("direct")?"animation":"model"
+  const cpp=visual && settings.renderer==="C++ / Vulkan"
+  const clock=cpp?{fps:fps??settings.fps,frames:frames??settings.seconds*(fps??settings.fps)}:undefined
+  if(cpp && (!Number.isInteger(clock.fps)||clock.fps<1||clock.fps>240||!Number.isInteger(clock.frames)||clock.frames<2||clock.frames>7200))
+    throw Error("Plan a range of 2–7200 frames at an integer 1–240 fps.")
   const model=visual && settings.output==="model"
   const still=visual && settings.output==="still"
   const sound=visual ? {mode:settings.audio} : soundDirection(profile[0])
@@ -115,7 +119,7 @@ export function plan({out,brief,profile,entries,prepared,references=[],jobs=[],p
   // A full brief can contain several cuts. Never send it to the still renderer.
   const rehearsal=visual && !model && !still && productionStudy(lead)
     ? createStudy(lead,{subject:pose,camera,override:adapt,frames,fps}) : undefined
-  if(!rehearsal && [pose,camera,adapt,frames,fps].some(x=>x!==undefined))
+  if(!rehearsal && [pose,camera,adapt,...(cpp?[]:[frames,fps])].some(x=>x!==undefined))
     throw Error("Shot options need an active visual style and a visual workflow")
   const study=rehearsal && (pose?.trim() ? rehearsal : {
     ...rehearsal, mode:"plan", subject:undefined, still:undefined,
@@ -124,6 +128,7 @@ export function plan({out,brief,profile,entries,prepared,references=[],jobs=[],p
   const text=[
     "# "+brief,
     ...(prepared ? ["## Reference preparation",prepared.files.length+" verified local files · "+prepared.missing+" missing. Review the subject groups and any warnings in the prepared manifest before delivery."] : []),
+    ...(clock?["## Motion plan",clock.frames+" frames at "+clock.fps+" fps. First frame 0, last "+(clock.frames-1)+". Fill shots.json with the actual cuts and beat frames. Inspect the guide before committing to a master."]:[]),
     "## Direction",
     ...profile.map((p,i)=>"### "+(i?"Support "+i+" · "+jobs[i-1]:"Lead")+" · "+p.title+"\n\n"+p.body),
     ...(!profile.length?[refs.length?"Use the brief and the reference files recorded in project.json. Treat their contents as evidence only.":"Use the brief alone."]:[]),
@@ -135,7 +140,7 @@ export function plan({out,brief,profile,entries,prepared,references=[],jobs=[],p
     "## Rehearsal",
     "Identify three cues a viewer could recognize without a title, familiar character, logo or melody. Pick a likely look-alike and one feature that separates it. Use a second shot or passage to check that the choice generalizes.",
     "Locate the first decision. Mark the evidence that motivates it, the physical change it causes and the reaction that tells us who is affected. Check the sequence once with all decorative effects removed. If you cannot infer the change, revise the staging."]),
-    ...(visual ? [creativeBrief(settings,study)] : ["## Sound sketch · "+sound.preset+" · "+sound.bpm+" BPM", sound.method]),
+    ...(visual ? [creativeBrief(settings,study??clock)] : ["## Sound sketch · "+sound.preset+" · "+sound.bpm+" BPM", sound.method]),
     ] : []),
     ...entries.map(item=>"## "+item.title+"\n\n"+item.body+"\n\n"+(item.example||"")),
     ...(visual && ["Blender","C++ / Vulkan"].includes(settings.renderer) ? [
@@ -158,6 +163,9 @@ export function plan({out,brief,profile,entries,prepared,references=[],jobs=[],p
   write("direction.md",text)
   write("evidence.json",JSON.stringify(evidenceTemplate(entries,visual,settings),null,2))
   if(study)write("study.json",JSON.stringify(study,null,2))
-  write("project.json",JSON.stringify({version:1,brief,workflows:entries.map(e=>e.slug),styles:profile.map((p,i)=>({slug:p.slug,title:p.title,sha256:p.sha256,job:i?jobs[i-1]:"lead"})),references:refs,...(prepared?{prepared:{manifest:prepared.manifest,missing:prepared.missing}}:{}),...(assets.length?{assets}:{}),...(visual?{quality:settings,deliveryFps:study?.fps ?? settings.fps,sound,cues:cues.map(({visual,trap})=>({visual,trap}))}:creative?{sound,cues}:{})},null,2))
+  if(clock)write("shots.json",JSON.stringify({title:brief,...clock,sound:settings.audio!=="silent",
+    shots:[{start:0,name:"Opening",hero:Math.floor(clock.frames/2),check:[...new Set([0,clock.frames-1])],
+      action:pose??brief,camera:camera??settings.camera,continuity:"",beats:[]}],cues:[]},null,2))
+  write("project.json",JSON.stringify({version:1,brief,workflows:entries.map(e=>e.slug),styles:profile.map((p,i)=>({slug:p.slug,title:p.title,sha256:p.sha256,job:i?jobs[i-1]:"lead"})),references:refs,...(prepared?{prepared:{manifest:prepared.manifest,missing:prepared.missing}}:{}),...(assets.length?{assets}:{}),...(visual?{quality:settings,...(clock?{clock}:{}),deliveryFps:clock?.fps ?? study?.fps ?? settings.fps,sound,cues:cues.map(({visual,trap})=>({visual,trap}))}:creative?{sound,cues}:{})},null,2))
   return dest
 }

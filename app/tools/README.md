@@ -12,6 +12,8 @@ Selections follow the same session scope, ordering, pause and strength rules as 
 
 ## 3D and animation
 
+[VideoCreator rehearsal](../docs/creator.md#videocreator-rehearsal) includes paired renders, single-variable alternatives and shot checks. Run `node tools/studio.mjs rehearse --help` or `node tools/studio.mjs take-review --help` from the application directory. For the optional motion-guide kit, use `node tools/studio.mjs film guide --help`.
+
 Use `/animation` or open the [Blender and C++ production guide](../docs/creator.md#3d-models-and-animation). Run `node tools/studio.mjs render-check` to test CPU Cycles, H.264 encoding and Linux Vulkan on the actual device. Try `blender --help`, `vulkan --help` or `render --help` after `node tools/studio.mjs`.
 
 ## Set up and review work locally

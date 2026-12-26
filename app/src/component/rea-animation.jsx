@@ -61,6 +61,17 @@ async function inspect(analysis, file, tab, signal, workspaceOnly = true) {
     result.output + (result.truncated ? "\n[Report truncated]" : "")
 }
 
+// A paired study uses the mode shown at confirmation. A changed switch or
+// runtime invalidates that consent even if it is turned back on mid-render.
+export function pairedInspection() {
+  if(!enabled())return
+  const generation=revision, mode=current().id
+  return {mode,run(file,tab,signal){
+    if(revision!==generation || !enabled() || current().id!==mode)throw Error("REA-Animation settings changed during the render. Inspect the finished clip from /rea-animation.")
+    return inspect(mode,file,tab,signal)
+  }}
+}
+
 // Register once per session. Both the bridge and inspect check the live switch.
 export function reaAnimationTools(session, {tool,z}) {
   return [tool("rea_animation_inspect","Inspect an authorized workspace video with REA-Animation. Omit analysis to use the selected mode.",
