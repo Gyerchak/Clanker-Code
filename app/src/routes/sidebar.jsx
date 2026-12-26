@@ -1,3 +1,4 @@
+import { agentIdentity } from "../../phone/tree.js"
 import { setupName } from "../component/setups"
 import { shownContext } from "../context/meter-motion"
 import { isSolInstant } from "../context/solinstant"
@@ -289,6 +290,9 @@ export function TasksSection(props) {
                         {entry().title.replace(" Subagent — ", ": ")}
                       </text>
                     </box>
+                    <Show when={props.full && agentIdentity(entry())}>
+                      {identity => <text fg={theme.secondary} wrapMode="none" truncate>{"  " + identity().label}</text>}
+                    </Show>
                     <Show when={entry().activity || (props.full && entry().detail)}>
                       <text fg={theme.textMuted} wrapMode="none" truncate>{"  " + (entry().activity || entry().detail)}</text>
                     </Show>

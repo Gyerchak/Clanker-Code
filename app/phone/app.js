@@ -1,5 +1,6 @@
 import { patchTranscript, sameSnapshot, originalButton, showOriginal } from "./transcript.js"
-import { createWorkflow, createQueue, quotaWindows, quotaValue } from "./workflow.js"
+import { agentIdentity } from "./tree.js"
+import { activityNote, createWorkflow, createQueue, identityLine, quotaWindows, quotaValue, workerTitleParts } from "./workflow.js"
 // Agent Code on a phone: shows the tabs and chats of Agent Code running on a computer, sends prompts and files, stops, pauses
 // and answers permission prompts. The computer does the work; this page only talks to Agent Code's phone server.
 
@@ -252,6 +253,7 @@ async function showWorker(key) {
   const request = inspecting = {}
   if (!dialog.open) {
     $("work-name").textContent = "Activity"
+    $("work-identity").replaceChildren()
     $("work-status").textContent = "Loading…"
     $("work-output").snapshot = undefined
     $("work-output").replaceChildren()
@@ -260,8 +262,12 @@ async function showWorker(key) {
   try {
     const work = await api("tabs/" + encodeURIComponent(tab) + "/worker?key=" + encodeURIComponent(key))
     if (request !== inspecting || state.current !== tab || !dialog.open) return
-    $("work-name").textContent = work.title
-    $("work-status").textContent = [work.running ? "Running" : work.failed ? "Failed" : work.saved ? "Saved" : "Finished", work.detail].filter(Boolean).join(" · ")
+    const identity = work.worker ? agentIdentity(work, state.detail) : null
+    const [title, description] = identity ? workerTitleParts(work.title) : [work.title, ""]
+    $("work-name").textContent = title
+    $("work-identity").innerHTML = identityLine(identity)
+    $("work-status").textContent = [work.running ? "Running" : work.failed ? "Failed" : work.saved ? "Saved" : "Finished",
+      description, identity ? activityNote(work) : work.detail].filter(Boolean).join(" · ")
     const body = $("work-output")
     const snapshot = [key, work, state.detail?.transcriptDetail, { ...prefs }, state.serverFiles]
     if (!sameSnapshot(body.snapshot, snapshot)) {

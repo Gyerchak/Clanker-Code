@@ -1,3 +1,4 @@
+import { agentIdentity } from "../phone/tree.js"
 import { WorkingModes } from "./component/working-modes"
 import { BotPanel, openBots, toggleBot } from "./feature-plugins/bots"
 import { PromptQueue, promptActions, scheduleWaiting, batchDialog } from "./component/queue"
@@ -1965,7 +1966,7 @@ function TaskDetails(props) {
         <text fg={theme.textMuted} flexShrink={0} onMouseUp={() => dialog.pop()}>esc</text>
       </box>
       <text fg={entry()?.failed ? theme.error : entry()?.running ? theme.secondary : theme.textMuted}>
-        {[status(), entry()?.detail].filter(Boolean).join(" · ")}
+        {[status(), agentIdentity(entry() ?? props.entry)?.label, entry()?.detail].filter(Boolean).join(" · ")}
       </text>
       <scrollbox maxHeight={Math.max(3, size().height - 12)} stickyScroll stickyStart="bottom">
         <Show when={content().command}><text fg={theme.primary} wrapMode="word">$ {String(content().command)}</text></Show>
@@ -2020,7 +2021,9 @@ function DialogTasks(props) {
       if (filter && !filter.includes(entry.kind)) return false
       if (!terms.length) return true
       const kind = TASK_KINDS.find(k => k.id === entry.kind)?.title
-      const haystack = [kind, entry.title, entry.detail, entry.running ? "running" : "finished"].join(" ").toLowerCase()
+      const identity = isWorker(entry) ? agentIdentity(entry).label : undefined
+      const haystack = [kind, entry.title, identity, entry.model, entry.detail, entry.failed ? "failed" : "",
+        entry.running ? "running" : "finished"].join(" ").toLowerCase()
       return terms.every(term => haystack.includes(term))
     })
     const visible = recentWork(matches, limit())
@@ -2028,8 +2031,10 @@ function DialogTasks(props) {
     const rows = visible.map((entry) => ({
         title: entry.title,
         value: entry.key,
+        worker: isWorker(entry) ? agentIdentity(entry) : undefined,
         category: `${TASK_KINDS.find((kind) => kind.id === entry.kind).title}${entry.running ? " · running" : entry.indexed && !entry.end ? " · saved" : " · finished"}`,
-        footer: entry.failed ? "failed" : entry.detail ? truncate(entry.detail, detailWidth) : undefined,
+        footer: isWorker(entry) ? [entry.failed && "failed", entry.detail].filter(Boolean).join(" · ") :
+          entry.failed ? "failed" : entry.detail ? truncate(entry.detail, detailWidth) : undefined,
         gutter: <text fg={entry.running ? theme.secondary : entry.failed ? theme.error : theme.textMuted}>{entry.running ? "●" : entry.failed ? "✗" : entry.indexed && !entry.end ? "◇" : "✓"}</text>,
         side: false,
       }))
@@ -2065,6 +2070,7 @@ function DialogTasks(props) {
       title={title()}
       memoryKey={"tasks." + section()}
       workList
+      placeholder={section() === "other" ? "Search" : "Search by name, harness, model, variant or activity"}
       search={text => { setQuery(text); setLimit(60) }}
       tabs={[{ key: "all", title: "All" }, { key: "workers", title: "Subagents" }, { key: "other", title: "Tasks" }]}
       tab={section()}

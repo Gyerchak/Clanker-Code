@@ -2689,7 +2689,7 @@ export function createSession(seed             ) {
     writeConversation(previous, store.cwd, store.engine, own.filter((m) => !m.unsent && !m.queued))
     // In the tab, what is there now is the earlier part: it is never counted or saved as the new session's own.
     setStore("messages", (list) => [
-      ...list.map((m) => (m.fromChain || m.unsent ? m : { ...m, fromChain: true })).filter((m) => !m.unsent),
+      ...list.map((m) => (m.fromChain || m.unsent ? m : { ...m, fromChain: true, chainEngine: store.engine ?? "claude" })).filter((m) => !m.unsent),
       { type: "notice", id: `chain:${previous}`, text: `Continued with ${toName} · the model has this conversation`, variant: "info", fromChain: "marker" },
       ...list.filter((m) => m.unsent),
     ])
@@ -2719,7 +2719,7 @@ export function createSession(seed             ) {
         } catch {}
       }
       if (!messages?.length) continue
-      before.push(...messages.map((m) => ({ ...m, fromChain: true })))
+      before.push(...messages.map((m) => ({ ...m, fromChain: true, chainEngine: engine ?? "claude" })))
       before.push({ type: "notice", id: `chain:${earlier}`, text: `Continued with ${engineName(chain[index + 1] ?? id)} · the model has this conversation`, variant: "info", fromChain: "marker" })
     }
     if (before.length && store.sessionID === id) {
@@ -6208,7 +6208,7 @@ export function createSession(seed             ) {
     const saved = workerTranscript(row)
     setStore("children", id, reconcile(saved))
     if (!findToolPart(id)) setStore("logParts", id, {
-      type: "tool", name: "Agent", id, input: { subagent_type: row.agent_role || "Codex", description: row.agent_nickname || row.model },
+      type: "tool", name: "Agent", id, input: { subagent_type: row.agent_role || "Codex", description: row.agent_nickname },
       workerSettings: workerSettings(row),
       status: row.running ? "running" : row.failed ? "error" : "completed", childTitle: row.activity,
       start: row.start, end: row.end, children: row.tools,

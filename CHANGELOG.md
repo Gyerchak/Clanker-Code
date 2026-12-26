@@ -1,5 +1,10 @@
 # Changelog
 
+## v5.72.0 — 2026-12-26
+
+- Open **Subagents** or `/workers` to see the harness, model and reasoning variant between a worker’s name and activity. Search by any of those fields. Narrow windows adapt the layout and show the selected task when its description is clipped.
+- Finished workers keep their tool and token counts without repeating model details. Linked sessions retain the original harness. The terminal, web and phone views use recorded settings, mark missing values as unknown and spend no model tokens to show the list.
+
 ## v5.71.0 — 2026-12-26
 
 - Open Follow-ups (`/queue`) and switch **Send queued together** to **Yes** for one combined message or **No** for separate turns. The same choice is available beside Follow-ups, in phone settings and through the web dialog.

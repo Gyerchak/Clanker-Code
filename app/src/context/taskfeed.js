@@ -10,7 +10,7 @@ function sameTask(a, b) {
   return keys.length === Object.keys(b).length && keys.every(key => a[key] === b[key])
 }
 const sameList = (a, b) => a === b || (a?.length === b.length && b.every((value, i) => value === a[i]))
-const sameTurn = (a, b) => a === b || (a?.type === "assistant" && b?.type === "assistant" && sameList(a.parts, b.parts))
+const sameTurn = (a, b) => a === b || (a?.type === "assistant" && b?.type === "assistant" && a.chainEngine === b.chainEngine && sameList(a.parts, b.parts))
 
 // Every tool owns its own dependencies. mapArray retains them by identity on
 // append/reorder and disposes them on session changes, rewind or compaction.
@@ -26,7 +26,7 @@ function projectMessages(messages) {
         const part = read()
         if (part) calls.push(part)
       }
-      if (calls.length) return { type: message.type, parts: calls }
+      if (calls.length) return { type: message.type, chainEngine: message.chainEngine, parts: calls }
     }, undefined, { equals: sameTurn })
   }))
   return createMemo(() => turns().map(read => read()).filter(Boolean), undefined, { equals: sameList })

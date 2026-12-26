@@ -38,6 +38,11 @@ export function liveTree(workers, tasks) {
   return { nodes: visible, lanes: root.lanes, levels }
 }
 
+export function workerTitleParts(title) {
+  const split = title.indexOf(" — ")
+  return split < 0 ? [title, ""] : [title.slice(0, split), title.slice(split + 3)]
+}
+
 // Keep the main session separate from its workers. The parent's current
 // settings are never evidence of what a child (or a past turn) actually used.
 const text = value => typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]+/g," ").trim().slice(0,256) : ""
@@ -46,6 +51,7 @@ export function agentIdentity(node, tab = {}) {
   const main = node?.level === 0
   if (!main && !node?.worker && node?.kind !== "subagent" && node?.kind !== "remote") return null
   const data = main ? tab : node
+  const harness = text(data.harness)
   const selection = text(data.modelValue)
   let model = text(data.model) || selection
   // A short harness alias such as "Sol" leaves out the version. Keep the
@@ -67,7 +73,7 @@ export function agentIdentity(node, tab = {}) {
   let variant = text(data.variant) || forced || text(data.effort)
   if (!variant) variant = main ? "Default" : "Unknown"
   else if (variant === "default") variant = "Default"
-  return { model, variant, label: model + " · " + variant }
+  return { harness, model, variant, label: [harness, model, variant].filter(Boolean).join(" · ") }
 }
 
 // Prefer an identifiable model over a clipped provider prefix. The complete

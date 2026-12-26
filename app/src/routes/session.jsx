@@ -1,3 +1,4 @@
+import { agentIdentity } from "../../phone/tree.js"
 import { createTaskFeed } from "../context/taskfeed"
 import { indexedChildren } from "../context/codexusage"
 import { workCounts, subagentTitle, taskEntries as collectTasks } from "../context/tasklist"
@@ -350,7 +351,7 @@ function ChildHeader(props) {
           {props.entry?.title ?? subagentTitle(props.part)}
         </text>
         <text fg={theme.textMuted}>
-          {[status(), props.entry?.activity && props.entry?.model, props.entry?.detail].filter(Boolean).join(" · ")}
+          {[status(), agentIdentity(props.entry)?.label, props.entry?.detail].filter(Boolean).join(" · ")}
         </text>
         <Show when={props.part.error}><text fg={theme.error}>{props.part.error}</text></Show>
       </box>

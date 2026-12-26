@@ -1,6 +1,7 @@
 import { quotaValue, quotaNote } from "./quota.js"
 export { quotaValue, quotaNote }
-import { agentIdentity, compactAgentModel, liveTree } from "./tree.js"
+import { agentIdentity, compactAgentModel, liveTree, workerTitleParts } from "./tree.js"
+export { workerTitleParts }
 
 // The same read-only activity view is used on the web and in the phone PWA.
 // It only consumes snapshots from Agent Code, never prompts a model.
@@ -79,14 +80,15 @@ export function sinceHitLabel(item) {
 const icon = '<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M5 7v9a3 3 0 0 0 3 3h7M5 11h10"/><circle cx="5" cy="5" r="2"/><circle cx="18" cy="11" r="2.5"/><circle cx="18" cy="19" r="2.5"/></svg>'
 const stamp = n => n ? new Date(n).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "—"
 const clamp = n => Math.min(100, Math.max(0, n))
-function identityLine(identity, compact = false) {
+export function identityLine(identity, compact = false) {
   if (!identity) return ""
+  const harness = identity.harness ? '<span class="wf-harness">' + esc(identity.harness) + '</span>' : ""
   return '<span class="wf-identity" role="group" aria-label="' + esc(identity.label) + '" title="' + esc(identity.label) +
-    '"><span>' + esc(compact ? compactAgentModel(identity.model, 17) : identity.model) + '</span><span class="wf-variant">' + esc(identity.variant) + '</span></span>'
+    '">' + harness + '<span>' + esc(compact ? compactAgentModel(identity.model, 17) : identity.model) + '</span><span class="wf-variant">' + esc(identity.variant) + '</span></span>'
 }
 
 // Legacy task details start with the worker model when there is no activity.
-function activityNote(item) {
+export function activityNote(item) {
   if (item.activity) return item.activity
   if (item.model && item.detail === item.model) return ""
   if (item.model && item.detail?.startsWith(item.model + " · ")) return item.detail.slice(item.model.length + 3)
@@ -134,11 +136,12 @@ function timeline(items, flow, tab, shells) {
       const left = item.start ? clamp((item.start - base) / span * 100) : 0
       const width = duration == null ? 0 : Math.min(100 - left, clamp(duration / span * 100))
       const depth = Math.max(0, Math.min(5, Number(item.depth) || 0))
-      const note = item.activity || (shells ? item.detail : "")
+      const [title, description] = shells ? [item.title, ""] : workerTitleParts(item.title)
+      const note = [description, item.activity || (shells ? item.detail : "")].filter(Boolean).join(" · ")
       return '<button class="wf-node wf-' + label.toLowerCase() + '" data-entry="' + esc(item.key) + '" style="--level:' + depth +
         '"><span class="wf-state"><b>' + id + '</b><strong>' + label + '</strong><span>' + esc(time(duration)) +
         '</span></span><span class="wf-track">' + (item.start ? '<i style="left:' + left + '%;width:' + width + '%"></i>' : "") +
-        '</span><b class="wf-title">' + esc(item.title) + '</b>' +
+        '</span><b class="wf-title">' + esc(title) + '</b>' +
         (shells ? '' : identityLine(agentIdentity({ ...item, worker: true }, tab))) + '<small>' + esc(facts.join(" · ")) +
         '</small>' + (note ? '<span class="wf-note">' + esc(note) + '</span>' : "") + '</button>'
     }).join("")
@@ -160,10 +163,11 @@ function processMap(flow, tasks, tab, expanded) {
   function branch(item, depth, facts, label, identity) {
     const state = status(item)
     const elapsed = item.start && (item.end || item.running) ? (item.running ? now : item.end) - item.start : undefined
-    const note = [facts, identity ? activityNote(item) : item.detail].filter(Boolean).join(" · ")
+    const [title, description] = identity ? workerTitleParts(item.title) : [item.title, ""]
+    const note = [description, facts, identity ? activityNote(item) : item.detail].filter(Boolean).join(" · ")
     return '<button class="wf-branch wf-' + state.toLowerCase() + '" data-entry="' + esc(item.key) +
       '" style="--level:' + Math.min(depth, 5) + '">' +
-      '<span class="wf-kind">' + esc(label) + '</span><span class="wf-caption"><b>' + esc(item.title) +
+      '<span class="wf-kind">' + esc(label) + '</span><span class="wf-caption"><b>' + esc(title) +
       '</b>' + identityLine(identity) + '<small>' + esc(note) + '</small></span><span class="wf-progress">' + state +
       (elapsed != null ? '<small>' + esc(time(elapsed)) + '</small>' : '') + '</span></button>'
   }
@@ -216,11 +220,11 @@ function liveMap(flow, tasks, tab) {
       edges += '<path d="' + d + '"/><path class="wf-flow" d="' + d + '"/>'
     }
     const root = n.level === 0
-    const label = root ? "Main session" : n.worker ? n.title.split(" — ")[0] : n.title
+    const [label, description] = root ? ["Main session", ""] : n.worker ? workerTitleParts(n.title) : [n.title, ""]
     const kind = root ? "Session" : n.worker ? "Agent" : kinds[n.kind] || "Task"
     const identity = agentIdentity(n, tab)
     const note = root ? providerNote(tab, identity) : n.unlinked ? "Owner unavailable" :
-      activityNote(n) || n.title.split(" — ")[1] || (n.worker ? "" : kind)
+      (n.worker ? activityNote(n) || description : n.activity || n.detail || n.title.split(" — ")[1] || kind)
     const title = [root ? "Main session · View history" : n.title, identity?.label, note].filter(Boolean).join("\n")
     cards += '<button class="wf-card ' + (root ? 'wf-main' : n.worker ? 'wf-agent' : 'wf-job') +
       '" style="width:' + cardWidth + 'px;height:' + halfHeight(n) * 2 +

@@ -24,7 +24,7 @@ import { findBinary, openCommand, spawnOptions } from "./platform"
 import { active as activeTab, focusTab, newSession, tabs } from "./tabs"
 import { displayQuota, indexedChildren } from "./codexusage"
 import { sessionUsage } from "./apivalue"
-import { taskEntries, taskOutput } from "./tasklist"
+import { isWorker, taskEntries, taskOutput } from "./tasklist"
 import { codexChildKey, workerTranscript } from "./codexworkers"
 import { accessEngine, accessEngineName, accessFor, setAccess } from "./access"
 import { modelVariants } from "./variants"
@@ -310,11 +310,15 @@ function workerResponse(session, url, response) {
   const s = session?.store
   const entry = s && taskEntries(s, indexedChildren(s)).find((row) => row.key === url.searchParams.get("key"))
   if (!entry) return json(response, 404, { error: "This work is no longer available" })
+  const summary = {
+    title: entry.title, detail: entry.detail, running: entry.running, failed: entry.failed,
+    ...(isWorker(entry) && { worker:true, harness:entry.harness, model:entry.model, variant:entry.variant }),
+  }
   if (!entry.part) {
     const { command, output } = taskOutput(s, entry)
     const text = String(output ?? "")
     return json(response, 200, {
-      title: entry.title, detail: entry.detail, running: entry.running, failed: entry.failed,
+      ...summary,
       command: command && String(command), output: text.slice(-32000), truncated: text.length > 32000, messages: [],
     })
   }
@@ -325,7 +329,7 @@ function workerResponse(session, url, response) {
   }
   const parent = session.findToolPart(entry.part) ?? s.logParts?.[entry.part]
   return json(response, 200, {
-    title: entry.title, detail: entry.detail, running: entry.running, failed: entry.failed,
+    ...summary,
     saved: !!entry.indexed && !entry.end && !entry.running,
     output: !messages?.length ? String(parent?.error ?? parent?.output ?? "").slice(-32000) : undefined,
     messages: webMessages(session, messages ?? []),

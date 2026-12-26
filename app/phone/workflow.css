@@ -64,9 +64,10 @@
   display: flex; flex-wrap: wrap; align-items: center; gap: 3px 7px;
   font-size: 13px; font-weight: 500; overflow-wrap: anywhere;
 }
+.wf-harness { flex-shrink: 0; color: var(--muted); font-size: 12px; }
 .wf-variant {
   font-size: 12px; font-weight: 600; padding: 1px 6px; border-radius: 6px;
-  color: var(--wf-blue); background: color-mix(in srgb, currentColor 12%, transparent);
+  color: var(--wf-blue, var(--secondary, var(--blue))); background: color-mix(in srgb, currentColor 12%, transparent);
 }
 .wf-wait { margin: 20px; color: var(--wf-muted); text-align: center; }
 .wf-report .wf-branch {
@@ -162,6 +163,7 @@
 .wf-tree button.wf-card:hover, .wf-tree button.wf-card:focus-visible { background: var(--element); box-shadow: 0 0 0 2px var(--signal); }
 .wf-card .wf-identity { flex-wrap: nowrap; }
 .wf-card .wf-identity span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wf-card .wf-harness { max-width: 35%; }
 .wf-card .wf-variant { flex-shrink: 0; max-width: 46%; }
 .wf-card > span:first-child { display: flex; justify-content: space-between; font-size: 12px; color: var(--signal); }
 .wf-card em { font-style: normal; color: var(--wf-muted); }

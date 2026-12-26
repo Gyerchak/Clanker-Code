@@ -1,6 +1,7 @@
 import { patchTranscript, sameSnapshot, originalButton } from "./phone/transcript.js"
 import { quotaReset } from "./phone/quota.js"
-import { createWorkflow, quotaNote, quotaValue, renderSpend, sinceHitLabel } from "./phone/workflow.js"
+import { agentIdentity } from "./phone/tree.js"
+import { activityNote, createWorkflow, identityLine, quotaNote, quotaValue, renderSpend, sinceHitLabel, workerTitleParts } from "./phone/workflow.js"
 // Agent Code web app: the browser side. It talks to an Agent Code window: the one on this computer (acode-web's
 // server on 127.0.0.1, with the launcher's one-time code in the address, #c=…), or any window's Remote server from
 // another device (signed in with a pairing code or a login; #pair=… / #user=… fill the sign-in in). Chats live in
@@ -572,9 +573,11 @@ function renderTasks() {
   $("task-count").classList.toggle("active", other.running > 0)
   $("work-counts").classList.toggle("hidden", !workers.total && !other.total)
   const html = tasks.map((task) => {
-    const detail = [task.detail?.startsWith(task.model) ? "" : task.model, task.detail].filter(Boolean).join(" · ")
+    const identity = task.worker ? agentIdentity(task, state.tab) : null
+    const [title, description] = identity ? workerTitleParts(task.title) : [task.title, ""]
+    const detail = [description, identity ? activityNote(task) : task.detail].filter(Boolean).join(" · ")
     const mark = task.running ? "●" : task.failed ? "×" : task.saved ? "◇" : "✓"
-    return `<button class="task ${workerStatus(task).toLowerCase()}" data-key="${escape(task.key)}"><b>${mark}</b> ${escape(task.title)} ›<small>${escape(detail)}</small></button>`
+    return `<button class="task ${workerStatus(task).toLowerCase()}" data-key="${escape(task.key)}"><b>${mark}</b> ${escape(title)} ›${identityLine(identity)}${detail ? `<small>${escape(detail)}</small>` : ""}</button>`
   }).join("") || "<div>none running</div>"
   if (box.dataset.view !== html) {
     box.dataset.view = html
@@ -590,6 +593,7 @@ async function showWorker(key) {
   const body = $("worker-messages")
   if (!dialog.open) {
     $("worker-title").textContent = "Activity"
+    $("worker-identity").replaceChildren()
     $("worker-status").textContent = "Loading…"
     body.snapshot = undefined
     body.replaceChildren()
@@ -598,8 +602,11 @@ async function showWorker(key) {
   try {
     const worker = await get("web/worker?" + new URLSearchParams({ tab, key }))
     if (workerRequest !== request || !dialog.open || tab !== state.active) return
-    $("worker-title").textContent = worker.command ? "Shell process" : worker.title
-    $("worker-status").textContent = [workerStatus(worker), worker.detail].filter(Boolean).join(" · ")
+    const identity = worker.worker ? agentIdentity(worker, state.tab) : null
+    const [title, description] = identity ? workerTitleParts(worker.title) : [worker.title, ""]
+    $("worker-title").textContent = worker.command ? "Shell process" : title
+    $("worker-identity").innerHTML = identityLine(identity)
+    $("worker-status").textContent = [workerStatus(worker), description, identity ? activityNote(worker) : worker.detail].filter(Boolean).join(" · ")
     const snapshot = [key, worker, state.tab?.transcriptDetail]
     if (!sameSnapshot(body.snapshot, snapshot)) {
       body.snapshot = snapshot
@@ -973,7 +980,13 @@ function renderDialog() {
     }
     const row = document.createElement("div")
     row.className = `dlg-row${option.value === d.selected ? " sel" : ""}`
-    row.innerHTML = `<span class="mark">${escape(option.mark ?? "")}</span><span>${escape(option.title)}</span><span class="desc">${escape(option.description ?? "")}</span><span class="chips"></span><span class="foot">${escape(option.footer ?? "")}</span>`
+    const identity = option.worker ? agentIdentity({ ...option.worker, worker: true }) : null
+    const [name, detail] = identity ? workerTitleParts(option.title) : [option.title, ""]
+    const title = `<span>${escape(name)}</span>`
+    const description = `<span class="desc">${escape([detail, option.description].filter(Boolean).join(" · "))}</span>`
+    const footer = `<span class="foot">${escape(option.footer ?? "")}</span>`
+    const copy = identity ? `<span class="dlg-worker">${title}${identityLine(identity)}${description}${footer}</span>` : title + description
+    row.innerHTML = `<span class="mark">${escape(option.mark ?? "")}</span>${copy}<span class="chips"></span>${identity ? "" : footer}`
     if (d.reorder) {
       row.draggable = true
       row.ondragstart = event => event.dataTransfer.setData("application/acode-row", option.value)

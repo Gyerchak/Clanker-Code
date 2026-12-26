@@ -32,8 +32,8 @@ export function taskSnapshot(entries, now) {
   const workers = [], calls = []
   for (const entry of entries) (isWorker(entry) ? workers : calls).push(entry)
   const tasks = [...workers, ...recentWork(calls, 32)]
-    .map(({ key, kind, title, detail, running, failed, model, variant, indexed, owner, start, end }) => ({
-      key, kind, title, detail, running, failed, model, variant, owner: owner ?? null, start, end,
+    .map(({ key, kind, title, detail, running, failed, harness, model, variant, indexed, owner, start, end }) => ({
+      key, kind, title, detail, running, failed, ...(harness && { harness }), model, variant, owner: owner ?? null, start, end,
       saved: !!indexed && !end && !running, worker: isWorker({ kind }),
     }))
   const workflow = workflowSnapshot(entries, now)

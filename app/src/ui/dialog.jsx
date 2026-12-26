@@ -1,3 +1,5 @@
+import { WorkerCells } from "./worker-cells"
+import { workerColumns, workerPreview } from "../context/worker-columns.js"
 import { RGBA, TextAttributes,                                                } from "@opentui/core"
 import { useRenderer, useTerminalDimensions } from "@opentui/solid"
 import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js"
@@ -276,7 +278,22 @@ export function DialogSelect   (props
   })
   const flat = createMemo(() => grouped().flatMap(([, options]) => options))
   const selected = createMemo(() => flat()[store.selected])
-  const height = createMemo(() => Math.max(3, Math.floor(dimensions().height * (dialogStore.size==="medium" ? 0.53 : 0.72)) - 6))
+  // One shared grid for running and completed workers. The status glyph and
+  // its gap take two cells after the scrollbox and row padding.
+  const workerGrid = createMemo(() => props.workList && workerColumns(
+    Math.min(dimensions().width - 2, dialogWidth(dialogStore.size)) - 10, flat()))
+  const height = createMemo(() => {
+    const cap = Math.max(3, Math.floor(dimensions().height * (dialogStore.size === "medium" ? 0.53 : 0.72)) - 6)
+    if (!props.workList) return cap
+    // Keep the selected task preview directly under short result lists.
+    let lines = 0
+    const stacked = workerGrid()?.stacked
+    for (const [heading, rows] of grouped()) {
+      if (heading) lines += lines ? 2 : 1
+      for (const row of rows) lines += stacked && row.worker ? (row.footer ? 3 : 2) : 1
+    }
+    return Math.max(1, Math.min(cap, lines))
+  })
 
   createEffect(
     on(
@@ -376,6 +393,7 @@ export function DialogSelect   (props
         options: options.map((option) => ({
           value: String(option.value),
           title: plain(option.title),
+          worker: props.workList ? option.worker : undefined,
           family: !!option.family,
           promptInsert: option.promptInsert,
           description: plain(option.description),
@@ -449,7 +467,7 @@ export function DialogSelect   (props
     if (!target) return
     const top = target.y - scroll.y
     if (top < 0) scroll.scrollBy(top)
-    else if (top >= scroll.height) scroll.scrollBy(top - scroll.height + 1)
+    else if (top + target.height > scroll.height) scroll.scrollBy(top + target.height - scroll.height)
   }
 
   const optionId = (option                 ) => `dialog-option-${flat().indexOf(option)}`
@@ -602,9 +620,10 @@ export function DialogSelect   (props
               <>
                 <Show when={category}>
                   <box paddingTop={index() > 0 ? 1 : 0} paddingLeft={3}>
-                    <text fg={theme.accent} attributes={TextAttributes.BOLD}>
-                      {category}
-                    </text>
+                    <Show when={options[0]?.worker && workerGrid() && !workerGrid().stacked}
+                      fallback={<text fg={theme.accent} attributes={TextAttributes.BOLD}>{category}</text>}>
+                      <WorkerCells category={category} grid={workerGrid()} />
+                    </Show>
                   </box>
                 </Show>
                 <For each={options}>
@@ -661,22 +680,28 @@ export function DialogSelect   (props
                         <Show when={option.gutter}>
                           <box flexShrink={0}>{option.gutter}</box>
                         </Show>
-                        <text
-                          flexGrow={1}
-                          fg={fg()}
-                          attributes={active() ? TextAttributes.BOLD : undefined}
-                          wrapMode="none"
-                          overflow="hidden"
-                        >
-                          {truncate(option.title, 61)}
-                          <Show when={option.description}>
-                            <span style={{ fg: active() ? fg() : theme.textMuted }}>{" " + option.description}</span>
-                          </Show>
-                        </text>
-                        <Show when={option.footer}>
-                          <text flexShrink={0} fg={active() ? fg() : theme.textMuted}>
-                            {option.footer}
-                          </text>
+                        <Show when={option.worker && workerGrid()} fallback={
+                          <>
+                            <text
+                              flexGrow={1}
+                              fg={fg()}
+                              attributes={active() ? TextAttributes.BOLD : undefined}
+                              wrapMode="none"
+                              overflow="hidden"
+                            >
+                              {truncate(option.title, 61)}
+                              <Show when={option.description}>
+                                <span style={{ fg: active() ? fg() : theme.textMuted }}>{" " + option.description}</span>
+                              </Show>
+                            </text>
+                            <Show when={option.footer}>
+                              <text flexShrink={0} fg={active() ? fg() : theme.textMuted}>
+                                {option.footer}
+                              </text>
+                            </Show>
+                          </>
+                        }>
+                          <WorkerCells option={option} grid={workerGrid()} active={active()} />
                         </Show>
                         {/* `side`: the same choice for something wider (e.g. every tab), clickable at the row's right. */}
                         <Show when={props.side && option.side !== false}>
@@ -700,6 +725,11 @@ export function DialogSelect   (props
             )}
           </For>
         </scrollbox>
+      </Show>
+      <Show when={props.workList && workerPreview(selected(), workerGrid())}>
+        {detail => <box paddingLeft={4} paddingRight={4} flexShrink={0}>
+          <text fg={theme.text} wrapMode="word" maxHeight={2} truncate>{detail()}</text>
+        </box>}
       </Show>
       <Show when={props.footer || props.actions?.length}>
         <box paddingRight={2} paddingLeft={4} flexDirection="row" gap={2} flexShrink={0}>

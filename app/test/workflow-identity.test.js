@@ -101,3 +101,59 @@ test("variant-only changes refresh both terminal and remote projections without 
     assert.equal(feed.entries().find(x=>x.key==="agent:acp:w2").variant,"none")
   }finally{view.dispose();dispose()}
 })
+
+test("linked and indexed workers keep their own harness and concise details in every projection", () => {
+  const turn = (part, chainEngine) => ({type:"assistant", parts:[part], chainEngine})
+  const store = {
+    engine:"opencode", sessionID:"root", model:"parent", effort:"max",
+    messages:[
+      turn(agent("old",{status:"completed", input:{subagent_type:"review", description:"Test model-x"},
+        workerSettings:{model:"model-x", variant:"high"}, children:2, childTokens:42}), "claude"),
+      turn(agent("current",{childTitle:"Reading tests"})),
+      turn({type:"tool", name:"Read", id:"read"}),
+    ],
+    tasks:{remote:{type:"remote", description:"Remote review", model:"provider/own#low"}},
+  }
+  const indexed = [{id:"saved", parent:"root", agent_nickname:"Kepler", model:"astra", variant:"medium", tokens_used:55}]
+  const entries = taskEntries(store, indexed)
+  const {tasks, workflow} = taskSnapshot(entries)
+  for (const list of [entries, tasks, workflow.nodes]) {
+    const find = key => list.find(item => item.key === key)
+    const old = find("agent:old")
+    assert.equal(old.harness, "Claude Code")
+    assert.equal(old.detail, "2 tools · 42 ctx")
+    assert.match(old.title, /Test model-x$/)
+    const current = find("agent:current")
+    assert.equal(current.harness, "OpenCode")
+    assert.equal(current.detail, "Reading tests")
+    assert.equal(current.model, undefined)
+    assert.equal(current.variant, undefined)
+    const saved = find("agent:acp:saved")
+    assert.equal(saved.harness, "Codex")
+    assert.equal(saved.title, "Kepler")
+    assert.equal(saved.detail, "55 tokens")
+    const remote = find("task:remote")
+    assert.equal(remote.harness, "OpenCode")
+    assert.equal(remote.model, "provider/own")
+    assert.equal(remote.variant, "low")
+    if (find("tool:read")) assert.ok(!("harness" in find("tool:read")))
+  }
+  createRoot(dispose => {
+    try {
+      const feed = createTaskFeed(store, () => indexed)
+      assert.deepEqual(feed.entries(), entries)
+    } finally { dispose() }
+  })
+})
+
+test("worker settings repeated as the entire description do not take up title space", () => {
+  for (const description of ["astra", "astra#high", "astra · high"]) {
+    const part = agent("review",{status:"completed", input:{subagent_type:"review", description, model:"astra#high"}})
+    const [entry] = taskEntries({messages:[{type:"assistant",parts:[part]}]})
+    assert.equal(entry.title, "Review Subagent")
+    assert.equal(entry.harness, "Claude Code")
+    assert.equal(entry.model, "astra")
+    assert.equal(entry.variant, "high")
+    assert.equal(entry.detail, "")
+  }
+})

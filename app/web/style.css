@@ -245,6 +245,16 @@ textarea#input { width: 100%; resize: none; border: 0; outline: none; background
 .dlg-row:hover, .dlg-row.sel { background: rgba(255,255,255,0.07); }
 .dlg-row .mark { font-family: monospace; opacity: 0.85; min-width: 2.2em; }
 .dlg-row .desc { opacity: 0.55; font-size: 0.9em; flex: 1; }
+.dlg-worker { display: grid; flex: 1; min-width: 0; gap: 2px; overflow-wrap: anywhere; }
+.dlg-worker .desc:empty, .dlg-worker .foot:empty { display: none; }
+.dlg-row .dlg-worker .foot { white-space: normal; }
+@media (min-width: 760px) {
+  .sheet.dlg:has(.dlg-worker) { width: min(1040px, 94vw); max-width: 1040px; }
+  .dlg-worker { grid-template-columns: 19fr 37fr 26fr 18fr; gap: 12px; align-items: baseline; }
+  .dlg-worker > .wf-identity { display: grid; grid-template-columns: 8fr 15fr 7fr; align-items: baseline; }
+  .dlg-worker > .wf-identity .wf-variant { justify-self: start; }
+  .dlg-worker .foot { grid-column: 4; text-align: right; }
+}
 .dlg-row .foot { opacity: 0.65; font-size: 0.9em; white-space: nowrap; }
 .dlg-row .chips { display: none; gap: 6px; }
 .dlg-row:hover .chips { display: inline-flex; }

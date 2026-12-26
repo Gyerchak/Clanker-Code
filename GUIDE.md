@@ -249,7 +249,10 @@ manual memory edits send no prompt. Model inference and content sent with a futu
 - **Tokens since last limit hit** counts locally recorded Codex input and output tokens since the last confirmed hit for that meter. Rolling and weekly counts are independent and include matching boxes. A dash means there is no recorded hit. Activity on other machines and history outside the local records may be missing.
 - **Subagents and Tasks** below the prompt show separate running and total counts. Click either
   group, use `/workers` or `/background-tasks`, or open `/tasks`, the Work tab or
-  the web task list to see worker activity and open a transcript. Codex live updates and local
+  the web task list to see worker activity and open a transcript. Each subagent shows its
+  harness, model and reasoning variant between its name and activity. Search by any of these
+  fields. Missing values are marked **Unknown**. The list uses local records without prompting
+  a model. Finished rows keep their tool and token counts. Codex live updates and local
   thread records are merged. When the live transcript is missing, Agent Code shows up to 128
   recent text and tool entries from the worker's local log. An open thread can be idle.
   Orchestrator limits are requests to native agents. Availability,

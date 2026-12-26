@@ -1,4 +1,4 @@
-import { displayedWorker } from "./workeridentity.js"
+import { displayedWorker, workerHarness } from "./workeridentity.js"
 import { codexChildKey, workerCalls } from "./codexworkers.js"
 
 export function isSubagentTool(name) {
@@ -58,9 +58,9 @@ export function titlecase(text) {
     .join(" ")
 }
 
-export function subagentTitle(part) {
+export function subagentTitle(part, description = part.input?.description) {
   const type = titlecase(typeof part.input?.subagent_type === "string" ? part.input?.subagent_type : "General")
-  return (part.parentAgent ? "↳ " : "") + type + " Subagent" + (part.input?.description ? " — " + part.input?.description : "")
+  return (part.parentAgent ? "↳ " : "") + type + " Subagent" + (description ? " — " + description : "")
 }
 
 const working = (part) => part.status === "running" || part.status === "pending" || !!part.background
@@ -83,28 +83,36 @@ function toolLabel(part) {
   return base ? (label + " · " + short(base)).slice(0, 120) : label
 }
 
-function workerEntry(part, row, task, nested) {
+// Older saved workers can repeat their settings in the description.
+function workerDescription(text, { model, variant }) {
+  if (model && (text === model || variant && (text === model + "#" + variant || text === model + " · " + variant))) return ""
+  return text
+}
+
+function workerEntry(part, row, task, nested, engine) {
+  const harness = workerHarness(row ? "codex" : engine)
+  const { model, variant } = displayedWorker(part, row, task)
   const name = short(row?.agent_nickname) || short(part?.input?.subagent_type) || short(row?.agent_role)
-  const description = short(part?.input?.description) || short(task?.description)
+  const raw = row ? short(part?.input?.description) || short(task?.description) : part.input?.description
+  const description = workerDescription(raw, { model, variant })
   const id = part?.id ?? codexChildKey(row.id)
-  const title = part && !row ? subagentTitle(part) :
+  const title = part && !row ? subagentTitle(part, description) :
     (nested || part?.parentAgent ? "↳ " : "") + (name || "Codex " + row.id.slice(0, 8)) +
     (description && description !== name ? " — " + description : "")
   const indexed = !part || !!part.workerUnknown
   const running = indexed ? !!row?.running : !!task || working(part)
   const failed = !running && (indexed ? !!row?.failed : part.status === "error")
-  const { model, variant } = displayedWorker(part, row, task)
   const activity = running ? short(part?.childTitle) || short(row?.activity) : undefined
   const tools = Math.max(part?.children || 0, row?.tools || 0)
   const tokens = row?.tokens_used || part?.childTokens
   const detail = [
-    activity || model,
+    activity,
     tools ? tools + (tools === 1 ? " tool" : " tools") : "",
     tokens ? tokens.toLocaleString() + (row?.tokens_used ? " tokens" : " ctx") : "",
   ].filter(Boolean).join(" · ")
   return {
     key: "agent:" + id, part: id, title, kind: /remote/i.test(name) ? "remote" : "subagent",
-    running, failed, model, variant, tools, tokens, cumulative: !!row?.tokens_used, activity, detail, indexed,
+    running, failed, harness, model, variant, tools, tokens, cumulative: !!row?.tokens_used, activity, detail, indexed,
     start: part?.start || row?.start, end: running ? undefined : part?.end || row?.end,
   }
 }
@@ -166,18 +174,18 @@ export function taskEntries(store, indexed = [], prepared) {
     for (const part of message.parts) {
       if (!prepared && part.type !== "tool") continue
       const info = prepared ? part : taskPart(part)
-      if (info?.worker) workers.set(keyOf(info.worker.id), info.worker)
+      if (info?.worker) workers.set(keyOf(info.worker.id), { part: info.worker, engine: message.chainEngine ?? store.engine })
       else addTool(info)
     }
   }
-  for (const key of rows.keys()) if (!workers.has(key)) workers.set(key, undefined)
-  for (const [key, part] of workers) {
+  for (const key of rows.keys()) if (!workers.has(key)) workers.set(key, {})
+  for (const [key, { part, engine }] of workers) {
     const row = rows.get(key)
-    const entry = workerEntry(part, row, live.get(key)?.task, row?.parent && row.parent !== store.sessionID)
+    const entry = workerEntry(part, row, live.get(key)?.task, row?.parent && row.parent !== store.sessionID, engine)
     const parent = row?.parent && row.parent !== store.sessionID ? codexChildKey(row.parent) : part?.parentAgent
     if (parent) {
       const parentId = keyOf(parent.startsWith("acp:") || !store.engine ? parent : "acp:" + parent)
-      entry.parent = "agent:" + (workers.get(parentId)?.id ?? parentId)
+      entry.parent = "agent:" + (workers.get(parentId)?.part?.id ?? parentId)
     }
     if (!store.engine) entry.task = live.get(key)?.id
     entries.push(entry)
@@ -194,7 +202,10 @@ export function taskEntries(store, indexed = [], prepared) {
   }
   for (const { id, task } of live.values()) {
     const kind = task.worker ? "subagent" : kindOf(task.type)
-    entries.push({ kind, ...(isWorker({kind}) ? displayedWorker(null, null, task) : {}), key: "task:" + id, title: task.description || task.type || "Task", running: true, detail: task.type, task: id, start: task.start })
+    const worker = isWorker({ kind }) ? { harness: workerHarness(store.engine), ...displayedWorker(null, null, task) } : undefined
+    const description = worker ? workerDescription(task.description, worker) : task.description
+    entries.push({ kind, ...worker, key: "task:" + id, title: description || task.type || "Task",
+      running: true, detail: task.type, task: id, start: task.start })
   }
   entries.forEach((entry, order) => { entry.order = order })
   return entries.sort((a, b) => Number(b.running) - Number(a.running))

@@ -1,3 +1,14 @@
+import { acpClient } from "./acpclients.js"
+
+// Engine IDs describe the host, even when a worker uses a third-party model.
+export function workerHarness(engine) {
+  if (!engine || engine === "claude") return "Claude Code"
+  if (engine === "codex") return "Codex"
+  if (engine === "opencode") return "OpenCode"
+  if (engine === "dsh") return "DeepSeek Harness"
+  return acpClient(engine)?.name ?? engine
+}
+
 // Display metadata is independent of tool input. A hook may route a call to a
 // different agent or the engine may send a sparse setting change much later.
 const value = raw => typeof raw === "string" && raw.trim() ? raw.trim().slice(0,256) : undefined
