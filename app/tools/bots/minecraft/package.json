@@ -1,0 +1,8 @@
+{
+  "name": "agent-code-minecraft",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "mineflayer": "4.39.1"
+  }
+}

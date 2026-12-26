@@ -1,4 +1,5 @@
 import { showThinking, thinkingOpen } from "../context/app"
+import { botOn } from "../feature-plugins/bots"
 import { quotaNote, quotaReset } from "../../phone/quota.js"
 import { thinkingText } from "../context/usagebreakdown.js"
 import { recentWork, workCounts } from "../context/tasklist"
@@ -583,6 +584,8 @@ export function SidebarFooter() {
         <OrchestratorToggle />
         <PlanRow icon="≈" label="Context cost" on color={theme.textMuted} click="setup.context" right="setup.context" action="Local token breakdown" />
         <RemoteRow />
+        <SwitchRow on={botOn("discord")} label={botOn("discord") ? "Discord Bot on" : "Discord Bot off"} shortLabel="Discord Bot" toggle="discord.toggle" settings="discord.settings" />
+        <SwitchRow on={botOn("app")} label={botOn("app") ? "App companion on" : "App companion off"} shortLabel="Companion" toggle="companion.toggle" settings="companion.settings" />
         <RemoteConnectRow />
         <box flexDirection="row" gap={1} paddingLeft={1} flexShrink={0}>
           <box flexGrow={1} onMouseUp={()=>runCommand("session.toggle.thinking")}>

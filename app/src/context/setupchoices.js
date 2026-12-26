@@ -10,6 +10,7 @@ export const coreSetups = [
   {id:"research",name:"Research and sources",folder:"Research",keywords:"research document paper browse sources investigate",mix:{role:["researcher"],toolWorkflows:["research","documents"],preferenceIntensity:"best"}},
   {id:"maps",name:"Terrain atlas",folder:"Research",keywords:"terrain relief map cartography geography elevation",mix:{toolWorkflows:["map","data"],preferenceIntensity:"best"}},
   {id:"audio",name:"Sound design",folder:"Audio",keywords:"sound audio score mix ambient music",mix:{toolWorkflows:["score","sfx","mix"],preferenceIntensity:"best"}},
+  {id:"bot",name:"Community assistant",folder:"Automation",keywords:"discord bot interactive",mix:{toolWorkflows:["discord","discord-bot"],preferenceIntensity:"best"}},
   take("video","VideoCreator",["assets","direct","look","animation","likeness"],"lucamaxxim-surreal-cinema","video film animate animation scene movie shot"),
   take("performance","Performance transfer",["assets","retarget","detail","animation","likeness"],null,"motion capture retarget gesture rig performance"),
   take("cut","Source edit",["assets","edit","replace","mix","likeness"],null,"cut footage composite splice replace video editing"),

@@ -1,5 +1,12 @@
 # Changelog
 
+## v5.68.0 — 2026-12-26
+
+- Open **Discord Bot** or **App companion** below Remote server, or use `/discord` and `/companion`. Both start off. The draggable panel displays each worker's model, reasoning choice, status and last inference time.
+- Configure chat, voice, app actions and public reports independently. Pick a personality, edit reference datasets and choose disabled, per-server or cross-server memory for each participant. Set up a bot token privately with `npm run bot:setup`.
+- Try the local practice board, connect a cooperative app or install the optional Minecraft bridge. Right-click shared sync to set one identity and configure each direction. Changes that expand sharing require review. Discord listening and speaking are separate choices.
+- Added Discord and interactive bot workflows to Studio and a reusable Agent Code Discord skill for Codex.
+
 ## v5.67.0 — 2026-12-26
 
 - Choose and edit working modes with **Tab** and saved setups with **Shift+Tab**. Keep changes temporary, reset with **Alt+R** and preview the profile or its estimated context locally. Optional FULLAUTO matches prompts against an allowed pool.

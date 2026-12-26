@@ -1,7 +1,7 @@
 <div align="center">
   <img src="app/web/icon.svg" width="72" alt="">
   <h1>Agent Code</h1>
-  <p>One workspace for Codex, Claude Code, OpenCode and DeepSeek Harness.</p>
+  <p>One workspace for eight coding agents, creative tools and optional Discord bots.</p>
   <p><a href="#install">Install</a> · <a href="#first-session">First session</a> · <a href="#first-prompt">First prompt</a> · <a href="#troubleshooting">Troubleshooting</a> · <a href="GUIDE.md">Guide</a> · <a href="CHANGELOG.md">Changelog</a></p>
 </div>
 
@@ -15,6 +15,7 @@ Run different coding agents in separate tabs. Follow their work in the terminal,
 
 ## Session controls
 
+- [Discord Bot and Companion](app/docs/bots.md) · local practice, four independent model roles, optional speech and two-way app sync. Both services start off.
 - [Modes and saved setups](app/docs/workspace.md) · Tab and Shift+Tab, custom profiles, local context estimates and scheduled prompts.
 - [Additional agents](app/docs/harnesses.md) · Mistral Vibe, Oh My Pi, Hermes and Antigravity. Install an agent separately and use `/login` to configure it.
 - [Testing and human review](app/docs/testing.md) · choose checks by category and collect answers in a local window.

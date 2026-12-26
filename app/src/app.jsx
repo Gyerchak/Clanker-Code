@@ -1,4 +1,5 @@
 import { WorkingModes } from "./component/working-modes"
+import { BotPanel, openBots, toggleBot } from "./feature-plugins/bots"
 import { PromptQueue, promptActions, scheduleWaiting, batchDialog, batchLabel } from "./component/queue"
 import { codexPresets, nativeLabel } from "./context/nativechanges.js"
 import { openCodexSkills } from "./component/codex-skills"
@@ -4524,6 +4525,10 @@ export function App() {
       },
     },
     { id: "remote.settings", title: "Remote server settings (this window)", category: "System", slash: "remote", slashAliases: ["phone"], run: () => dialog.replace(() => <DialogRemote />, undefined, "large") },
+    { id: "discord.settings", title: "Discord Bot settings", category: "System", slash: "discord", run: () => openBots() },
+    { id: "discord.toggle", title: "Start or stop Discord Bot", category: "System", run: () => toggleBot() },
+    { id: "companion.toggle", title: "Start or stop companion", category: "System", run: () => toggleBot("app") },
+    { id: "companion.settings", title: "Companion app bot", category: "System", slash: "companion", run: () => openBots("app") },
     {
       id: "remote.toggle",
       title: remoteSettings().enabled ? "Turn off the Remote server" : "Turn on the Remote server",
@@ -4845,6 +4850,7 @@ export function App() {
           <text fg={theme.textMuted}>{shortcut("leader")} …</text>
         </box>
       </Show>
+      <BotPanel />
       <DialogHost />
       <ToastHost />
     </box>
