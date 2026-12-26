@@ -158,10 +158,20 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   In Settings, **Thinking blocks** shows provider summaries and **Transcript detail** controls folding.
   High detail opens summaries automatically in the terminal. Thinking time measures visible event
   intervals, including concurrent workers. A provider can work silently between updates.
-- **Session sidebar** docks automatically from 80 columns unless you hide it. At 100×30 it uses
-  36 columns. Below 80 columns, open it as an overlay with `/sidebar` or **Ctrl+X B**.
-  Below 25 rows, scroll inside the sidebar to reach the controls.
-- **Sidebar switches** toggle on left-click. Right-click for options or tap **⋯** on the web.
+- **Sidebars** appear on Home and in sessions. The left panel groups setups, agents, memory,
+  connections and access. The right panel shows the model, usage, files, work, queue and schedules.
+  Scroll each panel independently. Left-click the Sidebars button in the tab strip, use `/sidebars`
+  or press **Ctrl+X B** to hide or restore the panels. The original `/sidebar` shortcut still works.
+- Right-click **Sidebars** or use **Settings → Sidebars** or `/sidebar-layout` to choose both,
+  one combined panel on the left or right, or hidden. Both sides fit from 110 columns. At 80–109
+  columns the panels combine on the right. Below 80 columns, open the overlay and close it with Esc.
+- On Linux, `acode-window` reads explicit Alacritty TOML dimensions with Python 3.11+ and adds the
+  old sidebar width. A 100 × 30 default opens at 136 × 30, leaving 64 columns for chat between
+  two 36-column panels. `ACODE_WINDOW_BASE=100x30` supplies the original size for Alacritty, Kitty,
+  foot, WezTerm, GNOME Terminal, Xfce Terminal and xterm. Use `ACODE_WINDOW_BASE=off` to
+  skip widening. Existing terminals keep their size. The native Linux desktop app also adds a panel
+  to its initial size and respects saved window dimensions.
+- Left-click a switch to toggle it. Right-click for options or tap **⋯** on the web.
   Access and Remote connect open menus. Ctrl+click Access to copy Agent Code settings.
 - **Schedules** opens with `/schedules`. Choose a weekly stop, resume or break, pick local times and
   weekdays, then save. An earlier end time means the following day. Left-click a saved rule to
@@ -309,7 +319,7 @@ acode "fix the tests" # start with a prompt
 | `ctrl+x ←` / `ctrl+x →` | previous / next tab |
 | `ctrl+x u` / `ctrl+x r` | undo / redo a message |
 | `ctrl+x g` | timeline |
-| `ctrl+x b` | sidebar |
+| `ctrl+x b` | toggle sidebars |
 | `ctrl+a` / `ctrl+shift+a` | select the entire draft / copy the whole chat |
 | `ctrl+c` | copy selected prompt text, clear an unselected draft, or exit from an empty prompt |
 | `esc esc` | interrupt |

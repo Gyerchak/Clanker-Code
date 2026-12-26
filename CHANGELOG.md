@@ -1,5 +1,11 @@
 # Changelog
 
+## v5.69.0 — 2026-12-26
+
+- **Sidebars** now splits Workspace controls on the left and session activity on the right. Both panels have equal widths and scroll separately. Right-click the tab strip’s Sidebars button or use `/sidebar-layout` to combine them on either side. Use `/sidebars`, `/sidebar` or **Ctrl+X B** to toggle visibility.
+- At 80–109 columns the default layout combines the panels. Below 80 columns a dismissible overlay keeps chat usable. Resizing preserves drafts.
+- The Alacritty launcher adds one original sidebar width and keeps the configured height. A 100 × 30 window becomes 136 × 30. The native Linux desktop app widens its initial window and fixes repeated growth when reopening a saved window.
+
 ## v5.68.0 — 2026-12-26
 
 - Open **Discord Bot** or **App companion** below Remote server, or use `/discord` and `/companion`. Both start off. The draggable panel displays each worker's model, reasoning choice, status and last inference time.

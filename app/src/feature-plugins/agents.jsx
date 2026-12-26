@@ -794,7 +794,7 @@ export function AgentsSection() {
   const rows = createMemo(() => LAYERS.map((layer) => ({ layer, names: titlesOf(layer, mix()) })).filter((row) => row.names.length))
   const total = createMemo(() => tokens(compose(mix())))
   const dimensions = useTerminalDimensions()
-  const voiceWidth = () => sidebarLayout(dimensions().width).content
+  const panelWidth = createMemo(() => sidebarLayout(dimensions().width).content)
   const voiceOptions=()=> (configRevision(),vc())
   return (
     <box>
@@ -811,13 +811,13 @@ export function AgentsSection() {
       <PlanRow {...preferenceControl(active().store)} color={theme.success} />
       <PlanRow {...studioControl(active().store)} color={theme.primary} />
       <CommunicationControls mix={mix} updateMix={(k,v)=>{sidebarScope();updateMix(k,v)}} onClose={applyChanges}/>
-      <box flexDirection="row" gap={1} paddingLeft={voiceWidth() >= 30 ? 1 : 0} flexShrink={0}>
+      <box flexDirection="row" gap={1} paddingLeft={panelWidth() >= 30 ? 1 : 0} flexShrink={0}>
         <text wrapMode="none" truncate fg={voiceOptions().expressions?theme.success:theme.textMuted} onMouseUp={e=>runCommand(e.button===2?"voice.menu":"voice.expressions")}>Vocal Expressions</text>
         <text flexShrink={0} wrapMode="none" fg={voice.recording?theme.warning:theme.primary} onMouseUp={e=>runCommand(e.button===2?"voice.menu":"voice.talk")}>{voice.recording?"Stop":"Talk"}</text>
         <text flexShrink={0} wrapMode="none" fg={voiceOptions().readReplies?theme.success:theme.textMuted}
-          attributes={voiceOptions().readReplies && voiceWidth() < 29 ? TextAttributes.UNDERLINE : 0}
+          attributes={voiceOptions().readReplies && panelWidth() < 29 ? TextAttributes.UNDERLINE : 0}
           onMouseUp={e=>runCommand(e.button===2?"voice.menu":"voice.read")}>
-          {voiceOptions().readReplies && voiceWidth() >= 29 ? "Read ✓" : "Read"}
+          {voiceOptions().readReplies && panelWidth() >= 29 ? "Read ✓" : "Read"}
         </text>
       </box>
       <PlanRow icon="◈" label="Testing" extra={" · "+testingSummary()} click="testing.open" right="testing.open"/>
@@ -825,12 +825,10 @@ export function AgentsSection() {
         <For each={rows()}>
           {(row) => (
             <box flexDirection="row" gap={1} onMouseUp={() => row.layer === studioLayer ? openStudio() : row.layer === styleLayer ? openStyles() : row.layer === preferenceLayer ? openPreferences() : openAgents()}>
-              <text fg={theme.textMuted} flexShrink={0} width={11} wrapMode="none">
+              <text fg={theme.textMuted} flexShrink={0} width={Math.min(11, Math.floor(panelWidth() / 3))} wrapMode="none" truncate>
                 {row.layer === studioLayer ? "Studio" : row.layer === styleLayer ? "Styles" : row.layer === preferenceLayer ? "Selected" : row.layer.title.split(" ")[0]}
               </text>
-              <text fg={theme.text} wrapMode="none" flexShrink={1}>
-                {row.names.join(", ").length > 26 ? row.names.join(", ").slice(0, 25).trimEnd() + "…" : row.names.join(", ")}
-              </text>
+              <text fg={theme.text} wrapMode="none" flexShrink={1} truncate>{row.names.join(", ")}</text>
             </box>
           )}
         </For>
@@ -985,7 +983,7 @@ export const agentsPlugin         = (api) => {
     }
   }))
   if (target() !== "prompt") syncFiles()
-  api.slots.register({ id: "acode-agents", order: 160, slots: { sidebar_content: () => <AgentsSection /> } })
+  api.slots.register({ id: "acode-agents", order: 160, slots: { sidebar_workspace: () => <AgentsSection /> } })
   api.keymap.registerLayer({
     commands: [
       { name:"setup.list", title:"Saved setups", category:"Agent", slashName:"setups",run:openSetups },

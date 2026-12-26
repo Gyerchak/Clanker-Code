@@ -6,11 +6,11 @@ import { waitingPrompt, queueDate } from "../context/promptqueue"
 import { followupNotes } from "../context/followups"
 import { transcriptRows, visibleTranscriptParts } from "../context/transcriptrows"
 export { TASK_KINDS, subagentTitle, titlecase } from "../context/tasklist"
-import { RGBA, TextAttributes } from "@opentui/core"
+import { TextAttributes } from "@opentui/core"
 import { spawn } from "node:child_process"
 import { useRenderer, useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, Show, Switch } from "solid-js"
-import { actions, refs, dockedSidebarWidth, setSidebarOpen, showScrollbar, showThinking, thinkingOpen, sidebarShown, transcriptDetail } from "../context/app"
+import { actions, refs, dockedSidebarWidth, showScrollbar, showThinking, thinkingOpen, transcriptDetail } from "../context/app"
 import { shortcut } from "../context/keymap"
 import { dialog } from "../ui/dialog"
 import { active, store } from "../context/tabs"
@@ -23,7 +23,7 @@ import { ShellDisplay, ToolView } from "./tools"
 import { AttachmentPreview } from "../component/attachment"
 import { ModBand, ModPanes, ModStatus, modPanesVisible } from "../component/mods"
 import { GoalStatus } from "../component/goal"
-import { Sidebar } from "./sidebar"
+import { Sidebars } from "./sidebar"
 import { ElicitationPrompt, PermissionPrompt, QuestionPrompt } from "./permission"
 import { Slot } from "../plugin/slots"
 import { CodeModeView } from "../component/codeterm"
@@ -192,7 +192,7 @@ export function Session() {
   }
 
   return (
-    <box flexDirection="row" flexGrow={1} minHeight={0}>
+    <Sidebars entries={entries()}>
       <Show when={store.codeMode}>
         <CodeModeView
           session={active()}
@@ -333,26 +333,7 @@ export function Session() {
           <ModPanes placement="dock" columns={MOD_PANE_WIDTH} />
         </box>
       </Show>
-      <Show when={dockWidth() > 0}>
-        <box flexShrink={0} width={dockWidth()}>
-          <Sidebar entries={entries()} />
-        </box>
-      </Show>
-      <Show when={sidebarShown(dimensions().width) && !dockWidth()}>
-        <box
-          position="absolute"
-          top={0}
-          left={0}
-          right={0}
-          bottom={0}
-          alignItems="flex-end"
-          backgroundColor={RGBA.fromInts(0, 0, 0, 70)}
-          onMouseUp={() => setSidebarOpen(undefined)}
-        >
-          <Sidebar entries={entries()} />
-        </box>
-      </Show>
-    </box>
+    </Sidebars>
   )
 }
 

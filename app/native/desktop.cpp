@@ -262,8 +262,6 @@ struct Window {
     gtk_window_set_title(GTK_WINDOW(window), "Agent Code");
     gtk_window_set_icon_from_file(GTK_WINDOW(window),
                                   (root / "web/icon.svg").c_str(), nullptr);
-    gtk_window_set_default_size(GTK_WINDOW(window), number("windowWidth", 1340),
-                                number("windowHeight", 860));
     gtk_window_set_titlebar(GTK_WINDOW(window), bar);
     gtk_header_bar_set_show_close_button(GTK_HEADER_BAR(bar), true);
     gtk_header_bar_set_title(GTK_HEADER_BAR(bar),
@@ -313,6 +311,28 @@ struct Window {
     vte_terminal_set_scrollback_lines(terminal, 10000);
     vte_terminal_set_mouse_autohide(terminal, true);
     load();
+    // A saved window already includes its sidebars. Only expand the original
+    // default, using VTE's actual cell width after applying the font profile.
+    constexpr int baseWidth = 1340;
+    int initialWidth = number("windowWidth", 0);
+    if (initialWidth <= 0) {
+      initialWidth = baseWidth;
+      const int cell = vte_terminal_get_char_width(terminal);
+      const int columns = cell > 0 ? (baseWidth - 2 * number("padding", 0)) / cell : 0;
+      if (columns >= 80 && g_strcmp0(g_getenv("ACODE_WINDOW_BASE"), "off") != 0) {
+        // Match sidebarWidth in src/context/sidebar-layout.js.
+        initialWidth += cell * std::min(42, 30 + (columns - 80) * 3 / 10);
+        auto *display = gtk_widget_get_display(window);
+        if (auto *monitor = gdk_display_get_primary_monitor(display)) {
+          GdkRectangle area{};
+          gdk_monitor_get_workarea(monitor, &area);
+          if (area.width > 0)
+            initialWidth = std::min(initialWidth, area.width);
+        }
+      }
+    }
+    gtk_window_set_default_size(GTK_WINDOW(window), initialWidth,
+                                number("windowHeight", 860));
     g_signal_connect(
         window, "key-press-event",
         G_CALLBACK(+[](GtkWidget *, GdkEventKey *event, Window *s) -> gboolean {
@@ -328,17 +348,22 @@ struct Window {
     g_signal_connect(
         window, "destroy",
         G_CALLBACK(+[](GtkWidget *, Window *) { gtk_main_quit(); }), this);
-    g_signal_connect(window, "configure-event",
-                     G_CALLBACK(+[](GtkWidget *, GdkEventConfigure *e,
-                                    Window *s) -> gboolean {
-                       if (!s->fullscreen &&
-                           !gtk_window_is_maximized(GTK_WINDOW(s->window))) {
-                         s->set("windowWidth", e->width);
-                         s->set("windowHeight", e->height);
-                       }
-                       return false;
-                     }),
-                     this);
+    g_signal_connect(
+        window, "size-allocate",
+        G_CALLBACK(+[](GtkWidget *widget, GtkAllocation *, Window *s) {
+          auto *win = GTK_WINDOW(widget);
+          if (!s->fullscreen && !gtk_window_is_maximized(win) &&
+              gtk_widget_get_mapped(widget)) {
+            // Match set_default_size. Configure events include the GTK header
+            // and shadows, which otherwise get added again on every restart.
+            int w;
+            int h;
+            gtk_window_get_size(win, &w, &h);
+            s->set("windowWidth", w);
+            s->set("windowHeight", h);
+          }
+        }),
+        this);
     gtk_widget_show_all(window);
     gtk_widget_grab_focus(GTK_WIDGET(terminal));
   }

@@ -760,7 +760,7 @@ export function Prompt(props                                         ) {
   // Match the chat column until the footer reports its measured width.
   const width = createMemo(() => {
     const columns = dimensions().width
-    if (props.home) return Math.min(75, columns - 4)
+    if (props.home) return Math.min(75, columns - dockedSidebarWidth(columns) - 4)
     return columns - (columns < 44 ? 2 : 4) - dockedSidebarWidth(columns)
   })
   // Usage stays in the footer even beside the sidebar; the row wraps instead of dropping it.

@@ -281,7 +281,7 @@ export function MemorySection() {
         </Show>
         <Show when={useOn() && (tokens().index > 0 || tokens().open > 0)}>
           <text fg={theme.textMuted} wrapMode="none" truncate>
-            {indexInContext() ? "index" : "note"} ≈{tokens().index.toLocaleString()} tok{tokens().open ? ` · open here ≈${tokens().open.toLocaleString()} tok` : ""}
+            {indexInContext() ? "index" : "memory guide"} ≈{tokens().index.toLocaleString()} tok{tokens().open ? ` · open here ≈${tokens().open.toLocaleString()} tok` : ""}
           </text>
         </Show>
         <Show when={list().length} fallback={<text fg={theme.textMuted}>{useOn() ? "nothing yet · click to add" : "memory is off"}</text>}>
@@ -342,7 +342,7 @@ export const memoryPlugin         = (api) => {
     memoryEnabled(context?.sessionId ?? context?.session?.store.sessionID) && sidebarChoice(config, context?.sessionId ?? context?.session?.store.sessionID, "memoryLearn") !== false ? LEARN_PROMPT_TOOLS : undefined))
   api.lifecycle.onDispose(registerPromptPart("acode-memory-tools", memoryPrompt))
   api.lifecycle.onDispose(registerToolPart("acode-memory", (session, sdk) => memoryTools(session, sdk)))
-  api.slots.register({ id: "acode-memory", order: 170, slots: { sidebar_content: () => <MemorySection /> } })
+  api.slots.register({ id: "acode-memory", order: 170, slots: { sidebar_workspace: () => <MemorySection /> } })
   api.keymap.registerLayer({
     commands: [
       { name: "memory.list", title: "Memory", category: "Agent", slashName: "memories", run: () => openMemory() },

@@ -1,8 +1,8 @@
-import { sidebarChoice, saveSidebarChoice } from "../context/setupchoices.js"
-
+import { sidebarChoice, saveSidebarChoice } from "./setupchoices.js"
 import { createSignal } from "solid-js"
 import { config, configRevision, saveConfig } from "./config"
 import { active } from "./tabs"
+import { panelLayout } from "./sidebar-layout.js"
 
 // Route and prompt mode belong to the focused tab.
 export const route = () => active().store.view
@@ -14,7 +14,9 @@ export const setPromptMode = (mode                    ) => active().setStore("pr
 export const [clock, setClock] = createSignal(Date.now())
 setInterval(() => setClock(Date.now()), 30_000).unref()
 
-export const [sidebarOpen, setSidebarOpen] = createSignal                     (undefined)
+const [overlayOpen, setOverlayOpen] = createSignal(false)
+export const dismissSidebars = () => setOverlayOpen(false)
+
 function viewSetting(key) {
   configRevision()
   return sidebarChoice(config, active().store.sessionID, key)
@@ -23,25 +25,37 @@ export const showThinking = () => viewSetting("thinking") !== "hide"
 export const [showDetails, setShowDetails] = createSignal(config.showDetails !== false)
 export const [showScrollbar, setShowScrollbar] = createSignal(config.scrollbar === true)
 
-// Reserve at least 50 columns for chat. Grow the panel from 30 at 80
-// columns to the full 42 at 120. Smaller windows can open it as an overlay.
-const SIDEBAR_MIN_COLUMNS = 80
+export function sidebarPlacement() {
+  configRevision()
+  return ["left", "right"].includes(config.sidebarPlacement) ? config.sidebarPlacement : "both"
+}
+
 export function sidebarLayout(columns) {
-  const docked = columns >= SIDEBAR_MIN_COLUMNS
-  const width = docked ? Math.min(42, 30 + Math.floor((columns - SIDEBAR_MIN_COLUMNS) * 0.3)) : Math.min(42, columns)
-  const padding = width < 42 ? 1 : 2
-  return { docked, width, padding, content: width - 2 * padding - 1 }
+  return panelLayout(columns, sidebarPlacement())
 }
 
-export function sidebarShown(width        ) {
-  const open = sidebarOpen()
-  if (open !== undefined) return open
-  return (config.sidebarMode ?? "auto") === "auto" && width >= SIDEBAR_MIN_COLUMNS
+export function sidebarShown(columns) {
+  configRevision()
+  return sidebarLayout(columns).docked ? config.sidebarMode !== "hide" : overlayOpen()
 }
 
+// A temporary overlay does not change the user's normal desktop layout.
+export function toggleSidebars(columns) {
+  if (!sidebarLayout(columns).docked) return setOverlayOpen(value => !value)
+  config.sidebarMode = sidebarShown(columns) ? "hide" : "auto"
+  saveConfig()
+}
+
+export function chooseSidebars(columns, placement) {
+  if (placement !== "hide") config.sidebarPlacement = placement
+  config.sidebarMode = placement === "hide" ? "hide" : "auto"
+  setOverlayOpen(placement !== "hide" && !sidebarLayout(columns).docked)
+  saveConfig()
+}
+
+// The composer, transcript, mod panes and file previews all use the same sum.
 export function dockedSidebarWidth(columns) {
-  const layout = sidebarLayout(columns)
-  return layout.docked && sidebarShown(columns) ? layout.width : 0
+  return sidebarShown(columns) ? sidebarLayout(columns).reserved : 0
 }
 
 export const expandedThinking = () => viewSetting("thinkingExpanded")

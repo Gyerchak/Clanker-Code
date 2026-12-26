@@ -1,10 +1,12 @@
-import { showThinking, thinkingOpen } from "../context/app"
+import { setupName } from "../component/setups"
+import { shownContext } from "../context/meter-motion"
+import { isSolInstant } from "../context/solinstant"
 import { botOn } from "../feature-plugins/bots"
 import { quotaNote, quotaReset } from "../../phone/quota.js"
 import { thinkingText } from "../context/usagebreakdown.js"
 import { recentWork, workCounts } from "../context/tasklist"
 import { ControlHint, PlanRow } from "../component/control-row"
-import { TextAttributes } from "@opentui/core"
+import { RGBA, TextAttributes } from "@opentui/core"
 import { accessControl, harnessControl, followupControl, scheduleControls, showFableControls } from "../context/controls"
 import os from "node:os"
 import { useTerminalDimensions } from "@opentui/solid"
@@ -14,13 +16,16 @@ import { providerKind } from "../context/providers"
 import { fableFallback, fableUpgrade, limits, liveWindow, orchestrator, subagentRouting } from "../context/session"
 import { active, store } from "../context/tabs"
 import { theme, syntax } from "../context/theme"
-import { runCommand } from "../context/keymap"
+import { runCommand, useLayer } from "../context/keymap"
 import { config, configRevision } from "../context/config"
 import { appVersion } from "../context/version"
 import { remoteState } from "../context/remote"
 import { harnessById } from "../context/harnesses"
-import { actions, clock, sidebarLayout } from "../context/app"
-import { dialog, truncate } from "../ui/dialog"
+import {
+  actions, clock, chooseSidebars, dismissSidebars, showThinking, sidebarLayout,
+  sidebarPlacement, sidebarShown, showDetails, thinkingOpen,
+} from "../context/app"
+import { dialog, DialogSelect, truncate } from "../ui/dialog"
 import { Spinner } from "../component/spinner"
 import { UsageBar } from "../component/prompt"
 import { displayQuota } from "../context/codexusage"
@@ -548,74 +553,107 @@ export function AccessRow() {
 }
 
 /** The harness the tab's model runs in, with its version when it is known. */
-function engineLabel() {
-  if (!store.engine) return `Claude Code ${store.version ?? ""}`.trim()
-  return `${harnessById(store.engine)?.name ?? store.engine} ${store.engineVersion ?? ""}`.trim()
+function engineLabel(room) {
+  const name = store.engine ? (harnessById(store.engine)?.name ?? store.engine).replace(/ \(.*\)$/, "") : "Claude Code"
+  const version = store.engine ? store.engineVersion : store.version
+  const label = version ? name + " " + version : name
+  return label.length <= room ? label : name
 }
 
-export function SidebarFooter() {
-  const dimensions = useTerminalDimensions()
+function location() {
+  const home = os.homedir()
+  const dir = home && store.cwd.startsWith(home) ? "~" + store.cwd.slice(home.length) : store.cwd
+  return store.branch ? dir + ":" + store.branch : dir
+}
+
+function SessionControls() {
   const followup = createMemo(() => followupControl(store))
-  const [hint, setHint] = createSignal()
-  const hints = {
-    show: read => setHint(() => read),
-    clear: read => setHint(current => current === read ? undefined : current),
-  }
-  const location = createMemo(() => {
-    const home = os.homedir()
-    const dir = home && store.cwd.startsWith(home) ? "~" + store.cwd.slice(home.length) : store.cwd
-    return store.branch ? `${dir}:${store.branch}` : dir
-  })
+  const waiting = createMemo(() => active().waitingItems().length)
   return (
-    <ControlHint.Provider value={dimensions().height >= 24 ? hints : undefined}>
-      <box flexShrink={0}>
-        <SchedulesRow />
-        <ResumeRow />
-        <StopAfterRow />
-        <PauseBar />
-        <PlanRow icon="≡" label="Prompt queue" on={!!active().waitingItems().length} color={theme.primary}
-          extra={" · " + active().waitingItems().length} click="prompts.queue" right="prompts.schedule" action="Open · Right schedule" />
-        <Show when={followup()}>{row => <PlanRow {...row()} color={theme[row().color]} />}</Show>
-        <AutoResumeToggle />
-        <Show when={showFableControls(store)}>
-          <FableFallbackToggle />
-          <FableReturnToggle />
-        </Show>
-        <OrchestratorToggle />
-        <PlanRow icon="≈" label="Context cost" on color={theme.textMuted} click="setup.context" right="setup.context" action="Local token breakdown" />
-        <RemoteRow />
-        <SwitchRow on={botOn("discord")} label={botOn("discord") ? "Discord Bot on" : "Discord Bot off"} shortLabel="Discord Bot" toggle="discord.toggle" settings="discord.settings" />
-        <SwitchRow on={botOn("app")} label={botOn("app") ? "App companion on" : "App companion off"} shortLabel="Companion" toggle="companion.toggle" settings="companion.settings" />
-        <RemoteConnectRow />
-        <box flexDirection="row" gap={1} paddingLeft={1} flexShrink={0}>
-          <box flexGrow={1} onMouseUp={()=>runCommand("session.toggle.thinking")}>
-            <text fg={showThinking()?theme.success:theme.textMuted} wrapMode="none" truncate>{showThinking()?"◉  Thinking":"○  Thinking"}</text>
-          </box>
-          <box onMouseUp={()=>runCommand("session.expand.thinking")}>
-            <text fg={thinkingOpen()?theme.primary:theme.textMuted}>{thinkingOpen()?"▾ Expanded":"▸ Compact"}</text>
-          </box>
+    <box flexShrink={0}>
+      <SchedulesRow />
+      <ResumeRow />
+      <StopAfterRow />
+      <PauseBar />
+      <PlanRow icon="≡" label="Prompt queue" on={!!waiting()} color={theme.primary}
+        extra={" · " + waiting()} click="prompts.queue" right="prompts.schedule" action="Open · Right schedule" />
+      <Show when={followup()}>{row => <PlanRow {...row()} color={theme[row().color]} />}</Show>
+      <AutoResumeToggle />
+      <Show when={showFableControls(store)}>
+        <FableFallbackToggle />
+        <FableReturnToggle />
+      </Show>
+      <OrchestratorToggle />
+      <PlanRow icon="≈" label="Context cost" on color={theme.textMuted} click="setup.context" right="setup.context" action="Local token breakdown" />
+    </box>
+  )
+}
+
+function WorkspaceControls(props) {
+  const dimensions = useTerminalDimensions()
+  return (
+    <box flexShrink={0}>
+      <RemoteRow />
+      <SwitchRow on={botOn("discord")} label={botOn("discord") ? "Discord Bot on" : "Discord Bot off"} shortLabel="Discord Bot" toggle="discord.toggle" settings="discord.settings" />
+      <SwitchRow on={botOn("app")} label={botOn("app") ? "App companion on" : "App companion off"} shortLabel="Companion" toggle="companion.toggle" settings="companion.settings" />
+      <RemoteConnectRow />
+      <box flexDirection="row" gap={1} paddingLeft={1} flexShrink={0}>
+        <box flexGrow={1} onMouseUp={()=>runCommand("session.toggle.thinking")}>
+          <text fg={showThinking()?theme.success:theme.textMuted} wrapMode="none" truncate>{showThinking()?"◉  Thinking":"○  Thinking"}</text>
+        </box>
+        <box onMouseUp={()=>runCommand("session.expand.thinking")}>
+          <text fg={thinkingOpen()?theme.primary:theme.textMuted}>{thinkingOpen()?"▾ Expanded":"▸ Compact"}</text>
         </box>
       </box>
-      <text fg={hint() ? theme.primary : theme.textMuted} wrapMode="none" truncate>
-        {hint()?.() ?? location()}
-      </text>
-      <AccessRow />
-      <PlanRow {...harnessControl()} color={theme.primary} />
+      <box flexShrink={0} paddingTop={props.split ? 1 : 0}>
+        <AccessRow />
+        <PlanRow {...harnessControl()} color={theme.primary} />
+      </box>
       <Show when={dimensions().height >= 20}>
         {/* This harness and its version; to the right, the harness the tab's model runs in. */}
         <box flexDirection="row" justifyContent="space-between" gap={1}>
           <text fg={theme.textMuted} wrapMode="none" flexShrink={0}>
-            <span style={{ fg: theme.success }}>•</span> <b>Agent</b>
+            <span style={{ fg: theme.success }}>•</span> <b>Agent</b>{" "}
             <span style={{ fg: theme.text }}>
               <b>Code</b>
             </span>{" "}
             <span>{appVersion()}</span>
           </text>
           <text fg={theme.textMuted} wrapMode="none" truncate flexShrink={1}>
-            {engineLabel()}
+            {engineLabel(sidebarLayout(dimensions().width).width - 22)}
           </text>
         </box>
       </Show>
+    </box>
+  )
+}
+
+function Footer(props) {
+  const [hint, setHint] = createSignal()
+  const hints = {
+    show: read => setHint(() => read),
+    clear: read => setHint(current => current === read ? undefined : current),
+  }
+  return (
+    <ControlHint.Provider value={props.scrolling ? undefined : hints}>
+      <box flexShrink={0} paddingTop={1}>
+        <Show when={props.split}>
+          <text fg={hint() ? theme.primary : theme.text} wrapMode="none" truncate>
+            <b>{hint()?.() || (props.workspace ? "Connections" : "Session controls")}</b>
+          </text>
+        </Show>
+        <Show when={!props.workspace}>
+          <Slot name="sidebar_footer" mode="single_winner" session_id={store.sessionID ?? ""}>
+            <SessionControls />
+          </Slot>
+        </Show>
+        <Show when={!props.split}>
+          <text fg={hint() ? theme.primary : theme.textMuted} wrapMode="none" truncate>{hint()?.() || location()}</text>
+        </Show>
+        <Show when={props.workspace || !props.split}>
+          <WorkspaceControls split={props.split} />
+        </Show>
+      </box>
     </ControlHint.Provider>
   )
 }
@@ -660,22 +698,70 @@ function WorkflowButton(props) {
   )
 }
 
-function FooterSlot(props) {
+function WorkspaceHeader(props) {
+  const setup = createMemo(() => {
+    configRevision()
+    const own = !config.agentMixFile || config.agentMixFile === "prompt"
+    return setupName((own && config.sessionAgentMix?.[store.sessionID]) || config.agentMix)
+  })
   return (
-    <box flexShrink={0} gap={props.compact ? 0 : 1} paddingTop={1}>
-      <Slot name="sidebar_footer" mode="single_winner" session_id={store.sessionID ?? ""}>
-        <SidebarFooter />
-      </Slot>
+    <box flexShrink={0} gap={props.compact ? 0 : 1}>
+      <text fg={theme.text} attributes={TextAttributes.BOLD}>Workspace</text>
+      <text fg={theme.textMuted} wrapMode="none" truncate>{location()}</text>
+      <box flexDirection="row" gap={1} paddingLeft={1} paddingRight={1} backgroundColor={theme.backgroundElement}
+        onMouseUp={() => runCommand("setup.list")}>
+        <text fg={theme.primary} flexShrink={0}>◇  Setups</text>
+        <text fg={theme.textMuted} flexGrow={1} wrapMode="none" truncate textAlign="right">{setup()}</text>
+        <text fg={theme.textMuted} flexShrink={0}>›</text>
+      </box>
     </box>
   )
 }
 
-export function Sidebar(props) {
-  const dimensions = useTerminalDimensions()
-  const layout = createMemo(() => sidebarLayout(dimensions().width))
-  const compact = () => dimensions().height <= 32
-  const scrollFooter = () => dimensions().height < 25
+function SessionHeader(props) {
   const title = createMemo(() => store.title ?? "New session")
+  return (
+    <box flexShrink={0}>
+      <box paddingBottom={props.compact ? 0 : 1}>
+        <Slot name="sidebar_title" mode="single_winner" session_id={store.sessionID ?? ""} title={title()}>
+          <text fg={theme.text} attributes={TextAttributes.BOLD} wrapMode="none" truncate>{title()}</text>
+        </Slot>
+      </box>
+      <SideTabs compact={props.compact} running={props.running} />
+      <WorkflowButton running={props.running} />
+    </box>
+  )
+}
+
+// Model details live in the session column. The drawer keeps the compact
+// original view because the active model is also in the composer.
+function SessionDetails() {
+  const context = createMemo(() => showDetails() ? shownContext(store) : undefined)
+  function Detail(props) {
+    return (
+      <box flexDirection="row" gap={1} flexShrink={0} onMouseUp={() => runCommand(props.command)}>
+        <text fg={theme.textMuted} width={8}>{props.label}</text>
+        <text fg={props.color ?? theme.text} wrapMode="none" truncate flexGrow={1} textAlign="right">{props.value}</text>
+      </box>
+    )
+  }
+  return (
+    <box flexShrink={0} paddingBottom={1}>
+      <Detail label="Model" command="model.list" value={active().modelLabel()} />
+      <Detail label="Variant" command="variant.list" color={theme.warning}
+        value={isSolInstant(store.model) ? "Instant" : store.effort || store.nativeEffort || "default"} />
+      <Show when={context()?.tokens}>
+        <Detail label="Context" command="context.limit" value={(context().estimated ? "~" : "") +
+          context().tokens.toLocaleString() + (context().percent ? " · " + context().percent + "%" : " tokens")} />
+      </Show>
+    </box>
+  )
+}
+
+function Sidebar(props) {
+  const dimensions = useTerminalDimensions()
+  const compact = () => dimensions().height <= 32
+  const scrollFooter = () => dimensions().height < (props.layout.split ? 21 : 25)
   const running = createMemo(() => {
     let count = 0
     // taskEntries puts live calls first.
@@ -688,25 +774,22 @@ export function Sidebar(props) {
   return (
     <box
       backgroundColor={theme.backgroundPanel}
-      width={layout().width}
+      width={props.layout.width}
+      flexShrink={0}
       height="100%"
-      paddingTop={0}
-      paddingBottom={0}
-      paddingLeft={layout().padding}
-      paddingRight={layout().padding}
+      paddingLeft={props.layout.padding}
+      paddingRight={props.layout.padding}
+      onMouseUp={event => event.stopPropagation()}
     >
-      <box flexShrink={0} paddingRight={compact() ? 0 : 2} paddingBottom={compact() ? 0 : 1}>
-        <Slot name="sidebar_title" mode="single_winner" session_id={store.sessionID ?? ""} title={title()}>
-          <text fg={theme.text} attributes={TextAttributes.BOLD} wrapMode={compact() ? "none" : "word"} truncate={compact()}>
-            {title()}
-          </text>
-        </Slot>
-      </box>
-      <SideTabs compact={compact()} running={running()} />
-      <WorkflowButton running={running()} />
+      <Show when={props.workspace} fallback={<SessionHeader compact={compact()} running={running()} />}>
+        <WorkspaceHeader compact={compact()} />
+      </Show>
       <scrollbox flexGrow={1} minHeight={0} horizontalScrollbarOptions={{ visible: false }} verticalScrollbarOptions={{ visible: false }}>
-        <box flexShrink={0} gap={compact() ? 0 : 1} paddingRight={1}>
+        <box flexShrink={0} gap={compact() ? 0 : 1} paddingRight={1} paddingTop={props.layout.split ? 1 : 0}>
           <Switch>
+            <Match when={props.workspace}>
+              <Slot name="sidebar_workspace" session_id={store.sessionID ?? ""} />
+            </Match>
             <Match when={sideTab() === "files"}>
               <FilesSection />
               <FileTreeSection />
@@ -720,17 +803,76 @@ export function Sidebar(props) {
               </Show>
             </Match>
             <Match when={true}>
+              <Show when={!props.layout.split}>
+                <Slot name="sidebar_workspace" session_id={store.sessionID ?? ""} />
+              </Show>
+              <Show when={props.layout.split}><SessionDetails /></Show>
               <Slot name="sidebar_content" session_id={store.sessionID ?? ""} />
             </Match>
           </Switch>
         </box>
         <Show when={scrollFooter()}>
-          <FooterSlot compact={true} />
+          <Footer workspace={props.workspace} split={props.layout.split} scrolling />
         </Show>
       </scrollbox>
       <Show when={!scrollFooter()}>
-        <FooterSlot compact={compact()} />
+        <Footer workspace={props.workspace} split={props.layout.split} />
       </Show>
     </box>
   )
+}
+
+function Overlay(props) {
+  onCleanup(dismissSidebars)
+  useLayer({
+    priority: 90, commands: () => [],
+    handler: event => {
+      if (event.name !== "escape" || dialog.open) return false
+      dismissSidebars()
+      return true
+    },
+  })
+  return (
+    <box position="absolute" top={0} left={0} right={0} bottom={0} zIndex={1500}
+      alignItems={props.layout.left ? "flex-start" : "flex-end"}
+      backgroundColor={RGBA.fromInts(0, 0, 0, 70)} onMouseUp={dismissSidebars}>
+      <Sidebar layout={props.layout} entries={props.entries} />
+    </box>
+  )
+}
+
+// Keep the center mounted during resize and layout changes, including while
+// the prompt has a draft or the transcript is scrolled back into history.
+export function Sidebars(props) {
+  const dimensions = useTerminalDimensions()
+  const layout = createMemo(() => sidebarLayout(dimensions().width))
+  const shown = () => sidebarShown(dimensions().width)
+  return (
+    <box flexDirection="row" flexGrow={1} minHeight={0}>
+      <Show when={shown() && layout().docked && layout().left}>
+        <Sidebar workspace={layout().split} layout={layout()} entries={props.entries} />
+      </Show>
+      {props.children}
+      <Show when={shown() && layout().docked && layout().right}>
+        <Sidebar layout={layout()} entries={props.entries} />
+      </Show>
+      <Show when={shown() && !layout().docked}>
+        <Overlay layout={layout()} entries={props.entries} />
+      </Show>
+    </box>
+  )
+}
+
+export function DialogSidebars() {
+  const dimensions = useTerminalDimensions()
+  return <DialogSelect title="Sidebars" filter={false}
+    current={config.sidebarMode === "hide" ? "hide" : sidebarPlacement()}
+    options={[
+      { title: "Both sides", value: "both", description: "Workspace left · Session right at 110+ columns" },
+      { title: "Left only", value: "left", description: "Combine both groups on the left" },
+      { title: "Right only", value: "right", description: "Combine both groups on the right" },
+      { title: "Hidden", value: "hide", description: "Give the full width to chat" },
+    ]}
+    onSelect={item => { chooseSidebars(dimensions().width, item.value); dialog.pop() }}
+  />
 }

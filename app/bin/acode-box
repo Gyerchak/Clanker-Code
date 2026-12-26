@@ -20,22 +20,13 @@ PERSONAL="${XDG_CONFIG_HOME:-$HOME/.config}/agent-code/acode-box"
 usage() { sed -n '3,12p' "$SELF" | sed 's/^# \{0,1\}//'; }
 
 # The first terminal that exists ($TERMINAL first), as an Exec line running the box's launcher.
-# Alacritty goes through acode-window, so files dropped onto the box's window reach acode on Wayland too.
+# Share window sizing and drag-and-drop support with the main desktop launcher.
 terminal_exec() {
   local script="$1" name="$2" t
-  for t in ${TERMINAL:-} alacritty konsole kitty foot wezterm gnome-terminal xfce4-terminal xterm; do
-    command -v "$t" >/dev/null 2>&1 || continue
-    case "$t" in
-      alacritty)      echo "$(desktop_arg "$ACODE_DIR/bin/acode-window") --title $name $script" ;;
-      konsole)        echo "konsole -e $script" ;;
-      kitty)          echo "kitty --title $name $script" ;;
-      foot)           echo "foot --title $name $script" ;;
-      wezterm)        echo "wezterm start -- $script" ;;
-      gnome-terminal) echo "gnome-terminal -- $script" ;;
-      xfce4-terminal) echo "xfce4-terminal --title $name -x $script" ;;
-      xterm)          echo "xterm -T $name -e $script" ;;
-      *)              echo "$t -e $script" ;;
-    esac
+  for t in "${TERMINAL:-}" alacritty konsole kitty foot wezterm gnome-terminal xfce4-terminal xterm; do
+    [ -n "$t" ] && command -v "$t" >/dev/null 2>&1 || continue
+    t="$(desktop_arg "$t")" || return 1
+    echo "$(desktop_arg "$ACODE_DIR/bin/acode-window") --terminal $t --title $name $script"
     return 0
   done
   return 1

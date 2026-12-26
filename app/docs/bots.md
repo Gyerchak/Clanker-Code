@@ -1,6 +1,6 @@
 # Discord Bot and companion
 
-Both bots start **off** in each window, even after a restart. Open **Discord Bot** below **Remote server** in the terminal sidebar. Left click reviews a start or stops immediately. Right click opens settings. The commands are `/discord` and `/companion`. The **Shared sync** switch in both menus controls the same link. Enable **Floating panel** to see both statuses while working. Drag the title to move it. Closing it hides the panel and leaves the bots running. The position and visibility persist. Use either status line to start or stop that bot, or click the sync status for quick access.
+Both bots start **off** in each window, even after a restart. Open **Discord Bot** below **Remote server** in the Workspace panel. Left click reviews a start or stops immediately. Right click opens settings. The commands are `/discord` and `/companion`. The **Shared sync** switch in both menus controls the same link. Enable **Floating panel** to see both statuses while working. Drag the title to move it. Closing it hides the panel and leaves the bots running. The position and visibility persist. Use either status line to start or stop that bot, or click the sync status for quick access.
 
 In **Agents → Skills**, select the procedures you need. For drafting or server planning use the `discord` workflow. For an interactive deployment use `discord-bot`. Neither recipe connects. The [Codex skill](../skills/acode-discord-bot/SKILL.md) also supports setup and troubleshooting.
 

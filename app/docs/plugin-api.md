@@ -23,6 +23,8 @@ export type SlotMap = {
   home_footer: {}
   session_prompt: { session_id: string }
   session_prompt_right: { session_id: string }
+  // Workspace on the left, above session content in a combined panel.
+  sidebar_workspace: { session_id: string }
   sidebar_title: { session_id: string; title: string }
   sidebar_content: { session_id: string }
   sidebar_footer: { session_id: string }

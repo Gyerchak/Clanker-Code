@@ -5,6 +5,7 @@ import { runCommand, shortcut } from "../context/keymap"
 import { active, closeTab, focusTab, moveTabTo, tabs } from "../context/tabs"
 import { tabOffset } from "../context/windows"
 import { theme } from "../context/theme"
+import { sidebarShown } from "../context/app"
 import { Spinner } from "./spinner"
 
 const MAX_TITLE = 22
@@ -70,11 +71,16 @@ export function TabBar() {
     setDragging(undefined)
     setFloatX(undefined)
   }
+  // Budget the always-visible controls before deciding which tabs fit.
+  const showNames = () => dimensions().width >= 70
+  const actionsWidth = () => showNames() ? 37 : 12
+  const nextHint = () => shortcut("tab.next") + " next  "
   // Keep a window of tabs around the focused one when they don't all fit.
   const visible = createMemo(() => {
     const list = tabs()
     const per = MAX_TITLE + 8
-    const fit = Math.max(1, Math.floor((dimensions().width - 20) / per))
+    const room = dimensions().width - actionsWidth()
+    const fit = Math.max(1, Math.floor((room - (list.length * per > room ? 9 : 0)) / per))
     if (list.length <= fit) return list
     // While a tab is held, the window stays around it (else it could scroll out from under the pointer).
     const index = list.indexOf(floatX() !== undefined && dragging() ? dragging() : active())
@@ -218,9 +224,22 @@ export function TabBar() {
         <text selectable={false} fg={theme.textMuted}>+</text>
       </box>
       <box flexGrow={1} />
-      <Show when={dimensions().width >= 110}>
-        <text selectable={false} fg={theme.textMuted}>{shortcut("tab.next")} next  </text>
+      <Show when={dimensions().width >= 110 && dimensions().width - actionsWidth() - visible().length * (MAX_TITLE + 8) - (hidden() ? 9 : 0) >= nextHint().length}>
+        <text selectable={false} fg={theme.textMuted}>{nextHint()}</text>
       </Show>
+      <box
+        flexShrink={0}
+        paddingLeft={1}
+        paddingRight={1}
+        backgroundColor={hover() === "sidebars" ? theme.backgroundElement : undefined}
+        onMouseOver={() => setHover("sidebars")}
+        onMouseOut={() => setHover(undefined)}
+        onMouseUp={event => runCommand(event.button === 2 ? "session.sidebars.layout" : "session.sidebar.toggle")}
+      >
+        <text selectable={false} fg={sidebarShown(dimensions().width) ? theme.primary : theme.textMuted}>
+          {showNames() ? "◫ Sidebars" : "◫"}
+        </text>
+      </box>
       <box
         paddingLeft={1}
         paddingRight={1}
@@ -230,7 +249,7 @@ export function TabBar() {
         onMouseUp={() => runCommand("session.list")}
       >
         <text selectable={false} fg={theme.text}>
-          ≡ sessions <span style={{ fg: theme.textMuted }}>{shortcut("session.list")}</span>
+          {showNames() ? "≡ sessions " : "≡"}<span style={{ fg: theme.textMuted }}>{showNames() ? shortcut("session.list") : ""}</span>
         </text>
       </box>
     </box>

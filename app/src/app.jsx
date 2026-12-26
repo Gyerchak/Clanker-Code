@@ -62,7 +62,9 @@ import {
   setPromptMode,
   route,
   setRoute,
-  setSidebarOpen,
+  dockedSidebarWidth,
+  sidebarPlacement,
+  toggleSidebars,
   showScrollbar,
   sidebarShown,
   toggleDetails,
@@ -117,7 +119,7 @@ import { cycleChild, openChild, Session, TASK_KINDS, taskEntries } from "./route
 import { dialog, DialogConfirm, DialogHost, DialogPrompt, DialogSelect, setDialogRefocus, truncate } from "./ui/dialog"
 import { toast, ToastHost } from "./ui/toast"
 import { TabBar, tabBarVisible } from "./component/tabs"
-import { nextSideTab } from "./routes/sidebar"
+import { DialogSidebars, nextSideTab, Sidebars } from "./routes/sidebar"
 import { Slot } from "./plugin/slots"
 import { pluginRoute, routeRender, showPluginRoute } from "./plugin/routes"
 import { claudeAvailable, hasClaudeSdk, deleteSession, getSessionMessages, renameSession } from "./context/claudesdk"
@@ -3040,6 +3042,7 @@ function DialogSettings() {
       set: write("backgroundCompaction"),
       restart: true,
     },
+    { key: "sidebars", title: "Sidebars…", description: "split workspace and session, combine on one side or hide", get: () => true, set: () => {} },
     { key: "scrollbar", title: "Scrollbar", description: "show the transcript scrollbar", get: () => showScrollbar(), set: () => toggleScrollbar() },
     { key: "testing", title:"Testing preferences…", description:"choose how to check each kind of work", get:()=>false, set:()=>runCommand("testing.open") },
     { key: "thinking", title: "Thinking blocks", description: "show available summaries and reported thinking activity", get: () => config.thinking !== "hide", set: () => toggleThinking() },
@@ -3079,6 +3082,7 @@ function DialogSettings() {
     if (key === "harness.settings" || key === "access") return dialog.push(() => <DialogHarnessSettings />)
     if (setting?.tier) return dialog.push(() => <DialogPriority tier={setting.tier} onClose={back} />)
     if (key === "context.limit" || key === "smallSessions") return openContextLimit(undefined, back)
+    if (key === "sidebars") return dialog.push(() => <DialogSidebars />, back)
     if (key === "codexQueue") return dialog.push(() => <DialogCodexQueue />, back, "large")
     if (key === "orchestrator") return openOrchestrator(back)
     if (key === "fable.fallback") return dialog.push(() => <DialogFableFallback />)
@@ -3102,6 +3106,7 @@ function DialogSettings() {
       footer: (setting.get() ? "on" : "off") + (setting.tier && config.subagentPriority?.[setting.tier]?.length ? ` · ${config.subagentPriority[setting.tier] .length} first` : ""),
       gutter: <text fg={setting.get() ? theme.success : theme.textMuted}>{setting.get() ? "[x]" : "[ ]"}</text>,
       // Saving, restoring and resetting the settings are actions, not switches.
+      ...(setting.key === "sidebars" ? { footer: config.sidebarMode === "hide" ? "hidden" : sidebarPlacement(), gutter: <text fg={theme.textMuted}>{" ◫ "}</text> } : {}),
       ...(setting.key === "transcriptDetail" ? { footer: transcriptDetail(), gutter: <text fg={theme.textMuted}>{" ≡ "}</text> } : {}),
       ...(setting.key === "codexQueue" ? { footer: followupMode(currentFollowupMode()).title, gutter: <text fg={theme.textMuted}>{" › "}</text> } : {}),
       ...(setting.key === "context.limit" ? { footer: limitSummary(store), gutter: <text fg={theme.textMuted}>{" › "}</text> } : {}),
@@ -3130,7 +3135,7 @@ function DialogSettings() {
         if (option.value === "harness.settings") return configure(option.value)
         if (option.value === "access") return openAccess(undefined, "push")
         if (option.value === "context.limit") return configure(option.value)
-        if (option.value === "codexQueue") return configure(option.value)
+        if (option.value === "codexQueue" || option.value === "sidebars") return configure(option.value)
         if (option.value === "schedules") return openSchedules()
         if (option.value === "transcriptDetail") {
           cycleTranscriptDetail()
@@ -3983,31 +3988,34 @@ function DialogHelp() {
 
 function Home() {
   const dimensions = useTerminalDimensions()
+  const columns = () => dimensions().width - dockedSidebarWidth(dimensions().width)
   return (
-    <>
-      <box flexGrow={1} alignItems="center" paddingLeft={dimensions().width < 44 ? 1 : 2} paddingRight={dimensions().width < 44 ? 1 : 2}>
-        <box flexGrow={1} minHeight={0} />
-        <box height={3} minHeight={0} flexShrink={1} />
-        <box flexShrink={0}>
-          <Slot name="home_logo" mode="replace">
-            <Logo />
-          </Slot>
+    <Sidebars entries={[]}>
+      <box flexGrow={1} minWidth={0} minHeight={0}>
+        <box flexGrow={1} alignItems="center" paddingLeft={dimensions().width < 44 ? 1 : 2} paddingRight={dimensions().width < 44 ? 1 : 2}>
+          <box flexGrow={1} minHeight={0} />
+          <box height={3} minHeight={0} flexShrink={1} />
+          <box flexShrink={0}>
+            <Slot name="home_logo" mode="replace">
+              <Logo />
+            </Slot>
+          </box>
+          <box height={1} flexShrink={0} />
+          <box width="100%" maxWidth={75} zIndex={1000} paddingTop={1} flexShrink={0}>
+            <Slot name="home_prompt" mode="replace">
+              <ModBand columns={Math.min(columns() - 4, 75)} />
+              <Prompt home right={<Slot name="home_prompt_right" />} />
+              <ModStatus />
+            </Slot>
+          </box>
+          <Slot name="home_bottom" />
+          <box flexGrow={1} minHeight={0} />
         </box>
-        <box height={1} flexShrink={0} />
-        <box width="100%" maxWidth={75} zIndex={1000} paddingTop={1} flexShrink={0}>
-          <Slot name="home_prompt" mode="replace">
-            <ModBand columns={Math.min(dimensions().width - 4, 75)} />
-            <Prompt home right={<Slot name="home_prompt_right" />} />
-            <ModStatus />
-          </Slot>
-        </box>
-        <Slot name="home_bottom" />
-        <box flexGrow={1} minHeight={0} />
+        <Show when={dimensions().height >= 14 && dimensions().width >= 44}>
+          <Slot name="home_footer" mode="single_winner" />
+        </Show>
       </box>
-      <Show when={dimensions().height >= 14 && dimensions().width >= 44}>
-        <Slot name="home_footer" mode="single_winner" />
-      </Show>
-    </>
+    </Sidebars>
   )
 }
 
@@ -4320,17 +4328,14 @@ export function App() {
     },
     {
       id: "session.sidebar.toggle",
-      title: sidebarShown(dimensions().width) ? "Hide sidebar" : "Show sidebar",
+      title: sidebarShown(dimensions().width) ? "Hide sidebars" : "Show sidebars",
       category: "Session",
-      slash: "sidebar",
-      enabled: () => route() === "session",
-      run: () => {
-        const visible = sidebarShown(dimensions().width)
-        setSidebarOpen(!visible)
-        config.sidebarMode = visible ? "hide" : "auto"
-        saveConfig()
-      },
+      slash: "sidebars",
+      slashAliases: ["sidebar"],
+      run: () => toggleSidebars(dimensions().width),
     },
+    { id: "session.sidebars.layout", title: "Sidebars · layout", category: "Session", slash: "sidebar-layout",
+      run: () => dialog.replace(() => <DialogSidebars />) },
     { id: "session.expand.thinking", title:"Expand thinking summaries", category:"Session", slash:"thinking-expand", run:toggleExpandedThinking },
     { id: "session.toggle.thinking", title: "Toggle thinking blocks", category: "Session", slash: "thinking", run: () => toggleThinking() },
     {
@@ -4570,7 +4575,7 @@ export function App() {
         dialog.clear()
       },
     },
-    { id: "sidebar.tab.next", title: "Sidebar: next tab (Session, Files, Work)", category: "Session", run: () => nextSideTab() },
+    { id: "sidebar.tab.next", title: "Sidebars · next session tab (Session, Files, Work)", category: "Session", run: () => nextSideTab() },
     { id: "worktree.list", title: "Worktrees", category: "Session", slash: "worktree", slashAliases: ["worktrees"], run: () => dialog.replace(() => <DialogWorktrees />, undefined, "large") },
     { id: "worktree.new", title: "New worktree (choose base branch)", category: "Session", run: () => newWorktree() },
     { id: "terminal.open", title: "Session terminal", category: "Session", slash: "terminal", run: () => openTerminal() },

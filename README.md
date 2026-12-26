@@ -164,6 +164,7 @@ Open **/toolkit** to check the updated report. **/studio** shows workflow requir
 | Watch agents and tools, then inspect output | `/map` for live work and history, `/tasks` for the list |
 | Queue messages or steer a running Codex turn | `/queue` or **Follow-ups** |
 | Edit, reorder, remove and time prompts | `/prompts` or `/send-at` |
+| Show or rearrange the terminal sidebars | `/sidebars` or `/sidebar-layout` |
 | Cycle modes and profiles | `/agents`, `/setups`, `/context-cost` |
 | Change harness settings and manage Codex skills | Right-click **Access**, or use `/harness-settings` and `/skills` |
 | [Studio workflows](app/tools/README.md) for film, sound, voice and local files | `/studio`, `/direction` |
