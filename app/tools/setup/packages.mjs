@@ -4,9 +4,9 @@ const common={git:"git", rg:"ripgrep", uv:"uv", jq:"jq", diff:"diffutils", cmake
   terminal:"tmux", qrencode:"qrencode", openssl:"openssl", espeak:"espeak-ng", ffmpeg:"ffmpeg", imagemagick:"imagemagick",
   blender:"blender", qgis:"qgis", poppler:"poppler", tesseract:"tesseract", xdg:"xdg-utils", npm:"npm"}
 const candidates={
-  pacman:{...common,python:"python python-pip",cpp:"gcc",libreoffice:"libreoffice-fresh",rubberband:"rubberband",vulkan:"shaderc spirv-tools",cairo:"cairo pkgconf"},
-  apt:{...common,python:"python3 python3-pip python3-venv",cpp:"g++",poppler:"poppler-utils",tesseract:"tesseract-ocr",libreoffice:"libreoffice",rubberband:"rubberband-cli",vulkan:"glslc spirv-tools",cairo:"libcairo2-dev pkg-config"},
-  dnf:{...common,python:"python3 python3-pip",cpp:"gcc-c++",ffmpeg:"ffmpeg-free",imagemagick:"ImageMagick",poppler:"poppler-utils",libreoffice:"libreoffice",vulkan:"glslc spirv-tools",cairo:"cairo-devel pkgconf-pkg-config"},
+  pacman:{...common,python:"python python-pip",cpp:"gcc",libreoffice:"libreoffice-fresh",rubberband:"rubberband",vulkan:"shaderc spirv-tools vulkan-headers vulkan-icd-loader",cairo:"cairo pkgconf"},
+  apt:{...common,python:"python3 python3-pip python3-venv",cpp:"g++",poppler:"poppler-utils",tesseract:"tesseract-ocr",libreoffice:"libreoffice",rubberband:"rubberband-cli",vulkan:"glslc spirv-tools libvulkan-dev libvulkan1",cairo:"libcairo2-dev pkg-config"},
+  dnf:{...common,python:"python3 python3-pip",cpp:"gcc-c++",ffmpeg:"ffmpeg-free",imagemagick:"ImageMagick",poppler:"poppler-utils",libreoffice:"libreoffice",vulkan:"glslc spirv-tools vulkan-loader-devel vulkan-headers",cairo:"cairo-devel pkgconf-pkg-config"},
   brew:{...common,python:"python",rubberband:"rubberband",cairo:"cairo pkgconf",openssl:"openssl@3",blender:undefined,qgis:undefined,npm:undefined},
   winget:{git:"Git.Git",rg:"BurntSushi.ripgrep.MSVC",cmake:"Kitware.CMake",blender:"BlenderFoundation.Blender",imagemagick:"ImageMagick.ImageMagick",libreoffice:"TheDocumentFoundation.LibreOffice",uv:"astral-sh.uv"},
 }

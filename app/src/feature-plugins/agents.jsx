@@ -1,3 +1,4 @@
+import { disposeRender, openProduction, inspectRenderers } from "../component/production"
 import { needsTools, setupOption } from "../context/setup-tools"
 import { openToolSetup } from "../component/tool-setup"
 import { CommunicationControls, communicationAction, communicationRows, openCommunication } from "../component/communication"
@@ -37,7 +38,7 @@ import { registerPromptPart, registerToolPart } from "../context/session"
 import { sessionCostReport } from "../context/sessioncost"
 import { sessionUsage } from "../context/apivalue"
 import { CreativeRows, CreatorDialog } from "../component/creative"
-import { creativeBrief, creatorState, productionMix } from "../../tools/studio/creative.mjs"
+import { creativeBrief, creatorState, productionMix, toggleVideo } from "../../tools/studio/creative.mjs"
 import { openRea, registerRea, toggleRea } from "../component/rea"
 import { active, tabs } from "../context/tabs"
 import { syntax, theme } from "../context/theme"
@@ -235,6 +236,15 @@ const demote = (body        ) => body.replace(/^(#{1,4}) /gm, (_, hashes        
 function videoDirection(mix, styles, sessionId, video = true) {
   try {
     const file = saveFilmProfile(stateDir, sessionId, filmProfile(mix, styles, preferenceMode(mix)))
+    const method=creatorState(mix)
+    if(method.enabled && !mix.preferencesPaused && ["Blender","C++ / Vulkan"].includes(method.renderer)) {
+      const action=method.renderer==="Blender"?"blender":"cpp-animation"
+      return [
+        "## Studio · "+method.renderer,
+        "Use the "+action+" workflow for applicable creative work. The session direction file is "+JSON.stringify(file)+".",
+        "Use Studio plan "+action+" with --direction and a fresh output folder. Inspect the render-check report before a costly run. Render only trusted assets and code. Use the brief's original subject and check the exported result. Keep the editable sources.",
+      ].join("\n\n")
+    }
     if (!video) return "## Studio direction\n\nFor relevant media tasks, pass --direction " + JSON.stringify(file) + " to the studio plan command. Keep the requested subject and use the selected strengths. The direction file contains the selected styles and creative settings."
     return "## Video production\n\nUse Studio plan. Analyze supplied footage with Studio reference. Keep an evidence.json with shot decisions and checks. Run Studio review on the encoded result and inspect the frame sheets before delivery. For this session use the local direction file at " + JSON.stringify(file) + ". Resolve the current brief first. For a new take, bind these preferences with the C++ content skill’s director.mjs when available. Choose the most faithful supported method for the shot."
   } catch (error) {
@@ -977,6 +987,8 @@ function importOpenCodeBox() {
 }
 
 export const agentsPlugin         = (api) => {
+  const showProduction = (title,text) => dialog.push(()=><PreviewDialog title={title} text={text} reference/>,undefined,"xlarge")
+  api.lifecycle.onDispose(disposeRender)
   registerRea(api, registerToolPart, registerPromptPart, (title,text) =>
     dialog.push(() => <PreviewDialog title={title} text={"```json\n" + text + "\n```"} reference />, undefined, "xlarge"))
   resetTemporary("restart")
@@ -1012,6 +1024,10 @@ export const agentsPlugin         = (api) => {
   api.slots.register({ id: "acode-agents", order: 160, slots: { sidebar_workspace: () => <AgentsSection /> } })
   api.keymap.registerLayer({
     commands: [
+      { name:"creative.production", title:"3D models and animation", category:"Tools", slashName:"animation", slashAliases:["3d"],
+        run:()=>{ sidebarScope(); openProduction(scopeMix,editCreator,showProduction) } },
+      { name:"creative.drivers", title:"Check renderers and drivers", category:"Tools", slashName:"render-check",
+        run:()=>void inspectRenderers(showProduction) },
       { name:"creative.settings", title:"Creative mode", category:"Agent", slashName:"creative", slashAliases:["creator"], run:()=>openCreator() },
       { name:"creative.toggle", title:"Toggle creative mode", category:"Agent", run:()=>{
         sidebarScope()
@@ -1021,7 +1037,7 @@ export const agentsPlugin         = (api) => {
       { name:"video.toggle", title:"Toggle Video Creator", category:"Agent", run:()=>{
         sidebarScope()
         const previous=creatorState(scopeMix())
-        editCreator({enabled:true,video:!(previous.enabled && previous.video)})
+        editCreator(toggleVideo(previous))
       }},
       { name:"rea.toggle", title:"Toggle REA", category:"Tools", run:toggleRea },
       { name:"rea.settings", title:"REA · inspect a file or configure", category:"Tools", slashName:"rea", run:openRea },

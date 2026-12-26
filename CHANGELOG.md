@@ -1,5 +1,12 @@
 # Changelog
 
+## v5.80.0 — 2026-12-26
+
+- Creative mode and Video Creator now open 3D & animation with /animation or /3d. Choose Blender for editable models, GLB exports, lit stills, turntables and keyframed video. Preview, cancel and inspect local jobs from the terminal.
+- The Linux C++23 and Vulkan workflow renders procedural motion and saves editable C++ and shader sources. Try the included Meridian and Exchange exercises or bring your own trusted Blender scene.
+- Run /render-check to test CPU Cycles, H.264 encoding, shader tools and the Vulkan driver with real temporary renders. The setup picker separates missing tools from configuration issues.
+- Studio can render from a plan or session direction. Still and model reviews now check the delivered asset. See the [render guide](https://github.com/Gyerchak/agent-code/blob/main/app/docs/creator.md#3d-models-and-animation) for commands, example frames and troubleshooting.
+
 ## v5.79.0 — 2026-12-26
 
 - New chats show /setup-tools when the local scan finds missing components. Compare Install and Set up, select only what you need, and preview or copy the generated prompt. Run prompt is a separate action. The scan does not sign in to providers or install software.

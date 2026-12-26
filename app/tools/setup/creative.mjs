@@ -1,9 +1,86 @@
-import { dirname, join } from "node:path"
-import { file, names } from "./probes.mjs"
+import { packageStep } from "./packages.mjs"
+import { dirname, isAbsolute, join } from "node:path"
+import { file, names, json, read } from "./probes.mjs"
 
 const optional = { recommended: false }
 
-export function scanCreative({ home, env, platform, arch, hardware, system, linuxSystem, cuda, nvidia,
+const renderCheck = "After checking the resolved executables are trusted, run node tools/studio.mjs render-check and inspect the relevant result."
+const paths = value => (value || "").split(":").slice(0, 32).filter(isAbsolute)
+
+function blenderOutsidePath(home, env, platform, system, executable) {
+  if (platform === "darwin") return [join(home, "Applications"), ...(system ? ["/Applications"] : [])]
+    .some(root => executable(join(root, "Blender.app/Contents/MacOS/Blender")))
+  if (platform === "win32") return [env.ProgramFiles, env.ProgramW6432, env.LOCALAPPDATA && join(env.LOCALAPPDATA, "Programs")]
+    .filter(root => root && isAbsolute(root)).some(root => {
+      const dir = join(root, "Blender Foundation")
+      return names(dir).some(name => /^Blender[ \d.]+$/.test(name) && executable(join(dir, name, "blender.exe")))
+    })
+  return [join(home, ".local/opt"), ...(system ? ["/opt", "/usr/local"] : [])].some(dir =>
+    names(dir).some(name => /^blender(?:-.*)?$/i.test(name) && executable(join(dir, name, "blender"))))
+}
+
+// Metadata can establish that a driver manifest has a backing library.
+// Device access, codec availability and working builds need the explicit smoke test.
+function driverPresent(home, env, system, libs) {
+  const override = env.VK_DRIVER_FILES || env.VK_ICD_FILENAMES
+  const roots = [env.XDG_DATA_HOME || join(home, ".local/share"), env.XDG_CONFIG_HOME || join(home, ".config"),
+    ...paths(env.XDG_DATA_DIRS), ...paths(env.XDG_CONFIG_DIRS),
+    ...(system ? ["/usr/share", "/usr/local/share", "/etc", "/etc/xdg"] : [])]
+  const manifests = override ? paths(override) : [...paths(env.VK_ADD_DRIVER_FILES), ...roots.filter(isAbsolute).flatMap(root => {
+    const dir = join(root, "vulkan/icd.d")
+    return names(dir).filter(name => name.endsWith(".json")).map(name => join(dir, name))
+  })]
+  return manifests.some(path => {
+    const lib = json(path).ICD?.library_path
+    if (typeof lib !== "string" || !lib) return false
+    if (isAbsolute(lib)) return file(lib)
+    if (lib.includes("/")) return file(join(dirname(path), lib))
+    return libs.some(dir => file(join(dir, lib)))
+  })
+}
+
+function scanRender({home, env, arch, platform, system, which, executable, manager, add, program}, visual) {
+  const blender = { ...optional, source: "https://www.blender.org/download/" }
+  if (!which("blender") && blenderOutsidePath(home, env, platform, system, executable)) {
+    add("blender", visual, ["creator"], "Blender command", "An installation was found outside PATH.",
+      ["Confirm Blender 4.2 or newer. Expose its trusted executable directory on the PATH used by Agent Code. Reuse this installation."],
+      renderCheck, { ...blender, kind: "setup" })
+  } else program("blender", visual, ["creator"], "Blender 4.2+", ["blender"], "3D scenes, figures, geometry and retargeting", renderCheck, blender)
+  if (platform !== "linux") {
+    program("vulkan", visual, ["gpu", "creator", "development"], "Vulkan SDK shader tools", ["glslc", "spirv-val"],
+      "Optional shader development tools. The bundled frame runner targets Linux",
+      "Check the trusted SDK commands glslc --version and spirv-val --version.", { ...optional, source: "https://vulkan.lunarg.com/" })
+    return
+  }
+  const triple = { x64: "x86_64", arm64: "aarch64", ia32: "i386", riscv64: "riscv64" }[arch]
+  const standard = system ? ["/usr/lib", "/usr/lib64", "/usr/local/lib", ...(triple ? ["/usr/lib/" + triple + "-linux-gnu"] : [])] : []
+  const libs = [...paths(env.LD_LIBRARY_PATH), ...standard]
+  const pc = [...paths(env.PKG_CONFIG_PATH), ...libs.map(dir => join(dir, "pkgconfig"))]
+  if (which("ffmpeg") && !pc.some(dir => /(?:^|\s)(?:-lx264|x264)(?:\s|$)/m.test(read(join(dir, "libavcodec.pc"))))) {
+    add("ffmpeg-x264", visual, ["creator"], "FFmpeg H.264 export", "Local libavcodec metadata could not confirm libx264 support.",
+      ["Check the existing trusted ffmpeg -encoders output for libx264. Static builds can work without package metadata. Skip changes when the encode works.",
+        "If missing, locate an approved FFmpeg build with libx264 support. An x264 library alone cannot enable a disabled encoder."],
+      renderCheck, { ...optional, kind: "setup", depends: ["ffmpeg"] })
+  }
+  const include = [...paths(env.CPATH), ...paths(env.CPLUS_INCLUDE_PATH), ...(system ? ["/usr/include", "/usr/local/include"] : [])]
+  const missing = ["glslc", "spirv-val"].filter(name => !which(name))
+  if (!include.some(dir => file(join(dir, "vulkan/vulkan.h")) && file(join(dir, "vulkan/vulkan_core.h")))) missing.push("Vulkan headers")
+  if (![...paths(env.LIBRARY_PATH), ...standard].some(dir => file(join(dir, "libvulkan.so")))) missing.push("libvulkan.so for linking")
+  if (!libs.some(dir => file(join(dir, "libvulkan.so.1")))) missing.push("Vulkan runtime loader")
+  const driver = driverPresent(home, env, system, libs)
+  if (!missing.length && driver) return
+  const steps = ["Check existing SDK include, linker, runtime and command paths in Agent Code. Reuse installed components."]
+  if (missing.length) steps.push(packageStep(manager, "vulkan", platform, env) ?? "Check official distribution packages for the missing shader tools, Vulkan headers and loader.")
+  if (!driver) {
+    missing.push("Vulkan driver manifest with a readable library")
+    steps.push("Check the active ICD manifest and library for the target architecture. Verify device access in the current environment. If blocked, report the missing driver or permission and leave system settings and drivers unchanged.")
+  }
+  add("vulkan", visual, ["gpu", "creator", "development"], "C++23 Vulkan animation", "Not detected · " + missing.join(", "),
+    steps, renderCheck + " Confirm the reported device and successful test encode.",
+    { ...optional, kind: "setup", depends: ["cpp", "ffmpeg", "ffmpeg-x264"], source: "https://vulkan.lunarg.com/" })
+}
+
+export function scanCreative({ home, env, manager, platform, arch, hardware, system, linuxSystem, cuda, nvidia,
   which, executable, interpreter, missing, cached, audioHub, add, program }) {
   const linux = platform === "linux", windows = platform === "win32"
   const art = ["creator"], audio = ["audio"]
@@ -11,7 +88,7 @@ export function scanCreative({ home, env, platform, arch, hardware, system, linu
   const py = env.ACODE_PYTHON || which("python3") || (windows && which("python"))
   const absent = missing(py, ["numpy", "cv2", "PIL"])
   program("ffmpeg", visual, ["creator", "audio", "voice"], "FFmpeg with ffprobe", ["ffmpeg", "ffprobe"],
-    "Media import, editing, export and verification", "Run ffmpeg -version and ffprobe -version. Check ffmpeg -filters for rubberband for vocal pitch editing.", { source: "https://ffmpeg.org/download.html" })
+    "Media import, editing, export and verification", "Run ffmpeg -version and ffprobe -version. Check ffmpeg -encoders for libx264 for video and ffmpeg -filters for rubberband for vocal pitch editing.", { source: "https://ffmpeg.org/download.html" })
   if (windows || !which("convert")) program("imagemagick", visual, art, "ImageMagick 7", ["magick"], "Studio image processing", "magick -version", optional)
   if (absent.length) {
     const packages = absent.map(name => ({ PIL: "Pillow", cv2: "opencv-python-headless", numpy: "numpy" })[name])
@@ -21,7 +98,7 @@ export function scanCreative({ home, env, platform, arch, hardware, system, linu
       "Check import numpy, cv2, PIL in that environment. Run its Python with -B tools/replacement/test_replace.py.",
       { kind: "setup", depends: ["python", "ffmpeg"], recommended: false })
   }
-  program("blender", visual, art, "Blender", ["blender"], "3D scenes, figures, geometry and retargeting", "Check blender --version. Run node tools/studio.mjs figure --out NEW_FOLDER on a disposable scene.", { ...optional, source: "https://www.blender.org/download/" })
+  scanRender({home, env, arch, platform, system, which, executable, manager, add, program}, visual)
   const mp = env.ACODE_MEDIAPIPE_HOME || join(home, "ai-tools/mediapipe")
   const mpPython = env.ACODE_MEDIAPIPE_PYTHON || join(mp, "bin/python")
   const pose = env.ACODE_POSE_MODEL || join(mp, "models/pose_landmarker_full.task")
@@ -44,10 +121,6 @@ export function scanCreative({ home, env, platform, arch, hardware, system, linu
     add("motion-guide", visual, art, "C++ motion guide", "The optional engine/scene.hpp was not detected.",
       ["Locate a trusted existing cpp-motion-guide package. Set GUIDE_HOME to its root. If no package is available, defer this method."],
       "Check engine/scene.hpp and the MotionGuide entry in node tools/studio.mjs doctor.", { ...optional, kind: "setup", depends: ["cpp"] })
-  }
-  if (hardware.gpus?.length) {
-    program("vulkan", visual, ["gpu", "creator", "development"], "Vulkan SDK shader tools", ["glslc", "spirv-val"], "C++ Vulkan rendering",
-      "Check glslc --version and spirv-val --version and confirm a compatible Vulkan device.", { ...optional, source: "https://vulkan.lunarg.com/" })
   }
   const comfy = join(home, "ComfyUI")
   const checkout = file(join(comfy, "main.py"))

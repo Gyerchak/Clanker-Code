@@ -94,16 +94,26 @@ export function plan({out,brief,profile,entries,references=[],jobs=[],pose,camer
   const creative=entries.some(e=>e.medium)
   const cues=profile.map(s=>mediumNotes(s))
   const visual=entries.some(e=>["animation","film","image","composite","review"].includes(e.medium))
-  const settings=qualityOptions(quality)
+  const selected=new Set(entries.map(e=>e.slug))
+  const method=selected.has("blender")?"Blender":selected.has("cpp-animation")?"C++ / Vulkan":undefined
+  if(method && selected.has("blender") && selected.has("cpp-animation"))
+    throw Error("Plan one renderer per take. Use a second plan for the comparison.")
+  if(method && quality?.renderer && !["match medium","local hybrid",method].includes(quality.renderer))
+    throw Error("That workflow conflicts with the selected production method. Review /animation first.")
+  const settings=qualityOptions({...quality,...(method?{renderer:method}:{})})
+  if(method==="Blender" && settings.output==="match brief")
+    settings.output=selected.has("animation")||selected.has("direct")?"animation":"model"
+  const model=visual && settings.output==="model"
+  const still=visual && settings.output==="still"
   const sound=visual ? {mode:settings.audio} : soundDirection(profile[0])
-  if (visual && quality && productionStudy(profile[0])) {
+  if (visual && !model && !still && quality && productionStudy(profile[0])) {
     fps ??= settings.fps
     frames ??= settings.seconds * fps
   }
   const lead=profile[0]
   if(camera!==undefined && !pose?.trim())throw Error("Use --camera with --pose in a plan")
   // A full brief can contain several cuts. Never send it to the still renderer.
-  const rehearsal=visual && productionStudy(lead)
+  const rehearsal=visual && !model && !still && productionStudy(lead)
     ? createStudy(lead,{subject:pose,camera,override:adapt,frames,fps}) : undefined
   if(!rehearsal && [pose,camera,adapt,frames,fps].some(x=>x!==undefined))
     throw Error("Shot options need an active visual style and a visual workflow")
@@ -119,14 +129,24 @@ export function plan({out,brief,profile,entries,references=[],jobs=[],pose,camer
     ...cues.flatMap((cue,i)=>["### "+profile[i].title+" · rehearsal", ...(i?["Use only where compatible with "+jobs[i-1]+"."]:[]),
       "**Picture** · "+cue.visual, ...(!visual ? ["**Music and sound** · "+cue.sound, "**Voice** · "+cue.voice] : []), "**Watch for** · "+cue.trap]),
     ...(study ? [exposureText(study)] : []),
+    ...(model || still ? ["## Model review", "Check proportions from three angles. Inspect contacts, materials, normals, textures and object scale. For a GLB export, reimport it in a clean scene and compare it with the original."] : [
     "## Rehearsal",
     "Identify three cues a viewer could recognize without a title, familiar character, logo or melody. Pick a likely look-alike and one feature that separates it. Use a second shot or passage to check that the choice generalizes.",
-    "Locate the first decision. Mark the evidence that motivates it, the physical change it causes and the reaction that tells us who is affected. Check the sequence once with all decorative effects removed. If you cannot infer the change, revise the staging.",
+    "Locate the first decision. Mark the evidence that motivates it, the physical change it causes and the reaction that tells us who is affected. Check the sequence once with all decorative effects removed. If you cannot infer the change, revise the staging."]),
     ...(visual ? [creativeBrief(settings,study)] : ["## Sound sketch · "+sound.preset+" · "+sound.bpm+" BPM", sound.method]),
     ] : []),
     ...entries.map(item=>"## "+item.title+"\n\n"+item.body+"\n\n"+(item.example||"")),
-    reviewInstructions(visual),
-    "## Review before delivery", creative ? "Watch and listen once without labels. Record your guess, strongest cue, mismatch and time. Then reveal the references. Change one variable, compare the same passage again and keep the previous candidate. If the result reads as a generic genre, return to staging, spacing or orchestration before polish." : "Check the output against the brief. Reproduce the result and retain the evidence.",
+    ...(visual && ["Blender","C++ / Vulkan"].includes(settings.renderer) ? [
+      "## Local production",
+      "Check the installed tools with node tools/studio.mjs render-check. From the app directory pass this project folder to the renderer.",
+      settings.renderer==="Blender"
+        ? "node tools/studio.mjs render --project TAKE --input TRUSTED_FILE --out NEW_FOLDER"+(model?"":" --draft")
+        : "node tools/studio.mjs render --project TAKE --demo --draft --out NEW_FOLDER",
+      settings.renderer==="Blender" ? "Use --demo in place of --input to exercise the included scene. An authored animation keeps its timeline and camera." :
+        "The demo contains a sample scene and editable C++ and shader sources. Edit the new copy for your shot. Compile and render only trusted sources."
+    ]:[]),
+    reviewInstructions(visual,settings),
+    "## Review before delivery", model || still ? "Inspect the finished asset at delivery size and record what changed after review." : creative ? "Watch and listen once without labels. Record your guess, strongest cue, mismatch and time. Then reveal the references. Change one variable, compare the same passage again and keep the previous candidate. If the result reads as a generic genre, return to staging, spacing or orchestration before polish." : "Check the output against the brief. Reproduce the result and retain the evidence.",
     ...refs.map((f,i)=>"Reference "+(i+1)+" · "+f),
   ].join("\n\n")
   const dest=resolve(out)

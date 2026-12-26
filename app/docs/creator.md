@@ -15,6 +15,64 @@ Ordinary sessions start with a blank workflow. Video direction uses six Studio m
 
 The default is reference-led, with three rehearsals, 12 overview samples, a six-second study, 1080p at 24 fps and strict review. The requested duration and format take priority. Silence is the default. Select approved stems or preserve source only when sound belongs in the brief. The separate composition tools remain available for intentional audio work.
 
+## 3D models and animation
+
+Open **3D & animation** under Creative mode, or enter `/animation` (alias `/3d`). The same panel is in Video Creator. A quick choice enables that method in the working mix. The **Delivery** row changes the output. Starting with Blender in Video Creator selects motion. Choosing a model or a still turns off video direction for that asset. You can also start from a Blender model, Blender animation or C++ animation preset in `/setups`.
+
+| Blender · Meridian | C++23 and Vulkan · Exchange |
+| --- | --- |
+| ![A brass orrery with enamel planets, rendered in Blender](meridian.jpg) | ![A pendulum transferring motion across five spheres, rendered with Vulkan](exchange.jpg) |
+| Editable forms, surfaces, rigs and authored keyframes | Procedural shapes, repeatable motion and contact timing |
+
+These frames come from the two included exercises. To work on your own subject, choose **Source file…** in Blender or edit a copy of the C++ scene. The panel names the input and destination before it starts. **Render preview** uses up to one second of motion at a smaller resolution. **Create model** or **Render take** writes a new folder inside the tab’s working directory after confirmation. Reopen `/animation` to stop the job, see errors or open the finished folder. Local rendering and checks require no model request.
+
+### Check the machine
+
+Run `/render-check` or `node tools/studio.mjs render-check --json` from the application directory. The report separates Blender CPU rendering, video encoding and Vulkan. It creates temporary exercises, tells you which stage failed and leaves driver settings alone. Use `/setup-tools` to review missing tools.
+
+- Blender 4.2 or newer runs Cycles on the CPU. You can create a model without Vulkan or FFmpeg. For video, check that FFmpeg includes libx264 and ffprobe is available.
+- The bundled C++ runner targets Linux. It needs a C++23 compiler, Vulkan headers, loader and compute driver, glslc, spirv-val, FFmpeg and ffprobe. Use an executable temporary directory. If only a software device appears, check the installed GPU driver and container device access before a large render.
+- A successful device listing alone does not verify rendering. The check compiles the bundled exercise and verifies a two-frame clip. A failed Vulkan check leaves Blender available when its own check passes.
+
+### Blender
+
+Run these commands from the application directory. Each output folder must be new.
+
+```sh
+node tools/studio.mjs blender --demo --mode model --glb --out Meridian
+node tools/studio.mjs blender Meridian/model.glb --mode still --size 640x360 --out Reopened
+node tools/studio.mjs blender Meridian/scene.blend --mode turntable --fps 24 --start 1 --end 72 --size 640x360 --out Spin
+node tools/studio.mjs blender Meridian/scene.blend --mode animation --preview --size 480x270 --out OrbitPreview
+```
+
+Replace the example with a trusted local `.blend`, `.glb`, `.gltf`, `.obj`, `.stl` or `.ply`. Keep any linked assets alongside it. Automatic scripts are disabled, but Blender can access linked files. Use trusted inputs only.
+
+- **Model** saves `scene.blend`. The panel also exports `model.glb`. Reopen it to check scale, materials and animation tracks. GLB does not preserve every Blender feature.
+- **Still** and **turntable** build a lit presentation around one evaluated pose. A turntable orbits the subject even when the object has no keyframes.
+- **Animation** needs an active camera. It uses the project’s lights and timeline. Omit `--preview` for the whole animation. The local renderer produces a silent H.264 `video.mp4` and keeps PNG frames. Check the original scene separately for compositor, sequencer and script-dependent effects.
+
+### C++23 and Vulkan
+
+```sh
+node tools/studio.mjs vulkan check
+node tools/studio.mjs vulkan render --out Exchange --size 1280x720 --fps 30 --frames 120 --samples 12
+cd Exchange
+node run.mjs render --out Contact --size 640x360 --fps 30 --first 12 --frames 8
+```
+
+A take contains `take.mp4`, `settings.json` and [editable source files](../tools/studio/vulkan/README.md). Edit geometry, lighting, camera and motion in your copy of `scene.comp`. The C++ host schedules frames and transfers pixels for encoding. Keep the same fps and use `--first` to study a contact at its original time. Compile only sources you trust. This route runs independently of the optional film skill.
+
+### From a Studio plan to a preview
+
+```sh
+node tools/studio.mjs plan blender --output turntable --brief "Inspect the orrery gear clearance" --out Study
+node tools/studio.mjs render --project Study --input Meridian/scene.blend --draft --out Study/drafts/spin
+node tools/studio.mjs plan cpp-animation --brief "Study the moment of impact" --out Impact
+node tools/studio.mjs render --project Impact --demo --draft --out Impact/drafts/contact
+```
+
+The renderer accepts a plan folder or a session direction file. Choose the input explicitly for every run. Model review asks for the editable scene, a reimport check, scale, surface and material observations. Geometry checks support embedded, uncompressed GLB triangles. Still review uses a PNG with pose evidence. Use the motion review below for video.
+
 ## Work through a shot
 
 Run these commands from the application directory with real local input paths and fresh output folders. `/direction` previews the active choices. To carry settings into a plan, use `--direction FILE` with the session direction file in place of `--style SLUG`.

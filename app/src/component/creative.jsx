@@ -1,9 +1,10 @@
+import { productionChoice } from "./production"
 import { antiControl } from "../context/anti-slop"
 import { active } from "../context/tabs"
 import { setupOption } from "../context/setup-tools"
 import { openToolSetup } from "./tool-setup"
 import { Show } from "solid-js"
-import { creatorState, creativeOptions, defaults } from "../../tools/studio/creative.mjs"
+import { creatorState, creativeOptions, defaults, toggleVideo } from "../../tools/studio/creative.mjs"
 import { PlanRow } from "./control-row"
 import { reaControl } from "./rea"
 import { dialog, DialogSelect } from "../ui/dialog"
@@ -37,6 +38,8 @@ export function CreativeRows(props) {
     <Show when={settings().enabled}>
       <PlanRow icon={settings().video ? "◉" : "○"} label="Video Creator" on={settings().video} color={theme.success}
         click="video.toggle" right="video.settings" action="Toggle · Right settings" />
+      <PlanRow icon="◫" label="3D & animation" on={["Blender","C++ / Vulkan"].includes(settings().renderer)}
+        click="creative.production" right="creative.production" action="Choose method · Render locally" />
     </Show>
     <PlanRow {...antiControl(active().store)} color={theme.success}/>
     <PlanRow {...reaControl()} color={theme.success}/>
@@ -51,6 +54,8 @@ export function CreatorDialog(props) {
       description:props.video ? "Use video direction and review settings on creative work" : "Keep normal Workflow choices separate",
       footer:state().enabled && (!props.video || state().video) ? "on" : "off"},
     ...(!props.video ? [{title:"Video Creator…",value:"video", description:"Performance, camera, sound, output and review",footer:state().video ? "on" : "off"}] : []),
+    {title:"3D & animation…",value:"production",description:"Blender models and video · C++23 with Vulkan",footer:state().renderer},
+    {title:"Check renderers and drivers",value:"drivers",description:"Test Blender, H.264 and Vulkan locally"},
     ...setupOption("creator"),
     {title:"Styles…",value:"styles",description:"First style leads. Give each support one job."},
     {title:"Agent model and variant…",value:"model",description:"Choose explicitly for this tab · provider charges can apply",footer:props.tab.modelLabel()},
@@ -62,8 +67,11 @@ export function CreatorDialog(props) {
   ]
   return <DialogSelect title={props.video?"Video Creator":"Creative mode"} options={menu()} onSelect={item=>{
     const key=item.value
-    if(key==="enabled")return save(props.video ? {enabled:true,video:!(state().enabled && state().video)} : {enabled:!state().enabled})
+    if(key==="enabled")return save(props.video ? toggleVideo(state()) : {enabled:!state().enabled})
     if(key==="video")return props.openVideo()
+    if(key==="production")return runCommand("creative.production")
+    if(key==="drivers")return runCommand("creative.drivers")
+    if(key==="renderer")return productionChoice(key,state,save,props.video)
     if(key==="reset")return save(defaults)
     if(key===":setup-tools")return openToolSetup("creator")
     if(key==="styles")return runCommand("preferences.styles")

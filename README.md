@@ -18,7 +18,7 @@ Run different coding agents in separate tabs. Follow their work in the terminal,
 - [Set up local tools](app/docs/local-tools.md) · `/setup-tools` shows missing installations and configuration side by side. Review or copy a prompt before sending.
 - [Anti-slop](app/docs/quality.md) · right-click the switch near Creative mode for filters, draft checks, revisions and build-log summaries.
 
-- [Creative mode](app/docs/creator.md) · select styles, stage an action, compare takes and review the export. Right-click Video Creator for quality settings.
+- [Creative mode](app/docs/creator.md) · open `/animation` for Blender models, stills, turntables and video or C++23 animation with Vulkan. Test your renderer with `/render-check`.
 - [REA](app/docs/rea.md) · optional local file inspection from `/rea`.
 - **Session Token Costs .md** under Harness opens `/context-cost`. The report separates usage so far from pending text estimates.
 

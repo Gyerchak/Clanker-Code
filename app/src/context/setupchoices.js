@@ -13,6 +13,12 @@ export const coreSetups = [
   {id:"audio",name:"Sound design",folder:"Audio",keywords:"sound audio score mix ambient music",mix:{toolWorkflows:["score","sfx","mix"],preferenceIntensity:"best"}},
   {id:"bot",name:"Community assistant",folder:"Automation",keywords:"discord bot interactive",mix:{toolWorkflows:["discord","discord-bot"],preferenceIntensity:"best"}},
   take("video","VideoCreator",videoCards,null,"video film animate animation scene movie shot"),
+  {id:"model3d",name:"Blender · 3D model",folder:"Video creation",keywords:"3d model modelling modeling mesh glb blender",mix:{
+    workflow:[],toolWorkflows:["assets","blender"],creative:{...defaults,enabled:true,video:false,renderer:"Blender",output:"model"},preferenceIntensity:"possible"}},
+  {id:"blender-film",name:"Blender · animation",folder:"Video creation",keywords:"blender animation rig keyframe turntable",mix:{
+    workflow:video,toolWorkflows:["blender"],creative:{...defaults,enabled:true,video:true,renderer:"Blender",output:"animation"},preferenceIntensity:"possible"}},
+  {id:"vulkan-film",name:"C++ · Vulkan animation",folder:"Video creation",keywords:"vulkan procedural shader animation cpp c++",mix:{
+    workflow:video,toolWorkflows:["cpp-animation"],creative:{...defaults,enabled:true,video:true,renderer:"C++ / Vulkan",output:"animation"},preferenceIntensity:"possible"}},
   take("performance","Performance transfer",["assets","retarget","detail","animation","likeness"],null,"motion capture retarget gesture rig performance"),
   take("cut","Source edit",["assets","edit","replace","mix","likeness"],null,"cut footage composite splice replace video editing"),
   take("abstract","Impossible worlds",["direct","look","animation","likeness"],"surreal-causality","surreal abstract impossible"),

@@ -18,7 +18,7 @@ const help = `Agent Code Studio · all file arguments are relative to your worki
   retarget VIDEO [--start SEC --seconds SEC --render] --out NEW_FOLDER
   detail SCENE.blend --object NAME [--bevel WIDTH --subdivide N --turntable] --out NEW_FOLDER
   list [term] | doctor [ID] | show ID | styles [term]
-  plan ID [ID …] --brief TEXT --out NEW_FOLDER [--reference FILE …]
+  plan ID [ID …] --brief TEXT --out NEW_FOLDER [--output model|still|turntable|animation] [--reference FILE …]
        [--direction SESSION.json [--apply] | --style LEAD [--style SUPPORT --job PURPOSE]]
        [--pose TEXT --adapt TEXT --camera TEXT --fps 24 --frames 72]
   study (--style NAME | --direction SESSION.json [--apply]) --out NEW_FOLDER
@@ -34,6 +34,10 @@ const help = `Agent Code Studio · all file arguments are relative to your worki
   review PROJECT [--candidate VIDEO] [--reference VIDEO] [--out NEW_FOLDER]
   diagnose --style SLUG --candidate FILE [--candidate SECOND] --out NEW_FOLDER
   atelier NEW_FOLDER [STYLE_NUMBER …]
+  render-check [--json]                 check Blender, encoding and Vulkan drivers
+  blender INPUT|--demo --out NEW_FOLDER [--mode model|still|turntable|animation] [--glb]
+  vulkan check | render --out NEW_FOLDER [--size 960x540 --frames 72 --fps 24]
+  render --direction SESSION.json|--project PLAN_DIR [--input FILE | --demo] --out NEW_FOLDER [--draft]
   figure --out NEW_FOLDER [--size HEIGHT --samples N --render]
   rea status | list | run ANALYSIS FILE
   audio | vst | voice | replace | utility | film  …     pass --help for tool options
@@ -73,7 +77,15 @@ async function run([command,...args]) {
     const {setupCommand}=await import("./setup/index.mjs")
     return setupCommand(args)
   }
+  if(command==="render"){
+    if(args.length===1 && ["--help","-h"].includes(args[0]))return console.log(
+      "render (--project PLAN_DIR | --direction SESSION.json) (--input FILE | --demo) --out NEW_FOLDER [--draft] [--mode model|still|turntable|animation]\n"+
+      "Blender accepts trusted local models or the Meridian demo. C++ / Vulkan renders the Exchange demo. Use --draft for a small preview.")
+    const {renderArgs}=await import("./studio/render.mjs")
+    return run(renderArgs(args))
+  }
   const commands={
+    blender:[js,"studio/blender.mjs"],vulkan:[js,"studio/vulkan/run.mjs"],"render-check":[js,"studio/render-check.mjs"],
     "anti-slop":[js,"anti-slop/cli.mjs"], "compact-log":[js,"quality/compact.mjs"],
     diagnose:[py,"studio/diagnose.py"], atelier:[js,"studio/atelier.mjs"],
     figure:[js,"studio/figure.mjs"], rea:[js,"rea/index.js"], map:[py,"studio/terrain.py"],
@@ -155,12 +167,12 @@ async function run([command,...args]) {
   if(!["plan","compose"].includes(command))throw Error(help)
   const multi={type:"string",multiple:true,default:[]},str={type:"string"}
   const {values:v,positionals:ids}=parseArgs({args,allowPositionals:true,options:{
-    style:multi,job:multi,reference:multi,pose:str,camera:str,adapt:str,frames:str,fps:str,brief:str,out:str,direction:str,apply:{type:"boolean"},seed:str,bars:str,bpm:str,key:str,
+    output:str,style:multi,job:multi,reference:multi,pose:str,camera:str,adapt:str,frames:str,fps:str,brief:str,out:str,direction:str,apply:{type:"boolean"},seed:str,bars:str,bpm:str,key:str,
   }})
   if(!v.out)throw Error("Choose a new --out folder")
   if(new Set(ids).size!==ids.length)throw Error("Duplicate workflow selection")
   const profile=resolveDirection(v,config)
-  if(command==="compose" && (ids.length||v.style?.length>1||v.job.length||v.reference.length||[v.brief,v.pose,v.adapt,v.camera,v.frames,v.fps].some(x=>x!==undefined)))throw Error("Use compose with a single lead style. Use plan for blends and reference files.")
+  if(command==="compose" && (ids.length||v.style?.length>1||v.job.length||v.reference.length||[v.brief,v.pose,v.adapt,v.camera,v.frames,v.fps,v.output].some(x=>x!==undefined)))throw Error("Use compose with a single lead style. Use plan for blends and reference files.")
   if(command==="plan" && [v.seed,v.bars,v.key,v.bpm].some(value=>value!==undefined))throw Error("Use compose to set bars, seed, key or tempo")
   if(command==="compose"){
     const options=Object.fromEntries(["bars","bpm","seed"].filter(k=>v[k]!==undefined).map(k=>[k, Number(v[k])]))
@@ -169,7 +181,14 @@ async function run([command,...args]) {
     console.log(JSON.stringify(exportSong(v.out,score),null,2))
     return
   }
-  console.log(plan({quality:selectedQuality(v.direction),brief:v.brief,out:v.out,entries:ids.map(card),profile,references:v.reference,jobs:v.job,pose:v.pose,camera:v.camera,adapt:v.adapt,
+  let quality=selectedQuality(v.direction)
+  if(v.output!==undefined) {
+    if(!["model","still","turntable","animation"].includes(v.output) || !ids.some(id=>["blender","cpp-animation"].includes(id)) ||
+      (ids.includes("cpp-animation") && v.output!=="animation"))
+      throw Error("Use --output model, still, turntable or animation with blender, or animation with cpp-animation.")
+    quality={...quality,output:v.output}
+  }
+  console.log(plan({quality,brief:v.brief,out:v.out,entries:ids.map(card),profile,references:v.reference,jobs:v.job,pose:v.pose,camera:v.camera,adapt:v.adapt,
     frames:v.frames===undefined?undefined:Number(v.frames),fps:v.fps===undefined?undefined:Number(v.fps)}))
 }
 try {await run(process.argv.slice(2))}catch(e){console.error(e.message);process.exitCode=1}

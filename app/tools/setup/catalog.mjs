@@ -77,7 +77,7 @@ export async function scanCatalog({ home = homedir(), env = process.env, hardwar
   program("jq", "Development", ["analysis", "development"], "jq", ["jq"], "JSON analysis", "jq --version", { recommended: false })
   program("diff", "Development", dev, "diffutils", ["diff"], "Text comparisons", "diff --help", { recommended: false })
   program("cmake", "Development", dev, "CMake with CTest", ["cmake", "ctest"], "Native builds and tests", "Check cmake --version and ctest --version.", { recommended: false })
-  if (!["g++", "clang++", "cl"].some(which)) {
+  if (!["g++", "clang++"].some(which) && !(windows && which("cl"))) {
     program("cpp", "Development", ["development", "creator"], windows ? "MinGW-w64 GCC with C++23" : platform === "darwin" ? "Xcode command line tools" : "GCC with C++23",
       [platform === "darwin" ? "clang++" : "g++"], "C++ builds", "Compile and run a temporary C++23 hello world.", { recommended: false })
   }
@@ -138,7 +138,7 @@ export async function scanCatalog({ home = homedir(), env = process.env, hardwar
     }
   }
 
-  const context = { ...local, home, env, platform, arch, hardware, system, linuxSystem, cuda, nvidia, config: config || {}, add, program }
+  const context = { ...local, manager, home, env, platform, arch, hardware, system, linuxSystem, cuda, nvidia, config: config || {}, add, program }
   scanVoice(context)
   scanCreative(context)
   const docs = ["documents", "analysis"]

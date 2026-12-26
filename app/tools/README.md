@@ -6,6 +6,10 @@ In **/preferences** highlight a technical preference and press **Ctrl+T** to fin
 
 Selections follow the same session scope, ordering, pause and strength rules as preferences. **Be aware** is background only. Choose **ALWAYS** to follow each relevant preference and explain any necessary fallback. **Always no matter what** asks before skipping or replacing a preference. Both apply without `--apply` when reading an active session direction. The picker checks names and local paths. It never submits a job, starts a model or installs a dependency. Short selected instructions reach the agent with paths to the detailed recipes. The agent can run those tools within the actual request and permissions.
 
+## 3D and animation
+
+Use `/animation` or open the [Blender and C++ production guide](../docs/creator.md#3d-models-and-animation). Run `node tools/studio.mjs render-check` to test CPU Cycles, H.264 encoding and Linux Vulkan on the actual device. Try `blender --help`, `vulkan --help` or `render --help` after `node tools/studio.mjs`.
+
 ## Set up and review work locally
 
 Use [the setup picker](../docs/local-tools.md) or `node studio.mjs setup-tools --list` for local requirements. Use [Anti-slop](../docs/quality.md) or `node studio.mjs anti-slop check --code-blocks FILE` for suggestions. `node studio.mjs compact-log FILE` summarizes a build log.

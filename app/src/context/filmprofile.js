@@ -49,6 +49,11 @@ export function directionPreview(data) {
   if (!data.profile.length) lines.push("Use the current brief alone.")
   for (const [i, style] of data.profile.entries())
     lines.push(`## ${i ? "Support " + i : "Lead"} · ${style.title}`, style.body, mediumPreview(style))
+  if (["model","still"].includes(data.quality?.output)) {
+    lines.push("## What to check in the asset",
+      "Compare silhouette, contact, scale and surface response with the brief. Reopen the finished file and check material links, orientation and framing.")
+    return lines.join("\n\n")
+  }
   const lead = productionStudy(data.profile[0])
   if (lead) {
     const {seconds=3,fps=24} = data.quality ?? {}
