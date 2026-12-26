@@ -1,5 +1,9 @@
 # Changelog
 
+## v5.65.1 — 2026-12-26
+
+- Updated the bundled Claude Agent SDK to 0.3.358, the Model Context Protocol SDK to 1.32.3 and Solid to 1.9.21. Existing CLI installations and login profiles stay in place.
+
 ## v5.65.0 — 2026-12-20
 
 - Added **ALWAYS** and **Always no matter what** under `/preferences` → **Preference strength** and in the sidebar’s right-click menu. Both apply every relevant preference. **ALWAYS** explains necessary fallbacks. **Always no matter what** asks before skipping or substituting.
