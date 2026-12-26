@@ -8,6 +8,8 @@ import { sdkDefaults } from "./context/sdkdefaults.js"
 import { codexDefaults } from "./context/codexdefaults.js"
 import { isWorker, recentWork, workCounts, taskOutput } from "./context/tasklist"
 import { openWeekly } from "./component/weekly"
+import { UsageHistory } from "./component/usage-history"
+import { renameUsage } from "./context/usagehistory"
 import { Workflow } from "./component/workflow"
 import { followupMode, followupModes } from "./context/followups"
 import { currentFollowupMode, queueTogether, setFollowupMode, setQueueTogether } from "./context/queueconfig"
@@ -1686,7 +1688,9 @@ async function renameHistory(id, title, engine) {
   try {
     if (engine) renameHarnessSession(id, title)
     else await renameSession(id, title, { dir: app.cwd })
-    findTab(id)?.rename(title)
+    const tab = findTab(id)
+    if (tab) tab.rename(title)
+    else renameUsage(id, title)
     await refreshSessions()
   } catch (error) {
     toast.show({ variant: "error", message: String(error) })
@@ -4745,6 +4749,8 @@ export function App() {
       run: scroll((s) => s.scrollTo(s.scrollHeight)),
       enabled: () => route() === "session" && !refs.prompt?.plainText,
     },
+    { id: "usage.history", title: "Usage history · graphs and sessions", category: "Session", slash: "usage", slashAliases: ["usage-history"],
+      run: () => { const tab = active(); dialog.replace(() => <UsageHistory tab={tab} />, undefined, "xlarge") } },
     { id: "session.spend", title: "Session tokens and API value by provider", category: "Session", slash: "spend", run: () => dialog.replace(() => <DialogHarness spend />, undefined, "large") },
     { id: "harness.settings", title: "Configure harness and provider", category: "Agent", slash: "harness-settings", slashAliases: ["harness-config"], run: () => dialog.replace(() => <DialogHarnessSettings />, undefined, "large") },
     { id: "harness.status", title: "Harness and session details", category: "Agent", slash: "harness", slashAliases: ["codex"], run: () => dialog.replace(() => <DialogHarness />, undefined, "large") },

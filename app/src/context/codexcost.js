@@ -5,6 +5,7 @@ import { codexPrice } from "./catalog"
 import { descendants } from "./codexworkers"
 import { harnessHome } from "./harnesshome"
 import { codexChildRows } from "./harnesssessions"
+import { providerPercent } from "./quotasync"
 import { portableRead } from "./transcripts"
 
 // Standard API equivalent. Codex input includes reads from cache, and its
@@ -44,6 +45,19 @@ function threads(id, cwd) {
   } finally { db.close() }
 }
 
+// A weekly allowance can occupy either slot. Match the pool and duration,
+// independent of billing counters and of whether the window is still active.
+function quotaObservation(meter, observedAt, rows) {
+  const windowMinutes = meter?.window_minutes
+  if (windowMinutes !== 300 && windowMinutes !== 10080) return
+  const utilization = providerPercent(meter.used_percent, meter.used_percent_precise)
+  if (!Number.isFinite(utilization) || utilization < 0 || utilization > 100) return
+  const raw = meter.resets_at
+  if (!Number.isSafeInteger(raw) || raw <= 0) return
+  const resetsAt = raw < 1e12 ? raw * 1000 : raw
+  rows.push({ time: observedAt, meter: { observedAt, utilization, resetsAt, windowMinutes } })
+}
+
 // Only usage, timing, identifiers and model names survive this read.
 // Unlike the quota meter, API-key sessions need no rate_limits object.
 function parseUsage(bytes, rows) {
@@ -73,14 +87,19 @@ function parseUsage(bytes, rows) {
   if (entry?.type === "turn_context" && typeof p?.model === "string")
     rows.push({ model: p.model, time: Date.parse(entry.timestamp) })
   // The thread's usage record precedes token_count, which sometimes arrives
-  // only at the next prompt. Both carry the same cumulative total.
+  // only at the next prompt. Quota readings can arrive without usage.
   const direct = entry?.type === "token_usage_record"
   if (!direct && (entry?.type !== "event_msg" || p?.type !== "token_count")) return
+  const time = Date.parse(entry.timestamp)
+  if (!direct && p.rate_limits?.limit_id === "codex" && time > 0) {
+    quotaObservation(p.rate_limits.primary, time, rows)
+    quotaObservation(p.rate_limits.secondary, time, rows)
+  }
   const last = direct ? p?.usage : p.info?.last_token_usage
   const total = direct ? p?.thread_token_usage?.total_tokens : p.info?.total_token_usage?.total_tokens
   if (!Number.isSafeInteger(total) || !last) return
   rows.push({
-    time: Date.parse(entry.timestamp), total,
+    time, total,
     owner: direct ? p.thread_id : undefined, requestModel: direct ? p.model : undefined,
     input: last.input_tokens ?? 0, cached: last.cached_input_tokens ?? 0, output: last.output_tokens ?? 0,
   })
@@ -90,7 +109,7 @@ async function ingest(file, thread) {
   const { size, ino, mtimeMs } = await stat(file)
   let state = cache.get(file)
   if (state?.ino !== ino || size < state.size || (state.size === size && mtimeMs !== state.mtimeMs))
-    state = { offset: 0, model: thread.model, requests: [], lastTotal: 0, calls: [], turns: new Map(), byCall: new Map(), timed: new Set(), thinkingMs: 0 }
+    state = { offset: 0, model: thread.model, requests: [], meters: [], lastTotal: 0, calls: [], turns: new Map(), byCall: new Map(), timed: new Set(), thinkingMs: 0 }
   if (size === state.size) return state
   const { rows, offset } = await portableRead(file, state.offset, size, false, parseUsage)
   for (const row of rows) {
@@ -122,12 +141,22 @@ async function ingest(file, thread) {
     if (row.id === thread.id && Number.isFinite(row.start)) state.start = row.start
     // A fork can contain the earlier thread's metadata and history.
     if (!Number.isFinite(row.time) || row.time < state.start) continue
+    if (row.meter) {
+      state.meters.push(row.meter)
+      continue
+    }
     if (row.model) state.model = row.model
-    // Quota notifications and compacted contexts can repeat cumulative usage.
-    if (!(row.total > state.lastTotal)) continue
-    state.lastTotal = row.total
+    if (!(row.total > 0)) continue
     if (![row.input, row.cached, row.output].every((n) => Number.isSafeInteger(n) && n >= 0)) continue
-    if (row.input + row.output) state.requests.push({ ...row, model: row.requestModel || state.model })
+    if (!row.input && !row.output) continue
+    // After compaction the legacy counter may advance faster than the
+    // owning thread's direct stream. Switch once, keeping the previous
+    // high-water mark so an older session's history isn't billed again.
+    if (row.owner) state.direct = true
+    else if (state.direct) continue
+    if (row.total <= state.lastTotal) continue
+    state.lastTotal = row.total
+    state.requests.push({ ...row, model: row.requestModel || state.model })
   }
   Object.assign(state, { offset, ino, size, mtimeMs })
   cache.set(file, state)
@@ -144,7 +173,7 @@ function requests(thread) {
   return pending.get(file)
 }
 
-export async function codexSpend(id, cwd, { seen, record, onActivity, onThinking } = {}) {
+export async function codexSpend(id, cwd, { seen, record, onActivity, onThinking, meters } = {}) {
   if (!id || !cwd) return
   let family
   try { family = threads(id, cwd) } catch { return }
@@ -156,6 +185,7 @@ export async function codexSpend(id, cwd, { seen, record, onActivity, onThinking
     if (seen?.has(thread.id)) continue
     seen?.add(thread.id)
     const state = await requests(thread)
+    if (meters && state) for (const meter of state.meters) meters.push(meter)
     const rows = state?.requests
     const child = thread.id !== id
     if (state?.timed.size) onThinking?.(child, state.thinkingMs)
@@ -168,11 +198,11 @@ export async function codexSpend(id, cwd, { seen, record, onActivity, onThinking
       costs.missing += n
       continue
     }
-    for (const { time, model, input, cached, output } of rows) {
+    for (const { total, time, model, input, cached, output } of rows) {
       if (!cards.has(model)) cards.set(model, codexPrice(model))
       const card = cards.get(model)
       const amount = dollars(card, input, cached, output)
-      record?.({ model, input, cached, output, amount, child, time, fallback: card?.fallback })
+      record?.({ key: thread.id + "/" + total, model, input, cached, output, amount, child, time, fallback: card?.fallback })
       if (card?.fallback) costs.fallback = true
       if (amount === undefined) costs.missing += input + output
       costs.total += amount ?? 0

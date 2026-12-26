@@ -129,7 +129,7 @@ async function claudeUsage(cwd, id, model, record, seen, wanted, counted) {
       if (seen.has(key)) continue
       seen.add(key)
       const [provider, name] = usage.model === selected[1] ? selected : source("claude", usage.model)
-      record({ ...usage, provider, model: name, child: file !== main })
+      record({ ...usage, key, provider, model: name, child: file !== main })
     }
   }
 }
@@ -138,8 +138,10 @@ async function claudeUsage(cwd, id, model, record, seen, wanted, counted) {
  * Input includes both cache reads and writes. Output includes reasoning.
  * Current groups all segments on the current provider. Active covers only
  * the native segment being displayed, including workers on other providers.
+ * onUsage receives a snapshot per segment. Keys identify inferences across
+ * repeated reads and corrections. Untimed rollups contribute only to totals.
  */
-export async function cumulativeSpend(id, cwd, engine, model, resolveEngine, pendingIds = [], onActivity) {
+export async function cumulativeSpend(id, cwd, engine, model, resolveEngine, pendingIds = [], onActivity, onUsage) {
   if (!id || !cwd) return
   const provider = providerKey(engine, model)
   const total = empty()
@@ -161,7 +163,9 @@ export async function cumulativeSpend(id, cwd, engine, model, resolveEngine, pen
     const [defaultProvider, defaultModel] = source(kind, value)
     const segment = { ...empty(), id: part }
     const groups = new Map()
-    const record = (usage) => {
+    const rows = onUsage ? [] : undefined
+    const meters = onUsage && kind === "codex" ? [] : undefined
+    const record = (usage, eventKey = usage.key, time = usage.time) => {
       const key = normalize(usage.provider ?? defaultProvider)
       const name = usage.model || defaultModel || "unknown"
       const index = key + "/" + name
@@ -181,20 +185,30 @@ export async function cumulativeSpend(id, cwd, engine, model, resolveEngine, pen
       add(bucket(groups, key, key), row)
       add(bucket(providers, key, key), row)
       add(bucket(models, index, key, name), row)
+      if (rows && eventKey != null && positive(time) && (row.tokens || row.amount)) {
+        rows.push({ key: (kind || "claude") + "/" + eventKey, time, provider: key, model: name,
+          input, output, cached, write, tokens: row.tokens, amount: row.amount, child: !!row.child,
+          partial: !!(row.partial || row.fallback || row.amount === undefined) })
+      }
     }
     try {
       if (kind === "codex") {
-        if (!await codexSpend(part, cwd, { seen: codex, record, onThinking, onActivity: part === id ? onActivity : undefined })) record({ partial: true })
+        if (!await codexSpend(part, cwd, { seen: codex, record, meters, onThinking, onActivity: part === id ? onActivity : undefined })) record({ partial: true })
       } else if (kind === "acode") {
+        let turn = 0
         for (const row of readConversation(part, cwd) ?? []) {
           if (row.type !== "assistant") continue
-          for (const usage of row.acodeUsage ?? []) record(usage)
+          turn++
+          // Forks retain turn UUIDs. One turn can contain several tool calls.
+          for (const [i, usage] of (row.acodeUsage ?? []).entries())
+            record(usage, (row.id || part + "/" + turn) + "/" + i, usage.time || row.end || row.start)
           if (!row.acodeUsage?.length && row.parts?.length) record({ partial: true })
         }
       } else if (kind === "dsh") await deepseekUsage(part, cwd, record, native)
       else if (kind === "opencode") opencodeUsage(part, cwd, record, native)
       else await claudeUsage(cwd, part, value, record, seen, wanted, counted)
     } catch { record({ partial: true }) }
+    onUsage?.({ id: part, engine: kind || "claude", rows, ...(meters && { meters }) })
     if (part === id) active = { ...segment, providers: [...groups.values()] }
   }
   return { id, provider, current: bucket(providers, provider, provider), total, active, codexTiming,

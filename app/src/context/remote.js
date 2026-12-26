@@ -31,6 +31,7 @@ import { modelVariants } from "./variants"
 import { isSolInstant } from "./solinstant"
 import { controlRows } from "./controls"
 import { catalog } from "./catalog"
+import { historyId, readUsageHistory } from "./usagehistory"
 import { allCommands, runCommand } from "./keymap"
 import { dialog as dialogStack, dialogMirror, mirrorAct } from "../ui/dialog"
 import { createEffect, createRoot, createSignal } from "solid-js"
@@ -352,7 +353,7 @@ function tabActivity(session) {
   return {
     ...tabSummary(session), sessionId: s.sessionID, modelValue: s.model, ready: s.ready,
     context: s.context, quota: webQuota(s), ...webTiming(s), ...webActivity(s),
-    limits: claude ? { fiveHour: planWindow(planLimits.fiveHour, "fiveHour"), week: planWindow(planLimits.week, "week"), scoped: planLimits.scoped } : {},
+    limits: claude ? planHistoryWindows() : {},
   }
 }
 
@@ -675,6 +676,10 @@ async function saveUploads(list) {
 
 async function handleApi(request, response, url, who) {
   const parts = url.pathname.split("/").filter(Boolean) // api, …
+  if (request.method === "GET" && parts[1] === "history") {
+    try { return json(response, 200, await readUsageHistory(Object.fromEntries(url.searchParams))) }
+    catch { return json(response, 503, { error: "Local usage history is unavailable" }) }
+  }
   if (request.method === "GET" && parts[1] === "state")
     return json(response, 200, {
       host: os.hostname(),
@@ -1816,12 +1821,21 @@ function webDialog() {
   return { open, dialog: open ? (dialogMirror() ?? { kind: "other" }) : undefined }
 }
 
+const withHistory = (engine, meter, slot) => meter && { ...meter, historyId: historyId(engine, meter, slot) }
+function planHistoryWindows() {
+  return {
+    fiveHour: withHistory("claude", planWindow(planLimits.fiveHour, "fiveHour"), "fiveHour"),
+    week: withHistory("claude", planWindow(planLimits.week, "week"), "week"),
+    scoped: planLimits.scoped?.map(item => withHistory("claude", item, "model/" + item.name)),
+  }
+}
+
 function webQuota(s) {
   if (!s) return
-  const go = s.model?.startsWith("opencode-go/") && !s.engine
+  const go = /^(acode\/)?opencode-go\//.test(s.model) && (!s.engine || s.engine === "acode")
   return go
-    ? ["rolling", "weekly", "monthly"].filter((key) => catalog.go?.[key]).map((key) => ({ name: key, ...catalog.go[key] }))
-    : s.engine ? displayQuota(s) : undefined
+    ? ["rolling", "weekly", "monthly"].filter(key => catalog.go?.[key]).map(key => withHistory("go", { name: key, ...catalog.go[key] }, key))
+    : s.engine ? displayQuota(s).map(item => withHistory(s.engine, item)) : undefined
 }
 
 function webTiming(s) {
@@ -1929,12 +1943,11 @@ async function webApi(request, response, url, parts, who) {
     if (what === "worker") return workerResponse(findSession(url.searchParams.get("tab")), url, response)
     // The plan meters alone (the page asks every few seconds while it is open): readings plus the live estimate.
     if (what === "limits") {
-      const { limits, liveWindow } = await import("./session")
       const tab = findSession(url.searchParams.get("tab") ?? "")?.store
-      return json(response, 200, { release: webRelease(), ...webTiming(tab), ...webActivity(tab), quota: webQuota(tab), context: tab?.context, model: tab?.model, fiveHour: liveWindow(limits.fiveHour, "fiveHour"), week: liveWindow(limits.week, "week"), scoped: limits.scoped })
+      return json(response, 200, { release: webRelease(), ...webTiming(tab), ...webActivity(tab), quota: webQuota(tab), context: tab?.context, model: tab?.model, ...planHistoryWindows() })
     }
     if (what === "boot") {
-      const { agentList, limits, liveWindow } = await import("./session")
+      const { agentList } = await import("./session")
       // The access settings are for the page's tab (`tab`), else the focused one.
       const forTab = (findSession(url.searchParams.get("tab") ?? "") ?? activeTab())?.store
       return json(response, 200, {
@@ -1950,7 +1963,7 @@ async function webApi(request, response, url, parts, who) {
             ? { key: item.key, title: `${item.title} (${accessEngineName(forTab)})`, value: !!accessFor(forTab)[item.key] }
             : { key: item.key, title: item.title, value: config[item.key] ?? item.fallback },
         ),
-        limits: { fiveHour: liveWindow(limits.fiveHour, "fiveHour"), week: liveWindow(limits.week, "week"), scoped: limits.scoped },
+        limits: planHistoryWindows(),
         tabs: tabs().map((session) => webTab(session, false)),
         active: active()?.key,
         defaultModel: config.model ?? "haiku",

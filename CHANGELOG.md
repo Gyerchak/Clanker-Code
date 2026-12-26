@@ -1,5 +1,10 @@
 # Changelog
 
+## v5.75.0 — 2026-12-26
+
+- Click a right-sidebar usage bar to graph the account quota, or open **History** or `/usage` to compare tokens and estimated API value across Acode and Acode-box. Choose a preset or enter custom local times, move between periods, and select any named session for detail.
+- A shared local SQLite log keeps dated usage records and short session labels across restarts. The terminal, browser and phone read it without sending model prompts. Account percentages stay separate from per-session activity. Gaps in provider reports stay visible.
+
 ## v5.74.0 — 2026-12-26
 
 - Open `/map` and click **Show all** or press **A** to see completed, failed and running work on the same map. **Active only** returns to the live view. Opening the map starts with active work.

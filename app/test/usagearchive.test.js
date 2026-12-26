@@ -1,0 +1,140 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { usageArchive, sessionKey } from "../src/context/usagearchive.js"
+import { importUsage, savedUsageSessions } from "../src/context/usageimport.js"
+
+const minute = 60000
+const now = Date.UTC(2025, 11, 12, 12)
+function fixture(t) {
+  const dir = mkdtempSync(path.join(tmpdir(), "acode-usage-"))
+  const app = usageArchive(dir, "acode"), box = usageArchive(dir, "box")
+  t.after(() => {
+    app.close()
+    box.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  return { dir, app, box }
+}
+function row(key, time, overrides) {
+  return { key, time, model: "test", provider: "openai", input: 80, output: 20, tokens: 100, cached: 30, amount: 0.125, ...overrides }
+}
+const window = (observedAt, utilization, extra) => ({ primary: true, windowMinutes: 300, observedAt, utilization, resetsAt: now + 600000, ...extra })
+
+test("separate windows merge actual requests by stable id and preserve manual session names", t => {
+  const { dir, app, box } = fixture(t)
+  const a = { id: "thread", name: "Build menus", engine: "codex", rows: [
+    row("start", now - 90000), row("request", now - 1000, { child: true, output: 0, tokens: 80, partial: true, amount: undefined }),
+  ] }
+  app.record(a)
+  app.rename("thread", "New menus")
+  app.record(a)
+  box.record({ ...a, name: "Other session", rows: [a.rows[0], row("other", now - 75000, { write: 3 })] })
+  app.record({ ...a, rows: [a.rows[0], row("request", now - 900, { child: true })] })
+  const reopen = usageArchive(dir, "acode")
+  try {
+    reopen.record(a)
+    const result = reopen.read({}, now)
+    assert.deepEqual(result.sessions.map(s => [s.name, s.source, s.tokens]), [["New menus","acode",200],["Other session","box",100]])
+    assert.equal(result.total.amount, .375)
+    assert.equal(result.total.subTokens, 100)
+    assert.equal(result.total.cached, 90)
+    assert.equal(result.total.write, 3)
+    assert.equal(result.total.partial, false)
+    const id = sessionKey("box","thread")
+    assert.equal(reopen.read({session:id},now).total.tokens, 100)
+    assert.equal(reopen.read({session:id,source:"acode"},now).total.tokens, 0)
+    assert.equal(reopen.read({source:"box"},now).sessions.length, 1)
+    if (process.platform !== "win32") assert.equal(statSync(path.join(dir,"usage-history.sqlite")).mode & 0o777, 0o600)
+  } finally { reopen.close() }
+})
+
+test("quota belongs to the account, preserves gaps, exact observations, resets and separate billing routes", t => {
+  const { app, box } = fixture(t)
+  const a = now - 51*minute, b = now - 31*minute
+  app.observe("codex", window(a, 61, {resetsAt:b}))
+  box.observe("codex", window(a, 60.84, {resetsAt:b}))
+  app.observe("codex", window(b, 3, { estimated: true }))
+  app.observe("codex", window(now, 23.29))
+  box.observe("codex", window(now, 23.7, { estimated: true }))
+  app.observe("claude", window(now, 57), "week")
+  app.record({id:"native",engine:"codex",rows:[row("one",now)]})
+  box.record({id:"paid",engine:"acode",rows:[row("two",now)]})
+  const query = {meter:"codex/300", range:"1h", bins:"6"}
+  const data = app.read(query, now)
+  assert.deepEqual(data.bins.map(b=>b.quota),[60.84,null,3,null,null,23.29])
+  assert.equal(data.bins[2].reset,true)
+  assert.equal(data.bins[2].estimated,true)
+  assert.equal(data.bins[5].estimated,false)
+  assert.equal(data.total.tokens,100)
+  assert.equal(app.read({},now).total.tokens,200)
+  const filtered = box.read({...query,source:"box"},now)
+  assert.equal(filtered.total.tokens,0)
+  assert.equal(filtered.bins[5].quota,23.29)
+  assert.equal(filtered.meters.length,2)
+})
+
+test("selected times use adjacent half-open intervals and bounded graph resolution", t => {
+  const {app} = fixture(t)
+  const times = [-61,-60,-59,-30,-1,0].map(offset=>now+offset*minute)
+  app.record({id:"a",engine:"codex",rows: times.map((at,i)=>row(String(i),at))})
+  const q = {range:"custom",from:String(times[1]),to:String(now),bins:6}
+  const page = app.read(q,now)
+  assert.equal(page.total.tokens,400)
+  assert.deepEqual(page.bins.map(b=>b.acode.tokens), [200,0,0,100,0,100])
+  assert.equal(app.read({...q, offset:"1"}, now).total.tokens,100)
+  assert.equal(app.read({range:"all",bins:99999},now).bins.length,120)
+  assert.equal(app.read({range:"all"},now).total.tokens,600)
+  assert.throws(()=>app.read({...q,to:"not a date"},now),RangeError)
+  for(const [range,hours] of [["1h",1],["5h",5],["24h",24],["7d",168],["30d",720]]) {
+    const data=app.read({range},now)
+    assert.equal(data.end-data.start,hours*3600000)
+    assert.equal(data.bins.at(-1).end,data.end)
+  }
+})
+
+test("one-time import uses only owned metadata, ignores undated totals and never archives prompt bodies", async t => {
+  const {app,dir} = fixture(t)
+  const folder=path.join(dir,"harness-chats")
+  mkdirSync(folder)
+  const saved = {version:1,id:"test",engine:"codex",cwd:dir,messages:[{text:"PRIVATE BODY"}]}
+  writeFileSync(path.join(folder,"test.json"),JSON.stringify(saved))
+  writeFileSync(path.join(folder,"other.json"),JSON.stringify(saved))
+  writeFileSync(path.join(folder,"legacy.json"),"[]")
+  assert.equal((await savedUsageSessions(dir)).size,1)
+  let calls=0
+  const run=()=>importUsage(dir,app,{harnessTitles:{test:"Build sidebar"}},async(id,cwd,engine,model,resolve,pending,activity,report)=>{
+    calls++
+    assert.equal(resolve(id),engine)
+    report({id,engine,rows:[row("zero",0),row("one",now,{text:"PRIVATE BODY"})],meters:[window(now,25)]})
+  })
+  await run()
+  await run()
+  assert.equal(calls,1)
+  const result=app.read({range:"all",meter:"codex/300"},now)
+  assert.equal(result.sessions[0].name,"Build sidebar")
+  assert.equal(result.total.tokens,100)
+  assert.equal(result.bins.at(-1).quota,25)
+  assert.equal(JSON.stringify(result).includes("PRIVATE BODY"),false)
+  for (const suffix of ["","-wal"]) assert.equal(readFileSync(path.join(dir,"usage-history.sqlite"+suffix)).includes("PRIVATE BODY"),false)
+})
+
+test("meter histories stay distinct and a redacted label never exposes a token", t => {
+  const {app} = fixture(t)
+  app.observe("go", window(now,18),"weekly")
+  app.observe("claude", window(now,21),"model/Fable")
+  app.observe("codex", window(now,31,{windowMinutes:10080}))
+  app.observe("codex", window(now,36))
+  app.record({id:"local",engine:"acode",name:"API key: PRIVATE_PLACEHOLDER",rows:[row("a",now,{provider:"opencode-go"})]})
+  app.record({id:"claude",engine:"claude",name:"Package the model\nPRIVATE_PLACEHOLDER",rows:[row("b",now,{provider:"anthropic"})]})
+  const data = app.read({},now)
+  assert.equal(data.meters.length,4)
+  assert.ok(!JSON.stringify(data).includes("PRIVATE_PLACEHOLDER"))
+  assert.equal(app.read({meter:"go/weekly"},now).bins.at(-1).quota,18)
+  assert.equal(app.read({meter:"go/weekly"},now).total.tokens,100)
+  assert.equal(app.read({meter:"claude/model/Fable"},now).bins.at(-1).quota,21)
+  assert.equal(app.read({meter:"codex/10080"},now).bins.at(-1).quota,31)
+  assert.equal(app.read({meter:"codex/300"},now).bins.at(-1).quota,36)
+})

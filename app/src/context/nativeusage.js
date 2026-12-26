@@ -51,18 +51,19 @@ function deepseekLine(line, state) {
   if (!usage) return
   const source = data.message?.source ?? data
   const cached = usage.cacheReadTokens ?? 0, write = usage.cacheWriteTokens ?? 0
-  const key = data.message?.id || data.compactionId || row.seq
+  const key = data.message?.id || data.compactionId || (row.seq == null ? undefined : state.id + "/" + row.seq)
   state.rows.set(key, {
+    key,
     input: (usage.inputTokens ?? 0) + cached + write, cached, write, output: usage.outputTokens ?? 0,
-    model: source.model, provider: source.provider, time: row.time,
+    model: source.model, provider: source.provider, time: typeof row.time === "string" ? Date.parse(row.time) : row.time,
   })
 }
 
-async function deepseekRows({file, compressed}) {
+async function deepseekRows({id, file, compressed}) {
   const { size, mtimeMs, ino } = await stat(file)
   let state = logs.get(file)
   if (state?.ino !== ino || state.size > size || (state.size === size && state.mtimeMs !== mtimeMs))
-    state = { offset: 0, rows: new Map(), rest: "" }
+    state = { id, offset: 0, rows: new Map(), rest: "" }
   if (state.size === size) return state
   const handle = await open(file, "r")
   try {
@@ -143,7 +144,7 @@ export function opencodeUsage(id, cwd, record, seen) {
         s.tokens_reasoning,s.tokens_cache_read,s.tokens_cache_write
       FROM session_v2 s JOIN tree t ON t.id=s.id`).all(id, cwd)
     if (!threads.length) return record({ partial: true })
-    const messages = db.prepare(`SELECT time_updated, json_extract(data, '$.tokens') AS tokens,
+    const messages = db.prepare(`SELECT seq, time_updated, json_extract(data, '$.tokens') AS tokens,
         json_extract(data, '$.cost') AS cost, json_extract(data, '$.model') AS model
       FROM session_message WHERE session_id=? AND type IN ('assistant','compaction') AND json_valid(data)`)
     for (const thread of threads) {
@@ -166,6 +167,8 @@ export function opencodeUsage(id, cwd, record, seen) {
           const t = JSON.parse(row.tokens)
           add(row.model, row.cost, row.time_updated, t.input ?? 0, (t.output ?? 0) + (t.reasoning ?? 0),
             t.cache?.read ?? 0, t.cache?.write ?? 0)
+          // The rollup remainder below has no message identity or inference time.
+          rows.at(-1).key = thread.id + "/" + row.seq
         }
         // Only include the difference when every category agrees that there
         // was extra work. The native rollup may lag the live transcript.

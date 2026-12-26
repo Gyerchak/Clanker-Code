@@ -1,0 +1,235 @@
+// Local history uses the same state root as the shared quota cache. Store
+// numeric readings and short session labels only. Never copy a transcript.
+import { createHash } from "node:crypto"
+import { chmodSync, closeSync, mkdirSync, openSync } from "node:fs"
+import path from "node:path"
+import { DatabaseSync } from "node:sqlite"
+
+const HOUR = 3600000
+const ranges = new Map([["1h", HOUR], ["5h", 5 * HOUR], ["24h", 24 * HOUR], ["7d", 168 * HOUR], ["30d", 720 * HOUR], ["all", 0]])
+const hash = text => createHash("sha256").update(text).digest("hex").slice(0, 32)
+const short = (value, size = 100) => String(value ?? "").replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim().slice(0, size)
+// Titles can be generated from the start of the first prompt. Only keep
+// the displayed line, skipping internal instructions and credential-like text.
+function label(value) {
+  const name = short(String(value ?? "").split("\n")[0], 80)
+  if (/^\[(Agent Code|Mode )|bearer\s+|(?:api[_ -]?key|password|token)\s*[:=]|(?:sk-|gh[pousr]_|github_pat_)[a-zA-Z0-9_-]{10}/i.test(name)) return ""
+  return name
+}
+const integer = n => Number.isSafeInteger(n) && n > 0 ? n : 0
+const field = (value, min, max, fallback) => Number.isInteger(Number(value)) ? Math.max(min, Math.min(max, Number(value))) : fallback
+export const sessionKey = (source, id) => id ? hash(source + "/" + id) : undefined
+
+// Meter names can be localized, shortened or changed by the provider. A
+// known period identifies a Codex window across live and recorded samples.
+export function meterInfo(engine, window, slot) {
+  const minutes = window.windowMinutes
+  const codex = engine === "codex" && (window.primary || window.poolId === "codex") && [300, 10080].includes(minutes)
+  const key = codex ? String(minutes) : slot ?? [window.poolId, window.meterId || window.name || window.label].filter(Boolean).join("/")
+  const provider = ({ codex: "openai", claude: "anthropic", go: "opencode-go", dsh: "deepseek" })[engine] ?? engine
+  const name = ({ codex: "Codex", claude: "Claude", go: "OpenCode Go", dsh: "DeepSeek" })[engine] ?? engine
+  const label = codex ? (minutes === 300 ? "5-hour" : "Weekly") :
+    ({ fiveHour: "5-hour", week: "Weekly", weekly: "Weekly", monthly: "Monthly", rolling: "Rolling" })[slot] ||
+    window.name || window.label || window.meterId || key
+  return { id: short(engine + "/" + key, 180), name: short(name + " · " + label), provider, engine }
+}
+
+const totals = () => ({ tokens: 0, input: 0, output: 0, cached: 0, write: 0, subTokens: 0, amount: 0, partial: false })
+const fields = ["tokens", "input", "output", "cached", "write", "subTokens", "amount"]
+function add(target, row) {
+  for (const key of fields) target[key] += row[key] || 0
+  target.partial ||= !!row.partial
+}
+const aggregate = `sum(tokens) tokens, sum(input) input, sum(output) output, sum(cached) cached,
+  sum(written) AS "write", sum(child * tokens) subTokens, sum(coalesce(amount, 0)) amount,
+  max(partial) partial`
+
+function open(directory) {
+  mkdirSync(directory, { recursive: true, mode: 0o700 })
+  const file = path.join(directory, "usage-history.sqlite")
+  closeSync(openSync(file, "a", 0o600))
+  if (process.platform !== "win32") chmodSync(file, 0o600)
+  const db = new DatabaseSync(file)
+  try {
+    db.exec(`PRAGMA busy_timeout = 150;
+      PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = NORMAL;
+      CREATE TABLE IF NOT EXISTS sessions (
+        id TEXT PRIMARY KEY, source TEXT NOT NULL, engine TEXT NOT NULL, name TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS activity (
+        event TEXT PRIMARY KEY, session TEXT NOT NULL, at INTEGER NOT NULL,
+        provider TEXT NOT NULL, model TEXT NOT NULL, tokens INTEGER NOT NULL,
+        input INTEGER NOT NULL, output INTEGER NOT NULL, cached INTEGER NOT NULL,
+        written INTEGER NOT NULL, child INTEGER NOT NULL, amount REAL, partial INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS activity_time ON activity(at);
+      CREATE INDEX IF NOT EXISTS activity_session ON activity(session, at);
+      CREATE TABLE IF NOT EXISTS imports (session TEXT PRIMARY KEY, modified REAL NOT NULL);
+      CREATE TABLE IF NOT EXISTS meters (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, provider TEXT NOT NULL, engine TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS readings (
+        meter TEXT NOT NULL, at INTEGER NOT NULL, used REAL NOT NULL, deadline INTEGER,
+        estimated INTEGER NOT NULL, PRIMARY KEY(meter, at)
+      ) WITHOUT ROWID;`)
+    return db
+  } catch (error) { db.close(); throw error }
+}
+
+function sameRow(a, b) {
+  return a && b && a.key === b.key && a.tokens === b.tokens && a.input === b.input &&
+    a.output === b.output && a.cached === b.cached && a.write === b.write &&
+    a.amount === b.amount && a.partial === b.partial && a.child === b.child && a.model === b.model && a.provider === b.provider
+}
+
+export function usageArchive(directory, source) {
+  const db = open(directory)
+  const recent = new Map(), latest = new Map()
+  const putSession = db.prepare(`INSERT INTO sessions VALUES (?,?,?,?)
+    ON CONFLICT(id) DO UPDATE SET name=excluded.name WHERE name = '' AND excluded.name != ''`)
+  // Windows can read the same native log concurrently. The stable request
+  // key fixes ownership on first observation and lets late usage replace a
+  // partial record without counting the turn twice.
+  const putEvent = db.prepare(`INSERT INTO activity VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(event) DO UPDATE SET tokens=excluded.tokens, input=excluded.input, output=excluded.output,
+      cached=excluded.cached, written=excluded.written, amount=excluded.amount,
+      partial=excluded.partial, model=excluded.model, provider=excluded.provider
+    WHERE excluded.tokens > tokens OR (excluded.tokens = tokens AND
+      (excluded.partial < partial OR (amount IS NULL AND excluded.amount IS NOT NULL)))`)
+  const putMeter = db.prepare("INSERT OR IGNORE INTO meters VALUES (?,?,?,?)")
+  const putReading = db.prepare(`INSERT INTO readings VALUES (?,?,?,?,?)
+    ON CONFLICT(meter,at) DO UPDATE SET used=excluded.used, deadline=excluded.deadline, estimated=excluded.estimated
+    WHERE excluded.estimated < estimated OR (excluded.estimated = estimated AND used < 100 AND
+      (excluded.used = 100 OR (used = CAST(used AS INTEGER) AND excluded.used != CAST(excluded.used AS INTEGER))))`)
+  function transaction(fn) {
+    db.exec("BEGIN IMMEDIATE")
+    try { fn(); db.exec("COMMIT") }
+    catch (error) { db.exec("ROLLBACK"); throw error }
+  }
+  function reading(info, w) {
+    if (!integer(w.observedAt) || !Number.isFinite(w.utilization) || w.observedAt > Date.now() + 60000) return
+    const used = w.hit ? 100 : Math.min(100, Math.max(0, w.utilization))
+    putMeter.run(info.id, info.name, info.provider, info.engine)
+    putReading.run(info.id, w.observedAt, used, integer(w.resetsAt) || null, Number(!!w.estimated))
+  }
+  function observe(engine, window, slot) {
+    if (!window || !Number.isFinite(window.utilization)) return
+    const info = meterInfo(engine, window, slot)
+    const prev = latest.get(info.id)
+    const at = integer(window.observedAt) || Date.now()
+    const same = prev && prev.resetsAt === window.resetsAt && prev.estimated === !!window.estimated
+    if (same && ((at === prev.at && window.utilization === prev.value && !!window.hit === prev.hit) ||
+      (window.estimated && at - prev.at < 60000 && !window.hit))) return
+    transaction(() => reading(info, { ...window, observedAt: at }))
+    latest.set(info.id, { at, resetsAt: window.resetsAt, value: window.utilization, estimated: !!window.estimated, hit: !!window.hit })
+  }
+  function record({ id, engine, name, rows = [], meters = [] }) {
+    if (!id || !engine || (!rows.length && !meters.length)) return
+    const sid = sessionKey(source, id)
+    const previous = recent.get(sid)
+    const title = label(name)
+    const changes = []
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i]
+      if (!row.key || !integer(row.time) || row.time > Date.now() + 60000 || sameRow(previous?.rows[i], row)) continue
+      changes.push(row)
+    }
+    const samples = meters.filter((w, index) => {
+      const prior = previous?.meters[index]
+      return !prior || w.observedAt !== prior.observedAt || w.utilization !== prior.utilization ||
+        w.windowMinutes !== prior.windowMinutes || w.resetsAt !== prior.resetsAt
+    })
+    if (!changes.length && !samples.length && previous?.title === title) return
+    transaction(() => {
+      if (rows.length) putSession.run(sid, source, short(engine, 40), title)
+      for (const r of changes) {
+        const amount = Number.isFinite(r.amount) && r.amount >= 0 ? r.amount : null
+        putEvent.run(hash(r.key), sid, r.time, short(r.provider), short(r.model, 180), integer(r.tokens),
+          integer(r.input), integer(r.output), integer(r.cached), integer(r.write), Number(!!r.child), amount,
+          Number(!!r.partial || amount === null))
+      }
+      for (const meter of samples) reading(meterInfo("codex", { ...meter, primary: true }), meter)
+    })
+    recent.delete(sid)
+    recent.set(sid, { title, rows, meters })
+    if (recent.size > 128) recent.delete(recent.keys().next().value)
+  }
+  function rename(id, name) {
+    if (!id || !label(name)) return
+    const sid = sessionKey(source, id)
+    db.prepare("UPDATE sessions SET name=? WHERE id=?").run(label(name), sid)
+    if (recent.has(sid)) recent.get(sid).title = label(name)
+  }
+  const imported = db.prepare("SELECT modified FROM imports WHERE session=?")
+  const mark = db.prepare("INSERT OR REPLACE INTO imports VALUES (?, ?)")
+  function indexed(id, at) { return imported.get(sessionKey(source, id))?.modified === at }
+  function markIndexed(id, at) { mark.run(sessionKey(source, id), at) }
+  return { observe, record, rename, indexed, markIndexed, read: (query, now) => queryHistory(db, query, now), close: () => db.close() }
+}
+
+// Time windows are half-open, with one additional millisecond at the live
+// edge so a just-arrived record is included. Only dated requests make bars.
+function queryHistory(db, query = {}, now = Date.now()) {
+  const custom = query.range === "custom"
+  const first = Number(query.from), until = Number(query.to)
+  if (custom && (!Number.isSafeInteger(first) || !Number.isSafeInteger(until) || first < 0 ||
+      until > Date.UTC(2101, 0, 1) || until - first < 60000)) throw new RangeError("Choose a valid time range of at least one minute.")
+  const range = custom || ranges.has(query.range) ? query.range : "24h"
+  const span = custom ? until - first : ranges.get(range)
+  const offset = span ? field(query.offset, 0, Math.floor((custom ? first : now) / span), 0) : 0
+  const source = ["acode", "box"].includes(query.source) ? query.source : "all"
+  const session = /^[a-f0-9]{32}$/.test(query.session) ? query.session : ""
+  const count = field(query.bins, 6, 120, 48)
+  const meters = db.prepare("SELECT id,name,provider,engine FROM meters ORDER BY name").all()
+  const selected = meters.find(m => m.id === query.meter)
+  const meter = selected?.id || ""
+  const args = [], where = []
+  if (source !== "all") { where.push("source=?"); args.push(source) }
+  // An OpenAI API key and a Codex login are different billing routes.
+  // Never claim that tokens in a session imply a specific quota percentage.
+  if (selected) {
+    if (selected.engine !== "go") { where.push("engine=?"); args.push(selected.engine) }
+    if (["go", "claude", "codex"].includes(selected.engine)) {
+      where.push("provider=?")
+      args.push(selected.provider)
+    }
+  }
+  const filter = where.length ? " AND " + where.join(" AND ") : ""
+  const from = " FROM activity JOIN sessions ON sessions.id=activity.session WHERE "
+  const firstUsage = db.prepare("SELECT min(at) AS at" + from + "1" + filter).get(...args).at
+  const firstMeter = meter && db.prepare("SELECT min(at) AS at FROM readings WHERE meter=?").get(meter).at
+  const earliest = Math.min(firstUsage || Infinity, firstMeter || Infinity)
+  const end = (custom ? until : now + 1) - span * offset
+  const start = span ? end - span : Math.min(end - HOUR, Number.isFinite(earliest) ? earliest : end - 24 * HOUR)
+  const edge = index => start + Math.ceil((end - start) * index / count)
+  const bins = Array.from({ length: count }, (_, i) => ({
+    start: edge(i), end: edge(i + 1), quota: null, estimated: false, reset: false, acode: totals(), box: totals(),
+  }))
+  const result = { start, end, earliest: Number.isFinite(earliest) ? earliest : null,
+    range, offset, source, session, meter, meters, bins, acode: totals(), box: totals(), total: totals() }
+  const interval = from + "at>=? AND at<?" + filter
+  const params = [start, end, ...args]
+  const sessions = db.prepare(`SELECT session AS id, source, engine, name, max(at) AS last, ${aggregate}` +
+    interval + " GROUP BY session ORDER BY tokens DESC, last DESC, session").all(...params)
+  result.sessions = sessions.map(s => ({ ...s, name: s.name || s.engine + " · " + s.id.slice(0, 8), partial: !!s.partial }))
+  const grouped = db.prepare(`SELECT source, CAST((at-?)*? / ? AS INTEGER) AS bucket, ${aggregate}` +
+    interval + (session ? " AND session=?" : "") + " GROUP BY source, bucket")
+  for (const row of grouped.iterate(start, count, end - start, ...params, ...(session ? [session] : []))) {
+    add(bins[Math.floor(row.bucket)][row.source], row)
+    add(result[row.source], row)
+    add(result.total, row)
+  }
+  if (meter) {
+    let previous = db.prepare("SELECT deadline FROM readings WHERE meter=? AND at<? ORDER BY at DESC LIMIT 1").get(meter, start)
+    const points = db.prepare("SELECT at,used,deadline,estimated FROM readings WHERE meter=? AND at>=? AND at<? ORDER BY at")
+    for (const point of points.iterate(meter, start, end)) {
+      const bucket = bins[Math.floor((point.at - start) * count / (end - start))]
+      if (previous?.deadline && point.deadline && Math.abs(point.deadline - previous.deadline) > 5000) bucket.reset = true
+      bucket.quota = point.used
+      bucket.estimated = !!point.estimated
+      previous = point
+    }
+  }
+  return result
+}

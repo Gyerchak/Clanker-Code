@@ -4,6 +4,7 @@ import path from "node:path"
 import { createStore } from "solid-js/store"
 import { log } from "./log"
 import { dataDir, stateDir } from "./paths"
+import { observeMeter } from "./usagehistory"
 import { sharedStateDir } from "./usage"
 import { atomicText } from "./conversations"
 import { mergeQuota, quotaChannel, quotaLogin, providerPercent } from "./quotasync"
@@ -94,7 +95,10 @@ function applyGoUsage(usage) {
     windows.push({ meterId, utilization: providerPercent(raw.percent, raw.percentPrecise),
       resetsAt: raw.resetsAt ? Date.parse(raw.resetsAt) : undefined, observedAt: Date.now() })
   }
-  const apply = list => setCatalog("go", Object.fromEntries(list.map(m => [m.meterId, m])))
+  const apply = list => {
+    setCatalog("go", Object.fromEntries(list.map(m => [m.meterId, m])))
+    for (const meter of list) observeMeter("go", meter, meter.meterId)
+  }
   goChannel = quotaChannel({
     directory: sharedStateDir, engine: "go", login: quotaLogin("go", dataDir), write: atomicText,
     onChange: meters => apply(mergeQuota(Object.values(catalog.go ?? {}), meters)),

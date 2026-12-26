@@ -1,0 +1,298 @@
+// The same read-only report runs in the browser sidebar and the phone workflow.
+const ranges = ["1h", "5h", "24h", "7d", "30d", "all"]
+const sources = { acode: "Acode", box: "Acode-box" }
+const metrics = { quota: "Quota", tokens: "Tokens", amount: "API value" }
+const number = n => n.toLocaleString()
+const short = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 2 })
+const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
+const localMinute = ms => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+const time = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" })
+const seconds = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" })
+const fullDate = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
+const day = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" })
+const price = ({ amount, partial }) => partial && !amount ? "—" :
+  (amount > 0 && amount < .0001 ? "<$0.0001" : "$" + amount.toFixed(amount < 1 ? 4 : 2)) + (partial ? "*" : "")
+const percent = b => b.quota == null ? "No reading" : (b.estimated ? "~" : "") + number(b.quota) + "%"
+const summary = t => number(t.tokens) + " tokens · " + price(t)
+const detail = t => number(t.input) + " input · " + number(t.output) + " output · " +
+  number(t.cached) + " cached · " + number(t.write) + " cache writes · " + number(t.subTokens) + " subagent tokens"
+
+function append(parent, tag, text, className) {
+  const element = document.createElement(tag)
+  element.textContent = text
+  if (className) element.className = className
+  parent.append(element)
+  return element
+}
+
+// Keep missing readings blank. Each point is the last reading in its interval.
+function draw(root, data, metric) {
+  const { bins, start, end } = data
+  const quota = metric === "quota"
+  const peak = quota ? 100 : Math.max(0, ...bins.map(b => b.acode[metric] + b.box[metric]))
+  const scale = n => quota ? n + "%" : metric === "tokens" ? short.format(n) : "$" + (n && n < 1 ? Number(n.toPrecision(2)) : short.format(n))
+  const chart = root.querySelector(".uh-chart")
+  chart.replaceChildren()
+  const ticks = end - start < 120000 ? seconds : end - start <= 86400000 ? time : end - start > 31536000000
+    ? new Intl.DateTimeFormat(undefined, { month: "short", year: "numeric" }) : day
+  for (const fraction of [0, .5, 1]) {
+    const grid = append(chart, "div", "", "uh-grid")
+    grid.style.bottom = fraction * 100 + "%"
+    append(grid, "span", fraction && !peak ? "" : scale(fraction * peak))
+    const label = append(chart, "small", ticks.format(start + fraction * (end - start)))
+    label.style.left = fraction * 100 + "%"
+    label.style.transform = "translateX(" + fraction * -100 + "%)"
+  }
+  const slots = append(chart, "div", "", "uh-slots")
+  slots.setAttribute("aria-hidden", "true")
+  let latest = -1
+  bins.forEach((b, index) => {
+    const slot = append(slots, "div", "")
+    if (quota) {
+      if (b.reset) slot.classList.add("uh-reset")
+      if (b.quota == null) return
+      latest = index
+      const mark = append(slot, "i", "", b.estimated ? "uh-estimate" : "uh-fill")
+      mark.style.height = b.quota + "%"
+    } else {
+      for (const key of Object.keys(sources)) {
+        const value = b[key][metric]
+        if (!value) continue
+        latest = index
+        append(slot, "i", "", "uh-" + key).style.height = 100 * value / peak + "%"
+      }
+    }
+  })
+  const note = root.querySelector(".uh-note")
+  note.textContent = quota ? "Account-wide · ~ estimated · dashed line marks a reset" :
+    "Estimated API value in USD · * partial · — unavailable"
+  if (latest < 0) append(chart, "strong", quota ? "No quota readings" : metric === "amount" && data.total.partial ? "Pricing unavailable" : "No recorded usage")
+  const cursor = append(chart, "input", "")
+  cursor.type = "range"
+  cursor.min = 0
+  cursor.max = bins.length - 1
+  cursor.setAttribute("aria-label", "Explore usage by time")
+  const readout = root.querySelector(".uh-readout")
+  function inspect(index) {
+    cursor.value = index
+    slots.querySelector(".uh-picked")?.classList.remove("uh-picked")
+    slots.children[index].classList.add("uh-picked")
+    const b = bins[index]
+    readout.replaceChildren()
+    const sameDay = new Date(b.end).toDateString() === new Date(b.start).toDateString()
+    const stamp = b.end - b.start < 60000
+      ? day.format(b.start) + " · " + seconds.format(b.start) + " – " + seconds.format(b.end)
+      : date.format(b.start) + " – " + (sameDay ? time : date).format(b.end)
+    append(readout, "span", stamp)
+    if (quota) append(readout, "b", percent(b) + (b.reset ? " · reset" : ""))
+    else for (const [key, name] of Object.entries(sources)) {
+      if (data.source === "all" || data.source === key)
+        append(readout, "b", name + " " + (metric === "amount" ? price(b[key]) : number(b[key].tokens)), "uh-" + key)
+    }
+    cursor.setAttribute("aria-valuetext", Array.from(readout.children, el => el.textContent).join(", "))
+  }
+  cursor.oninput = () => inspect(+cursor.value)
+  cursor.onpointermove = event => {
+    if (event.pointerType === "mouse" && !event.buttons)
+      inspect(Math.min(bins.length - 1, Math.max(0, Math.floor(event.offsetX * bins.length / cursor.clientWidth))))
+  }
+  inspect(latest < 0 ? bins.length - 1 : latest)
+}
+
+export function openUsageHistory(get, meter = "") {
+  const dialog = document.createElement("dialog")
+  dialog.className = "wf-dialog uh"
+  dialog.setAttribute("aria-label", "Usage history")
+  dialog.innerHTML = `
+    <div class="wf-head"><strong>Usage history</strong><button class="wf-close" aria-label="Close history" autofocus>×</button></div>
+    <div class="wf-scroll">
+      <div class="uh-filters">
+        <select aria-label="Provider and window"><option value="">All providers</option></select>
+        <select aria-label="Activity source"><option value="all">Both apps</option><option value="acode">Acode</option><option value="box">Acode-box</option></select>
+      </div>
+      <div class="uh-period">
+        <div class="uh-ranges"></div>
+        <button value="custom" aria-expanded="false" aria-controls="uh-custom">Custom</button>
+      </div>
+      <form id="uh-custom" hidden>
+        <label>Start<input name="from" type="datetime-local" required></label>
+        <label>End (exclusive)<input name="to" type="datetime-local" required></label>
+        <button>Apply</button>
+        <small>Local time · <span></span></small>
+      </form>
+      <div class="uh-dates"><button aria-label="Earlier">‹</button><span></span><button aria-label="Later">›</button></div>
+      <div role="status"></div>
+      <div class="uh-result" hidden>
+        <div class="uh-metrics"></div>
+        <div class="uh-chart"></div>
+        <div class="uh-readout"></div>
+        <small class="uh-note"></small>
+        <div class="uh-summary"></div>
+        <div class="uh-heading"><b>Sessions</b><button>Show all sessions</button></div>
+        <div class="uh-list"></div>
+      </div>
+    </div>`
+  const find = selector => dialog.querySelector(selector)
+  const [provider, source] = dialog.querySelectorAll("select")
+  const [earlier, later] = dialog.querySelectorAll(".uh-dates button")
+  const custom = find(".uh-period > button")
+  const form = find("#uh-custom")
+  const [from, to] = form.querySelectorAll("input")
+  for (const input of [from, to]) {
+    input.min = localMinute(0)
+    input.max = localMinute(Date.UTC(2101, 0, 1))
+  }
+  form.querySelector("span").textContent = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const result = find(".uh-result")
+  const status = find('[role="status"]')
+  const query = { range: "24h", offset: 0, meter, source: "all", session: "", bins: 48 }
+  let metric = meter ? "quota" : "tokens", request = 0, data, sessionName
+  const buttons = {}
+  function updateChart() {
+    buttons.quota.hidden = !query.meter && !data.meters.length
+    buttons.quota.title = query.meter ? "Last account reading in this period" : "Show the first available quota window"
+    if (!query.meter && metric === "quota") metric = "tokens"
+    for (const [key, label] of Object.entries(metrics)) {
+      const reading = key === "quota" ? data.bins.findLast(b => b.quota != null) : null
+      buttons[key].setAttribute("aria-pressed", key === metric)
+      buttons[key].replaceChildren(label)
+      append(buttons[key], "b", key === "quota" ? reading ? percent(reading) : "—" :
+        key === "amount" ? price(data.total) : number(data.total.tokens))
+    }
+    draw(dialog, data, metric)
+  }
+  for (const [key, label] of Object.entries(metrics)) {
+    buttons[key] = append(find(".uh-metrics"), "button", label)
+    buttons[key].onclick = () => {
+      metric = key
+      if (key === "quota" && !query.meter) {
+        provider.value = data.meters[0].id
+        return load({ meter: provider.value, session: "" })
+      }
+      updateChart()
+    }
+  }
+  function showSessions() {
+    const list = find(".uh-list")
+    list.replaceChildren()
+    const selected = data.sessions.find(s => s.id === query.session)
+    find(".uh-heading button").hidden = !query.session
+    const totals = find(".uh-summary")
+    totals.replaceChildren()
+    if (selected) sessionName = selected.name
+    append(totals, "strong", query.session ? sessionName : "All sessions")
+    if (query.session && !selected) append(totals, "small", "No activity for this session in this period")
+    for (const [key, name] of Object.entries(sources)) {
+      if (query.source === "all" || query.source === key)
+        append(totals, "span", name + " · " + summary(data[key]), "uh-" + key)
+    }
+    append(totals, "small", detail(data.total))
+    if (!data.sessions.length) append(list, "span", "No sessions in this period")
+    for (const session of data.sessions) {
+      const button = append(list, "button", "")
+      button.setAttribute("aria-pressed", selected === session)
+      append(button, "b", session.name)
+      append(button, "span", summary(session))
+      append(button, "small", [sources[session.source], session.engine, date.format(session.last)].filter(Boolean).join(" · "))
+      append(button, "small", detail(session))
+      button.onclick = () => {
+        if (metric === "quota") metric = "tokens"
+        load({ session: selected === session ? "" : session.id }, true)
+      }
+    }
+  }
+  async function load(changes, refocus = false) {
+    Object.assign(query, changes)
+    if (query.range !== "custom") {
+      delete query.from
+      delete query.to
+    }
+    toggleCustom(false)
+    const id = ++request
+    status.textContent = "Loading usage…"
+    result.hidden = true
+    earlier.disabled = later.disabled = true
+    find(".uh-dates span").textContent = ""
+    for (const button of dialog.querySelectorAll(".uh-period button"))
+      button.setAttribute("aria-pressed", button.value === query.range)
+    try {
+      const response = await get("history?" + new URLSearchParams(query))
+      if (id !== request || !dialog.open) return
+      if (!response.bins?.length) throw new Error(response.error || "No history available")
+      data = response
+      status.textContent = data.error || ""
+      provider.length = 1
+      for (const m of data.meters) provider.add(new Option(m.name, m.id))
+      provider.value = query.meter = data.meter || ""
+      query.session = data.session || ""
+      const format = query.range === "custom" ? fullDate : date
+      find(".uh-dates span").textContent = format.format(data.start) + " – " + format.format(data.end)
+      earlier.disabled = query.range === "all" || !data.earliest || data.start <= data.earliest
+      query.offset = Number(data.offset)
+      later.disabled = !query.offset
+      updateChart()
+      showSessions()
+      result.hidden = false
+      if (refocus) {
+        find(".wf-scroll").scrollTop = 0
+        buttons[metric].focus({ preventScroll: true })
+      }
+    } catch (error) {
+      if (id !== request || !dialog.open) return
+      status.textContent = error.message + " "
+      append(status, "button", "Retry").onclick = () => load()
+    }
+  }
+  function toggleCustom(open) {
+    custom.setAttribute("aria-expanded", open)
+    form.hidden = !open
+    if (!open) return
+    const end = data?.end ?? Date.now()
+    from.value = localMinute(data?.start ?? end - 86400000)
+    to.value = localMinute(end)
+    from.setCustomValidity("")
+    to.setCustomValidity("")
+    from.focus()
+  }
+  custom.onclick = () => toggleCustom(form.hidden)
+  form.oninput = () => {
+    from.setCustomValidity("")
+    to.setCustomValidity("")
+  }
+  form.onsubmit = event => {
+    event.preventDefault()
+    const start = Date.parse(from.value)
+    const end = Date.parse(to.value)
+    // Local dates can fall into a skipped hour when clocks move forward.
+    for (const [field, value] of [[from, start], [to, end]]) {
+      if (!Number.isFinite(value) || localMinute(value) !== field.value)
+        field.setCustomValidity("Choose a valid local date and time.")
+    }
+    if (end - start < 60000) to.setCustomValidity("End must be at least one minute after start.")
+    if (!form.reportValidity()) return
+    custom.focus()
+    load({ range: "custom", from: start, to: end, offset: 0 })
+  }
+  for (const range of ranges) {
+    const button = append(find(".uh-ranges"), "button", range === "all" ? "All" : range)
+    button.value = range
+    button.onclick = () => load({ range, offset: 0 })
+  }
+  earlier.onclick = () => load({ offset: query.offset + 1 })
+  later.onclick = () => load({ offset: query.offset - 1 })
+  provider.onchange = () => {
+    metric = provider.value ? "quota" : "tokens"
+    load({ meter: provider.value, session: "" })
+  }
+  source.onchange = () => {
+    if (metric === "quota") metric = "tokens"
+    load({ source: source.value, session: "" })
+  }
+  find(".uh-heading button").onclick = () => load({ session: "" }, true)
+  dialog.onkeydown = event => event.stopPropagation()
+  find(".wf-close").onclick = () => dialog.close()
+  dialog.onclose = () => dialog.remove()
+  document.body.append(dialog)
+  dialog.showModal()
+  load()
+}

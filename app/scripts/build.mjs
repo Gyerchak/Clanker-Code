@@ -9,7 +9,7 @@ import { transformSolidSource, resolveNodeSolidRuntimeImport } from "../node_mod
 
 const startupSources = ["scripts/start.mjs", "scripts/renderer-ffi.cjs"]
 const nativeSources = ["native/Makefile", "native/launcher.cpp", "native/desktop.cpp", "native/transcripts.cpp", "native/spend.hpp"]
-const sharedViews = ["phone/transcript.js", "phone/quota.js", "phone/tree.js", "phone/workflow.js", "phone/workflow.css"]
+const sharedViews = ["phone/transcript.js", "phone/quota.js", "phone/tree.js", "phone/workflow.js", "phone/workflow.css", "phone/history.js", "phone/history.css"]
 async function rebuildNative() {
   if (process.platform !== "linux" || process.env.ACODE_NATIVE === "0") return
   const targets = []

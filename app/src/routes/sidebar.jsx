@@ -28,6 +28,8 @@ import {
 } from "../context/app"
 import { dialog, DialogSelect, truncate } from "../ui/dialog"
 import { Spinner } from "../component/spinner"
+import { UsageHistory } from "../component/usage-history"
+import { historyId } from "../context/usagehistory"
 import { UsageBar } from "../component/prompt"
 import { displayQuota } from "../context/codexusage"
 import { amountText, sessionUsage, tokenText } from "../context/apivalue"
@@ -123,6 +125,10 @@ export function ContextSection() {
   )
 }
 
+function HistoryButton() {
+  return <text fg={theme.primary} onMouseUp={() => runCommand("usage.history")}>History ›</text>
+}
+
 function Meter(props                                             ) {
   const dimensions = useTerminalDimensions()
   // Two separators and the widest reading (~99.99%) must fit on one row.
@@ -131,7 +137,12 @@ function Meter(props                                             ) {
   return (
     <Show when={props.window}>
       {(w                       ) => (
-        <box>
+        <box onMouseUp={event => {
+          if (event.button !== 0) return
+          const tab = active()
+          const meter = historyId(props.engine ?? store.engine, w(), props.slot)
+          dialog.replace(() => <UsageHistory tab={tab} meter={meter} />, undefined, "xlarge")
+        }}>
           <UsageBar label={label()} window={w()} width={Math.max(4, Math.min(18, available() - label().length))} reset={false} />
           <Show when={quotaReset(w().resetsAt, clock(), sidebarLayout(dimensions().width).content)?.sidebar}>
             {reset => <text fg={theme.text}>{reset()}</text>}
@@ -157,18 +168,18 @@ const extraMoney = (minor        , exponent        , currency        ) =>
 export function UsageSection() {
   const kind = createMemo(() => providerKind(store.model))
   return (
-    <Switch>
+    <Switch fallback={<Section title="Usage" right={<HistoryButton />} />}>
       <Match when={!store.engine && kind() === "anthropic" && limits.available && (limits.fiveHour || limits.week)}>
-        <Section title="Usage" right={<text fg={theme.textMuted}>{catalog.plan ? planTitle() : ""}</text>}>
+        <Section title="Usage" right={<text fg={theme.textMuted} onMouseUp={() => runCommand("usage.history")}>{catalog.plan ? planTitle() + " ›" : "History ›"}</text>}>
           <Show when={limits.rolling !== false}>
-            <Meter label="5-hour " window={liveWindow(limits.fiveHour, "fiveHour")} />
+            <Meter engine="claude" slot="fiveHour" label="5-hour " window={liveWindow(limits.fiveHour, "fiveHour")} />
           </Show>
-          <Meter label="Weekly " window={liveWindow(limits.week, "week")} />
+          <Meter engine="claude" slot="week" label="Weekly " window={liveWindow(limits.week, "week")} />
           {/* Per-model weekly limits (Fable on Max and up: at most a share of the weekly limit). */}
           <For each={limits.scoped ?? []}>
             {(w) => (
               <box>
-                <Meter label={`${w.name} `.padEnd(7).slice(0, Math.max(7, w.name.length + 1))} window={w} />
+                <Meter engine="claude" slot={"model/" + w.name} label={`${w.name} `.padEnd(7).slice(0, Math.max(7, w.name.length + 1))} window={w} />
                 <Show when={w.allowance}>
                   <text fg={theme.textMuted}>up to {w.allowance}% of the weekly limit</text>
                 </Show>
@@ -196,20 +207,20 @@ export function UsageSection() {
         </Section>
       </Match>
       <Match when={store.engine && store.quota?.length}>
-        <Section title={store.engine === "codex" ? "Codex usage" : "Usage"}>
+        <Section title={store.engine === "codex" ? "Codex usage" : "Usage"} right={<HistoryButton />}>
           <For each={displayQuota(store)}>{(item) => <Meter label={item.name + " "} window={item} />}</For>
         </Section>
       </Match>
       <Match when={kind() === "go" && catalog.go}>
-        <Section title="OpenCode Go">
-          <Meter label="Rolling " window={catalog.go?.rolling} />
-          <Meter label="Weekly  " window={catalog.go?.weekly} />
-          <Meter label="Monthly " window={catalog.go?.monthly} />
+        <Section title="OpenCode Go" right={<HistoryButton />}>
+          <Meter engine="go" slot="rolling" label="Rolling " window={catalog.go?.rolling} />
+          <Meter engine="go" slot="weekly" label="Weekly  " window={catalog.go?.weekly} />
+          <Meter engine="go" slot="monthly" label="Monthly " window={catalog.go?.monthly} />
         </Section>
       </Match>
       <Match when={kind() === "local"}>
-        <Section title="Usage">
-          <text fg={theme.textMuted}>Local model · free, no limits</text>
+        <Section title="Usage" right={<HistoryButton />}>
+          <text fg={theme.textMuted} onMouseUp={() => runCommand("usage.history")}>Local model · free, no limits</text>
         </Section>
       </Match>
     </Switch>

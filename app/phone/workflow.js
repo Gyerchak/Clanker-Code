@@ -1,3 +1,4 @@
+import { openUsageHistory } from "./history.js"
 import { quotaValue, quotaNote } from "./quota.js"
 export { quotaValue, quotaNote }
 import { agentIdentity, compactAgentModel, liveTree, workerTitleParts } from "./tree.js"
@@ -249,17 +250,22 @@ function liveMap(flow, tasks, tab, all) {
 }
 
 // One sheet for drill-down from the session sidebar or the phone's status row.
-export function createWorkflow(button, inspect, loadAll) {
+export function createWorkflow(button, inspect, loadAll, get) {
   const dialog = document.createElement("dialog")
   dialog.className = "wf-dialog"
   dialog.setAttribute("aria-label", "Session workflow")
   dialog.innerHTML = '<div class="wf-head">' + icon + '<strong>Workflow</strong><button class="wf-close" aria-label="Close workflow" autofocus>×</button></div>' +
     '<div class="wf-nav"><button data-page="map">Map</button><button data-page="agents">Subagents</button><button data-page="tasks">Tasks</button><button data-page="usage">Usage</button></div>' +
-    '<div class="wf-scroll"><div class="wf-report"></div><div class="wf-ledger" hidden><div class="wf-spending"></div><div class="wf-limits"></div></div></div>'
+    '<div class="wf-scroll"><div class="wf-report"></div><div class="wf-ledger" hidden><button class="usage-link">Usage history ↗</button><div class="wf-spending"></div><div class="wf-limits"></div></div></div>'
   document.body.append(dialog)
   const report = dialog.querySelector(".wf-report")
   const ledger = dialog.querySelector(".wf-ledger")
   const limitBox = ledger.querySelector(".wf-limits")
+  ledger.querySelector(".usage-link").onclick = () => openUsageHistory(get)
+  limitBox.onclick = event => {
+    const meter = event.target.closest("[data-meter]")
+    if (meter) openUsageHistory(get, meter.dataset.meter)
+  }
   const spending = ledger.querySelector(".wf-spending")
   const pages = Array.from(dialog.querySelectorAll("[data-page]"))
   const summary = button.querySelector(".wf-count")
@@ -369,14 +375,19 @@ export function createWorkflow(button, inspect, loadAll) {
       const ctx = tab.context
       const context = ctx?.max ? '<div><b>Context · ' + (ctx.estimated ? "~" : "") + number(ctx.tokens) + ' / ' + number(ctx.max) +
         ' tokens</b><progress max="100" value="' + clamp(100 * (ctx.tokens || 0) / ctx.max) + '"></progress></div>' : ""
-      limitBox.innerHTML = context + quotaWindows(tab).map(item => {
+      const limits = context + quotaWindows(tab).map(item => {
         const { text, used } = quotaValue(item)
         const sinceHit = sinceHitLabel(item)
-        return '<div><b>' + esc(item.name || item.label) + ' · ' + text + '</b><progress max="100" value="' + used + '"></progress>' +
+        return '<button class="usage-meter" data-meter="' + esc(item.historyId) + '" title="View usage history"><b>' + esc(item.name || item.label) + ' · ' + text + '</b><progress max="100" value="' + used + '"></progress>' +
           (sinceHit ? '<small>' + esc(sinceHit) + '</small>' : "") +
           (quotaNote(item) ? '<small>' + esc(quotaNote(item)) + '</small>' : "") +
-          (item.resetsAt > Date.now() ? '<small>Resets ' + esc(new Date(item.resetsAt).toLocaleString()) + '</small>' : "") + '</div>'
+          (item.resetsAt > Date.now() ? '<small>Resets ' + esc(new Date(item.resetsAt).toLocaleString()) + '</small>' : "") + '</button>'
       }).join("")
+      if (limitBox.content !== limits) {
+        const focused = document.activeElement?.dataset.meter
+        limitBox.innerHTML = limitBox.content = limits
+        if (focused != null) limitBox.querySelector('[data-meter="' + CSS.escape(focused) + '"]')?.focus({ preventScroll: true })
+      }
       return
     }
     const content = page === "map" ? mapContent(flow, tasks, counts) :

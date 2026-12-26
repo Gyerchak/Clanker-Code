@@ -50,9 +50,10 @@ import { acpWorkerSettings, mergeWorkerSettings, routedSettings, workerSettings 
 import { sessionSpend, spendSnapshot } from "./spendhistory"
 import { accessEngine, accessFor } from "./access"
 import { sdkLaunchOptions } from "./sdkdefaults.js"
+import { observeMeter, observePlan, recordUsage, renameUsage } from "./usagehistory"
 import { sharedStateDir, claimResetOffer, fetchPlanUsage, fetchResetOffer, isLimitError, limitResetTime, onSharedPlanUsage, planDetails, publishPlanUsage } from "./usage"
 import { liveWindow, startSpendLedger } from "./planspend"
-import { indexedChildren, observeCodexHits, savedCodexTokens, startCodexLedger, workerStream } from "./codexusage"
+import { displayQuota, indexedChildren, observeCodexHits, savedCodexTokens, startCodexLedger, workerStream } from "./codexusage"
 import { codexChildKey, workerTranscript } from "./codexworkers"
 import { isSubagentTool } from "./tasklist"
 import { combineQueued, nextPromptBatch, queuedText, sdkCommand, steerText, supportsSteering } from "./followups"
@@ -869,6 +870,7 @@ export async function useLimitReset(auto = false) {
 
 /** Hand what this window knows to every other Agent Code window (they pick it up on the next local file tick). */
 function shareLimits() {
+  observePlan(limits)
   // `offer` as null when there is none: JSON drops undefined, and the other windows would keep a used offer.
   publishPlanUsage({ fiveHour: limits.fiveHour, week: limits.week, all: limits.all, scoped: limits.scoped, rolling: limits.rolling, extra: limits.extra, offer: limits.offer ?? null, resetAt: lastReset || undefined })
 }
@@ -892,6 +894,7 @@ function applyUsage(usage) {
     extra: usage.extra ?? limits.extra,
     updated: Date.now(),
   })
+  observePlan(limits)
 }
 
 // ---------------------------------------------------------------------------
@@ -3309,6 +3312,7 @@ export function createSession(seed             ) {
     const applyQuota = windows => {
       if (gen !== generation || oc?.client !== client || windows === store.quota) return
       if (harness.id === "codex") observeCodexHits(windows)
+      for (const window of windows) observeMeter(harness.id, window)
       expiry?.update(windows)
       setStore("quota", reconcile(windows, { key: null }))
       if (store.sessionID && !store.booting) checkSchedules()
@@ -3400,7 +3404,7 @@ export function createSession(seed             ) {
           const input = (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + write
           const output = usage.output_tokens ?? 0
           const slash = value.indexOf("/")
-          const row = { provider: value.slice(0, slash), model: value.slice(slash + 1), input, output, cached, write }
+          const row = { time: Date.now(), provider: value.slice(0, slash), model: value.slice(slash + 1), input, output, cached, write }
           updateTurn(turn => { (turn.acodeUsage ??= []).push(row) })
           const size = modelMeta(store.model).context
           if (size) handleAcp({ sessionUpdate: "usage_update", used: input + output, size })
@@ -6027,6 +6031,7 @@ export function createSession(seed             ) {
   }
 
   function rename(title        ) {
+    renameUsage(store.sessionID, title)
     setStore("title", title)
   }
 
@@ -7025,11 +7030,13 @@ export function createSession(seed             ) {
     nextCostRead = Date.now() + 1000
     try {
       const { engine, model } = store
+      const title = store.title
       const activity = new Map()
       const sample = await cumulativeSpend(id, store.cwd, engine, model, harnessSession, [...spend.keys()], (state, worker) => {
         const key = worker && codexChildKey(worker)
         if (!key || (store.children[key]?.length && !indexedViews.has(key))) activity.set(key, state)
-      })
+      }, segment => recordUsage(segment, config.harnessTitles?.[segment.id] ??
+        (segment.id === id ? store.sessionID === id ? store.title : title : undefined)))
       if (sample && !disposed && gen === generation && store.sessionID === id && store.engine === engine && store.model === model) {
         setStore("ledger", reconcile(sample, { key: null }))
         if (engine === "codex" && !replaying)
@@ -7067,6 +7074,14 @@ export function createSession(seed             ) {
     if (!store.ready || readingCost || disposed) return
     const busy = store.status === "running" || Object.keys(store.tasks).length || indexedChildren(store).some((row) => row.running)
     if (busy || Date.now() >= nextCostRead) {
+      if (store.engine === "codex") {
+        for (const item of displayQuota(store)) if (item.estimated) observeMeter("codex", item)
+      } else if (!store.engine && !splitModel(store.model)) {
+        for (const key of ["fiveHour", "week"]) {
+          const item = liveWindow(limits[key], key)
+          if (item?.estimated) observeMeter("claude", item, key)
+        }
+      }
       void readSessionSpend()
       if (!busy) nextCostRead = Date.now() + 30_000
     }

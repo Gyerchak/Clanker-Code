@@ -203,7 +203,7 @@ function renderChat() {
 }
 
 const workflow = createWorkflow($("workflow"), showWorker, tab =>
-  api("tabs/" + encodeURIComponent(tab.key) + "/workflow?session=" + encodeURIComponent(tab.sessionId ?? "")))
+  api("tabs/" + encodeURIComponent(tab.key) + "/workflow?session=" + encodeURIComponent(tab.sessionId ?? "")), api)
 const updateQueue = createQueue($("queue-settings"), async body => {
   const key = state.current
   if (!key) return

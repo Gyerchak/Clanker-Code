@@ -1,3 +1,4 @@
+import { openUsageHistory } from "./phone/history.js"
 import { patchTranscript, sameSnapshot, originalButton } from "./phone/transcript.js"
 import { quotaReset } from "./phone/quota.js"
 import { agentIdentity } from "./phone/tree.js"
@@ -540,7 +541,12 @@ const span = (ms) => {
 }
 
 const workflow = createWorkflow($("workflow"), showWorker, tab =>
-  get("web/workflow?" + new URLSearchParams({ tab: tab.key, session: tab.sessionId ?? "" })))
+  get("web/workflow?" + new URLSearchParams({ tab: tab.key, session: tab.sessionId ?? "" })), get)
+$("usage-history").onclick = () => openUsageHistory(get)
+$("usage").onclick = event => {
+  const meter = event.target.closest("[data-meter]")
+  if (meter) openUsageHistory(get, meter.dataset.meter)
+}
 
 function renderContext() {
   const tab = state.tab
@@ -669,7 +675,7 @@ function renderUsage() {
     }
     const sinceHit = sinceHitLabel(window)
     const reset = quotaReset(window.resetsAt)?.sidebar
-    return `<div>${escape(label)} ${text}</div><div class="bar"><i class="${color}" style="width:${Math.min(100, used)}%"></i></div><div class="small">${[reset, escape(quotaNote(window)), sinceHit].filter(Boolean).join(" · ")}</div>`
+    return `<button class="usage-meter" data-meter="${escape(window.historyId ?? "")}" title="View usage history"><span>${escape(label)} ${text}</span><span class="bar"><i class="${color}" style="width:${Math.min(100, used)}%"></i></span><span class="small">${[reset, escape(quotaNote(window)), sinceHit].filter(Boolean).join(" · ")}</span></button>`
   }
   const meters = quota ?? (claude ? [
     limits.fiveHour && { ...limits.fiveHour, name: "5-hour" },
@@ -684,7 +690,7 @@ function renderUsage() {
     button.classList.toggle("hidden", !status)
   }
   if (quota) {
-    const key = JSON.stringify([state.active, ...quota.map((meter) => [meter.name, meter.resetsAt])])
+    const key = JSON.stringify([state.active, ...quota.map((meter) => [meter.historyId, meter.name, meter.resetsAt])])
     if (box.dataset.meters === key && box.view === html) return
     box.view = html
     if (box.dataset.meters !== key) {
@@ -695,10 +701,13 @@ function renderUsage() {
       next.innerHTML = html
       Array.from(next.content.children).forEach((item, index) => {
         const current = box.children[index]
-        if (item.classList.contains("bar")) {
-          current.firstChild.style.width = item.firstChild.style.width
-          current.firstChild.className = item.firstChild.className
-        } else if (current.textContent !== item.textContent) current.textContent = item.textContent
+        if (!item.hasAttribute("data-meter")) return
+        current.firstChild.textContent = item.firstChild.textContent
+        current.lastChild.textContent = item.lastChild.textContent
+        const fill = current.querySelector("i")
+        const updated = item.querySelector("i")
+        fill.style.width = updated.style.width
+        fill.className = updated.className
       })
     }
     return
