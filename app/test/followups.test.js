@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { followupMode, nextPromptBatch, steerText } from "../src/context/followups.js"
+import { batchTogether, combineQueued, followupMode, nextPromptBatch, steerText } from "../src/context/followups.js"
 
 const isCommand = text => text === "/compact"
 function drain(queue, engine = "codex") {
@@ -42,4 +42,24 @@ test("a missing steering acknowledgement is never a confirmed rejection", async 
     assert.equal(body._meta.steering.idleBehavior, "promptRequired")
     return { outcome: "injected" }
   }), "steered")
+})
+
+test("the switch and dispatch agree for each harness, preserving command boundaries", () => {
+  const queue = ["A","B","/compact","C"].map(text => ({text}))
+  for (const engine of ["codex","claude",undefined,"opencode","vibe"]) {
+    for (const policy of ["all","one","default"]) {
+      const together = batchTogether(engine, policy)
+      assert.equal(together, policy === "all" || (policy === "default" && ["opencode","vibe"].includes(engine)))
+      assert.equal(nextPromptBatch(queue, engine, isCommand, policy).count, together ? 2 : 1)
+      assert.deepEqual(nextPromptBatch(queue.slice(2), engine, isCommand, policy), {native:true,count:1})
+    }
+  }
+})
+
+test("combined prompts preserve original text, files, images and paste order", () => {
+  const a = {text:"First\nline", images:["pic"], attachments:["one"], pastes:["a"]}
+  const b = {text:"Second", attachments:["two"], pastes:["b"]}
+  assert.deepEqual(combineQueued([a,b]), {
+    text:"First\nline\n\nSecond", images:["pic"], attachments:["one","two"], pastes:["a","b"],
+  })
 })

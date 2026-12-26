@@ -1,11 +1,36 @@
 import { watchFile } from "node:fs"
 import path from "node:path"
 import { config, configDir, configRevision, flushConfig, saveConfig, syncQueuePreference } from "./config"
-import { followupMode } from "./followups"
+import { batchTogether, followupMode } from "./followups"
+import { saveSidebarChoice, sidebarChoice } from "./setupchoices.js"
 
 // Boxes with private settings watch their own file. Shared boxes and web
 // windows follow the same preference even during long, otherwise idle turns.
 watchFile(path.join(configDir, "config.json"), { interval: 500, persistent: false }, syncQueuePreference)
+
+export function queuePolicy(store) {
+  configRevision()
+  return sidebarChoice(config, store.sessionID, "queueBatch")
+}
+
+export function queueTogether(store) {
+  return batchTogether(store.engine, queuePolicy(store))
+}
+
+// Never select Queue on behalf of a user flipping this switch. That would
+// promote held notes and could start a paid turn.
+export function setQueuePolicy(store, policy) {
+  if (!["default", "one", "all"].includes(policy)) return
+  syncQueuePreference()
+  if (queuePolicy(store) === policy) return
+  saveSidebarChoice(config, store.sessionID, "queueBatch", policy)
+  saveConfig()
+  flushConfig()
+}
+
+export function setQueueTogether(store, value) {
+  if (typeof value === "boolean") setQueuePolicy(store, value ? "all" : "one")
+}
 
 export function currentFollowupMode() {
   configRevision()

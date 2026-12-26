@@ -774,7 +774,7 @@ async function refreshLimits() {
       state.tab.spend = limits.spend
       state.tab.counts = limits.counts
       state.tab.tasks = limits.tasks
-      for (const key of ["workflow", "variant", "followupMode", "canSteer", "heldCount", "queuedCount"])
+      for (const key of ["workflow", "variant", "followupMode", "queueTogether", "canSteer", "heldCount", "queuedCount"])
         if (key in limits) state.tab[key] = limits[key]
       renderTasks()
       renderSend()
@@ -876,7 +876,7 @@ const dialogAct = (op, args = {}) => {
   // Refresh after choosing a delivery mode even if no tab event fires.
   const insert = op === "select" && state.dialog?.options?.find(item => item.value === args.value)?.promptInsert
   const destination = state.active
-  const delivery = op === "select" && ["queue", "steer", "hold", "release"].includes(args.value)
+  const delivery = op === "select" && ["queue", "steer", "hold", "release", "batch"].includes(args.value)
   return post("web/dialog", { op, seq: state.dialog?.seq, ...args })
     .then(() => {
       if (!insert || destination !== state.active) return

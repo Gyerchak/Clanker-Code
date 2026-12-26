@@ -5,7 +5,7 @@ import { currentClaudeModels, modelOrder } from "./modelpicker"
 import { transcriptParts } from "./transcriptparts"
 import { createRemoteView, followupSnapshot, screenReader, taskSnapshot } from "./remoteview.js"
 import { followupNotes, followupModes } from "./followups"
-import { currentFollowupMode, setFollowupMode } from "./queueconfig"
+import { currentFollowupMode, queueTogether, setFollowupMode, setQueueTogether } from "./queueconfig"
 import { execFileSync, spawn, spawnSync } from "node:child_process"
 import { createHash, randomBytes, X509Certificate } from "node:crypto"
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs"
@@ -685,6 +685,13 @@ async function handleApi(request, response, url, who) {
     switch (parts[3]) {
       case "queue": {
         if (session.store.engine !== "codex") return json(response, 400, { error: "Select a Codex session first." })
+        if (Object.hasOwn(body, "together")) {
+          if (typeof body.together !== "boolean" || body.action !== undefined || body.mode !== undefined)
+            return json(response, 400, { error: "Choose Yes or No separately from the follow-up mode." })
+          setQueueTogether(session.store, body.together)
+          broadcast("tab", { key: session.key })
+          return json(response, 200, { ok: true, queueTogether: queueTogether(session.store) })
+        }
         if (body.action === "release") {
           const released = session.queueHeld()
           if (!released) return json(response, 409, { error: "No held messages ready. Resume the session or wait for it to connect." })
@@ -855,7 +862,7 @@ function checkChanges() {
     const tail = messages.at(-1)
     const fields = [sig, viewFor(s).workRevision(), s.sessionID, s.ready, s.fatal, s.model, s.modelId, s.effort, s.nativeEffort, s.mode, session.currentAgent().id, s.pause?.until,
       s.pause?.reason, last?.id, last?.end, lastPart?.text, lastPart?.output, tail?.id, tail?.text, tail?.output, tail?.running,
-      s.permissions[0]?.id, s.canSteer]
+      s.permissions[0]?.id, s.canSteer, s.engine === "codex" && queueTogether(s)]
     if (!previous || fields.some((value, i) => value !== previous[i])) {
       signatures.set(session.key, fields)
       broadcast("tab", { key: session.key })
@@ -1823,7 +1830,7 @@ function webActivity(s) {
     activity = { tasks, workflow, counts: workflow.counts, heldCount, queuedCount }
   }
   return { ...activity, variant: (s.engine && s.nativeEffort) || s.effort || "default", spend: spend && { ...spend, models: undefined },
-    canSteer: !!s.canSteer, followupMode: currentFollowupMode() }
+    canSteer: !!s.canSteer, followupMode: currentFollowupMode(), queueTogether: s.engine === "codex" && queueTogether(s) }
 }
 
 function webTab(session, full) {

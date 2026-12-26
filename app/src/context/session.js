@@ -1,4 +1,4 @@
-import { extraModes, enabledRows, localChoice, availableSetups, useSetup, sidebarChoice } from "./setupchoices.js"
+import { extraModes, enabledRows, localChoice, availableSetups, useSetup } from "./setupchoices.js"
 import { waitingPrompt, moveWaiting, editWaiting } from "./promptqueue.js"
 import { TranscriptReplay } from "./replay.js"
 import { breakEnd, nextWeekly, weeklyLabel } from "./weekly"
@@ -53,8 +53,8 @@ import { liveWindow, startSpendLedger } from "./planspend"
 import { indexedChildren, observeCodexHits, savedCodexTokens, startCodexLedger, workerStream } from "./codexusage"
 import { codexChildKey, workerTranscript } from "./codexworkers"
 import { isSubagentTool } from "./tasklist"
-import { nextPromptBatch, steerText, supportsSteering } from "./followups"
-import { currentFollowupMode } from "./queueconfig"
+import { combineQueued, nextPromptBatch, queuedText, sdkCommand, steerText, supportsSteering } from "./followups"
+import { currentFollowupMode, queuePolicy } from "./queueconfig"
 export { isSubagentTool } from "./tasklist"
 import { codexDollars } from "./codexcost"
 import { reasoningActivity, reasoningForTurn } from "./transcriptparts"
@@ -4544,7 +4544,7 @@ export function createSession(seed             ) {
     if (session.harness === "codex" && unsent.some(item => item.followup === "steering")) return
     // Keep native commands separate from neighbouring messages and deferred
     // instructions. Codex recognizes /compact before its command list arrives.
-    const { native, count } = nextPromptBatch(ocQueue, session.harness, nativeCommand, sidebarChoice(config, store.sessionID, "queueBatch"))
+    const { native, count } = nextPromptBatch(ocQueue, session.harness, nativeCommand, queuePolicy(store))
     if (editingPrompt && ocQueue.slice(0,count).some(item => item.id === editingPrompt)) {
       session.awaitingEdit = true
       return
@@ -4595,7 +4595,7 @@ export function createSession(seed             ) {
     const carry = native ? undefined : pendingCarry(items.length)
     if (carry) prompt.push({ type: "text", text: carry })
     const pendingMode = native ? undefined : modeNote
-    prompt.push({ type: "text", text: [pendingMode, items.map((item) => item.text).join("\n\n")].filter(Boolean).join("\n\n") })
+    prompt.push({ type: "text", text: [pendingMode, queuedText(items)].filter(Boolean).join("\n\n") })
     if (!native) {
       carryNote = undefined
       modeNote = undefined
@@ -4737,10 +4737,9 @@ export function createSession(seed             ) {
     scheduleTimer = setTimeout(() => {
       if (disposed) return
       if (!blocked()) {
-        for (const item of unsent.slice()) {
-          if (item.id === editingPrompt || item.followup !== "scheduled" || item.at > Date.now()) continue
-          changeWaiting(item.id, "release")
-        }
+        const now = Date.now()
+        releaseReady(unsent.filter(item => item.id !== editingPrompt && item.followup === "scheduled" &&
+          Number.isFinite(item.at) && item.at <= now))
       }
       armScheduled()
     }, delay || (blocked() ? 5000 : 1))
@@ -4895,11 +4894,27 @@ export function createSession(seed             ) {
     if (store.permissionBlocked || store.pause) return
     if ((!current && !(oc && store.ready)) || store.fatal || store.authRequired || !unsent.length) return
     if (unsent.some(item=>item.id===editingPrompt && !item.followup)) return
-    const items = unsent.filter((item) => !item.followup)
+    releaseReady(unsent.filter(item => !item.followup))
+  }
+
+  function releaseReady(items) {
     if (!items.length) return
-    for (let i = unsent.length - 1; i >= 0; i--) if (!unsent[i].followup) unsent.splice(i, 1)
+    const ids = new Set(items.map(item => item.id))
+    for (let i = unsent.length - 1; i >= 0; i--) if (ids.has(unsent[i].id)) unsent.splice(i, 1)
     saveUnsent()
-    setStore("messages", (list) => list.filter((m) => !(m.type === "user" && m.unsent && !m.followup)))
+    setStore("messages", list => list.filter(m => !ids.has(m.id)))
+    // The first idle send starts synchronously. Group the ready prefix before
+    // sending it, or the first message would escape a simultaneous release.
+    // Once busy, leave each subsequent row editable until normal dispatch.
+    if (items.length > 1 && store.status === "idle" && !ocQueue.length && !ocPrompting) {
+      const { count } = nextPromptBatch(items, oc?.harness ?? store.engine ?? "claude",
+        oc ? nativeCommand : sdkCommand, queuePolicy(store))
+      if (count > 1) {
+        const batch = items.splice(0, count).map(item => ({ ...item.extra, text: item.text }))
+        const { text, ...extra } = combineQueued(batch)
+        send(text, { ...extra, manual: false })
+      }
+    }
     for (const item of items) send(item.text, { ...item.extra, manual: false })
   }
 
@@ -5191,12 +5206,12 @@ export function createSession(seed             ) {
       setStore("status", "idle")
       return
     }
-    const {count} = nextPromptBatch(ocQueue,"claude",text=>/^\/[\w-]+(?:\s|$)/.test(text),sidebarChoice(config, store.sessionID, "queueBatch"))
+    const {count} = nextPromptBatch(ocQueue, "claude", sdkCommand, queuePolicy(store))
     const items = ocQueue.splice(0,count)
     const ids = new Set(items.map(item=>item.id))
     setStore("messages",list=>list.filter(row=>!ids.has(row.id)))
-    send(items.map(item=>item.text).join("\n\n"),{dequeued:true, images:items.flatMap(item=>item.images ?? []),
-      attachments:items.flatMap(item=>item.attachments ?? []), pastes:items.flatMap(item=>item.pastes ?? [])})
+    const { text, ...extra } = combineQueued(items)
+    send(text, { ...extra, dequeued:true })
   }
 
   /** Inject context without triggering a turn (used by shell mode, like Claude Code's `!` prefix). */

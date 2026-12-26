@@ -1,5 +1,10 @@
 # Changelog
 
+## v5.71.0 — 2026-12-26
+
+- Open Follow-ups (`/queue`) and switch **Send queued together** to **Yes** for one combined message or **No** for separate turns. The same choice is available beside Follow-ups, in phone settings and through the web dialog.
+- The switch works locally, including during an active turn. Changing it sends no prompt and leaves held notes alone. Ready prompts keep their order and attachments. Messages that become due together follow the same setting, while native commands run separately.
+
 ## v5.70.0 — 2026-12-26
 
 - GitHub Releases now builds native terminal, browser and remote launchers for Linux, macOS and Windows on x64 and ARM64. Each portable archive includes Node.js, the renderer and prebuilt clients. Install your chosen coding harness separately.

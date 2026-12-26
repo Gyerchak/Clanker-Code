@@ -10,7 +10,7 @@ import { RGBA, TextAttributes } from "@opentui/core"
 import { accessControl, harnessControl, followupControl, scheduleControls, showFableControls } from "../context/controls"
 import os from "node:os"
 import { useTerminalDimensions } from "@opentui/solid"
-import { createMemo, createSignal, For, Index, Match, onCleanup, Show, Switch } from "solid-js"
+import { createMemo, createSignal, For, Index, Match, onCleanup, Show, Switch, useContext } from "solid-js"
 import { catalog, planTitle } from "../context/catalog"
 import { providerKind } from "../context/providers"
 import { fableFallback, fableUpgrade, limits, liveWindow, orchestrator, subagentRouting } from "../context/session"
@@ -566,6 +566,35 @@ function location() {
   return store.branch ? dir + ":" + store.branch : dir
 }
 
+function FollowupRow(props) {
+  const dimensions = useTerminalDimensions()
+  const width = () => sidebarLayout(dimensions().width).content
+  const [hover, setHover] = createSignal(false)
+  const together = () => props.row.together
+  const hints = useContext(ControlHint)
+  const hint = () => "Send queued together · " + (together() ? "Yes" : "No")
+  onCleanup(() => hints?.clear(hint))
+  return (
+    <box flexDirection="row" flexShrink={0} gap={1}>
+      <box flexGrow={1} flexShrink={1} minWidth={0}>
+        <PlanRow {...props.row} color={theme[props.row.color]} extra=""
+          label={width() < 34 ? props.row.label.replace(" · ", " ") : props.row.label} />
+      </box>
+      <box flexShrink={0} backgroundColor={hover() ? theme.backgroundElement : theme.backgroundPanel}
+        onMouseOver={() => { setHover(true); hints?.show(hint) }}
+        onMouseOut={() => { setHover(false); hints?.clear(hint) }}
+        onMouseUp={event => {
+          if (event.button === 0) runCommand("codex.queue.together")
+          if (event.button === 2) runCommand("codex.queue")
+        }}>
+        <text fg={theme.textMuted} selectable={false} wrapMode="none">
+          {width() >= 32 ? "Together " : "All "}<span style={{fg:together() ? theme.success : theme.primary}}>{together() ? "Yes" : "No"}</span>
+        </text>
+      </box>
+    </box>
+  )
+}
+
 function SessionControls() {
   const followup = createMemo(() => followupControl(store))
   const waiting = createMemo(() => active().waitingItems().length)
@@ -577,7 +606,7 @@ function SessionControls() {
       <PauseBar />
       <PlanRow icon="≡" label="Prompt queue" on={!!waiting()} color={theme.primary}
         extra={" · " + waiting()} click="prompts.queue" right="prompts.schedule" action="Open · Right schedule" />
-      <Show when={followup()}>{row => <PlanRow {...row()} color={theme[row().color]} />}</Show>
+      <Show when={followup()}>{row => <FollowupRow row={row()} />}</Show>
       <AutoResumeToggle />
       <Show when={showFableControls(store)}>
         <FableFallbackToggle />

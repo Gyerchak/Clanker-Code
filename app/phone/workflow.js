@@ -378,8 +378,16 @@ export function createWorkflow(button, inspect) {
 
 // The phone shares Codex delivery preferences with the terminal.
 export function createQueue(element, submit) {
-  element.innerHTML = '<label>Codex follow-ups <select aria-label="Default Codex follow-up mode"><option value="queue">Queue</option><option value="steer">Steer mid-turn</option><option value="hold">Hold</option></select></label><small></small><button type="button" hidden></button>'
+  element.innerHTML = `
+    <label>Codex follow-ups <select aria-label="Default Codex follow-up mode">
+      <option value="queue">Queue</option><option value="steer">Steer mid-turn</option><option value="hold">Hold</option>
+    </select></label>
+    <label>Send queued together <select name="together">
+      <option value="yes">Yes</option><option value="no">No</option>
+    </select></label>
+    <small></small><button type="button" hidden></button>`
   const select = element.querySelector("select")
+  const together = element.querySelector('[name="together"]')
   const hint = element.querySelector("small")
   const release = element.querySelector("button")
   let pending = false, tab
@@ -389,8 +397,10 @@ export function createQueue(element, submit) {
     if (element.hidden || pending) return
     const mode = tab.followupMode?.value ?? tab.followupMode ?? "queue"
     select.value = mode
+    together.value = tab.queueTogether ? "yes" : "no"
     select.querySelector('[value="steer"]').disabled = !tab.canSteer
-    const help = mode === "queue" ? "Send in order when idle." : mode === "hold" ? "Join the next manual message." :
+    const queueHelp = tab.queueTogether ? "Send queued messages in one turn when idle." : "Send one queued message per turn."
+    const help = mode === "queue" ? queueHelp : mode === "hold" ? "Join the next manual message." :
       tab.canSteer ? "Guide the active turn with text. Attachments queue." : "Steering unavailable. Messages will queue."
     hint.textContent = [tab.queuedCount ? tab.queuedCount + " queued" : "", help,
       tab.heldCount && mode !== "queue" ? "Choosing Queue releases held messages." : ""].filter(Boolean).join(" · ")
@@ -399,11 +409,12 @@ export function createQueue(element, submit) {
   }
   async function change(body) {
     if (pending) return
-    select.disabled = release.disabled = pending = true
+    select.disabled = together.disabled = release.disabled = pending = true
     try { await submit(body) }
-    finally { select.disabled = release.disabled = pending = false; update(tab) }
+    finally { select.disabled = together.disabled = release.disabled = pending = false; update(tab) }
   }
   select.onchange = () => void change({ mode: select.value })
+  together.onchange = () => void change({ together: together.value === "yes" })
   release.onclick = () => void change({ action: "release" })
   return update
 }

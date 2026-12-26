@@ -127,6 +127,7 @@
 }
 .wf-queue { font: 13px/1.5 var(--sans, system-ui); padding: 8px 0; }
 .wf-queue label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.wf-queue label + label { margin-top: 6px; }
 .wf-queue select, .wf-queue button { color: var(--text); background: var(--element); border: 1px solid var(--border); padding: 7px; border-radius: 8px; font: inherit; }
 .wf-queue small { display: block; color: var(--muted); font-size: 12px; margin: 5px 0; }
 

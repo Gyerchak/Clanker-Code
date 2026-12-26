@@ -1,7 +1,7 @@
 // Native slash commands always have their own queue boundaries. This policy
 // applies only to messages a person submits from a composer or dictation.
 export const followupModes = [
-  { value: "queue", title: "Queue in order", description: "Default · send each message as a new turn when ready." },
+  { value: "queue", title: "Queue in order", description: "Send waiting prompts after this turn, in order." },
   { value: "steer", title: "Steer mid-turn", description: "Add text to ongoing work. Queue if unavailable." },
   { value: "hold", title: "Hold for later", description: "Keep locally until your next idle send or explicit release." },
 ]
@@ -10,13 +10,34 @@ export function followupMode(value) {
   return followupModes.find((mode) => mode.value === value) ?? followupModes[0]
 }
 
+// This is a local delivery choice, independent of steering and holding.
+export function batchTogether(engine, policy) {
+  return policy === "all" || (policy !== "one" && !!engine && engine !== "codex" && engine !== "claude")
+}
+
+// Keep the wire message to the user's text. No extra instructions, summaries,
+// numbering or provider-side setting changes are needed.
+export const queuedText = items => items.map(item => item.text).join("\n\n")
+
+// Local timers and the Claude SDK enter send() with a single payload.
+export function combineQueued(items) {
+  return {
+    text: queuedText(items),
+    images: items.flatMap(item => item.images ?? []),
+    attachments: items.flatMap(item => item.attachments ?? []),
+    pastes: items.flatMap(item => item.pastes ?? []),
+  }
+}
+
+export const sdkCommand = text => /^\/[\w-]+(?:\s|$)/.test(text)
+
 // A held note can join the next manual send. A slash command, including
 // /compact, must run alone. Other ACP adapters retain their batching policy.
 export function nextPromptBatch(queue, engine, isCommand, batch) {
   if (!queue.length) return { native: false, count: 0 }
   const command = item => !item.merged && isCommand(item.text)
   if (command(queue[0])) return { native: true, count: 1 }
-  if (batch === "one" || (batch !== "all" && (engine === "codex" || engine === "claude"))) {
+  if (!batchTogether(engine, batch)) {
     const manual = queue.findIndex(item => !item.merged)
     if (manual < 0) return { native: false, count: queue.length }
     return { native: false, count: command(queue[manual]) ? manual : manual + 1 }

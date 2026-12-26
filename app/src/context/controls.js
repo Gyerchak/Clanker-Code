@@ -7,7 +7,7 @@ import { accessEngineName } from "./access"
 import { catalog } from "./catalog"
 import { preferenceControl, studioControl, memoryControl } from "./preferences"
 import { config } from "./config"
-import { currentFollowupMode } from "./queueconfig"
+import { currentFollowupMode, queueTogether } from "./queueconfig"
 import { providerKind } from "./providers"
 import { applicableSchedule, describeEntry, fableFallback, fableUpgrade, orchestrator, scheduleOf, subagentRouting, untilText, whenText } from "./session"
 
@@ -117,7 +117,7 @@ export function followupControl(s) {
   const next = mode === "queue" ? "steer" : "queue"
   const action = quick ? `Left ${next} · Right menu` : "Click for delivery modes"
   return {
-    id: "followups", on: true, color: hold ? "warning" : steer && quick ? "secondary" : "success",
+    id: "followups", on: true, together: queueTogether(s), color: hold ? "warning" : steer && quick ? "secondary" : "success",
     icon: hold ? "Ⅱ" : steer && quick ? "↗" : "≡",
     label: "Follow-ups · " + (hold ? "Hold" : steer && quick ? "Steer" : "Queue"),
     extra: steer && !quick ? " · steer unavailable" : "",

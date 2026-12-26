@@ -116,3 +116,90 @@ test("busy sessions keep their engine and an idle switch completes before a seco
     } finally { tab.dispose() }
   `)
 })
+
+test("Codex groups ready prompts locally, without sending the switch or releasing held notes", t => {
+  const isolated = fixture(t, `
+    import "./tabs"
+    export { createSession } from "./session"
+    export { harnessById } from "./harnesses"
+    export { config } from "./config"
+    export { queueTogether, setQueueTogether, setFollowupMode } from "./queueconfig"
+  `)
+  isolated.write("mock.mjs", `
+    import { createInterface } from "node:readline"
+    import { appendFileSync, existsSync } from "node:fs"
+    const respond = (id, result) => console.log(JSON.stringify({ jsonrpc:"2.0", id, result }))
+    for await (const line of createInterface({ input: process.stdin })) {
+      const { method, id, params } = JSON.parse(line)
+      if (id == null) continue
+      if (method === "session/prompt") {
+        const text = params.prompt.at(-1).text
+        appendFileSync("requests", JSON.stringify(params.prompt) + "\\n")
+        if (text.endsWith("initial")) {
+          const timer = setInterval(() => {
+            if (!existsSync("release")) return
+            clearInterval(timer)
+            respond(id, {stopReason:"end_turn"})
+          }, 10)
+        } else respond(id, {stopReason:"end_turn"})
+        continue
+      }
+      if (method === "initialize") respond(id,{agentInfo:{name:"offline",version:"0.1"},agentCapabilities:{}})
+      else if (method === "session/new") respond(id,{
+        sessionId:"queue-test", models:{currentModelId:"test",availableModels:[{modelId:"test",name:"Test"}]},
+      })
+      else respond(id,{})
+    }
+  `)
+  isolated.check(`
+    import { existsSync, readFileSync, writeFileSync } from "node:fs"
+    import { setTimeout as sleep } from "node:timers/promises"
+    const {createSession,harnessById,queueTogether,setQueueTogether,setFollowupMode,config} = await import("./window.mjs")
+    Object.assign(harnessById("codex"),{bin:path.basename(process.execPath),args:[path.resolve("mock.mjs")]})
+    const requests=()=>existsSync("requests")?readFileSync("requests","utf8").trim().split("\\n").map(line=>JSON.parse(line)):[]
+    const tab=createSession({model:"codex/test",cwd:process.cwd()})
+    const send=text=>tab.send(text,{manual:true})
+    async function waitFor(done) {
+      for(let attempts=0;attempts<250;attempts++) {
+        if(done())return
+        await sleep(12)
+      }
+      assert.fail(JSON.stringify([tab.store.fatal, tab.store.status, requests().length]))
+    }
+    try {
+      await tab.start({})
+      assert.equal(tab.store.ready,true,tab.store.fatal)
+      assert.equal(queueTogether(tab.store),false)
+      send("initial")
+      await waitFor(()=>requests().length===1)
+      send("first note")
+      send("second note")
+      setFollowupMode("hold",tab)
+      send("held")
+      setQueueTogether(tab.store,true)
+      assert.equal(config.codexQueue,"hold")
+      assert.equal(queueTogether(tab.store),true)
+      await sleep(50)
+      assert.equal(requests().length,1)
+      writeFileSync("release","ok")
+      await waitFor(()=>tab.store.status==="idle" && requests().length>=2)
+      assert.deepEqual(requests()[1],[{type:"text",text:"first note\\n\\nsecond note"}])
+      assert.equal(tab.waitingItems().length,1)
+      assert.equal(tab.waitingItems()[0].followup,"hold")
+      setQueueTogether(tab.store,false)
+      assert.equal(tab.waitingItems().length,1)
+      assert.equal(requests().length,2)
+      for (const [together,expected] of [[false,["A","B"]],[true,["A\\n\\nB"]]]) {
+        setQueueTogether(tab.store,together)
+        const start=requests().length
+        const at=Date.now()+150
+        assert.ok(tab.schedulePrompt("A",at))
+        assert.ok(tab.schedulePrompt("B",at))
+        assert.ok(tab.schedulePrompt("future",at+60000))
+        await waitFor(()=>requests().length>=start+expected.length && tab.store.status==="idle")
+        assert.deepEqual(requests().slice(start).map(p=>p.at(-1).text),expected)
+        assert.ok(tab.waitingItems().every(item=>item.text==="held" || item.text==="future"))
+      }
+    } finally { tab.dispose() }
+  `)
+})

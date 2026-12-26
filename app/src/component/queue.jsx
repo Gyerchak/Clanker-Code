@@ -1,7 +1,6 @@
-import { sidebarChoice, saveSidebarChoice } from "../context/setupchoices.js"
+import { queuePolicy, queueTogether, setQueuePolicy } from "../context/queueconfig"
 import { createMemo } from "solid-js"
 import { queueTime, queueDate } from "../context/promptqueue.js"
-import { config, configRevision, saveConfig } from "../context/config"
 import { active } from "../context/tabs"
 import { dialog, DialogSelect, DialogConfirm, DialogPrompt, DialogText } from "../ui/dialog"
 import { toast } from "../ui/toast"
@@ -72,25 +71,22 @@ export function promptActions(tab, id) {
     onRightClick={()=>scheduleWaiting(tab,id)} />,undefined,"large")
 }
 
-export function batchLabel(engine) {
-  configRevision()
-  const policy = sidebarChoice(config, active().store.sessionID, "queueBatch")
-  return policy==="all" || (policy!=="one" && engine && engine!=="codex" && engine!=="claude") ? "All at once" : "One by one"
-}
 export function batchDialog() {
-  const id = active().store.sessionID
-  dialog.push(()=><DialogSelect title="Queue delivery" current={sidebarChoice(config,id,"queueBatch")}
-    options={[{title:"Harness default",value:"default",description:"Codex and Claude one by one"},
-      {title:"One by one",value:"one",description:"one response for each prompt"},
-      {title:"All at once",value:"all",description:"combine adjacent prompts, keep commands separate"}]}
-    onSelect={({value})=>{saveSidebarChoice(config,id,"queueBatch",value);saveConfig();dialog.pop()}}/>)
+  const tab = active()
+  dialog.push(() => <DialogSelect title="Send queued together?" current={queuePolicy(tab.store)}
+    options={[
+      { title:"Yes", value:"all", description:"All at once · one combined message" },
+      { title:"No", value:"one", description:"One by one · a turn for each prompt" },
+      { title:"Harness default", value:"default", description:"Codex and Claude send one by one" },
+    ]}
+    onSelect={({value}) => { setQueuePolicy(tab.store, value); dialog.pop() }} />)
 }
 export function PromptQueue() {
   const tab=active(), thread=tab.store.sessionID
   const items=createMemo(()=>tab.waitingItems().map((msg,i)=>({
     value:msg.id,title:short(msg),footer:status(msg),gutter:<text fg={theme.primary}>≡ {i+1}</text>
   })))
-  return <DialogSelect title={"Prompt queue · "+items().length+" · "+batchLabel(tab.store.engine)}
+  return <DialogSelect title={"Prompt queue · "+items().length+" · "+(queueTogether(tab.store) ? "All at once" : "One by one")}
     options={items()} flatten emptyText="Nothing waiting · Ctrl+N to schedule a prompt"
     onReorder={(id,target)=>here(tab,thread)&&tab.changeWaiting(id,"move",target)}
     onSelect={o=>promptActions(tab,o.value)} onRightClick={o=>scheduleWaiting(tab,o.value)}

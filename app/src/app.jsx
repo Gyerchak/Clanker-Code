@@ -1,6 +1,6 @@
 import { WorkingModes } from "./component/working-modes"
 import { BotPanel, openBots, toggleBot } from "./feature-plugins/bots"
-import { PromptQueue, promptActions, scheduleWaiting, batchDialog, batchLabel } from "./component/queue"
+import { PromptQueue, promptActions, scheduleWaiting, batchDialog } from "./component/queue"
 import { codexPresets, nativeLabel } from "./context/nativechanges.js"
 import { openCodexSkills } from "./component/codex-skills"
 import { sdkDefaults } from "./context/sdkdefaults.js"
@@ -9,7 +9,7 @@ import { isWorker, recentWork, workCounts, taskOutput } from "./context/tasklist
 import { openWeekly } from "./component/weekly"
 import { Workflow } from "./component/workflow"
 import { followupMode, followupModes } from "./context/followups"
-import { currentFollowupMode, setFollowupMode } from "./context/queueconfig"
+import { currentFollowupMode, queueTogether, setFollowupMode, setQueueTogether } from "./context/queueconfig"
 import { freezeEntry, weeklyLabel } from "./context/weekly"
 import { copyText } from "./context/clipboard"
 import { forgetConversation, memoryEnabled, readConversation } from "./context/conversations"
@@ -2926,12 +2926,15 @@ function selectCodexDelivery(tab, value) {
 
 function DialogCodexQueue() {
   const tab = active()
+  const together = () => queueTogether(tab.store)
   const unavailable = () => !tab.store.ready || !tab.store.canSteer
   const ready = () => tab.store.messages.filter(m => m.followup === "hold").length
   const held = () => tab.store.messages.filter((m) => m.followup === "hold" || m.followup === "unknown").length
   return (
     <DialogSelect
       title="Codex follow-ups during a turn"
+      footer={<text fg={theme.textMuted}>Grouping is local. Only sent messages and replies use model tokens.</text>}
+      onRightClick={option => { if (option.value === "batch") batchDialog() }}
       current={currentFollowupMode()}
       options={[
         ...followupModes.map((mode) => ({
@@ -2940,13 +2943,18 @@ function DialogCodexQueue() {
           gutter: <text fg={mode.value === currentFollowupMode() ? theme.success : theme.textMuted}>{mode.value === currentFollowupMode() ? "[x]" : "[ ]"}</text>,
           footer: mode.value === "steer" && unavailable() ? "unavailable · queues" : undefined,
         })),
-        {title:"Queue delivery",value:"batch",footer:batchLabel("codex"),description:"one by one or all at once"},
+        {
+          title: "Send queued together", value: "batch", keywords: "queue delivery batch all at once one by one",
+          description: together() ? "One combined message, in order" : "One message per turn",
+          gutter: <text fg={together() ? theme.success : theme.textMuted}>{together() ? "[x]" : "[ ]"}</text>,
+          footer: together() ? "Yes" : "No",
+        },
         {title:"Prompt queue",value:"manage",footer:String(tab.waitingItems().length),description:"edit, reorder, remove and schedule"},
         ...(ready() ? [{ value: "release", title: "Queue held messages", footer: String(ready()), description: "Send in order, starting when free. Uses tokens." }] : []),
         ...(held() ? [{ value: "discard", title: "Discard local notes…", footer: String(held()), description: "this session only" }] : []),
       ]}
       onSelect={(option) => {
-        if (option.value === "batch") return batchDialog()
+        if (option.value === "batch") return setQueueTogether(tab.store, !together())
         if (option.value === "manage") return dialog.push(()=><PromptQueue />)
         if (option.value === "release") {
           const count = tab.queueHeld()
@@ -4556,6 +4564,11 @@ export function App() {
     { id: "prompts.queue", title:"Prompt queue", category:"Session", slash:"prompts", run:()=>dialog.replace(()=><PromptQueue />,undefined,"xlarge") },
     { id: "prompts.schedule", title:"Schedule a prompt", category:"Session", slash:"send-at", run:()=>scheduleWaiting(active()) },
     { id: "codex.queue", title: "Codex follow-ups", category: "Session", slash: "queue", enabled: () => nativeEngine() === "codex", run: () => dialog.replace(() => <DialogCodexQueue />, undefined, "large") },
+    {
+      id: "codex.queue.together", title: "Toggle sending queued prompts together", category: "Session",
+      enabled: () => nativeEngine() === "codex",
+      run: () => setQueueTogether(store, !queueTogether(store)),
+    },
     {
       id: "codex.queue.toggle", title: "Switch Codex follow-ups between Queue and Steer", category: "Session",
       enabled: () => nativeEngine() === "codex",

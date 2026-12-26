@@ -237,7 +237,8 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   Claude Code uses an after-turn compaction threshold, which can consume tokens. Other ACP
   harnesses warn when reported usage reaches the threshold. They control their own compaction.
 - **Follow-ups** sits above **Auto-resume** in Codex sessions. Left-click to switch between **Queue** and **Steer** when supported. Right-click or type `/queue` to choose a mode. Phones have the same choices in Settings.
-  - **Queue** is the default. Codex normally starts a separate turn for each waiting message. Use **Queue delivery** to group adjacent prompts. Selecting Queue releases confirmed held messages on this tab.
+  - **Queue** is the default. Selecting Queue releases confirmed held messages on this tab.
+  - **Send queued together** in `/queue` or phone Settings switches between **Yes** (join ready prompts into one message in queue order) and **No** (a separate turn for each). The terminal also has a quick switch beside Follow-ups. Changing it is local and never releases a held note. Sent messages and replies count toward normal usage. Native commands keep their own turn.
   - **Prompt queue** opens with `/prompts`. Edit and drag waiting messages, or right-click to schedule them. Use `/send-at` for a new timed prompt.
   - **Steer mid-turn** sends plain text to an active Codex turn. Files, unsupported input and confirmed refusals go into the queue. If delivery is uncertain, check the thread before resending.
   - **Hold for later** keeps input locally until you send a new idle message or choose **Queue held messages**. Only this option intentionally waits for another manual send.

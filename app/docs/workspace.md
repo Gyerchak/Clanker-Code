@@ -32,7 +32,9 @@ In Orchestrator, **Selective** delegates independent work when parallel executio
 
 Open **Prompt queue** or `/prompts`. Drag a waiting row by its handle, or open it to edit, move, remove or schedule it. Chat also offers drag handles and actions. Ctrl+S saves a multiline edit. In-flight requests and uncertain deliveries cannot be edited or silently resent.
 
-- Ctrl+B chooses one response per prompt, combines adjacent prompts, or restores the harness default. Native slash commands keep their own turn.
+- In Codex, open **Follow-ups** (`/queue`) and toggle **Send queued together**. Use **Yes** for one combined message, with blank lines between prompts, or **No** for a separate turn per prompt. Switch while a turn is running to change the next delivery. The same choice appears in phone Settings and beside Follow-ups in the terminal.
+- In `/prompts`, Ctrl+B changes this preference or restores the harness default. Codex and Claude default to one by one. Other ACP adapters default to grouping. Saved setups can override the default.
+- Grouping is local. Changing the switch sends no request to a model and leaves held notes alone. Normal token usage applies when messages are sent. Native slash commands stay separate. Future scheduled prompts wait for their own time.
 - Right-click a row to choose a local time. Ctrl+N or `/send-at` schedules a new prompt. Use `14:30` for the next occurrence or `2027-01-15 14:30` for a specific date.
 - Keep the tab running. Held and scheduled prompts can be restored with the session. A missed timer becomes eligible when that session is active again. Pauses, authentication and permission holds can delay delivery. Moving a held or timed row leaves its eligibility unchanged.
 
