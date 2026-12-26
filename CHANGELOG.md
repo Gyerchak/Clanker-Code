@@ -1,5 +1,12 @@
 # Changelog
 
+## v5.79.0 — 2026-12-26
+
+- New chats show /setup-tools when the local scan finds missing components. Compare Install and Set up, select only what you need, and preview or copy the generated prompt. Run prompt is a separate action. The scan does not sign in to providers or install software.
+- Voice, Creative mode, Studio, REA, companions and the machine inventory link to the picker. It accounts for local hardware and required dependencies, checks GPU Unlock status without changing firmware, and rescans before sending.
+- Anti-slop sits beside Creative mode. Right-click for six filters, five presets, three sensitivity levels, draft and reply review, copyable edits and a log compactor. Manual checks run locally. Automatic review starts off. Optional guidance and agent tool calls use normal model context.
+- Studio adds four skills for editing, smaller code changes, evidence and interface review. Its setup-tools, anti-slop and compact-log commands work with local inputs.
+
 ## v5.78.0 — 2026-12-26
 
 - Send now picks one queued, held or scheduled prompt. Compatible text can steer a running Codex turn. Other messages go next on their own, with attachments intact.

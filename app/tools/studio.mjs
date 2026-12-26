@@ -27,6 +27,9 @@ const help = `Agent Code Studio · all file arguments are relative to your worki
   compose --out NEW_FOLDER [--style NAME | --direction SESSION.json] [--bars 8 --seed 42]
   vocal SCORE.json --lyrics "SYLLABLES" --singer ID [--phonemizer NAME] --out NEW.ustx
   compare --reference FILE --candidate FILE --out NEW_FOLDER [--motion | --audio]
+  setup-tools [--list | --json | --only ID,ID | --all] [--feature voice]
+  anti-slop [check | preview] [--level balanced --only prose,code] FILE …
+  compact-log [FILE | -]
   reference VIDEO --out NEW_FOLDER [--samples 12 | --direction SESSION.json]
   review PROJECT [--candidate VIDEO] [--reference VIDEO] [--out NEW_FOLDER]
   diagnose --style SLUG --candidate FILE [--candidate SECOND] --out NEW_FOLDER
@@ -66,7 +69,12 @@ async function run([command,...args]) {
   if(["edit","retarget","detail"].includes(command))return console.log(media(command,args))
   const js=process.execPath, py=process.env.ACODE_PYTHON||"python3"
   const local=process.env.ACODE_AUDIO_HOME||join(homedir(),".local/share/agent-code/tools/audio")
+  if(command==="setup-tools") {
+    const {setupCommand}=await import("./setup/index.mjs")
+    return setupCommand(args)
+  }
   const commands={
+    "anti-slop":[js,"anti-slop/cli.mjs"], "compact-log":[js,"quality/compact.mjs"],
     diagnose:[py,"studio/diagnose.py"], atelier:[js,"studio/atelier.mjs"],
     figure:[js,"studio/figure.mjs"], rea:[js,"rea/index.js"], map:[py,"studio/terrain.py"],
     voice:[js,"voice/voice.mjs"],audio:[js,"audio/audio.js"],replace:[py,"replacement/replace.py"],

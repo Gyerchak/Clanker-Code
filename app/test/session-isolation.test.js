@@ -579,3 +579,37 @@ test("the unlisted local record works before startup and never queues a provider
     process.exit(0)
   `)
 })
+
+test("anti-slop agent tool is opt-in, checks only supplied text and stops on disable", t => {
+  const isolated = fixture(t, directWindow + `
+    export {registerPromptPart, registerToolPart, onSessionEvent} from "./session"
+    export {antiTools, antiGuidance, antiControl, reviewReply} from "./anti-slop"
+  `)
+  isolated.check(acodeFixture + `
+    const {registerPromptPart,registerToolPart,onSessionEvent,antiTools,antiGuidance,reviewReply,antiControl}=await import("./window.mjs")
+    const restore=[registerPromptPart("qa-anti",antiGuidance),registerToolPart("qa-anti",antiTools),onSessionEvent(reviewReply)]
+    try {
+      assert.equal(antiGuidance({session:tab}),undefined)
+      assert.deepEqual(antiTools(tab,{}),[])
+      config.antiSlop={on:true,enabled:["prose"],guidance:false,agent:true}
+      await tab.start({})
+      tab.setAgent("build")
+      assert.equal(calls.length,0)
+      queue.push(call("anti_slop",{text:"Certainly! In order to start, click Run.",filename:"a.md"}),{content:"Absolutely! The test is complete."})
+      await send("Review this sample")
+      assert.equal(calls.length,2)
+      assert.ok(calls[0].tools.some(t=>t.function.name==="anti_slop"))
+      const report=calls[1].messages.at(-1)
+      assert.equal(report.role,"tool")
+      assert.match(report.content,/2 flags/)
+      assert.match(antiControl(tab.store).extra,/1 flag/)
+      assert.equal(antiGuidance({session:tab}),undefined)
+      config.antiSlop.on=false
+      queue.push({content:"Done"})
+      await send("Next")
+      assert.equal(calls.length,3)
+      assert.ok(!calls[2].tools.some(t=>t.function.name==="anti_slop"))
+      assert.equal(antiControl(tab.store).on,false)
+    } finally { for(const off of restore)off(); tab.dispose() }
+  `)
+})

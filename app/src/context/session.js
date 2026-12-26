@@ -1,3 +1,4 @@
+import { antiPolicy } from "./anti-slop"
 import { activeBrand, alertProvider, configuredBrand } from "./provideralerts.js"
 import { localRecordCommand, recordNotice } from "./localrecord.js"
 import { recordPlan, removePlan } from "./current-plan.js"
@@ -3337,7 +3338,7 @@ export function createSession(seed             ) {
     try {
       if (!harness.builtin && tools.length) bridge = await acpTools(tools, (name) =>
         gen === generation && oc?.client === client && !!oc?.id && harnessModel(store.model)?.harness.id === harness.id &&
-        (name === "worker_profile" ? workerProfilesEnabled(config) : name === "rea_inspect" ? config.rea?.enabled === true : name === "todowrite" ? config.planning : name === "human_review" ? accessFor(store).runTests : memoryEnabled(store.sessionID) && (name !== "memory_save" || store.mode !== "plan")))
+        (name === "anti_slop" ? antiPolicy(store).on && antiPolicy(store).agent : name === "worker_profile" ? workerProfilesEnabled(config) : name === "rea_inspect" ? config.rea?.enabled === true : name === "todowrite" ? config.planning : name === "human_review" ? accessFor(store).runTests : memoryEnabled(store.sessionID) && (name !== "memory_save" || store.mode !== "plan")))
     } catch (error) {
       pushNotice("Local tools unavailable: " + errorMessage(error), "warning")
     }
@@ -3432,7 +3433,7 @@ export function createSession(seed             ) {
         model, tools,
         mode: () => store.mode === "plan" ? "plan" : currentAgent().id,
         effort: () => store.effort,
-        enabled: name => gen === generation && (name === "rea_inspect" ? config.rea?.enabled === true : name === "todowrite" ? config.planning :
+        enabled: name => gen === generation && (name === "anti_slop" ? antiPolicy(store).on && antiPolicy(store).agent : name === "rea_inspect" ? config.rea?.enabled === true : name === "todowrite" ? config.planning :
           name === "human_review" ? accessFor(store).runTests : name.startsWith("memory_") && memoryEnabled(store.sessionID)),
         permission: (tool, input, id, signal) => requestPermission(tool.name, input, {
           toolUseID: id, signal, suppressAlwaysAllowRule: true, requireApproval: tool.kind === "execute",

@@ -1,3 +1,5 @@
+import { SetupHint } from "./component/tool-setup"
+import { refreshTools } from "./context/setup-tools"
 import { agentIdentity } from "../phone/tree.js"
 import { WorkingModes } from "./component/working-modes"
 import { BotPanel, openBots, toggleBot } from "./feature-plugins/bots"
@@ -4081,12 +4083,14 @@ function Home() {
         <box flexGrow={1} alignItems="center" paddingLeft={dimensions().width < 44 ? 1 : 2} paddingRight={dimensions().width < 44 ? 1 : 2}>
           <box flexGrow={1} minHeight={0} />
           <box height={3} minHeight={0} flexShrink={1} />
-          <box flexShrink={0}>
-            <Slot name="home_logo" mode="replace">
-              <Logo />
-            </Slot>
-          </box>
-          <box height={1} flexShrink={0} />
+          <Show when={dimensions().height >= (columns() < 54 ? 24 : 19)}>
+            <box flexShrink={0}>
+              <Slot name="home_logo" mode="replace">
+                <Logo />
+              </Slot>
+            </box>
+            <box height={1} flexShrink={0} />
+          </Show>
           <box width="100%" maxWidth={75} zIndex={1000} paddingTop={1} flexShrink={0}>
             <Slot name="home_prompt" mode="replace">
               <ModBand columns={Math.min(columns() - 4, 75)} />
@@ -4094,6 +4098,7 @@ function Home() {
               <ModStatus />
             </Slot>
           </box>
+          <SetupHint />
           <Slot name="home_bottom" />
           <box flexGrow={1} minHeight={0} />
         </box>
@@ -4115,6 +4120,7 @@ export function App() {
   const dimensions = useTerminalDimensions()
 
   onMount(() => {
+    void refreshTools()
     const stop = watchProviders(() => configuredBrand(config, tabs(), HARNESSES, process.env))
     onCleanup(stop)
   })

@@ -28,6 +28,6 @@ Loudness controls final gain with peak protection. Speed controls base pace. Use
 
 ## Local setup and verification
 
-**Check & set up** lists detected tools. Only its explicit setup action asks an agent to install anything. Prepare the required weights before enabling a model. Workers use the local Hugging Face cache in offline mode. If needed, set `voice.paths` in Agent Code settings with `kokoroPython`, `whisperPython`, `applio`, `applioPython`, `wOkadaSlots` and an array of singer roots in `singers`. The default w-okada slot directory is `~/voice-changer/server/model_dir`.
+**Check & set up** lists detected tools. Choose missing tools to open [the setup picker](local-tools.md). Select only the required local components, then copy or explicitly send the reviewed prompt. Prepare the required weights before enabling a model. Workers use the local Hugging Face cache in offline mode. If needed, set `voice.paths` in Agent Code settings with `kokoroPython`, `whisperPython`, `applio`, `applioPython`, `wOkadaSlots` and an array of singer roots in `singers`. The default w-okada slot directory is `~/voice-changer/server/model_dir`.
 
 Run offline checks from the checkout with `node --test test/voice-delivery.test.js` and `python3 -B voice/test_delivery.py`. Python checks need NumPy. Rubber Band enables an additional temporary synthetic bank test. The RVC check uses a local test double and synthetic audio.

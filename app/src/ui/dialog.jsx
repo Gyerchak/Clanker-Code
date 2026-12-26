@@ -35,7 +35,9 @@ export function mirrorAct(op, args = {}) {
   const handler = mirrorHandlers?.[op]
   if (!handler) return false
   if (args.seq !== undefined && Number(args.seq) !== mirrorSeq) return "stale"
-  return handler(args) === false ? "unknown" : true
+  const result = handler(args)
+  const status = done => done === false ? "unknown" : true
+  return result?.then ? result.then(status) : status(result)
 }
 function mirror(owner, state, handlers) {
   if (mirrorOwner !== owner) mirrorSeq++
@@ -49,6 +51,13 @@ function unmirror(owner) {
   mirrorHandlers = undefined
   setMirrorState(undefined)
 }
+/** Reactive panels keep selection and actions in the owning terminal. */
+export function mirrorPanel(read, actions) {
+  const owner = {}
+  createEffect(() => mirror(owner,read(),actions))
+  onCleanup(() => unmirror(owner))
+}
+
 /** Read-only Agent Code profile previews in the web dialog stack. */
 export function mirrorPreview(title, text, footer, formatted = false) {
   const owner = {}
@@ -389,6 +398,8 @@ export function DialogSelect   (props
       mirrorKey,
       {
         kind: "select",
+        filterable: props.filter !== false,
+        placeholder: props.placeholder,
         workList: !!props.workList,
         profilePicker: !!props.profilePicker,
         title: plain(props.title),
@@ -402,6 +413,7 @@ export function DialogSelect   (props
           worker: props.workList ? option.worker : undefined,
           family: !!option.family,
           promptInsert: option.promptInsert,
+          reviewDraft: option.reviewDraft || undefined,
           description: plain(option.description),
           category: option.category ?? "",
           footer: plain(option.footer),
@@ -413,9 +425,13 @@ export function DialogSelect   (props
         footer: plain(props.footer),
       },
       {
-        select: ({ value, ctrl }) => {
+        select: ({ value, ctrl, text }) => {
           const option = byValue(value)
           if (!option) return false
+          if (option.reviewDraft) {
+            if (typeof text !== "string") return false
+            return props.onSelect({ ...option, text })
+          }
           if (ctrl && props.onCtrlClick) return props.onCtrlClick(option)
           if (option.promptInsert) dialog.clear()
           else choose(option)
@@ -949,7 +965,7 @@ export function DialogText(props) {
   let input
   const owner = {}
   const save = () => props.onConfirm(input?.plainText ?? "")
-  mirror(owner, { kind:"prompt", multiline:true, title:plain(props.title), value:props.value ?? "" },
+  mirror(owner, { kind:"prompt", multiline:true, confirmLabel:props.confirmLabel, title:plain(props.title), placeholder:props.placeholder, value:props.value ?? "" },
     { confirm:({text}) => props.onConfirm(String(text ?? "")), close:() => dialog.pop() })
   onCleanup(() => unmirror(owner))
   useLayer({ priority:101, commands:()=>[], handler:event => {
@@ -963,9 +979,9 @@ export function DialogText(props) {
       textColor={theme.text} focusedTextColor={theme.text} focusedBackgroundColor={theme.backgroundElement}
       cursorColor={theme.primary} ref={r=>{input=r;setTimeout(()=>{if(!r.isDestroyed)r.focus()},1)}} />
     <box flexDirection="row" justifyContent="space-between">
-      <text fg={theme.textMuted}>Ctrl+S save · Esc cancel</text>
+      <text fg={theme.textMuted}>Ctrl+S {props.confirmLabel ?? "save"} · Esc cancel</text>
       <box onMouseUp={save} backgroundColor={theme.primary} paddingLeft={2} paddingRight={2}>
-        <text fg={theme.selectedListItemText}>Save</text>
+        <text fg={theme.selectedListItemText}>{props.confirmLabel ?? "Save"}</text>
       </box>
     </box>
   </box>

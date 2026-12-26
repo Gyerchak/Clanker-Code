@@ -1,3 +1,7 @@
+import { antiControl } from "../context/anti-slop"
+import { active } from "../context/tabs"
+import { setupOption } from "../context/setup-tools"
+import { openToolSetup } from "./tool-setup"
 import { Show } from "solid-js"
 import { creatorState, creativeOptions, defaults } from "../../tools/studio/creative.mjs"
 import { PlanRow } from "./control-row"
@@ -34,6 +38,7 @@ export function CreativeRows(props) {
       <PlanRow icon={settings().video ? "◉" : "○"} label="Video Creator" on={settings().video} color={theme.success}
         click="video.toggle" right="video.settings" action="Toggle · Right settings" />
     </Show>
+    <PlanRow {...antiControl(active().store)} color={theme.success}/>
     <PlanRow {...reaControl()} color={theme.success}/>
   </>
 }
@@ -46,6 +51,7 @@ export function CreatorDialog(props) {
       description:props.video ? "Use video direction and review settings on creative work" : "Keep normal Workflow choices separate",
       footer:state().enabled && (!props.video || state().video) ? "on" : "off"},
     ...(!props.video ? [{title:"Video Creator…",value:"video", description:"Performance, camera, sound, output and review",footer:state().video ? "on" : "off"}] : []),
+    ...setupOption("creator"),
     {title:"Styles…",value:"styles",description:"First style leads. Give each support one job."},
     {title:"Agent model and variant…",value:"model",description:"Choose explicitly for this tab · provider charges can apply",footer:props.tab.modelLabel()},
     ...Object.keys(labels).filter(key=>props.video || ["fidelity","renderer","finish","samples","alternatives","review"].includes(key)).map(key=>({
@@ -59,6 +65,7 @@ export function CreatorDialog(props) {
     if(key==="enabled")return save(props.video ? {enabled:true,video:!(state().enabled && state().video)} : {enabled:!state().enabled})
     if(key==="video")return props.openVideo()
     if(key==="reset")return save(defaults)
+    if(key===":setup-tools")return openToolSetup("creator")
     if(key==="styles")return runCommand("preferences.styles")
     if(key==="preview")return runCommand("preferences.direction")
     if(key==="model")return runCommand("model.list")

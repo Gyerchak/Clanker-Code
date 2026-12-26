@@ -4,6 +4,9 @@
 
 ## Session controls
 
+- [Set up local tools](app/docs/local-tools.md) with **/setup-tools**. Review the missing-only prompt or copy it locally before sending.
+- [Anti-slop](app/docs/quality.md) sits near Creative mode. Right-click to choose filters or open **/anti-slop**.
+
 - [Discord Bot and Companion](app/docs/bots.md) · local practice, four independent model roles, optional speech and two-way app sync. Both services start off.
 - [Modes and saved setups](app/docs/workspace.md) · Tab and Shift+Tab, custom profiles, local context estimates and scheduled prompts.
 - [Additional agents](app/docs/harnesses.md) · Mistral Vibe, Oh My Pi, Hermes and Antigravity. Install an agent separately and use `/login` to configure it.

@@ -1,10 +1,14 @@
+import { openAnti, reviewLast, toggleAnti } from "../component/anti-slop"
+import { antiGuidance, antiTools, reviewReply } from "../context/anti-slop"
+import { openToolSetup } from "../component/tool-setup"
+import { afterSetup } from "../context/setup-tools"
 // acode-tools: the behaviour parts of the access settings (per harness, see context/access.js).
 //   Prefer installed tools (on by default) — use the tools already on the machine instead of generating the same work.
 //   Install software (off by default) — allowed to set up new tools when that clearly pays off.
 //   Download files (follows Install software until set) — model weights, datasets, archives.
 //   Web access (on by default) — searching and reading pages.
 import { accessFor } from "../context/access"
-import { registerPromptPart } from "../context/session"
+import { onSessionEvent, registerPromptPart, registerToolPart } from "../context/session"
 import { configDir } from "../context/paths"
 import { inventoryRoot, localInventory, toolPrompt } from "../context/toolprofile.js"
 
@@ -29,6 +33,17 @@ Do not search or fetch pages. Use local evidence and flag anything that needs on
 export const toolsPlugin         = (api) => {
   // Each harness has its own access settings: the tab's engine decides (Claude Code when none).
   const access = (context) => accessFor(context?.session?.store)
+  api.lifecycle.onDispose(onSessionEvent(afterSetup))
+  api.lifecycle.onDispose(onSessionEvent(reviewReply))
+  api.lifecycle.onDispose(registerPromptPart("acode-anti-slop",antiGuidance))
+  api.lifecycle.onDispose(registerToolPart("acode-anti-slop",antiTools))
+  api.keymap.registerLayer({commands:[
+    {name:"antislop.toggle",title:"Toggle Anti-slop optimization",category:"Tools",run:toggleAnti},
+    {name:"antislop.settings",title:"Anti-slop · review and filters",category:"Tools",slashName:"anti-slop",slashAliases:["antislop"],run:openAnti},
+    {name:"antislop.review",title:"Review latest reply locally",category:"Tools",run:reviewLast},
+  ]})
+  api.keymap.registerLayer({commands:[{ name:"tools.setup", title:"Set up missing local tools", category:"Tools",
+    slashName:"setup-tools", slashAliases:["tool-setup"], run:()=>openToolSetup() }]})
   api.lifecycle.onDispose(registerPromptPart("acode-tools-prefer", (context) => (access(context).preferTools ? toolPrompt(localInventory(root)) : undefined)))
   api.lifecycle.onDispose(registerPromptPart("acode-tools-install", (context) => (access(context).installTools ? INSTALL_TOOLS_ON : INSTALL_TOOLS_OFF)))
   api.lifecycle.onDispose(registerPromptPart("acode-tools-downloads", (context) => (access(context).downloads ? DOWNLOADS_ON : DOWNLOADS_OFF)))

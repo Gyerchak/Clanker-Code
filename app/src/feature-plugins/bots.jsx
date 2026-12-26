@@ -1,3 +1,5 @@
+import { needsTools } from "../context/setup-tools"
+import { openToolSetup } from "../component/tool-setup"
 import { botOn, liveBots as live, setLiveBots as setLive } from "../context/botstatus"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createSignal, For, onCleanup, Show } from "solid-js"
@@ -288,6 +290,7 @@ function BotSettings(props) {
       if (role === "chat" || role === "voice")
         field(group, "Memory scope", "memory", ["default", "off", "server", "shared"], role)
     }
+    if (needsTools("bots")) add("Setup", "Set up missing tools…", "/setup-tools · optional libraries", () => openToolSetup("bots"))
     add("Setup", "Private token file", "npm run bot:setup · " + join(dataDir, "bots", "discord.token"), () => warn("Run npm run bot:setup in a private terminal at the app root. Never paste secrets into chat."))
     if (props.link) return rows.filter(r => r.category === "Sync" || r.title === "Shared sync · both bots")
     const ranked = props.mode === "app" ? ["Companion agent", "App reports agent", "Chat agent", "Voice agent"]

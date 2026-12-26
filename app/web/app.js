@@ -429,6 +429,10 @@ function messageTime(ms) {
 
 function renderMessages() {
   const tab = state.tab
+  const missing = tab?.setupMissing ?? state.boot?.setupMissing
+  const hint = $("setup-tools")
+  hint.hidden = !(missing > 0)
+  if (!hint.hidden) hint.querySelector("span").textContent = `Choose what to install or set up · ${missing} missing`
   const box = $("messages")
   if (box.source === tab?.messages && box.ownerKey === state.active && box.renderedLevel === tab?.transcriptDetail && box.initialized) return
   box.initialized = true
@@ -863,7 +867,7 @@ function renderControls() {
     if (row.id === "sessioncost") div.style.marginTop = "1em"
     div.title = row.action || row.hint || row.label
     div.innerHTML = `<span class="icon">${escape(row.icon ?? "")}</span><span>${escape(row.label)}<span class="extra">${escape(row.extra ?? "")}</span></span>`
-    if (row.id === "followups") {
+    if (row.id === "followups" || row.id === "antislop") {
       const delivery = document.createElement("button")
       delivery.className = "ctl-delivery"
       delivery.setAttribute("aria-label", row.label + ". " + div.title)
@@ -887,7 +891,7 @@ function renderControls() {
       div.append(options)
     }
     if (["remote", "remoteconnect", "discord", "companion"].includes(row.id)) connections.append(div)
-    else if (["preferences", "studio", "styles", "creative", "video", "rea", "memory", "auto-learn", "access", "harness", "sessioncost"].includes(row.id)) workspace.append(div)
+    else if (["preferences", "studio", "styles", "creative", "video", "antislop", "rea", "memory", "auto-learn", "access", "harness", "sessioncost"].includes(row.id)) workspace.append(div)
     else box.append(div)
   }
   $("workspace-controls").hidden = !workspace.childElementCount
@@ -899,7 +903,8 @@ async function runCommandId(id) {
   if (!id) return
   try {
     // The page's tab: the server focuses it first, so the command acts on the chat shown here.
-    await post("web/command", { id, key: state.active })
+    const fresh = id === "tools.setup" && state.composingNew
+    await post("web/command", { id, key: state.active, ...(fresh ? { newChat: true, model: $("model").value, agent: state.newAgent } : {}) })
   } catch (error) {
     toast(error.message)
   }
@@ -939,8 +944,16 @@ const dialogAct = (op, args = {}) => {
   const insert = op === "select" && state.dialog?.options?.find(item => item.value === args.value)?.promptInsert
   const destination = state.active
   const delivery = op === "select" && ["queue", "steer", "hold", "release", "batch", "organized"].includes(args.value)
+  const setupRun = state.dialog?.kind === "toolsetup" && args.keybind === "run"
   return post("web/dialog", { op, seq: state.dialog?.seq, ...args })
     .then(() => {
+      if (setupRun && destination === state.active) {
+        if (state.composingNew) {
+          state.composingNew = false
+          state.newModel = state.newAgent = undefined
+        }
+        return refreshBoot().then(refreshTab)
+      }
       if (!insert || destination !== state.active) return
       const input = $("input")
       const pos = input.selectionStart ?? input.value.length
@@ -953,30 +966,182 @@ const dialogAct = (op, args = {}) => {
     .then(() => delivery ? Promise.all([refreshDialog(), refreshTab()]) : refreshDialog())
 }
 
+async function copyPreview(preview, button) {
+  const label = button.textContent
+  button.disabled = true
+  try {
+    await navigator.clipboard.writeText(preview.textContent)
+    button.textContent = "Copied"
+    setTimeout(() => {
+      button.textContent = label
+      button.disabled = false
+    }, 1400)
+  } catch {
+    button.disabled = false
+    if (!preview.isConnected || preview.hidden) return
+    window.getSelection()?.selectAllChildren(preview)
+    toast("Clipboard unavailable. Copy the selected text manually.")
+  }
+}
+
+function renderToolSetup(d, list, toolbar, foot) {
+  const rows = d.rows ?? []
+  const ready = d.selectionCount > 0 && !!d.prompt && !d.loading && !d.error
+  let pending = false
+  async function act(op, args) {
+    if (pending || !sameSnapshot(d, state.dialog)) return
+    pending = true
+    $("dlg").setAttribute("aria-busy", "true")
+    try { await dialogAct(op, args) }
+    finally {
+      pending = false
+      $("dlg").removeAttribute("aria-busy")
+    }
+  }
+  const action = keybind => act("action", { keybind })
+  function button(parent, id, label, click, disabled = false) {
+    const node = document.createElement("button")
+    node.dataset.setup = id
+    node.textContent = label
+    node.disabled = disabled
+    node.onclick = event => {
+      if (!pending && sameSnapshot(d, state.dialog)) click(event)
+    }
+    parent.append(node)
+    return node
+  }
+  const picker = document.createElement("div")
+  picker.className = "setup-picker"
+  list.append(picker)
+  const info = document.createElement("div")
+  info.className = "setup-info"
+  info.textContent = d.loading ? "Checking tools…" : d.error || (rows.length ? d.hardware : "All checked tools are ready.")
+  picker.append(info)
+  if (rows.length && !d.loading && !d.error) {
+    for (const [id, label] of [["recommended", "Recommended"], ["all", "All"], ["none", "Clear"]])
+      button(toolbar, id, label, () => action(id))
+    for (const [kind, title] of [["install", "Install"], ["setup", "Set up"]]) {
+      const column = document.createElement("section")
+      const items = rows.filter(row => row.kind === kind)
+      column.innerHTML = `<h3>${title} <span class="muted">${items.length}</span></h3>`
+      const install = kind === "install"
+      button(column.querySelector("h3"), "jump-" + kind, install ? "Set up ↓" : "Install ↑", () => {
+        const target = install ? picker.lastElementChild : picker.querySelector("section")
+        target.scrollIntoView({ block: "start" })
+      })
+      if (!items.length) column.insertAdjacentHTML("beforeend", '<div class="muted">Nothing missing</div>')
+      for (const group of new Set(items.map(item => item.group))) {
+        const heading = document.createElement("h4")
+        heading.textContent = group
+        column.append(heading)
+        for (const row of items.filter(item => item.group === group)) {
+          const label = document.createElement("label")
+          const tag = [row.required && "Required", row.recommended && "Recommended"].filter(Boolean).join(" · ")
+          label.innerHTML = `<input type="checkbox"><span><strong>${escape(row.title)}</strong>
+            <small>${escape(tag)}</small><span class="muted">${escape(row.reason)}</span>
+            ${row.risk ? `<span class="setup-warning">${escape(row.risk)}</span>` : ""}</span>`
+          if (row.verify) label.title = "Check · " + row.verify
+          const check = label.querySelector("input")
+          check.dataset.setup = "row-" + row.id
+          check.checked = row.selected
+          check.onchange = () => {
+            check.checked = row.selected
+            void act("select", { value: row.id })
+          }
+          column.append(label)
+        }
+      }
+      picker.append(column)
+    }
+  }
+  button(toolbar, "refresh", "Check again", () => action("refresh"), d.loading)
+  if (!rows.length || d.loading || d.error) return
+
+  // Review lives only for this exact snapshot. Another client changing the selection resets it.
+  const preview = document.createElement("pre")
+  preview.className = "dlg-preview"
+  preview.hidden = true
+  list.append(preview)
+  const note = document.createElement("span")
+  note.setAttribute("role", "status")
+  note.textContent = d.selectionCount + " selected"
+  foot.append(note)
+  let scroll
+  const review = button(foot, "review", "Review prompt", () => {
+    scroll = list.scrollTop
+    preview.textContent = d.prompt
+    toggleReview(true)
+    back.focus()
+  }, !ready)
+  const back = button(foot, "back", "Back", () => {
+    toggleReview(false)
+    review.focus()
+  })
+  const copy = button(foot, "copy", "Copy prompt", () => copyPreview(preview, copy), !ready)
+  const run = button(foot, "run", "Run prompt", event => {
+    if (event.detail < 2) void act("action", { keybind: "run", expectedPrompt: d.prompt })
+  }, !ready || !d.canRun)
+  function toggleReview(open) {
+    picker.hidden = review.hidden = open
+    toolbar.classList.toggle("hidden", open)
+    preview.hidden = back.hidden = copy.hidden = run.hidden = !open
+    list.scrollTop = open ? 0 : scroll
+  }
+  toggleReview(false)
+  if (d.warning) {
+    const warning = document.createElement("div")
+    warning.className = "setup-warning"
+    warning.textContent = d.warning
+    foot.prepend(warning)
+  }
+}
+
 function renderDialog() {
   const box = $("dlg")
   const d = state.dialog
   // In the terminal view the same dialog is on its screen already.
   box.classList.toggle("hidden", !d || !$("terminal").classList.contains("hidden"))
   if (sameSnapshot(box.snapshot, d)) return
+  const focused = box.contains(document.activeElement) ? document.activeElement.dataset.setup : undefined
+  const scroll = box.snapshot?.seq === d?.seq ? $("dlg-list").scrollTop : 0
   box.snapshot = d
+  box.classList.toggle("tool-setup", d?.kind === "toolsetup")
   if (!d) return
   $("dlg-title").textContent = d.title || (d.kind === "other" ? "A dialog is open" : "")
   const list = $("dlg-list")
   list.classList.toggle("profile-picker", !!d.profilePicker)
+  list.classList.toggle("review-menu", !!d.options?.some(option => option.reviewDraft))
+  $("dlg-copy")?.remove()
   const filter = $("dlg-filter")
   const tabsRow = $("dlg-tabs")
   list.innerHTML = ""
   tabsRow.innerHTML = ""
-  filter.classList.toggle("hidden", d.kind !== "select")
+  tabsRow.classList.remove("hidden")
+  filter.classList.toggle("hidden", d.kind !== "select" || d.filterable === false)
   $("dlg-foot").textContent = d.footer ?? ""
+  if (d.kind === "toolsetup") {
+    renderToolSetup(d, list, tabsRow, $("dlg-foot"))
+    list.scrollTop = scroll
+    const target = focused && box.querySelector(`[data-setup="${CSS.escape(focused)}"]`)
+    const focus = target || $("dlg-close")
+    focus.focus({ preventScroll: true })
+    return
+  }
   if (d.kind === "preview") {
     const preview = document.createElement("div")
     preview.className = "dlg-preview"
     if (d.formatted) {
       preview.classList.add("guide")
       preview.innerHTML = markdown(d.text)
-    } else preview.textContent = d.text
+    } else {
+      preview.textContent = d.text
+      const copy = document.createElement("button")
+      copy.id = "dlg-copy"
+      copy.textContent = "Copy text"
+      copy.disabled = !d.text
+      copy.onclick = () => void copyPreview(preview, copy)
+      $("dlg-close").before(copy)
+    }
     list.append(preview)
     list.scrollTop = 0
     return
@@ -991,11 +1156,15 @@ function renderDialog() {
     row.className = "dlg-prompt"
     if (d.kind === "prompt") {
       if (d.secret) row.innerHTML = `<input id="dlg-input" type="password" autocomplete="new-password" class="search" placeholder="${escape(d.placeholder ?? "")}" /><button id="dlg-ok">OK</button>`
-      else if (d.multiline) row.innerHTML = `<textarea id="dlg-input" class="search" rows="9" style="height:12em;resize:vertical"></textarea><button id="dlg-ok">Save</button>`
+      else if (d.multiline) row.innerHTML = '<textarea id="dlg-input" class="search" rows="9"></textarea><button id="dlg-ok">Save</button>'
       else row.innerHTML = `<input id="dlg-input" class="search" placeholder="${escape(d.placeholder ?? "")}" value="${escape(d.value ?? "")}" /><button id="dlg-ok">OK</button>`
       list.append(row)
       const input = $("dlg-input")
-      if (d.multiline && !d.secret) input.value=d.value ?? ""
+      if (d.multiline && !d.secret) {
+        input.value = d.value ?? ""
+        input.placeholder = d.placeholder ?? ""
+        if (d.confirmLabel) $("dlg-ok").textContent = d.confirmLabel
+      }
       const ok = () => {
         void dialogAct("confirm", { text: input.value })
         if (d.secret) input.value = ""
@@ -1068,9 +1237,19 @@ function renderDialog() {
     }
     if (option.side) chip(option.side, () => void dialogAct("side", { value: option.value }))
     for (const action of d.actions ?? []) if (action.requiresSelection !== false && !option.family) chip(action.label, () => void dialogAct("action", { value: option.value, keybind: action.keybind }))
-    row.onclick = event => void dialogAct("select", { value: option.value, ctrl: event.ctrlKey })
+    const draft = option.reviewDraft === true && option.value === "draft"
+    row.onclick = event => {
+      if (draft) {
+        const text = $("input").value
+        if (!text.trim()) return toast("Write a draft in the chat box first.")
+        if (text.length > 100000) return toast("Review up to 100,000 characters at a time using Review pasted text.")
+        return void dialogAct("select", { value: option.value, text })
+      }
+      void dialogAct("select", { value: option.value, ctrl: event.ctrlKey })
+    }
     row.oncontextmenu = (event) => {
       event.preventDefault()
+      if (draft) return row.click()
       if (d.rightClick) void dialogAct("right", { value: option.value })
     }
     list.append(row)
@@ -1301,7 +1480,10 @@ async function sendMessage() {
   renderFiles()
   autosize()
   try {
-    const slash = !destination && !attachments.length ? await slashCommandId(text) : undefined
+    const slash = attachments.length ? undefined
+      : text.toLowerCase() === "/setup-tools" ? "tools.setup"
+      : /^\/anti-?slop$/i.test(text) ? "antislop.settings"
+      : !destination ? await slashCommandId(text) : undefined
     if (slash) {
       // A terminal command typed in a new chat runs without making an empty tab first.
       await runCommandId(slash)
@@ -1789,6 +1971,7 @@ function wire() {
     }
   })
   document.documentElement.classList.toggle("light", localStorage.getItem("acode.web.theme") !== "dark")
+  $("setup-tools").onclick = () => void runCommandId("tools.setup")
   $("new-chat").onclick = async () => {
     if (narrow()) layout("right", true)
     state.composingNew = true

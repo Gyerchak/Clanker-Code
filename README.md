@@ -15,6 +15,9 @@ Run different coding agents in separate tabs. Follow their work in the terminal,
 
 ## Session controls
 
+- [Set up local tools](app/docs/local-tools.md) · `/setup-tools` shows missing installations and configuration side by side. Review or copy a prompt before sending.
+- [Anti-slop](app/docs/quality.md) · right-click the switch near Creative mode for filters, draft checks, revisions and build-log summaries.
+
 - [Creative mode](app/docs/creator.md) · select styles, stage an action, compare takes and review the export. Right-click Video Creator for quality settings.
 - [REA](app/docs/rea.md) · optional local file inspection from `/rea`.
 - **Session Token Costs .md** under Harness opens `/context-cost`. The report separates usage so far from pending text estimates.
@@ -216,50 +219,13 @@ Codex needs both `codex` and `codex-acp`. The ACP adapter connects the CLI to Ag
 
 ## First prompt
 
-After signing in, press **Tab** to select **Build** in a regular Agent Code session outside a box. Copy **one** block into the chat. Run it again when you change computers or add tools. In a paired session, the setup applies to the host computer.
-
-| Choose | What changes |
-| --- | --- |
-| [1. Set up my tools](#1-set-up-my-tools) | Installs useful missing tools for your work and updates the local inventory. |
-| [2. Refresh my inventory](#2-refresh-my-inventory) | Updates the inventory using local checks only. Ends with optional upgrade suggestions. |
+Type **/setup-tools** to choose missing local components. You can scan, select and copy the prompt before setting up any provider. A paired session checks the host computer.
 
 ### 1. Set up my tools
 
-In **Settings → Access** for your active harness or provider, enable **Install software**, **Download files** and **Web access** for the work you want to allow. You can turn them off again afterwards.
+Choose **Recommended** or select individual items under **Install** and **Set up**. Required dependencies follow the selection. Review the instructions and checks, then **Copy** or **Run prompt**. The second action sends one normal model request. Use a tool-capable Build session and review **/access**. Running the wizard never changes permission settings or signs in to accounts.
 
-```text
-Set up Agent Code for this computer. First check my selected Studio workflows
-and the project's requirements. If my priorities are unclear, ask once which
-kinds of work I want to do. Keep my existing preferences and working tools.
-
-Check the OS, CPU architecture, RAM, GPU and VRAM, free space, package managers,
-runtimes and installed tools. Run acode --doctor. From the installed app
-directory, run node tools/studio.mjs doctor if available. Check relevant
-local models and plug-ins without reading account files or private projects.
-
-Choose the best compatible tools for my work, balancing quality, speed,
-maintenance, disk use and cost. Consider these only where relevant.
-- Development with Git, ripgrep, jq, CMake, C++23, Vulkan, Python, uv, Playwright
-- Visuals and local AI with FFmpeg, ImageMagick, Blender, OpenCV, ComfyUI, Ollama
-- Speech and singing with Kokoro, faster-whisper, eSpeak NG and OpenUtau
-- Music with MIDI, Surge XT, JS80P and Dragonfly if my DAW supports them
-  Check FL Studio integration only if I already use it.
-- Documents with Poppler, LibreOffice and Tesseract for my languages
-
-Install useful missing tools and compatible dependencies from official
-sources. Prefer isolated user-level installs. Respect my access settings.
-Ask before admin or system changes, replacements, large downloads, charges,
-sign-ins or license acceptance. Keep my creative choices and accounts intact.
-
-Verify each addition with a small local test. Refresh summary.md and index.md
-in <config>/agent-code/agents/tools-inventory/ outside the repository.
-Use XDG_CONFIG_HOME for <config> when set, otherwise use ~/.config.
-Create the directory if needed. Start summary.md with a dated paragraph
-under 420 characters. Use ## headings in index.md for capabilities, versions,
-portable paths, test results and gaps. Preserve manual notes. Exclude secrets,
-usernames and device IDs. Report what works, what needs my input, where
-each new tool was installed and how to remove it.
-```
+See [the setup guide](app/docs/local-tools.md) for local voice, video, GPU checks, optional integrations and command-line examples. To refresh an existing inventory without installing anything, use the separate prompt below.
 
 ### 2. Refresh my inventory
 

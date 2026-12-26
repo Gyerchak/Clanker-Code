@@ -1,3 +1,5 @@
+import { setupOption } from "../context/setup-tools"
+import { openToolSetup } from "./tool-setup"
 // REA is optional. Only explicit inspection starts the local CLI. The entry
 // point stays available from the terminal with or without a model session.
 import { createSignal, onMount } from "solid-js"
@@ -98,6 +100,7 @@ function ReaSettings(props) {
       { title:"Inspect a file…", value:"run", description:busy() ? "Reading…" : "Review the report locally without sending a prompt" },
       { title:"Analysis", value:"analysis", footer:current().id, description:current().description },
       { title:"Time limit", value:"timeout", footer:timeout()+"s", description:"Maximum time per inspection" },
+      ...setupOption("rea"),
       { title:"Check installation", value:"check", category:"Runtime",
         description:info()?.error || info()?.cliPath || "Detecting REA…", footer:info()?.version },
       { title:"REA CLI", value:"cliPath", category:"Runtime", description:config.rea?.cliPath || "Auto-detect rea.mjs" },
@@ -107,6 +110,7 @@ function ReaSettings(props) {
   }
   return <DialogSelect title="REA · Reverse Engineer Anything" options={items()} filter={false} onSelect={async item => {
     if (item.value==="enabled") return toggleRea()
+    if (item.value===":setup-tools") return openToolSetup("rea")
     if (item.value==="check") return check()
     if (item.value==="cliPath" || item.value==="nodePath") return choosePath(item.value,item.title)
     if (item.value==="timeout") return save({seconds:({15:30,30:60,60:120,120:15})[timeout()]})

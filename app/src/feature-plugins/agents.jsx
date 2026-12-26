@@ -1,3 +1,5 @@
+import { needsTools, setupOption } from "../context/setup-tools"
+import { openToolSetup } from "../component/tool-setup"
 import { CommunicationControls, communicationAction, communicationRows, openCommunication } from "../component/communication"
 import { communicationBody, communicationPrompt } from "../context/communication.js"
 import { SetupPicker, setupName, nextSetup, switchSetup, promptReport } from "../component/setups"
@@ -591,6 +593,7 @@ function StudioPicker({ state }) {
     actions={[
       { keybind: "ctrl+o", label: "guide", run: preview },
       { keybind: "ctrl+s", label: "solo", run: option => setPicked(studioLayer,[option.value]) },
+      ...(needsTools()?[{keybind:"ctrl+g", label:"/setup-tools",header:true,requiresSelection:false,run:()=>openToolSetup()}]:[]),
       { keybind: "ctrl+l", label: "clear workflows", requiresSelection: false, run: () => setPicked(studioLayer,[]) },
       { keybind: "ctrl+e", label: "styles", requiresSelection: false, run: () => dialog.push(layerDialog(styleLayer)) },
     ]} footer={<text fg={theme.text}>enter <span style={{fg:theme.textMuted}}>toggle</span></text>} />
@@ -897,12 +900,13 @@ function showToolkit(nested = false) {
   const [query, setQuery] = createSignal("")
   const matches = createMemo(() => searchToolkit(rows, query()))
   const open = option => {
+    if (option.value === ":setup-tools") return openToolSetup()
     const row = rows[Number(option.value)]
     const text = option.match ? "### Matching entry\n\n" + option.match + "\n\n---\n\n" + row.text : row.text
     dialog.push(() => <PreviewDialog title={row.title} text={text} reference />)
   }
   const render = () => <DialogSelect title="Machine & tools" placeholder="Find a tool, model or capability"
-    options={matches()} search={setQuery} onSelect={open} onRightClick={open} />
+    options={[...(!query() ? setupOption() : []),...matches()]} search={setQuery} onSelect={open} onRightClick={open} />
   if (nested) dialog.push(render)
   else dialog.replace(render, undefined, "large")
 }

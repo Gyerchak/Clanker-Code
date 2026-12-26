@@ -94,7 +94,7 @@ export function restoreSetups(settings,reason,onlySession) {
 // service, grant access, alter pending work or write another tab's profile.
 const sidebarDefaults = {
   thinking: "show", thinkingExpanded: null, transcriptDetail: "low",
-  memoryLearn: true, testingPreferences: {}, queueBatch: "default",
+  memoryLearn: true, testingPreferences: {}, queueBatch: "default", antiSlop: {},
 }
 function profileFor(settings, id) {
   const local = id && (!settings.agentMixFile || settings.agentMixFile === "prompt")

@@ -1,3 +1,5 @@
+import { setupOption } from "../context/setup-tools"
+import { openToolSetup } from "../component/tool-setup"
 // acode-voice: speech input and output follow the focused session.
 // Optional (off by default). One engine at a time — Kokoro, Kokoro + RVC, or OpenUtau —
 // each with its own pool of voices. A Haiku agent (low effort) does the speaking.
@@ -8,7 +10,7 @@ import { claudeAvailable } from "../context/claudesdk"
 import { createMemo, Show } from "solid-js"
 
 import { onSessionEvent } from "../context/session"
-import { active, newSession } from "../context/tabs"
+import { active } from "../context/tabs"
 import { theme } from "../context/theme"
 import {
   components,
@@ -19,7 +21,6 @@ import {
   kokoroVoices,
   refreshDetection,
   rvcModels,
-  setupPrompt,
   setVc,
   setVoice,
   singers,
@@ -276,9 +277,9 @@ function DialogSetup() {
       title="Voice — check & set up"
       options={[
         {
-          title: "Set up in a new tab",
+          title: "Choose missing tools…",
           value: "__setup",
-          description: "opens a new tab that installs what's missing for this machine",
+          description: "/setup-tools · review the prompt before running in a new tab",
           category: "Actions",
         },
         { title: "Check again", value: "__refresh", category: "Actions" },
@@ -296,9 +297,8 @@ function DialogSetup() {
           return
         }
         if (option.value === "__setup") {
-          dialog.clear()
-          const session = await newSession()
-          session.send(setupPrompt())
+          const tab = active()
+          openToolSetup("voice", {model:tab.store.model, agent:tab.currentAgent().id})
         }
       }}
     />
@@ -389,6 +389,7 @@ function DialogVoice() {
     { title: "Spoken language", value: "language", footer: vc().language === "pl" ? "Polish" : "English", description: "Kokoro speaks English only; OpenUtau can read Polish", category: "Talking" },
     { title: "Speech recognition", value: "stt", footer: `${vc().sttModel ?? "small"} · ${vc().sttDevice ?? "auto"}`, category: "Talking" },
     ...(voice.status ? [{ title: "Last voice error", value: "status", description: voice.status.slice(0, 150), category: "Tools" }] : []),
+    ...setupOption("voice"),
     { title: "Test voice", value: "test", description: "speak a sample line", category: "Tools" },
     { title: "Stop speaking", value: "stop", category: "Tools" },
     { title: "Check & set up…", value: "setup", description: "status of every component, install what's missing", category: "Tools" },
@@ -399,6 +400,7 @@ function DialogVoice() {
       memoryKey="voice-settings"
       options={options}
       onSelect={(option) => {
+        if (option.value === ":setup-tools") return openToolSetup("voice")
         const refresh = () => dialog.replace(() => <DialogVoice />)
         if (levels[option.value]) {
           const key = option.value

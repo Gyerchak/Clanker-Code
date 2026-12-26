@@ -1,3 +1,4 @@
+import { setupMissing } from "./setup-tools"
 import { providerAlert } from "./provideralerts.js"
 import { localRecordCommand, remoteNotice } from "./localrecord.js"
 import { latestPlan } from "./current-plan.js"
@@ -886,7 +887,7 @@ function checkChanges() {
   dropViews(new Set(list.map(session => session.store)))
   const keys = new Set(list.map(session => session.key))
   for (const key of signatures.keys()) if (key !== "tabs" && !keys.has(key)) signatures.delete(key)
-  const listSig = JSON.stringify(list.map(session => [session.key, session.store.title, session.store.model,
+  const listSig = String(setupMissing()) + JSON.stringify(list.map(session => [session.key, session.store.title, session.store.model,
     session.currentAgent().id, session.store.status, session.store.pause?.until, session.store.pause?.reason, session.store.permissions.length]))
   if (signatures.get("tabs") !== listSig) {
     signatures.set("tabs", listSig)
@@ -917,7 +918,7 @@ function checkChanges() {
     const sig = `${config.thinking}:${config.thinkingExpanded}:${sidebarChoice(config, session.store.sessionID, "transcriptDetail")}:${session.store.activityRevision}:${controls}:${Object.keys(session.store.tasks ?? {}).join(",")}:${messages.length}:${last?.type === "assistant" ? last.parts.length : 0}:${grows}:${last?.error ?? ""}:${flags}:${session.store.status}:${session.store.permissions.length}:${!!session.store.pause}`
     const previous = signatures.get(session.key)
     const tail = messages.at(-1)
-    const fields = [sig, providerAlert()?.until, viewFor(s).workRevision(), s.sessionID, s.ready, s.fatal, s.model, s.modelId, s.effort, s.nativeEffort, s.mode, session.currentAgent().id, s.automaticMode, mainProfile(config, s.sessionID), s.pause?.until,
+    const fields = [sig, setupMissing(), providerAlert()?.until, viewFor(s).workRevision(), s.sessionID, s.ready, s.fatal, s.model, s.modelId, s.effort, s.nativeEffort, s.mode, session.currentAgent().id, s.automaticMode, mainProfile(config, s.sessionID), s.pause?.until,
       s.pause?.reason, last?.id, last?.end, lastPart?.text, lastPart?.output, tail?.id, tail?.text, tail?.output, tail?.running,
       s.permissions[0]?.id, s.canSteer, s.engine === "codex" && queueTogether(s), s.engine === "codex" && queueOrganized(s)]
     if (!previous || fields.some((value, i) => value !== previous[i])) {
@@ -1924,6 +1925,7 @@ function webTab(session, full) {
           providerAlert: providerAlert(),
           messages: webMessages(session),
           plan: latestPlan(s.messages),
+          setupMissing: setupMissing(),
           permissions: s.permissions.map((item) => ({ id: item.id, tool: item.tool, suppressOnce: item.suppressOnce, suppressAlways: item.suppressAlways, title: item.title ?? item.displayName ?? item.tool, detail: toolTitle({ input: item.input }) })),
           instantVariant: isSolInstant(s.model),
           efforts: s.engine && s.nativeEfforts?.length ? s.nativeEfforts.filter(item => item !== "default" || isSolInstant(s.model)) : modelVariants(s.model) ?? s.models?.find((model) => model.value === s.model)?.supportedEffortLevels ?? [],
@@ -1994,6 +1996,7 @@ async function webApi(request, response, url, parts, who) {
         cwd: app.cwd,
         host: os.hostname(),
         users: webUsers(),
+        setupMissing: setupMissing(),
         agents: agentList().map((agent) => ({ id: agent.id, name: agent.name })),
         models: await webModels(),
         // Access settings are per harness: the page's tab's.
@@ -2167,13 +2170,22 @@ async function webApi(request, response, url, parts, who) {
       return json(response, 200, { ok: true, output, dir, open: path.join(dir, "box", "scripts", "acode-box.sh") + " web" })
     }
     case "command": {
+      if (body.id === "tools.setup" && body.newChat === true) {
+        const { openToolSetup } = await import("../component/tool-setup")
+        openToolSetup(undefined, {model:String(body.model??""),agent:String(body.agent??"")})
+        return json(response, 200, {ok:true})
+      }
       focusSession(session)
       const ok = runCommand(String(body.id ?? ""))
       return json(response, ok ? 200 : 404, ok ? { ok: true } : { error: "no such command here" })
     }
     case "dialog": {
       const op = String(body.op ?? "")
-      let done = mirrorAct(op, body)
+      const setup = dialogMirror()?.kind === "toolsetup"
+      if (setup && body.seq === undefined) return json(response,409,{ error:"Refresh the setup picker." })
+      let done = await mirrorAct(op, body)
+      if (setup && done !== true && op === "action" && body.keybind === "run")
+        return json(response,409,{error:"The setup or destination changed. Review the current selection."})
       // A dialog the mirror can't read still closes.
       if (done === false && op === "close" && dialogStack.open) {
         dialogStack.pop()

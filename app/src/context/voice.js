@@ -695,30 +695,3 @@ export async function condense(reply        ) {
     setVoice("thinking", false)
   }
 }
-
-// ---------------------------------------------------------------------------
-// Setup conversation: a prompt for a new Agent Code tab that installs what is missing.
-// ---------------------------------------------------------------------------
-
-export function setupPrompt() {
-  const m = machine()
-  const engine = vc().engine ?? "kokoro"
-  const missing = components().filter((item) => item.needed && !item.ok)
-  const lines = components().map((item) => `- ${item.ok ? "OK " : "MISSING"} ${item.title}: ${item.detail}${item.needed ? "" : " (not needed for this engine)"}`)
-  return `Set up Agent Code's voice feature on this machine. Talk me through it step by step and ask before every download or install.
-
-Machine: ${m.platform}; CPU ${m.cpu} (${m.cores} threads); RAM ${m.ramGB} GB; GPU ${m.gpu ? `${m.gpu} with ${m.vramGB} GB VRAM` : "none detected (CPU only)"}.
-Chosen engine: ${ENGINES.find((item) => item.id === engine)?.title}. Spoken language: ${vc().language ?? "en"}.
-
-Current state:
-${lines.join("\n")}
-
-Rules:
-1. Use ONLY these components: Kokoro (TTS, pip package \`kokoro\` + \`misaki[en]\`, model hexgrad/Kokoro-82M), faster-whisper (speech-to-text), Applio for RVC conversion (only for "Kokoro + RVC"), OpenUtau + a UTAU voicebank (only for "OpenUtau"). Do not substitute other TTS/STT engines.
-2. Install into ~/.local/share/acode-voice/ (one venv per tool: kokoro/, whisper/; Applio in ~/.local/share/acode-voice/Applio; extra RVC models in ~/.local/share/acode-voice/rvc/<name>/ with the .pth and .index). Use the system package manager only for system tools (rubberband, pipewire tools, espeak-ng for Kokoro).
-3. Fit the machine: with an NVIDIA GPU (≥4 GB VRAM) install CUDA builds; without one use CPU builds, recommend whisper "small"/"base" int8, and say plainly that RVC on CPU is slow (several seconds per sentence). If something does not fit (too little RAM/VRAM, unsupported OS), explain why and show the alternatives within these components (smaller whisper model, plain Kokoro instead of RVC, OpenUtau without RVC) — let me choose.
-4. Voice models: Kokoro voices download automatically. RVC models and UTAU voicebanks must come from their official/licensed sources — show me where to download, check the licence/terms with me, then place them in the folders above. Never download from unofficial mirrors.
-5. Verify each part by running the worker: \`<python> ${SCRIPT ?? "voice/acode_voice.py"} probe\`.
-6. Finally write the paths you used into ~/.config/agent-code/config.json under "voice"."paths" (keys: kokoroPython, whisperPython, applio, applioPython, singers[]) and tell me to reopen /voice.
-${missing.length ? `\nMissing for the chosen engine: ${missing.map((item) => item.title).join(", ")}.` : "\nEverything for the chosen engine is installed; just verify it."}`
-}

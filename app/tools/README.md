@@ -6,6 +6,10 @@ In **/preferences** highlight a technical preference and press **Ctrl+T** to fin
 
 Selections follow the same session scope, ordering, pause and strength rules as preferences. **Be aware** is background only. Choose **ALWAYS** to follow each relevant preference and explain any necessary fallback. **Always no matter what** asks before skipping or replacing a preference. Both apply without `--apply` when reading an active session direction. The picker checks names and local paths. It never submits a job, starts a model or installs a dependency. Short selected instructions reach the agent with paths to the detailed recipes. The agent can run those tools within the actual request and permissions.
 
+## Set up and review work locally
+
+Use [the setup picker](../docs/local-tools.md) or `node studio.mjs setup-tools --list` for local requirements. Use [Anti-slop](../docs/quality.md) or `node studio.mjs anti-slop check --code-blocks FILE` for suggestions. `node studio.mjs compact-log FILE` summarizes a build log.
+
 ## Creative mode and evidence
 
 [Creative mode](../docs/creator.md) covers the video defaults, reference sheets, picture diagnosis and delivery review. Studio plans include an `evidence.json` for both creative and technical workflows. Record real inputs, the output and an independent check for each step. Run `node studio.mjs review TAKE --out Review01` to identify missing evidence. For an optional file inventory open [REA](../docs/rea.md).
