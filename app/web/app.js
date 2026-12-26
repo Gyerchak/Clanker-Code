@@ -900,6 +900,7 @@ function renderControls() {
 
 async function runCommandId(id) {
   if (id === "tasks.workflow") return workflow.open()
+  if (id === "tab.close") return state.active ? closeTab(state.active) : toast("Select an open tab first.")
   if (!id) return
   try {
     // The page's tab: the server focuses it first, so the command acts on the chat shown here.
@@ -1177,6 +1178,7 @@ function renderDialog() {
       list.append(row)
       $("dlg-yes").onclick = () => void dialogAct("confirm")
       $("dlg-no").onclick = () => void dialogAct("close")
+      if (d.defaultCancel && !box.classList.contains("hidden")) $("dlg-no").focus()
     }
     return
   }
@@ -1429,11 +1431,29 @@ async function selectTab(key) {
   renderPanels?.()
   $("input").focus()
 }
+// Browser confirm() accepts Enter by default. Keep Cancel focused and Esc local to this dialog.
+function confirmTabClose(key, message) {
+  const box = document.createElement("dialog")
+  const title = state.boot?.tabs?.find(tab => tab.key === key)?.title
+  box.style.cssText = "max-width:min(28rem,90vw);border:1px solid var(--border);border-radius:12px;background:var(--panel);color:var(--text);overflow-wrap:anywhere"
+  box.innerHTML = `<strong>${escape(title || "Close tab")}</strong><p>${escape(message)}</p>
+    <form method="dialog"><button class="login-submit" autofocus value="cancel">Cancel</button> <button class="login-submit" value="close">Close tab</button></form>`
+  box.onkeydown = event => event.stopPropagation()
+  document.body.append(box)
+  return new Promise(resolve => {
+    box.onclose = () => {
+      box.remove()
+      resolve(box.returnValue === "close")
+    }
+    box.showModal()
+  })
+}
+
 async function closeTab(key) {
   const draft = key === state.active ? { text: $("input").value, files: state.files } : drafts.get(key)
-  if ((draft?.text || draft?.files?.length) && !confirm("Close this tab and discard its browser draft?")) return
+  if ((draft?.text || draft?.files?.length) && !await confirmTabClose(key, "Close this tab and discard its browser draft?")) return
   let result = await post("web/close", { key })
-  if (result.warning && confirm(result.warning)) result = await post("web/close", { key, confirmed: true })
+  if (result.warning && await confirmTabClose(key, result.warning)) result = await post("web/close", { key, confirmed: true })
   if (!result.ok) return
   await refreshBoot()
   drafts.delete(key)

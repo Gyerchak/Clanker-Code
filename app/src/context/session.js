@@ -39,7 +39,7 @@ import { nativeChanges, codexApprovalOption, openingPermission } from "./nativec
 import { attachmentMeta } from "./attachments"
 import { modPlugins, modsShows } from "./mods"
 import { billingLabel, catalog, codexContext, modelMeta, setCatalog, SUBAGENT_TIERS, tierModels } from "./catalog"
-import { config, flushConfig, saveConfig, syncQueuePreference } from "./config"
+import { config, flushConfig, saveConfig, syncQueuePreference, syncSavedQueue } from "./config"
 import { effectiveLimit, formatLimit, limitChoice } from "./contextlimit"
 import { VARIANT } from "./local"
 import { log } from "./log"
@@ -2407,11 +2407,14 @@ export function cleanUserText(text) {
 
 /** The sessions before this one in the tab's conversation, oldest first. */
 export { sessionChain }
+const pendingNativeID = id => id?.startsWith("acode-pending-")
 function linkSessions(previous, next) {
   if (!previous || !next || previous === next) return
-  const all = { ...(config.sessionChains ?? {}) }
-  all[next] = linkConversation(previous, next)
-  config.sessionChains = all
+  if (!pendingNativeID(previous)) {
+    const all = { ...(config.sessionChains ?? {}) }
+    all[next] = linkConversation(previous, next)
+    config.sessionChains = all
+  }
   const limits = config.sessionContextLimits?.[previous]
   if (limits) config.sessionContextLimits = { ...config.sessionContextLimits, [next]: { ...limits, ...config.sessionContextLimits[next] } }
   // What was kept for the old session belongs to the conversation, so to the new session now (held messages would
@@ -2608,10 +2611,12 @@ export function createSession(seed             ) {
 
   // What is typed in the prompt and not sent yet survives a restart too (per session, written a second after typing).
   let draftTimer
+  let pendingDraft
   function saveDraft(text) {
     clearTimeout(draftTimer)
     const target = store.sessionID
-    draftTimer = setTimeout(() => {
+    pendingDraft = () => {
+      pendingDraft = undefined
       const id = store.sessionID
       if (!id || draft.text !== text || (target && target !== id && !sessionChain(id).includes(target))) return
       const all = { ...(config.sessionDrafts ?? {}) }
@@ -2622,7 +2627,8 @@ export function createSession(seed             ) {
       for (const old of keys.slice(0, Math.max(0, keys.length - 200))) delete all[old]
       config.sessionDrafts = all
       saveConfig()
-    }, 1000)
+    }
+    draftTimer = setTimeout(pendingDraft, 1000)
     draftTimer.unref?.()
   }
   function restoreDraft(id) {
@@ -3161,6 +3167,8 @@ export function createSession(seed             ) {
 
   let releasePlan
   function stop() {
+    clearTimeout(draftTimer)
+    pendingDraft?.()
     releasePlan?.()
     releasePlan = undefined
     if (oc) {
@@ -3274,8 +3282,11 @@ export function createSession(seed             ) {
   async function startAcp(gen        , options              , harness     , model        ) {
     // A conversation of this harness (by the model it was saved with; opencode's own ids start "ses_").
     const own = (id         ) => !!id && id !== handedFrom && (harnessSession(id) === harness.id || (store.engine === harness.id && id === store.sessionID))
-    const resume = store.emptyHandoff ? undefined : [options.resume, store.sessionID].find(own)
-    const previous = store.engine !== harness.id ? handOver(harness.name) : undefined
+    const empty = store.emptyHandoff || pendingNativeID(store.sessionID) ||
+      (!options.resume && store.engine === harness.id && store.sessionID && !store.restoreID &&
+        !store.messages.some(m => m.type === "user" && !m.unsent && !m.fromChain))
+    const resume = empty ? undefined : [options.resume, store.sessionID].find(own)
+    const previous = empty || store.engine !== harness.id ? handOver(harness.name) : undefined
     setStore("engine", harness.id)
     setStore("account", undefined)
     setStore("outputStyle", undefined)
@@ -3530,6 +3541,32 @@ export function createSession(seed             ) {
           return await call()
         }
       }
+      // Reconstruct the visible history before considering a replacement.
+      // A transport error, empty reply or permission failure is not evidence
+      // that the native thread disappeared. Keep the ID and queue for retry.
+      const restoreLocal = async () => {
+        if (!store.messages.some(m => m.type === "user" && !m.unsent && !m.queued && !m.fromChain)) {
+          const kept = portableHistory(resume, harness.id)
+          if (kept?.length) setStore("messages", list => [...kept, ...list])
+        }
+        await prependChain(resume)
+        if (gen !== generation || oc?.client !== client) return false
+        return store.messages.some(m => m.type === "user" && !m.unsent && !m.queued)
+      }
+      const failedResume = async error => {
+        if (gen !== generation || oc?.client !== client) return
+        if (error?.auth) throw error
+        log(harness.id + " load error", error)
+        const kept = await restoreLocal()
+        if (gen !== generation || oc?.client !== client) return
+        const missing = /(?:session|thread|conversation) not found\b|\bno rollout found\b|\bunknown (session|thread)\b/i.test(errorMessage(error))
+        const draftOnly = !unsent.length && (config.sessionDrafts?.[resume] || config.harnessTitles?.[resume])
+        if (!missing || (!kept && !draftOnly))
+          throw new Error(errorMessage(error) + ". Original chat retained. Waiting prompts were not sent")
+        pushNotice(kept ? "Native thread missing. Continuing from this chat’s local history." :
+          "The empty native thread expired. Restoring your local settings and draft.", "warning")
+        id = undefined
+      }
       // DeepSeek Harness can't replay a conversation (no session/load) but can take it up again (session/resume):
       // its context comes back on its side, and the chat shown is the copy Agent Code kept.
       if (resume && !caps.loadSession && caps.sessionCapabilities?.resume) {
@@ -3539,19 +3576,21 @@ export function createSession(seed             ) {
           // The kept chat, with anything typed while the harness started after it.
           if (kept && !store.messages.some((m) => m.type === "user" && !m.unsent && !m.fromChain)) setStore("messages", (list) => [...kept, ...list.filter((m) => m.unsent)])
         } catch (error) {
-          // Not logged in: the conversation is fine, the tab waits for the login.
-          if (error?.auth) throw error
-          log(`${harness.id} resume error`, error)
-          pushNotice(`Could not reopen the ${harness.name} conversation (${errorMessage(error)}); starting a new one.`, "warning")
-          id = undefined
+          await failedResume(error)
         }
       } else if (resume) {
         const replay = replaying = new TranscriptReplay()
         try {
           const loaded = await authed(() => within(client.request("session/load", { sessionId: resume, ...setup }), 180, "session/load"))
           if (gen !== generation || oc?.client !== client) return
+          if (loaded?.sessionId && loaded.sessionId !== resume)
+            throw new Error("The adapter returned a different session ID")
           learn(loaded)
           const messages = replay.finish(cleanUserText)
+          if (harness.id === "codex" && !messages.some(m => m.type === "user") &&
+              (unsent.length || await restoreLocal()))
+            throw new Error("Codex returned empty history")
+          if (gen !== generation || oc?.client !== client) return
           // A user can submit while the adapter is still replaying history.
           // Keep the pending rows separate from the provider's final turn.
           for (const row of store.messages) if (row.unsent || row.queued) messages.push(row)
@@ -3562,31 +3601,17 @@ export function createSession(seed             ) {
               setStore("title", messages.find(m => m.type === "user")?.text.split("\n")[0].slice(0, 80))
           })
         } catch (error) {
-          if (gen !== generation || oc?.client !== client) return
-          if (error?.auth) throw error
-          log(harness.id + " load error", error)
-          pushNotice(`Could not reopen the ${harness.name} conversation (${errorMessage(error)}); starting a new one.`, "warning")
-          id = undefined
+          await failedResume(error)
         } finally {
           if (replaying === replay) replaying = undefined
         }
       }
+      if (gen !== generation || oc?.client !== client) return
       if (resume && id === resume) {
         await prependChain(resume)
         restoreUnsent(resume)
       }
       if (!id) {
-        if (resume) {
-          // A failed native resume must not strand the previous selection or
-          // discard the portable history when the harness starts a new thread.
-          if (!store.messages.some((m) => m.type === "user" && !m.unsent)) {
-            const kept = portableHistory(resume, harness.id)
-            if (kept) setStore("messages", (list) => [...kept, ...list])
-          }
-          await prependChain(resume)
-          handOver(harness.name)
-          handedFrom = resume
-        }
         if (gen !== generation || oc?.client !== client) return
         opening = new Map()
         resetNativeOptions()
@@ -3594,11 +3619,10 @@ export function createSession(seed             ) {
         if (gen !== generation || oc?.client !== client) return
         learn(created)
         id = created.sessionId
+        if (!id) throw new Error("No session ID returned by the adapter")
         learn(opening.get(id))
         for (const [child, update] of opening) if (child !== id && oc.agents.has(child)) acpChild(child, update)
         opening = undefined
-        linkSessions(previous ?? handedFrom, id)
-        handedFrom = undefined
       }
       if (gen !== generation) return
       oc.id = id
@@ -3626,8 +3650,19 @@ export function createSession(seed             ) {
       const restored = harness.id === "codex" && resume === id && !store.context?.tokens && !oc.contextReported
         ? await savedCodexTokens(id, store.cwd) : undefined
       if (gen !== generation || oc?.client !== client) return
+      // Do not move any saved work until the replacement is actually usable.
+      // If model selection failed, /restart must retry the original thread.
+      if (id !== resume) {
+        if (resume) handOver(harness.name)
+        const source = resume ?? previous ?? handedFrom ?? (pendingNativeID(store.sessionID) ? store.sessionID : undefined)
+        linkSessions(source, id)
+        if (source && config.harnessTitles?.[source])
+          config.harnessTitles = { ...config.harnessTitles, [id]:config.harnessTitles[source] }
+        handedFrom = undefined
+      }
       batch(() => {
         setStore("sessionID", id)
+        if (resume) setStore("restoreID", id)
         setStore("emptyHandoff", false)
         setStore("modelId", model.slice(model.lastIndexOf("/") + 1))
         if (harness.id === "codex" && !oc.contextReported)
@@ -3651,7 +3686,7 @@ export function createSession(seed             ) {
       rememberSessionEngine(id, harness.id)
       rememberSessionEffort(id, store.effort)
       markHarnessSession(harness.id, id)
-      if (resume && resume !== id) emit("replaced")
+      if (resume !== id && (resume || unsent.length || draft.text || config.harnessTitles?.[id])) emit("replaced")
       // One read subscribes this connection to subsequent quota/status_update events.
       if (caps.quota) {
         const refresh = async () => {
@@ -4521,7 +4556,7 @@ export function createSession(seed             ) {
           id,
           text,
           files,
-          queued: running,
+          queued: running, solo: running && extra.solo,
           pastes: extra.pastes,
           time: Date.now(),
           attachments: extra.attachments?.length ? extra.attachments.map(attachmentMeta) : undefined,
@@ -4532,7 +4567,7 @@ export function createSession(seed             ) {
       setStore("view", "session")
       if (!store.title) setStore("title", text.split("\n")[0].slice(0, 80))
     })
-    ocQueue.push({ id, text, pastes: extra.pastes, images: extra.images ?? [], attachments: extra.attachments ?? [] })
+    ocQueue.push({ id, text, solo:extra.solo, pastes: extra.pastes, images: extra.images ?? [], attachments: extra.attachments ?? [] })
     if (running) saveUnsent()
     emit("sent", { id })
     emit("status", { status: "running" })
@@ -4556,7 +4591,7 @@ export function createSession(seed             ) {
       }))
       if (auth) setStore("authRequired", true)
     })
-    for (const item of items) unsent.push({ id: item.id, text: item.text, followup: hold, extra: { pastes: item.pastes, images: item.images, attachments: item.attachments } })
+    for (const item of items) unsent.push({ id: item.id, text: item.text, solo:item.solo, followup: hold, extra: { pastes: item.pastes, images: item.images, attachments: item.attachments } })
     saveUnsent()
     if (auth) pushNotice(harnessLoginHint(harnessById(oc?.harness ?? store.engine) ?? { id: store.engine, name: store.engine }), "warning")
   }
@@ -5090,31 +5125,42 @@ export function createSession(seed             ) {
     if (!id) return
     const all = { ...(config.sessionUnsent ?? {}) }
     if (unsent.length || ocQueue.length)
-      all[id] = [...unsent, ...ocQueue].map(item => {
+      all[id] = [...ocQueue, ...unsent].map(item => {
         const { pastes, attachments = [], images } = item.extra ?? item
         let followup = item.followup === "steering" ? "unknown" : item.followup
         if (!followup && !item.extra && store.engine === "acode") followup = "hold"
         // Never submit a partial request if clipboard bytes cannot be restored.
         if (followup !== "unknown" && (images?.length || attachments.some(file => !file.path))) followup = "incomplete"
         return {
-          id: item.id, text: item.text, pastes, at: item.at, followup,
+          id: item.id, text: item.text, pastes, at: item.at, followup, solo:item.solo,
           attachments: attachments.filter(file => file.path).map(({ data, ...rest }) => rest),
         }
       })
     else delete all[id]
     config.sessionUnsent = all
     saveConfig()
+    // The usual debounce loses prompts if the process exits immediately.
+    flushConfig()
   }
   function restoreUnsent(id) {
-    const saved = config.sessionUnsent?.[id]
-    if (!saved?.length) return
+    syncSavedQueue(id)
+    const saved = config.sessionUnsent?.[id] ?? []
+    // A second load can follow a dormant restore. Discard only stale copies,
+    // never a new prompt or attachment entered during startup.
+    const liveIDs = new Set(saved.map(item => item.id))
+    const stale = new Set(unsent.filter(item => item.restored && !liveIDs.has(item.id)).map(item => item.id))
+    if (stale.size) {
+      for (let i=unsent.length-1;i>=0;i--) if (stale.has(unsent[i].id)) unsent.splice(i,1)
+      setStore("messages", list => list.filter(m => !m.unsent || !stale.has(m.id)))
+    }
+    if (!saved.length) return
     // A native session/load can replace the visible transcript even when
     // its unsent backlog is still in memory. Restore each local row once.
     const listed = new Set(store.messages.map((m) => m.id))
     for (const item of saved) {
       if (ocQueue.some(m => m.id === item.id)) continue
       if (!unsent.some((m) => m.id === item.id))
-        unsent.push({ id: item.id, text: item.text, followup: item.followup, at: item.at, extra: { pastes: item.pastes, attachments: item.attachments ?? [] } })
+        unsent.push({ id: item.id, text: item.text, followup: item.followup, at: item.at, restored:true, solo:item.solo, extra: { pastes: item.pastes, attachments: item.attachments ?? [] } })
       if (!listed.has(item.id)) setStore("messages", (list) => [...list, {
         type: "user", id: item.id, text: item.text, files: [], unsent: true, followup: item.followup, scheduledAt: item.at,
         pastes: item.pastes, attachments: item.attachments?.map(attachmentMeta), time: Date.now(),
@@ -5140,6 +5186,15 @@ export function createSession(seed             ) {
   }
 
   function holdUnsent(text, extra, harness = false, followup) {
+    // The composer accepts prompts before session/new returns an ID. Bind
+    // them to this tab until we can commit the provider ID after startup.
+    if (!store.sessionID && store.engine) {
+      const local = "acode-pending-" + randomUUID()
+      setStore("sessionID", local)
+      rememberSessionEngine(local, store.engine)
+      rememberSessionModel(local, store.model)
+      rememberSessionEffort(local, store.effort)
+    }
     const id = randomUUID()
     batch(() => {
       setStore("messages", (list) => [
@@ -5186,10 +5241,14 @@ export function createSession(seed             ) {
 
   function releaseReady(items) {
     if (!items.length) return
-    const ids = new Set(items.map(item => item.id))
-    for (let i = unsent.length - 1; i >= 0; i--) if (ids.has(unsent[i].id)) unsent.splice(i, 1)
-    saveUnsent()
-    setStore("messages", list => list.filter(m => !ids.has(m.id)))
+    // Claim only what is about to leave. A crash during the first dispatch
+    // must not erase the remainder of a restored queue.
+    function claim(rows) {
+      const ids = new Set(rows.map(item => item.id))
+      for (let i = unsent.length - 1; i >= 0; i--) if (ids.has(unsent[i].id)) unsent.splice(i, 1)
+      setStore("messages", list => list.filter(m => !ids.has(m.id)))
+      saveUnsent()
+    }
     // The first idle send starts synchronously. Group the ready prefix before
     // sending it, or the first message would escape a simultaneous release.
     // Once busy, leave each subsequent row editable until normal dispatch.
@@ -5197,12 +5256,16 @@ export function createSession(seed             ) {
       const { count } = nextPromptBatch(items, oc?.harness ?? store.engine ?? "claude",
         oc ? nativeCommand : sdkCommand, queuePolicy(store))
       if (count > 1) {
-        const batch = items.splice(0, count).map(item => ({ ...item.extra, text: item.text }))
-        const { text, ...extra } = combineQueued(batch, queuePolicy(store))
-        send(text, { ...extra, manual: false })
+        const batch = items.splice(0, count)
+        claim(batch)
+        const { text, ...extra } = combineQueued(batch.map(item => ({ ...item.extra, text:item.text })), queuePolicy(store))
+        send(text, { ...extra, manual: false, releasing: true })
       }
     }
-    for (const item of items) send(item.text, { ...item.extra, manual: false })
+    for (const item of items) {
+      claim([item])
+      send(item.text, { ...item.extra, manual:false, releasing:true, solo:item.solo })
+    }
   }
 
   /** After /login: clear the hold, bring the process back and send what waited. */
@@ -5414,14 +5477,14 @@ export function createSession(seed             ) {
       void commitRevert().then(() => send(text, extra))
       return
     }
-    if (!extra.solo && current && !store.fatal && !store.authRequired && unsent.some(item=>!item.followup)) {
+    if (!extra.releasing && !extra.solo && current && !store.fatal && !store.authRequired && unsent.some(item=>!item.followup)) {
       if (unsent.some(item=>item.id===editingPrompt)) return holdUnsent(text,extra,true)
       flushUnsent()
       if (text===NETWORK_PROMPT || text===RESUME_PROMPT) return
     }
     if (oc && store.ready && !store.fatal) {
       // Prompts the harness refused earlier (holdRefused) go first, with their attachments.
-      if (unsent.some(item => !item.followup)) {
+      if (!extra.releasing && unsent.some(item => !item.followup)) {
         if (unsent.some(item=>item.id===editingPrompt)) return holdUnsent(text,extra,true)
         flushUnsent()
         if (text === NETWORK_PROMPT || text === RESUME_PROMPT) return
@@ -5432,7 +5495,7 @@ export function createSession(seed             ) {
     // harness back, send when it is ready.
     if (oc || (store.engine && !current)) {
       holdUnsent(text, extra, true)
-      if (store.fatal || !oc) void reviveHarness()
+      if (!store.booting && (store.fatal || !oc)) void reviveHarness()
       return
     }
     if (!current && store.dormant && !store.authRequired) {
@@ -5466,7 +5529,7 @@ export function createSession(seed             ) {
       if (!store.title) setStore("title", text.split("\n")[0].slice(0, 80))
     })
     if (running) {
-      ocQueue.push({id, text, pastes:extra.pastes, images:extra.images ?? [], attachments:extra.attachments ?? []})
+      ocQueue.push({id, text, solo:extra.solo, pastes:extra.pastes, images:extra.images ?? [], attachments:extra.attachments ?? []})
       saveUnsent()
       emit("sent", { id })
       return
@@ -5946,6 +6009,7 @@ export function createSession(seed             ) {
       setStore("messages", [])
       setStore("children", {})
       setStore("emptyHandoff", false)
+      setStore("restoreID", undefined)
       setStore("sessionID", undefined)
       setStore("title", undefined)
       setStore("cost", 0)
@@ -5984,6 +6048,7 @@ export function createSession(seed             ) {
       batch(() => {
         setStore("agentMode", config.sessionAgentMode?.[id])
         setStore("sessionID", id)
+        setStore("restoreID", id)
         setStore("title", title)
         setStore("view", "session")
         setStore("engine", engine)

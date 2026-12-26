@@ -245,6 +245,19 @@ export function syncQueuePreference() {
   if (changed) setRevision(n => n + 1)
 }
 
+// A dormant tab may be older than a delivery in another window. Only
+// refresh its own backlog, and never replace pending edits in this process.
+export function syncSavedQueue(id) {
+  if (!id || !same(base.sessionUnsent?.[id], config.sessionUnsent?.[id])) return
+  let latest
+  try { latest = read().sessionUnsent?.[id] } catch { return }
+  if (same(latest, config.sessionUnsent?.[id])) return
+  for (const target of [base, config]) {
+    if (latest === undefined) delete target.sessionUnsent?.[id]
+    else target.sessionUnsent = { ...target.sessionUnsent, [id]: copy(latest) }
+  }
+}
+
 let timer
 export function saveConfig() {
   setRevision((n) => n + 1)

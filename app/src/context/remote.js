@@ -2073,8 +2073,8 @@ async function webApi(request, response, url, parts, who) {
     case "close": {
       const warning = session && tabCloseWarning(session)
       if (warning && body.confirmed !== true) return json(response, 200, { ok: false, warning })
-      if (session) closeTab(session)
-      return json(response, 200, { ok: !!session })
+      const ok = !!session && closeTab(session, { confirmed: body.confirmed === true })
+      return json(response, 200, { ok })
     }
     case "refresh-models": {
       const { refreshModelLists, modelScanSummary } = await import("./providers")
@@ -2178,6 +2178,9 @@ async function webApi(request, response, url, parts, who) {
         openToolSetup(undefined, {model:String(body.model??""),agent:String(body.agent??"")})
         return json(response, 200, {ok:true})
       }
+      // A stale browser tab must never redirect a close command to the terminal's focused chat.
+      if ((body.id === "tab.close" || body.id === "tab.close.right") && !session)
+        return json(response, 409, { error: "Select an open tab first." })
       focusSession(session)
       const ok = runCommand(String(body.id ?? ""))
       return json(response, ok ? 200 : 404, ok ? { ok: true } : { error: "no such command here" })

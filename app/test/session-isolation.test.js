@@ -616,28 +616,38 @@ test("anti-slop agent tool is opt-in, checks only supplied text and stops on dis
 
 function recoveryWindow(t) {
   const isolated = fixture(t, `
-    export { active, initTabs, restoreHandoff, handoffTabs, reopenTab, tabCloseWarning, closeTabsRight, addTab } from "./tabs"
+    export { active, initTabs, restoreHandoff, handoffTabs, reopenTab, tabCloseWarning, closeTabsRight, addTab, closeTab, tabs } from "./tabs"
     export { createSession } from "./session"
-    export { config, flushConfig } from "./config"
+    export { config, flushConfig, saveConfig } from "./config"
+    export { writeConversation, forgetConversation } from "./conversations"
     export { harnessById } from "./harnesses"
   `)
   isolated.write("recovery.mjs", `
     import { createInterface } from "node:readline"
-    import { appendFileSync } from "node:fs"
+    import { appendFileSync, existsSync } from "node:fs"
     const send = msg => console.log(JSON.stringify({jsonrpc:"2.0", ...msg}))
     for await (const line of createInterface({input:process.stdin})) {
       const {id,method,params} = JSON.parse(line)
       if (id == null) continue
       let result = {}
+      if (method.startsWith("session/set") && existsSync("reject-model")) {
+        send({id,error:{code:-32603,message:"model unavailable"}})
+        continue
+      }
       if (method === "initialize") result = {agentInfo:{name:"offline",version:"0.1"}, agentCapabilities:{loadSession:true}}
       if (method === "session/load" || method === "session/new") {
         const sessionId = params.sessionId ?? "fresh"
         appendFileSync("opened",method+" "+sessionId+"\\n")
-        result = {sessionId, models:{currentModelId:"test",availableModels:[{modelId:"test",name:"Test"}]}}
-        if (method === "session/load") send({method:"session/update",params:{sessionId,
+        if (method === "session/load" && (existsSync("missing") || existsSync("busy"))) {
+          send({id,error:{code:-32603,message:existsSync("busy")?"Session is busy":"Session not found: "+sessionId}})
+          continue
+        }
+        result = {sessionId, models:{currentModelId:existsSync("reject-model")?"other":"test",availableModels:[{modelId:"test",name:"Test"}]}}
+        if (method === "session/load" && !existsSync("empty")) send({method:"session/update",params:{sessionId,
           update:{sessionUpdate:"user_message_chunk", content:{type:"text", text:"original"}}}})
       }
       if (method === "session/prompt") {
+        appendFileSync("requests", JSON.stringify(params)+"\\n")
         const text = params.prompt.at(-1).text
         appendFileSync("submitted",text+"\\n")
         if (text.endsWith("initial")) continue
@@ -647,10 +657,10 @@ function recoveryWindow(t) {
     }
   `)
   return code => isolated.check(`
-    import { readFileSync, existsSync } from "node:fs"
+    import { readFileSync, existsSync, writeFileSync, unlinkSync } from "node:fs"
     import { setTimeout as sleep } from "node:timers/promises"
     const {createSession, config, flushConfig, harnessById, active, initTabs, tabCloseWarning, addTab,
-      restoreHandoff, handoffTabs, reopenTab, closeTabsRight} = await import("./window.mjs")
+      restoreHandoff, handoffTabs, reopenTab, closeTabsRight, closeTab, tabs, writeConversation, forgetConversation, saveConfig} = await import("./window.mjs")
     Object.assign(harnessById("codex"),{bin:path.basename(process.execPath),args:[path.resolve("recovery.mjs")]})
     const make = () => createSession({model:"codex/test",cwd:process.cwd()})
     async function until(done) {
@@ -714,8 +724,7 @@ test("a hard stop restores only waiting prompts in edited order and never resend
     assert.equal(tab.changeWaiting(a.id,"edit","corrected","first"),true)
     assert.deepEqual(config.sessionUnsent.fresh.map(row=>row.text),["second","corrected","needs image"])
     assert.ok(!JSON.stringify(config.sessionUnsent).includes("private"))
-    flushConfig()
-    // Simulate process loss without calling stop() or dispose().
+    // Exit immediately, without a flush, stop or dispose.
   `)
   check(`
     const tab = make()
@@ -727,6 +736,192 @@ test("a hard stop restores only waiting prompts in edited order and never resend
     assert.equal(tab.sendWaiting(saved[0].id),false)
     assert.equal(tab.changeWaiting(saved[0].id,"remove"),true)
     assert.equal(config.sessionUnsent.fresh,undefined)
+    tab.dispose()
+  `)
+})
+
+const originalChat = `
+  config.sessionModels={previous:"codex/test"}
+  config.sessionEngines={previous:"codex"}
+  config.queueBatch="one"
+  config.sessionUnsent={previous:["A","B","C"].map(text=>({id:text,text}))}
+  const original = {type:"user",id:"original",text:"Earlier work",files:[]}
+  writeConversation("previous",process.cwd(),"codex",[original])
+  saveConfig()
+  flushConfig()
+`
+
+test("failed replacement keeps the old ID and three prompts until a successful model selection", t => {
+  const check = recoveryWindow(t)
+  check(originalChat + `
+    writeFileSync("missing","")
+    writeFileSync("reject-model","")
+    const tab = make()
+    await tab.load("previous")
+    assert.ok(tab.store.fatal)
+    assert.equal(tab.store.sessionID,"previous")
+    assert.equal(config.sessionUnsent.fresh,undefined)
+    assert.deepEqual(config.sessionUnsent.previous.map(r=>r.text),["A","B","C"])
+    assert.equal(existsSync("submitted"),false)
+    tab.dispose()
+  `)
+  check(`
+    unlinkSync("reject-model")
+    const tab = make()
+    await tab.load("previous")
+    assert.equal(tab.store.sessionID,"fresh",tab.store.fatal)
+    await until(()=>existsSync("submitted") && readFileSync("submitted","utf8").includes("C") && tab.store.status==="idle")
+    assert.equal(readFileSync("submitted","utf8"),"A\\nB\\nC\\n")
+    const requests=readFileSync("requests","utf8").trim().split("\\n").map(line=>JSON.parse(line))
+    assert.ok(requests.every(r=>r.sessionId==="fresh"))
+    assert.match(JSON.stringify(requests[0].prompt),/Earlier work/)
+    assert.equal(config.sessionUnsent.previous,undefined)
+    assert.equal(config.sessionUnsent.fresh,undefined)
+    assert.deepEqual(config.sessionChains.fresh,["previous"])
+    tab.dispose()
+  `)
+})
+
+test("busy or empty Codex replay retains the original tab and never dispatches into a blank chat", t => {
+  const check = recoveryWindow(t)
+  check(originalChat + `
+    initTabs()
+    const tab = addTab(make())
+    await tab.load("previous",undefined,false)
+    const snapshot = () => handoffTabs().tabs.find(t=>t.id==="previous")
+    for (const reason of ["busy","empty"]) {
+      writeFileSync(reason,"")
+      const started = reason==="busy" ? tab.ensureStarted() : tab.restart(true)
+      assert.equal(snapshot().empty,false)
+      await started
+      assert.equal(snapshot().empty,false)
+      assert.ok(tab.store.fatal,reason)
+      assert.equal(tab.store.sessionID,"previous")
+      assert.ok(tab.store.messages.some(m=>m.text==="Earlier work"))
+      assert.deepEqual(tab.waitingItems().map(r=>r.text),["A","B","C"])
+      assert.equal(existsSync("submitted"),false)
+      unlinkSync(reason)
+    }
+    await tab.restart(true)
+    await until(()=>existsSync("submitted") && readFileSync("submitted","utf8").includes("C"))
+    assert.equal(readFileSync("submitted","utf8"),"A\\nB\\nC\\n")
+    assert.doesNotMatch(readFileSync("opened","utf8"),/session.new/)
+    tab.dispose()
+  `)
+})
+
+test("a missing thread without recoverable history cannot take queued prompts to a new chat",t=>{
+  const check=recoveryWindow(t)
+  check(`
+    config.sessionModels={previous:"codex/test"}
+    config.sessionEngines={previous:"codex"}
+    config.sessionUnsent={previous:[{id:"A",text:"next"}]}
+    writeFileSync("missing","")
+    const tab=make()
+    await tab.load("previous")
+    assert.equal(tab.store.sessionID,"previous")
+    assert.match(tab.store.fatal,/Waiting prompts were not sent/)
+    assert.equal(existsSync("submitted"),false)
+    assert.equal(readFileSync("opened","utf8"),"session/load previous\\n")
+    assert.deepEqual(tab.waitingItems().map(m=>m.text),["next"])
+    tab.dispose()
+  `)
+})
+
+test("a dormant copy cannot resend prompts already delivered by another tab",t=>{
+  const check=recoveryWindow(t)
+  check(originalChat + `
+    const asleep=make(), other=make()
+    await asleep.load("previous",undefined,false)
+    await other.load("previous")
+    await until(()=>existsSync("submitted") && readFileSync("submitted","utf8").includes("C") && other.store.status==="idle")
+    await asleep.ensureStarted()
+    await sleep(100)
+    assert.equal(readFileSync("submitted","utf8"),"A\\nB\\nC\\n")
+    assert.equal(asleep.waitingItems().length,0)
+    other.dispose()
+    asleep.dispose()
+  `)
+})
+
+test("busy close requires confirmation, /reopen survives process exit with queue and draft intact",t=>{
+  const check=recoveryWindow(t)
+  check(`
+    initTabs()
+    const tab=addTab(make())
+    await tab.start()
+    tab.send("initial",{manual:true})
+    await until(()=>existsSync("submitted"))
+    tab.send("next",{manual:true})
+    tab.draft.text="not submitted"
+    tab.saveDraft(tab.draft.text)
+    assert.equal(closeTab(tab),false)
+    assert.equal(tab.disposed,false)
+    assert.equal(closeTab(tab,{confirmed:true}),true)
+    assert.equal(tab.disposed,true)
+    assert.equal(readFileSync("requests","utf8").trim().split("\\n").length,1)
+  `)
+  check(`
+    initTabs()
+    assert.equal(await reopenTab(),true)
+    const tab=active()
+    assert.equal(tab.store.sessionID,"fresh")
+    assert.equal(tab.draft.text,"not submitted")
+    await until(()=>readFileSync("submitted","utf8").includes("next"))
+    assert.ok(readFileSync("submitted","utf8").endsWith("initial\\nnext\\n"))
+    assert.equal(await reopenTab(),false)
+    tab.dispose()
+  `)
+})
+
+test("dormant tabs can be reopened and deleted chats cannot be resurrected",t=>{
+  const check=recoveryWindow(t)
+  check(`
+    config.sessionModels={previous:"codex/test"}
+    config.sessionEngines={previous:"codex"}
+    initTabs()
+    const tab=addTab(make(),false)
+    await tab.load("previous",undefined,false)
+    assert.equal(closeTab(tab),true)
+    assert.deepEqual(handoffTabs().closed,["previous"])
+    forgetConversation("previous")
+    assert.equal(await reopenTab(),false)
+    assert.equal(existsSync("opened"),false)
+  `)
+})
+
+test("prompts entered before session/new survive loss of the starting process",t=>{
+  const check=recoveryWindow(t)
+  check(`
+    const tab=make()
+    void tab.start()
+    tab.send("early one",{manual:true})
+    tab.send("early two",{manual:true})
+    assert.match(tab.store.sessionID,/^acode-pending-/)
+    assert.equal(tab.waitingItems().length,2)
+  `)
+  check(`
+    const [key]=Object.keys(config.sessionUnsent)
+    assert.match(key,/^acode-pending-/)
+    const tab=make()
+    await tab.load(key)
+    await until(()=>existsSync("submitted") && readFileSync("submitted","utf8").includes("early two"))
+    assert.equal(readFileSync("opened","utf8"),"session/new fresh\\n")
+    assert.equal(readFileSync("submitted","utf8"),"early one\\nearly two\\n")
+    assert.equal(config.sessionUnsent[key],undefined)
+    assert.equal(config.sessionUnsent.fresh,undefined)
+    tab.dispose()
+  `)
+})
+
+test("restarting an unused native tab does not try to resume its provisional provider ID",t=>{
+  const check=recoveryWindow(t)
+  check(`
+    const tab=make()
+    await tab.start()
+    await tab.restart(true)
+    assert.equal(tab.store.ready,true)
+    assert.equal(readFileSync("opened","utf8"),"session/new fresh\\nsession/new fresh\\n")
     tab.dispose()
   `)
 })

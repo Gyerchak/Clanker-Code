@@ -922,14 +922,15 @@ export function DialogPrompt(props                                              
 }
 
 export function DialogConfirm(props                                                                                  ) {
-  const [state, setState] = createStore({ selected: "confirm"                         })
+  const [state, setState] = createStore({ selected: props.defaultCancel ? "cancel" : "confirm" })
+  let pressed
   const decide = (value                      ) => {
     if (value === "confirm") props.onConfirm()
     else if (props.onCancel) props.onCancel()
     else dialog.pop()
   }
   const mirrorKey = {}
-  mirror(mirrorKey, { kind: "confirm", title: plain(props.title), message: plain(props.message) }, { confirm: () => decide("confirm"), close: () => decide("cancel") })
+  mirror(mirrorKey, { kind: "confirm", defaultCancel: props.defaultCancel, title: plain(props.title), message: plain(props.message) }, { confirm: () => decide("confirm"), close: () => decide("cancel") })
   onCleanup(() => unmirror(mirrorKey))
   useLayer({
     priority: 101,
@@ -944,6 +945,7 @@ export function DialogConfirm(props                                             
         return true
       }
       if (event.name === "y") {
+        if (props.defaultCancel && (event.ctrl || event.meta || event.option || event.super || event.repeated)) return true
         decide("confirm")
         return true
       }
@@ -974,7 +976,13 @@ export function DialogConfirm(props                                             
               paddingLeft={1}
               paddingRight={1}
               backgroundColor={state.selected === key ? theme.primary : undefined}
-              onMouseUp={() => decide(key)}
+              onMouseDown={event => { pressed = event.button === 0 ? key : undefined }}
+              onMouseOut={() => { pressed = undefined }}
+              onMouseUp={event => {
+                const clicked = pressed === key && event.button === 0
+                pressed = undefined
+                if (!props.defaultCancel || clicked) decide(key)
+              }}
             >
               <text fg={state.selected === key ? theme.selectedListItemText : theme.textMuted}>
                 {key === "confirm" ? "Confirm" : "Cancel"}

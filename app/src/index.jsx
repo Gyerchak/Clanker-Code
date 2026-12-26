@@ -194,12 +194,13 @@ async function shutdown(code = 0) {
   const sessionID = active().store.sessionID
   const hasMessages = active().store.messages.length > 0
   flushTabs()
-  // The tabs go to the window that stays (if there is one).
-  closeWindow()
-  flushConfig()
   remoteFn("stopRemoteServer")?.() ?? remoteFn("stopPhoneServer")?.()
-  void stopPlugins().catch(() => {})
+  // stop() records queued prompts and drafts. Publish the handoff only
+  // after those records are on disk, before another window can adopt them.
   disposeAll()
+  flushConfig()
+  closeWindow()
+  void stopPlugins().catch(() => {})
   setTimeout(() => process.exit(code), 50)
   // The terminal may already be gone (window closed): nothing left to restore or print to.
   try {

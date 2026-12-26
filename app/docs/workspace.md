@@ -56,9 +56,11 @@ Use Ctrl+A in an editor, Ctrl+C to copy and Ctrl+X to cut a selection. Pasting o
 
 ## Manage delivery
 
-Closing a working tab asks for confirmation, including when you click its close button. **Close tabs to the right** skips tabs with pending work or drafts. Use **Ctrl+Shift+T** or `/reopen` to reopen the last closed chat, even across a live update. After quitting the app, use `/sessions` to find the original chat.
+Closing a working tab asks for confirmation. **Enter** cancels by default. **Close tabs to the right** skips tabs with pending work or drafts. Use **Ctrl+Shift+T** or `/reopen` to restore the most recently closed chat. Agent Code remembers up to 20 closed chats per folder across live updates and restarts. Use `/sessions` for older conversations.
 
-While a reply is running, waiting prompts are saved under that chat. Reopening the chat can send ready prompts when the engine connects. The request that was in flight is excluded from automatic replay. Check the last reply before asking to continue interrupted work. If an attachment was available only in memory, copy the saved text and attach the file again.
+Agent Code saves the queue as it changes, including while a new chat connects. Reopening can send ready prompts when the engine connects. Check the last reply before asking to continue interrupted work. The queue skips the request that was already in flight because it might have run tools. If an attachment was available only in memory, copy the saved text and attach the file again.
+
+If the provider is temporarily unavailable or Codex returns empty history, the tab keeps its original session ID and waiting prompts. Use `/restart` in that tab to reconnect. If the provider reports a missing thread and Agent Code has a local conversation, it can open a linked replacement. It transfers waiting prompts after startup succeeds and includes recent history with the next ordinary prompt. Without recoverable context, waiting prompts stay on the original tab for review.
 
 Open **Prompt queue** or `/prompts`. Drag a waiting row by its handle, or open it to edit, move, remove or schedule it. Chat also offers drag handles and actions. Ctrl+S saves a multiline edit. In-flight requests and uncertain deliveries cannot be edited or silently resent.
 

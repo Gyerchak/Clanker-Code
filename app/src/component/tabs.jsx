@@ -2,8 +2,9 @@ import { TextAttributes } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { runCommand, shortcut } from "../context/keymap"
-import { active, closeTab, focusTab, moveTabTo, tabCloseWarning, tabs } from "../context/tabs"
+import { active, canReopenTab, closeTab, focusTab, moveTabTo, tabCloseWarning, tabs } from "../context/tabs"
 import { dialog, DialogConfirm } from "../ui/dialog"
+import { toast } from "../ui/toast"
 import { tabOffset } from "../context/windows"
 import { theme } from "../context/theme"
 import { sidebarShown, toggleSidebarSide } from "../context/app"
@@ -22,9 +23,12 @@ export function requestTabClose(session) {
   const message = tabCloseWarning(session)
   if (!message) return closeTab(session)
   dialog.replace(() => (
-    <DialogConfirm title={"Close tab · " + label(session)} message={message} onConfirm={() => {
+    <DialogConfirm defaultCancel title={"Close tab · " + label(session)} message={message} onConfirm={() => {
       dialog.clear()
-      closeTab(session)
+      const reopenable = canReopenTab(session)
+      if (closeTab(session, { confirmed: true }) && reopenable) {
+        toast.show({ variant: "info", message: "Tab closed. Restore this chat with /reopen (" + shortcut("tab.reopen") + ").", duration: 6000 })
+      }
     }}/>
   ))
 }

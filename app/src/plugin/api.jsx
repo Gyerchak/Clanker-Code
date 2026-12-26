@@ -94,7 +94,7 @@ export const client               = {
     },
     close(tab) {
       const session = findTab(tab)
-      if (session) closeTab(session)
+      return !!session && closeTab(session)
     },
     select(tab) {
       const session = findTab(tab)

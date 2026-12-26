@@ -3,7 +3,7 @@ import { autoModelEligible, engineInstalled, modelInstalled, startupModel } from
 import { batch, createRoot, createSignal } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { randomUUID } from "node:crypto"
-import { config, saveConfig, reloadConfig } from "./config"
+import { config, saveConfig, flushConfig, reloadConfig } from "./config"
 import { opencodeApi } from "./acp"
 import { log } from "./log"
 import { allWindowTabs, otherWindows, publishTabs, tabOffset } from "./windows"
@@ -69,8 +69,21 @@ function makeSession(from          ) {
 // its first prompt. Keep it through live updates and New session.
 const namedWorkspace = s => !!(s.engine && s.sessionID && config.harnessTitles?.[s.sessionID])
 
+// A restored tab can spend its whole startup with no rows. Neither a slow
+// replay nor an adapter failure means the user asked for a blank chat.
+function hasHistory(s) {
+  return !!s.sessionID && (s.restoreID === s.sessionID || namedWorkspace(s) ||
+    (s.dormant && !s.emptyHandoff) || s.messages.some(m => m.type === "user"))
+}
+
+export function canReopenTab(session) {
+  return hasHistory(session.store) || !!(session.store.sessionID && session.draft.text.trim())
+}
+
 function isPristine(session         ) {
-  return !session.disposed && !namedWorkspace(session.store) && !session.store.messages.length && session.store.status === "idle" && !session.store.dormant
+  return !session.disposed && !canReopenTab(session) && !session.store.messages.length &&
+    !session.draft.attachments.size && !session.draft.pastes.size &&
+    session.store.status === "idle" && !session.store.dormant && !session.store.booting
 }
 
 const tabListeners = new Set                                                               ()
@@ -236,24 +249,37 @@ export function gotoTab(index        ) {
   if (tab) focusTab(tab)
 }
 
-// Closed tabs, newest last, so the last one can be opened again (like a browser's ctrl+shift+t).
-const closedTabs = []
+// Keep only IDs. Closing and immediately restarting must still allow Undo,
+// without storing transcripts or assembling a queue from unrelated chats.
+function closedTabs() {
+  return config.sessionClosedTabs?.[app.cwd] ?? []
+}
+
+function rememberClosed(ids) {
+  const saved = { ...config.sessionClosedTabs }
+  if (ids.length) saved[app.cwd] = ids.slice(-20)
+  else delete saved[app.cwd]
+  config.sessionClosedTabs = saved
+  saveConfig()
+}
 
 export function tabCloseWarning(session) {
   const reason = session.updateBlocker()
   if (!reason) return
   const count = session.waitingItems().length
-  const waiting = count ? ` ${count} waiting prompt${count === 1 ? "" : "s"} will stay with this chat.` : ""
-  return `Close this tab and interrupt ${reason}?${waiting}`
+  const action = reason === "the current turn" ? "Stop the current turn and close this tab?" : "Close this tab?"
+  if (count) return `${action}\n${count} waiting prompt${count === 1 ? "" : "s"} will stay with this chat.`
+  if (reason === "prompt drafts") return "Close this tab with an unsent draft? You may need to reattach files."
+  return reason === "the current turn" ? action : `This tab has ${reason}. Close it anyway?`
 }
 
 /** Open the tab that was closed last again. False when there is none. */
 export async function reopenTab() {
-  const last = closedTabs.at(-1)
-  if (!last) return false
-  if (!await openSession(last.id, last.title)) return false
-  const index = closedTabs.indexOf(last)
-  if (index >= 0) closedTabs.splice(index, 1)
+  const open = new Set(allWindowTabs())
+  const last = closedTabs().findLast(id => !findTab(id) && !open.has(id))
+  if (!last || !await openSession(last)) return false
+  rememberClosed(closedTabs().filter(id => id !== last))
+  flushConfig()
   return true
 }
 
@@ -261,9 +287,8 @@ export async function reopenTab() {
 export function closeTabsRight(session = active()) {
   const list = tabs()
   const index = list.indexOf(session)
-  const victims = list.slice(index + 1).filter((tab) => !tabCloseWarning(tab))
-  for (const tab of victims) closeTab(tab)
-  return victims.length
+  if (index < 0) return 0
+  return list.slice(index + 1).reverse().filter(tab => closeTab(tab)).length
 }
 
 /** Keep a tab's dot until it is next visited (or clear it). */
@@ -271,14 +296,12 @@ export function toggleUnread(session = active()) {
   session.setStore("unseen", session.store.unseen ? undefined : "done")
 }
 
-export function closeTab(session = active()) {
+export function closeTab(session = active(), {confirmed = false} = {}) {
   const list = tabs()
   const index = list.indexOf(session)
-  if (index < 0) return
-  if (session.store.sessionID && session.store.messages.length) {
-    closedTabs.push({ id: session.store.sessionID, title: session.store.title })
-    if (closedTabs.length > 20) closedTabs.shift()
-  }
+  if (index < 0 || (!confirmed && tabCloseWarning(session))) return false
+  const id = session.store.sessionID
+  if (canReopenTab(session)) rememberClosed([...closedTabs().filter(previous => previous !== id), id])
   session.dispose()
   const rest = list.filter((tab) => tab !== session)
   if (!rest.length) {
@@ -296,7 +319,10 @@ export function closeTab(session = active()) {
     const next = activeTab()
     if (next?.store.dormant) void next.ensureStarted()
   }
-  persistTabs()
+  clearTimeout(persistTimer)
+  writeTabs()
+  flushConfig()
+  return true
 }
 
 /** Let a tab go to another window: it leaves this one without ending its conversation (no "closed tab" entry). */
@@ -429,11 +455,11 @@ export function handoffTabs() {
   writeTabs()
   return {
     focus: active().key,
-    closed: closedTabs.map(tab => tab.id),
+    closed: closedTabs(),
     defaultModel: app.defaultModel,
     tabs: tabs().map(({ key, store: s }) => ({
       key, id: s.sessionID, model: s.model, effort: s.effort, mode: s.mode,
-      empty: s.emptyHandoff || (!s.dormant && !namedWorkspace(s) && !s.messages.some((m) => m.type === "user")),
+      empty: !hasHistory(s),
       unseen: s.unseen, view: s.view, agentMode: s.agentMode, promptMode: s.promptMode,
     })),
   }
@@ -441,8 +467,8 @@ export function handoffTabs() {
 
 export async function restoreHandoff(saved) {
   const first = active()
-  if (Array.isArray(saved.closed))
-    closedTabs.splice(0, closedTabs.length, ...saved.closed.slice(-20).filter(id => typeof id === "string" && id).map(id => ({ id })))
+  if (Array.isArray(saved.closed) && saved.closed.length && !closedTabs().length)
+    rememberClosed(saved.closed.filter(id => typeof id === "string" && id))
   const index = await restoreIndex(saved.tabs.filter(item => !item.empty).map(item => item.id))
   const restored = await Promise.all(saved.tabs.map(async (item) => {
     const tab = createSession({
@@ -453,6 +479,7 @@ export async function restoreHandoff(saved) {
       const loaded = await tab.load(item.id, info?.customTitle ?? info?.summary, false).catch(() => false)
       if (!loaded) {
         tab.setStore("sessionID", item.id)
+        tab.setStore("restoreID", item.id)
         tab.setStore("view", "session")
         tab.setStore("fatal", "Could not load history after the update. Reopen this session from /sessions.")
         return tab
@@ -500,14 +527,7 @@ export function flushTabs() {
 function writeTabs() {
   persistTimer = undefined
   {
-    const mine = tabs().filter(({ store }) => {
-      if (!store.sessionID) return false
-      // Dormant history has no rows until focused. A pristine tab handed
-      // across an update has no persistent thread to reopen, even at boot.
-      if (!store.emptyHandoff && (store.dormant || namedWorkspace(store) ||
-        (store.booting && store.engine && config.sessionEngines?.[store.sessionID]))) return true
-      return store.messages.some(m => m.type === "user")
-    })
+    const mine = tabs().filter(canReopenTab)
     // Other windows on this folder see this window's tabs; what is saved for the next start is every window's.
     publishTabs(mine.map((tab) => ({ id: tab.store.sessionID, title: tab.store.title })))
     const open = allWindowTabs()
@@ -578,7 +598,14 @@ createRoot(() => {
     else if (event.type === "idle" && event.session.store.unseen !== "attention") event.session.setStore("unseen", "done")
   })
   onSessionEvent((event) => {
-    if (event.type === "sent" || event.type === "idle" || event.type === "replaced") persistTabs()
+    if (event.type === "sent" || event.type === "idle" || event.type === "replaced") {
+      persistTabs()
+      const id = event.session.store.sessionID
+      if (id && event.type !== "idle" && tabs().includes(event.session) && !config.tabs?.[app.cwd]?.open?.includes(id)) {
+        flushTabs()
+        flushConfig()
+      }
+    }
   })
 })
 

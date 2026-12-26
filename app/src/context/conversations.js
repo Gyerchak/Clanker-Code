@@ -163,6 +163,11 @@ export function acpConversationIndex(ids) {
 // while another segment of this conversation is still using it.
 export function forgetConversation(id) {
   const primary = identity(id)
+  for (const [cwd, ids] of Object.entries(config.sessionClosedTabs ?? {})) {
+    if (!ids.includes(id)) continue
+    config.sessionClosedTabs[cwd] = ids.filter(other => other !== id)
+    if (!config.sessionClosedTabs[cwd].length) delete config.sessionClosedTabs[cwd]
+  }
   rmSync(indexFile(id), { force: true })
   rmSync(history(id), { force: true })
   const all = { ...config.sessionChains }

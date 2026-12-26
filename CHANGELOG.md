@@ -1,5 +1,11 @@
 # Changelog
 
+## v5.83.1 — 2026-12-26
+
+- Closing a busy tab defaults to Cancel. /reopen and Ctrl+Shift+T remember up to 20 recently closed chats per folder across restarts and live updates.
+- Waiting prompts save immediately, including while a new chat connects. A failed model switch keeps the queue on the original tab. Reopening a dormant tab checks for prompts already delivered.
+- A failed or empty Codex replay keeps the original chat available for /restart. When a missing thread can be recovered, Agent Code carries its local history into a linked session before sending waiting prompts.
+
 ## v5.83.0 — 2026-12-26
 
 - REA-Animation sits below REA. Click to toggle, or open /rea-animation to inspect a local clip, select breakdown, timing or probe, change the timeout or choose a Python runtime.
