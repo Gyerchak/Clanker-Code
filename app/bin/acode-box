@@ -123,6 +123,7 @@ mkdir "$box"
 (shopt -u dotglob; cp -r "$TEMPLATE"/* "$box/")
 find "$box" -name .keep -delete
 mkdir -p "$box/sessions/state" "$box/cfg/agent-code"
+mkdir -p -m 700 "$box/assets"/own-{characters,places,pictures,music,sound,photos,videos}
 if [ -f "$ACODE_DIR/tools/studio.mjs" ]; then
   # Reference shortcuts are optional on filesystems without symbolic links.
   ln -s "$ACODE_DIR/tools/workflows" "$box/tools/library" || true

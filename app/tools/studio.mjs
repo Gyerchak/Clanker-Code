@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import {assets,input,images,mentioned,isAssetName} from "./studio/assets.mjs"
+import {media} from "./studio/media.mjs"
 import {createStudy, exposureText} from "./studio/study.mjs"
 import {sketch,vocal} from "./studio/arrange.mjs"
 import {spawnSync} from "node:child_process"
@@ -10,6 +12,11 @@ import {toolRoot, readWorkflows, workflowRoots, readiness, previewWorkflow} from
 import {plan, styles, resolveDirection} from "./studio/direction.mjs"
 
 const help = `Agent Code Studio · all file arguments are relative to your working directory
+  assets init | list | find own-NAME | add FAMILY NAME FILE …
+  map DEM.tif --center LON LAT --km WIDTH --title NAME --out NEW_FOLDER
+  edit VIDEO [--layer FILE … --audio FILE …] --out NEW_FOLDER
+  retarget VIDEO [--start SEC --seconds SEC --render] --out NEW_FOLDER
+  detail SCENE.blend --object NAME [--bevel WIDTH --subdivide N --turntable] --out NEW_FOLDER
   list [term] | doctor [ID] | show ID | styles [term]
   plan ID [ID …] --brief TEXT --out NEW_FOLDER [--reference FILE …]
        [--direction SESSION.json [--apply] | --style LEAD [--style SUPPORT --job PURPOSE]]
@@ -39,9 +46,15 @@ function launch(cmd,file,args) {
 }
 
 async function run([command,...args]) {
+  if(command==="assets"){
+    const result=assets(args)
+    return console.log(typeof result==="string"?result:JSON.stringify(result,null,2))
+  }
+  if(["edit","retarget","detail"].includes(command))return console.log(media(command,args))
   const js=process.execPath, py=process.env.ACODE_PYTHON||"python3"
   const local=process.env.ACODE_AUDIO_HOME||join(homedir(),".local/share/agent-code/tools/audio")
   const commands={
+    map:[py,"studio/terrain.py"],
     voice:[js,"voice/voice.mjs"],audio:[js,"audio/audio.js"],replace:[py,"replacement/replace.py"],
     compare:[py,"visual/compare.py"],utility:[js,"utility/run.mjs"],vst:[join(local,"venv/bin/python"),"fl/render.py"]
   }
@@ -91,12 +104,15 @@ async function run([command,...args]) {
     if(choices.length!==1)throw Error("Study needs one active lead. Use plan for blends, or choose a single --style.")
     if(!v.render && [v.port,v.guide,v.look,v.steps,v.seed,v.size].some(x=>x!==undefined))throw Error("Rendering options require --render")
     const item=createStudy(choices[0],{subject:v.pose,camera:v.camera,override:v.adapt,fps:Number(v.fps??24),frames:Number(v.frames??72)})
+    const refs=mentioned([v.pose,v.adapt].join(" "))
+    if(refs.length)item.assets=refs
     const output=resolve(v.out)
     const file=join(homedir(),".codex/skills/cpp-content-creation-local/scripts/look.mjs")
     if(v.render){
       if(!existsSync(file))throw Error("Rendering needs the local C++ film skill and an already running trusted local ComfyUI server.")
       const port=Number(v.port)
       if(!Number.isInteger(port)||port<1||port>65535)throw Error("Supply the local ComfyUI --port")
+      for(const field of ["guide","look"])if(isAssetName(v[field]))v[field]=input(v[field],images)
       if([v.guide,v.look].some(f=>f!==undefined && !statSync(f,{throwIfNoEntry:false})?.isFile()))throw Error("Missing local guide or look file")
       const {steps="4",seed="719",size="960x544"}=v
       if(!/^\d+$/.test(steps)||Number(steps)<1||Number(steps)>100||!/^\d+$/.test(seed)||!Number.isSafeInteger(Number(seed)))

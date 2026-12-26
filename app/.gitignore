@@ -8,3 +8,12 @@ __pycache__/
 # Private sources stay local.
 tools/inputs/*
 !tools/inputs/.keep
+# Personal workspace and local media never ship with the application.
+/Projekt
+/work
+/memory
+/knowladge
+/knowledge
+/assets
+/sessions
+/cfg

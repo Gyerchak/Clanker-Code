@@ -1,3 +1,4 @@
+import {mentioned,isAssetName} from "./assets.mjs"
 import {createStudy, exposureText, productionStudy} from "./study.mjs"
 import {mediumNotes} from "./medium.mjs"
 import {statSync, readFileSync, readdirSync, mkdirSync, writeFileSync} from "node:fs"
@@ -76,8 +77,9 @@ export function plan({out,brief,profile,entries,references=[],jobs=[],pose,camer
   if(!out||!brief?.trim()||!entries.length)throw Error("Use plan ID [ID …] --brief TEXT --out NEW_FOLDER")
   if(jobs.length!==Math.max(0,profile.length-1))throw Error("Provide one --job for each supporting style, in order")
   if(jobs.some(j=>!j.trim()))throw Error("Each support needs a concrete job")
-  const refs=references.map(f=>{
-    const file=resolve(f)
+  const assets=mentioned([brief,pose,adapt,...references.filter(isAssetName)].join(" "))
+  const paths=references.filter(f=>!isAssetName(f)).map(f=>resolve(f))
+  const refs=[...new Set([...paths,...assets.flatMap(a=>a.files)])].map(file=>{
     if(!statSync(file).isFile())throw Error("Reference must be a regular file")
     return file
   })
@@ -114,11 +116,11 @@ export function plan({out,brief,profile,entries,references=[],jobs=[],pose,camer
     ...refs.map((f,i)=>"Reference "+(i+1)+" · "+f),
   ].join("\n\n")
   const dest=resolve(out)
-  mkdirSync(dest,{recursive:false})
+  mkdirSync(dest,{recursive:false,mode:0o700})
   for(const name of ["inputs","drafts","review","delivery"])mkdirSync(join(dest,name))
   const write=(file,data)=>writeFileSync(join(dest,file),data+"\n",{flag:"wx",mode:0o600})
   write("direction.md",text)
   if(study)write("study.json",JSON.stringify(study,null,2))
-  write("project.json",JSON.stringify({version:1,brief,workflows:entries.map(e=>e.slug),styles:profile.map((p,i)=>({slug:p.slug,title:p.title,sha256:p.sha256,job:i?jobs[i-1]:"lead"})),references:refs,...(creative?{sound,cues}:{})},null,2))
+  write("project.json",JSON.stringify({version:1,brief,workflows:entries.map(e=>e.slug),styles:profile.map((p,i)=>({slug:p.slug,title:p.title,sha256:p.sha256,job:i?jobs[i-1]:"lead"})),references:refs,...(assets.length?{assets}:{}),...(creative?{sound,cues}:{})},null,2))
   return dest
 }

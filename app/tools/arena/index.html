@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#091e23">
+  <title>Fourfold · Vale of Bells</title>
+  <link rel="stylesheet" href="arena.css">
+  <script defer src="arena.js"></script>
+</head>
+<body>
+  <main id="menu">
+    <header>
+      <h1><svg viewBox="0 0 56 56" aria-hidden="true"><path d="M28 2 54 28 28 54 2 28ZM28 10 46 28 28 46 10 28ZM28 0V56M0 28H56"/><path d="M28 9 32 24 47 28 32 32 28 47 24 32 9 28 24 24Z" fill="currentColor"/></svg>Fourfold</h1>
+      <nav><button id="guide">Field guide</button><button id="record">Records</button></nav>
+    </header>
+    <div class="select">
+      <section class="affinities">
+        <p class="eyebrow">01 &nbsp;·&nbsp; Affinity</p>
+        <h2>Choose your<br> element</h2>
+        <div id="elements" aria-label="Select an element" role="group"></div>
+      </section>
+      <div class="crest" aria-hidden="true"><div class="engraving"></div><div id="seal"></div></div>
+      <section class="loadout">
+        <p class="eyebrow">02 &nbsp;·&nbsp; Technique</p>
+        <h2 id="school"></h2>
+        <p id="desc"></p>
+        <div id="moves"></div>
+        <div class="rule"></div>
+        <label for="difficulty">Training duel</label>
+        <select id="difficulty"><option value="1">Standard</option><option value="0.6">Gentle</option><option value="1.5">Veteran</option></select>
+        <button id="start" class="primary">Enter arena <span>⟶</span></button>
+      </section>
+    </div>
+    <footer><span>1 – 4 &nbsp; Choose element</span><strong>Vale of Bells</strong><span>Enter &nbsp; Begin duel</span></footer>
+  </main>
+  <main id="arena" hidden>
+    <canvas id="field" aria-label="Practice arena. Move with arrows, touch or click. Cast with Q, W, E and R."></canvas>
+    <div id="score"><span>YOU <b id="scoreMe">0</b></span><time id="clock">00:45</time><span><b id="scoreRival">0</b> RIVAL</span></div>
+    <button id="pause" aria-label="Pause duel">Ⅱ</button>
+    <div id="callout" role="status"></div>
+    <div class="dock">
+      <div id="you"></div>
+      <div class="hud">
+        <div class="vital"><div id="health"></div><span id="hp"></span></div>
+        <div id="skills"></div>
+      </div>
+    </div>
+    <canvas id="map" width="216" height="216" aria-label="Minimap"></canvas>
+  </main>
+  <dialog id="dialog">
+    <p class="eyebrow">Fourfold &nbsp;·&nbsp; Vale of Bells</p>
+    <h2 id="heading"></h2>
+    <div id="details"></div>
+    <div id="actions"></div>
+  </dialog>
+</body>
+</html>

@@ -1,9 +1,10 @@
 {
   "name": "agent-code",
-  "version": "5.65.1",
+  "version": "5.66.0",
   "description": "Agent Code: one terminal for Claude Code, opencode, DeepSeek Harness and Codex",
   "scripts": {
     "setup": "npm ci --include=dev --include=optional --no-audit --no-fund && npm run build && node scripts/start.mjs --version",
+    "workspace": "node tools/workspace.mjs",
     "doctor": "node scripts/doctor.mjs",
     "test": "node --conditions=browser --test --test-isolation=none test/*.test.js",
     "build": "node scripts/build.mjs",

@@ -90,7 +90,7 @@ test("non-creative options keep unique names, complete picker summaries and real
       assert.ok(!keys.has(slug),slug)
       keys.add(slug)
       const raw=readFileSync(new URL(file,dir),"utf8").replaceAll("\r\n","\n")
-      const match=raw.match(/^---\ntitle: (.+)\nsummary: (.+)\n---\n([\s\S]*)$/)
+      const match=raw.match(/^---\ntitle: (.+)\nsummary: (.+)\n(?:production: video\n)?---\n([\s\S]*)$/)
       assert.ok(match && match[2].length<=64 && match[3].trim(), file)
     }
   }

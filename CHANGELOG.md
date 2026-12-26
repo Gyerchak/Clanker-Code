@@ -1,5 +1,11 @@
 # Changelog
 
+## v5.66.0 — 2026-12-26
+
+- Studio now keeps named characters, places and source media in private **own-** libraries. Use `npm run workspace` for direct access to projects and assets from a source checkout. Each box has its own library.
+- Combine clips and sound, transfer a recorded performance to a Blender rig and refine a surface in a separate scene. The capture report identifies frames that need manual attention.
+- Added a terrain workflow with a printable map, detail view, elevation profile and GIS layers. Try the **Fourfold** interface in `tools/arena/index.html` for an offline arena menu and playable HUD.
+
 ## v5.65.1 — 2026-12-26
 
 - Updated the bundled Claude Agent SDK to 0.3.358, the Model Context Protocol SDK to 1.32.3 and Solid to 1.9.21. Existing CLI installations and login profiles stay in place.

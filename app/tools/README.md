@@ -66,3 +66,76 @@ For local verification use `npm test` from the application root, then `node --te
 ## Phone and browser
 
 In the paired phone client open **Settings → Studio workflows** or **Creative styles**. The full web app opens for the same tab, preserving any unsent phone draft. Use the guide button to inspect the method before selecting it. Commands run on the host. A file chosen in the standalone replacement picker must be accessible on the machine that runs the job. The picker never transfers the media.
+
+## Reuse a private reference
+
+Run these commands from the tools directory. For the box library, run the box's own `tools/studio.mjs` wrapper or set `ACODE_BOX_DIR` to its root. The box uses `$ACODE_BOX_DIR/assets` exclusively. Outside a box the default is `$XDG_DATA_HOME/agent-code/assets`, normally `~/.local/share/agent-code/assets`. The workspace's `assets` shortcut points there.
+
+```sh
+node studio.mjs assets init
+node studio.mjs assets add own-characters Reed front.png profile.png proportions.txt
+node studio.mjs assets add own-places Harbor quay.jpg
+node studio.mjs assets add own-videos Vault jump.mp4
+node studio.mjs assets add own-sound Rain rain.wav
+node studio.mjs assets list
+node studio.mjs assets find own-Reed
+node studio.mjs plan assets animation --brief "own-Reed crosses own-Harbor" --reference own-Vault --out Take01
+```
+
+The other families are `own-photos`, `own-pictures` and `own-music`. Use a unique name with letters, digits, hyphens or underscores. Add copies of regular files with distinct filenames. Studio leaves existing files in place. You can also put a named file or one folder of files directly in a family. A group such as `own-characters/own-Reed/` can hold several angles, a rig and a note on proportions and usage. Keep dependent files beside a linked Blender scene or use a packed file. Adding a file copies only that file.
+
+Use explicit `own-Name` mentions in a plan's brief, pose or adaptation, or pass them via `--reference`. Matching ignores case. Studio attaches the local file paths to the plan and records named groups in project.json. Study also records mentions from the pose or adaptation in study.json. To condition a local rendered study explicitly select an image using `--guide own-Harbor` or `--look own-Harbor`. A tool that needs one file stops when multiple eligible sources match. Pass a path from `assets find` to select one. Use `./own-Name` for a literal path.
+
+Keep sources, plans, derived media and pose data in private folders outside version control. To retire an entry move its folder outside the library. Existing plans retain their paths. Use authorized material and trusted local media and Blender files. The following commands need a fresh output directory and record inputs and settings in job.json.
+
+## Cut and combine a take
+
+```sh
+node studio.mjs edit own-Vault --start 1 --seconds 2 --crop 960:720:0:0 \
+  --layer own-Harbor --width 180 --audio own-Rain --gain 0.25 --out Cut01
+```
+
+Installations with FFmpeg, FFprobe, libx264 and AAC can trim, crop, overlay and mix locally. Crop uses width, height, left and top in pixels. Repeated layers run from left to right with a 16-pixel gap at the bottom. Layer clips start at their beginning and hold the final frame. Only the main clip contributes audio by default. Repeat `--audio` to mix more tracks starting at the cut. The linear gain applies to added tracks. Use `--mute` to drop main audio. Check edit.mp4 for overlap, levels and sync.
+
+## Move a character from video
+
+Use one uncut performance with hands and feet visible. The capture helper uses [MediaPipe Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker/python) and NumPy through `~/ai-tools/mediapipe/bin/python` with `models/pose_landmarker_full.task` under the same environment. Set `ACODE_MEDIAPIPE_HOME` to change that root or set `ACODE_MEDIAPIPE_PYTHON` and `ACODE_POSE_MODEL` separately. No models are downloaded. The animation step uses Blender in background mode with script auto-execution disabled.
+
+```sh
+node studio.mjs retarget own-Vault --start 1 --seconds 2 --fps 24 --render --out Motion01
+node studio.mjs retarget own-Vault --start 1 --seconds 2 --rig actor.blend --map bones.json --out Motion02
+```
+
+The first command bakes an articulated robot into performance.blend. Omit `--render` to skip the PNG sequence and silent preview.mp4. The second command keys an existing forward-kinematics rig in a new copy. Supply exact names in bones.json, for example `{"armature":"Rig","bones":{"spine":"Torso","upper_arm.L":"Arm.L","forearm.L":"Elbow.L"}}`. Roles include `spine`, `head` and `upper_arm`, `forearm`, `thigh`, `shin`, `foot` with `.L` or `.R`. Use unconstrained bones pointing along local +Y. The copy replaces armature animation data, including drivers and NLA tracks. Keep the original rig for finishing. Render the mapped scene with its own camera settings.
+
+The robot estimates ground support and lateral travel. A mapped rig receives rotations in place. Compare timing, depth, twist and ground contacts by hand. Camera motion, obscured limbs and jumps may need corrections. In capture.json each one-based frame links to source seconds and hip-relative landmarks with visibility. The report flags major joints below 0.55 and lists missing frames. Gaps up to half a second interpolate or hold at endpoints. Longer gaps stop the bake.
+
+## Refine one shape
+
+```sh
+node studio.mjs detail prop.blend --object Shell --bevel 0.002 --turntable --out Edge01
+node studio.mjs detail prop.blend --object Collar --object Cuff --bevel 0 --subdivide 1 --out Cloth01
+```
+
+Use exact local mesh names in the active scene. The default bevel width is 0.002 in object units. Subdivision accepts levels 0 through 3. Check editable modifiers in detail.blend and base versus evaluated faces in geometry.json. For one mesh, `--turntable` renders a 48-frame orbit of its current evaluated shape in local coordinates under fixed lights. The inspection pass strips textures so highlights reveal uneven edges. Open turntable.mp4 to compare front and grazing angles. Check the original scene separately for deformation and shading.
+
+## Draw a terrain sheet
+
+```sh
+node studio.mjs map heights.tif --center 12.5 46.5 --km 40 --detail 12.52 46.55 \
+  --interval 50 --title "Foothills" --credit "Source and required attribution" --out Atlas01
+```
+
+Use a trusted local GeoTIFF or VRT with one georeferenced band of surface or terrain heights in metres. Verify the source's coverage, scale, vertical datum and attribution. A VRT can reference other resources, so inspect its sources before use. The tool uses GDAL Python bindings, NumPy, SciPy, Pillow and DejaVu fonts. Set `ACODE_PYTHON` for a dedicated environment.
+
+Coordinates are WGS84 longitude then latitude. Width is the full side of a projected square in kilometres. Choose 0.5–400 km within one suitable UTM region. The detail panel covers one quarter of that width. Its default center matches the sheet. No-data in either crop stops the render. The contour interval defaults to 50 metres. The three relief scales use the projected grid spacing. Display colors adapt to each region.
+
+Open `sheet.png` for the print sheet. Load `height.tif`, `relief.tif` and `contours.gpkg` together in QGIS. The elevation raster uses bilinear resampling on a 2400 × 2400 grid. The contour layer uses an additional two-pixel Gaussian smoothing pass. Read `profile.csv` for west-to-east distances and elevations. `map.json` retains projection, source path, grid spacing, profile northing, color stops and credit. Keep it private when source paths are sensitive.
+
+## Local workspace
+
+Run `npm run workspace` in the source directory to link **Projekt**, **assets**, **work**, **sessions**, **memory** and **knowledge** to private storage under the Agent Code data directory. The older **knowladge** spelling continues to work. Existing files and directories are left alone. Boxes use their own folders. Treat the links as entrances to real data, including when removing files through them. Keep project plans private if they contain local paths or production notes.
+
+## Arena interface
+
+Open [Fourfold](arena/index.html) locally to try the elemental menu and a timed duel with keyboard or touch controls. The [arena workflow](workflows/arena-interface.md) walks through adapting the HUD, checking cooldowns and testing narrow layouts.
