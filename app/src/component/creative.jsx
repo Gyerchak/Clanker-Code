@@ -54,6 +54,7 @@ export function CreatorDialog(props) {
       description:props.video ? "Use video direction and review settings on creative work" : "Keep normal Workflow choices separate",
       footer:state().enabled && (!props.video || state().video) ? "on" : "off"},
     ...(!props.video ? [{title:"Video Creator…",value:"video", description:"Performance, camera, sound, output and review",footer:state().video ? "on" : "off"}] : []),
+    {title:"Prepare references…",value:"references",description:"Chat attachments, local files and missing items"},
     {title:"3D & animation…",value:"production",description:"Blender models and video · C++23 with Vulkan",footer:state().renderer},
     {title:"Check renderers and drivers",value:"drivers",description:"Test Blender, H.264 and Vulkan locally"},
     ...setupOption("creator"),
@@ -69,6 +70,7 @@ export function CreatorDialog(props) {
     const key=item.value
     if(key==="enabled")return save(props.video ? toggleVideo(state()) : {enabled:!state().enabled})
     if(key==="video")return props.openVideo()
+    if(key==="references")return runCommand("creative.references")
     if(key==="production")return runCommand("creative.production")
     if(key==="drivers")return runCommand("creative.drivers")
     if(key==="renderer")return productionChoice(key,state,save,props.video)

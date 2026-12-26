@@ -12,4 +12,4 @@ keywords: research evidence snippets provenance local sources citations literal 
 2. Pass the quoted search term and selected files to `utility research find`. Try identifiers, exact terms, then spelling and terminology variants. The command reports file names and line numbers. It searches up to 20 explicit files and emits up to 40 matches per file. Exit status 1 means no literal matches.
 3. Read the neighboring paragraphs in the originals. Record the finding, its source location, and the conclusion it can support. Keep contrary evidence and uncertainties visible. Verify any time-sensitive claim directly against an authorized current source when the task calls for it.
 
-For a documentary or creative worldbuilding brief, attach source locations to production notes so a collaborator can trace a prop, quotation, or visual reference.
+Use Web Research for live sources and verify any claim that a local note cannot establish. For a documentary or creative worldbuilding brief, attach source locations to production notes so a collaborator can trace a prop, quotation, or visual reference.

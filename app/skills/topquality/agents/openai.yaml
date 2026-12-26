@@ -1,0 +1,4 @@
+interface:
+  display_name: "TopQuality"
+  short_description: "Check project guidance against evidence and results"
+  default_prompt: "Use $topquality to check the relevant AGENTS.md instructions, research the settings that affect this task, and verify the finished result."

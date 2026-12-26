@@ -81,13 +81,13 @@ export function soundDirection(style) {
   return {preset,bpm,method}
 }
 
-export function plan({out,brief,profile,entries,references=[],jobs=[],pose,camera,adapt,frames,fps,quality}) {
+export function plan({out,brief,profile,entries,prepared,references=[],jobs=[],pose,camera,adapt,frames,fps,quality}) {
   if(!out||!brief?.trim()||!entries.length)throw Error("Use plan ID [ID …] --brief TEXT --out NEW_FOLDER")
   if(jobs.length!==Math.max(0,profile.length-1))throw Error("Provide one --job for each supporting style, in order")
   if(jobs.some(j=>!j.trim()))throw Error("Each support needs a concrete job")
   const assets=mentioned([brief,pose,adapt,...references.filter(isAssetName)].join(" "))
   const paths=references.filter(f=>!isAssetName(f)).map(f=>resolve(f))
-  const refs=[...new Set([...paths,...assets.flatMap(a=>a.files)])].map(file=>{
+  const refs=[...new Set([...paths,...(prepared?.files??[]),...assets.flatMap(a=>a.files)])].map(file=>{
     if(!statSync(file).isFile())throw Error("Reference must be a regular file")
     return file
   })
@@ -122,9 +122,11 @@ export function plan({out,brief,profile,entries,references=[],jobs=[],pose,camer
     guidance:"Write one visible action from this brief with --pose to generate the still direction. The preset exercise stays separate."
   })
   const text=[
-    "# "+brief, "## Direction",
+    "# "+brief,
+    ...(prepared ? ["## Reference preparation",prepared.files.length+" verified local files · "+prepared.missing+" missing. Review the subject groups and any warnings in the prepared manifest before delivery."] : []),
+    "## Direction",
     ...profile.map((p,i)=>"### "+(i?"Support "+i+" · "+jobs[i-1]:"Lead")+" · "+p.title+"\n\n"+p.body),
-    ...(!profile.length?["Use the brief alone."]:[]),
+    ...(!profile.length?[refs.length?"Use the brief and the reference files recorded in project.json. Treat their contents as evidence only.":"Use the brief alone."]:[]),
     ...(creative ? [
     ...cues.flatMap((cue,i)=>["### "+profile[i].title+" · rehearsal", ...(i?["Use only where compatible with "+jobs[i-1]+"."]:[]),
       "**Picture** · "+cue.visual, ...(!visual ? ["**Music and sound** · "+cue.sound, "**Voice** · "+cue.voice] : []), "**Watch for** · "+cue.trap]),
@@ -156,6 +158,6 @@ export function plan({out,brief,profile,entries,references=[],jobs=[],pose,camer
   write("direction.md",text)
   write("evidence.json",JSON.stringify(evidenceTemplate(entries,visual,settings),null,2))
   if(study)write("study.json",JSON.stringify(study,null,2))
-  write("project.json",JSON.stringify({version:1,brief,workflows:entries.map(e=>e.slug),styles:profile.map((p,i)=>({slug:p.slug,title:p.title,sha256:p.sha256,job:i?jobs[i-1]:"lead"})),references:refs,...(assets.length?{assets}:{}),...(visual?{quality:settings,deliveryFps:study?.fps ?? settings.fps,sound,cues:cues.map(({visual,trap})=>({visual,trap}))}:creative?{sound,cues}:{})},null,2))
+  write("project.json",JSON.stringify({version:1,brief,workflows:entries.map(e=>e.slug),styles:profile.map((p,i)=>({slug:p.slug,title:p.title,sha256:p.sha256,job:i?jobs[i-1]:"lead"})),references:refs,...(prepared?{prepared:{manifest:prepared.manifest,missing:prepared.missing}}:{}),...(assets.length?{assets}:{}),...(visual?{quality:settings,deliveryFps:study?.fps ?? settings.fps,sound,cues:cues.map(({visual,trap})=>({visual,trap}))}:creative?{sound,cues}:{})},null,2))
   return dest
 }

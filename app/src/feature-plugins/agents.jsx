@@ -1,3 +1,4 @@
+import { openReferences } from "../component/references"
 import { disposeRender, openProduction, inspectRenderers } from "../component/production"
 import { needsTools, setupOption } from "../context/setup-tools"
 import { openToolSetup } from "../component/tool-setup"
@@ -1024,6 +1025,7 @@ export const agentsPlugin         = (api) => {
   api.slots.register({ id: "acode-agents", order: 160, slots: { sidebar_workspace: () => <AgentsSection /> } })
   api.keymap.registerLayer({
     commands: [
+      { name:"creative.references", title:"Prepare references", category:"Tools", slashName:"references", run:()=>openReferences(showProduction) },
       { name:"creative.production", title:"3D models and animation", category:"Tools", slashName:"animation", slashAliases:["3d"],
         run:()=>{ sidebarScope(); openProduction(scopeMix,editCreator,showProduction) } },
       { name:"creative.drivers", title:"Check renderers and drivers", category:"Tools", slashName:"render-check",

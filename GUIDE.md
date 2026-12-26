@@ -142,6 +142,8 @@ Use **Restart this engine** when idle for settings marked “next engine start�
 - **Claude Code** lets you configure prompt suggestions, subagent summaries and thinking summaries separately for each provider hosted through the Claude Agent SDK.
 - **OpenCode, DeepSeek Harness and Codex** can expose additional live settings through ACP. The menu shows supported choices and switches from the active adapter. Available settings vary by version, model and session.
 
+Use **Agents → Skills** for [Web Research and TopQuality](app/docs/research.md). Open `/references` to prepare a set of supplied materials before starting a project.
+
 In a Codex tab, open `/skills` to search by name, source or status. Enter opens details or inserts a `$skill` mention into the draft. Right-click a skill to confirm enabling or disabling that file. Ctrl+R refreshes the catalog. Codex stores these choices by path, so other clients and boxes sharing its configuration can see the change. Adapter-only entries have no verified configuration path. Existing tabs may need a restart. Some skills require separate tools, credentials or connectors. [OpenAI's skill guide](https://developers.openai.com/codex/skills/) covers installation.
 
 Open `/harness` (alias `/codex`) to see the current tab's engine, session ID, model, memory folder and

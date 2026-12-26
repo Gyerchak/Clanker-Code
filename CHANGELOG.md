@@ -1,5 +1,11 @@
 # Changelog
 
+## v5.81.0 — 2026-12-26
+
+- Web Research traces technical claims, numbers and fictional continuity to versioned documentation, original data and primary sources. Choose it in Agents → Skills or use the Research and sources preset.
+- TopQuality checks relevant AGENTS.md settings against their purpose and the delivered result. Its local instructions command lists candidate guidance for selected paths without rewriting settings.
+- Open /references to collect selected chat attachments, draft files and named assets before a task. Prepare private copies, visual sheets and one missing list. Studio plans can reuse a verified manifest with --from. [Guide and examples](https://github.com/Gyerchak/agent-code/blob/main/app/docs/research.md).
+
 ## v5.80.0 — 2026-12-26
 
 - Creative mode and Video Creator now open 3D & animation with /animation or /3d. Choose Blender for editable models, GLB exports, lit stills, turntables and keyframed video. Preview, cancel and inspect local jobs from the terminal.

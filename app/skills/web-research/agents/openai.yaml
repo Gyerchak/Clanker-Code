@@ -1,0 +1,4 @@
+interface:
+  display_name: "Web Research"
+  short_description: "Verify web claims with traceable sources"
+  default_prompt: "Use $web-research to verify the evidence behind this question and cite the sources that support your answer."

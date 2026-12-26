@@ -14,6 +14,19 @@ export function workflowRoots(configDir, env = process.env) {
 }
 
 const words = s => (s || "").split(/\s+/).filter(Boolean)
+// Only the shipped library can opt into a same-name skill. Local cards stay inert.
+// Keep the full method in SKILL.md so native and Agent Code pickers agree.
+function portableMethod(slug) {
+  const dir=join(toolRoot,"../skills",slug)
+  const source=join(dir,"SKILL.md")
+  const stat=lstatSync(source)
+  if(!stat.isFile() || stat.size>32768)throw Error("Invalid bundled skill")
+  const raw=readFileSync(source,"utf8").replace(/\r\n?/g,"\n")
+  const match=raw.match(/^---\n([\s\S]*?)\n---\n([\s\S]+)$/)
+  if(!match || !match[1].split("\n").includes("name: "+slug))throw Error("Unexpected bundled skill name")
+  return {source,method:match[2].trim()+"\n\nResolve this skill’s relative links under "+JSON.stringify(dir)+"."}
+}
+
 export function readWorkflows(roots, selected, report = () => {}) {
   const entries = new Map()
   if (selected && !selected.length) return []
@@ -37,13 +50,19 @@ export function readWorkflows(roots, selected, report = () => {}) {
           return [line.slice(0,i).trim(), line.slice(i+1).trim()]
         }))
         const {title, summary, category, example, medium} = fields
-        const body = match[2].trim()
+        let body = match[2].trim()
+        let sourceFile=file
+        if(fields.portable==="true" && resolve(dir)===join(toolRoot,"workflows")) {
+          const {source,method}=portableMethod(slug)
+          body=method+"\n\n"+body
+          sourceFile=source
+        }
         const tools = words(fields.tools), optional=words(fields.optional)
         if(!title || !category || !summary || !body || ![...tools,...optional].every(t=>/^[\w.+-]+$/.test(t)))
           throw Error("Provide title, category, summary, body and valid tool names")
         // A project may add new IDs, never silently replace a trusted selection.
         if(entries.has(slug)) throw Error("Duplicate workflow ID")
-        entries.set(slug,{slug,title,summary,category,body,file,example,medium,tools,optional,technical:words(fields.technical),keywords:fields.keywords??""})
+        entries.set(slug,{slug,title,summary,category,body,file:sourceFile,example,medium,tools,optional,technical:words(fields.technical),keywords:fields.keywords??""})
       } catch(e) { report(file,e.message) }
     }
   }

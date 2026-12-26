@@ -8,7 +8,7 @@ export const coreSetups = [
   {id:"clean",name:"Blank",folder:"Basics",mix:{}},
   {id:"build",name:"Agent Code",folder:"Basics",keywords:"code feature implementation refactor fix build",mix:{workflow:[],preferences:["delivery-quality"],preferenceIntensity:"best"}},
   {id:"debug",name:"Bug investigation",folder:"Engineering",keywords:"bug failure error crash debug regression lag",mix:{logic:["systematic"],toolWorkflows:["build-test","performance"],preferences:["reproducible-work"],preferenceIntensity:"best"}},
-  {id:"research",name:"Research and sources",folder:"Research",keywords:"research document paper browse sources investigate",mix:{role:["researcher"],toolWorkflows:["research","documents"],preferenceIntensity:"best"}},
+  {id:"research",name:"Research and sources",folder:"Research",keywords:"research document paper browse sources investigate",mix:{role:["researcher"],toolSkills:["web-research"],toolWorkflows:["research","documents"],preferenceIntensity:"best"}},
   {id:"maps",name:"Terrain atlas",folder:"Research",keywords:"terrain relief map cartography geography elevation",mix:{toolWorkflows:["map","data"],preferenceIntensity:"best"}},
   {id:"audio",name:"Sound design",folder:"Audio",keywords:"sound audio score mix ambient music",mix:{toolWorkflows:["score","sfx","mix"],preferenceIntensity:"best"}},
   {id:"bot",name:"Community assistant",folder:"Automation",keywords:"discord bot interactive",mix:{toolWorkflows:["discord","discord-bot"],preferenceIntensity:"best"}},

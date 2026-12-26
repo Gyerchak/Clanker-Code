@@ -15,6 +15,8 @@ Ordinary sessions start with a blank workflow. Video direction uses six Studio m
 
 The default is reference-led, with three rehearsals, 12 overview samples, a six-second study, 1080p at 24 fps and strict review. The requested duration and format take priority. Silence is the default. Select approved stems or preserve source only when sound belongs in the brief. The separate composition tools remain available for intentional audio work.
 
+Use [Prepare references](research.md#prepare-references-before-production) in either menu or open `/references` to collect supplied files, identify gaps and make a reusable input set before production.
+
 ## 3D models and animation
 
 Open **3D & animation** under Creative mode, or enter `/animation` (alias `/3d`). The same panel is in Video Creator. A quick choice enables that method in the working mix. The **Delivery** row changes the output. Starting with Blender in Video Creator selects motion. Choosing a model or a still turns off video direction for that asset. You can also start from a Blender model, Blender animation or C++ animation preset in `/setups`.

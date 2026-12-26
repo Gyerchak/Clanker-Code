@@ -12,13 +12,15 @@ import {toolRoot, readWorkflows, workflowRoots, readiness, previewWorkflow} from
 import {plan, styles, resolveDirection, selectedQuality} from "./studio/direction.mjs"
 
 const help = `Agent Code Studio · all file arguments are relative to your working directory
+  instructions [--root DIR] [TARGET …]   list relevant project guidance for TopQuality
+  assets prepare --out NEW_FOLDER [--subject LABEL] FILE|own-NAME … [--needs LABEL]
   assets init | list | find own-NAME | add FAMILY NAME FILE …
   map DEM.tif --center LON LAT --km WIDTH --title NAME --out NEW_FOLDER
   edit VIDEO [--layer FILE … --audio FILE …] --out NEW_FOLDER
   retarget VIDEO [--start SEC --seconds SEC --render] --out NEW_FOLDER
   detail SCENE.blend --object NAME [--bevel WIDTH --subdivide N --turntable] --out NEW_FOLDER
   list [term] | doctor [ID] | show ID | styles [term]
-  plan ID [ID …] --brief TEXT --out NEW_FOLDER [--output model|still|turntable|animation] [--reference FILE …]
+  plan ID [ID …] --brief TEXT --out NEW_FOLDER [--output model|still|turntable|animation] [--reference FILE …] [--from manifest.json]
        [--direction SESSION.json [--apply] | --style LEAD [--style SUPPORT --job PURPOSE]]
        [--pose TEXT --adapt TEXT --camera TEXT --fps 24 --frames 72]
   study (--style NAME | --direction SESSION.json [--apply]) --out NEW_FOLDER
@@ -66,8 +68,13 @@ async function run([command,...args]) {
     if(result.incomplete)process.exitCode=2
     return
   }
+  if(command==="instructions"){
+    const {projectGuidance}=await import("../skills/topquality/scripts/scope.mjs")
+    const report=projectGuidance(args)
+    return console.log(typeof report==="string"?report:JSON.stringify(report,null,2))
+  }
   if(command==="assets"){
-    const result=assets(args)
+    const result=args[0]==="prepare" ? (await import("./studio/prepare.mjs")).prepareReferences(args.slice(1)) : assets(args)
     return console.log(typeof result==="string"?result:JSON.stringify(result,null,2))
   }
   if(["edit","retarget","detail"].includes(command))return console.log(media(command,args))
@@ -167,12 +174,12 @@ async function run([command,...args]) {
   if(!["plan","compose"].includes(command))throw Error(help)
   const multi={type:"string",multiple:true,default:[]},str={type:"string"}
   const {values:v,positionals:ids}=parseArgs({args,allowPositionals:true,options:{
-    output:str,style:multi,job:multi,reference:multi,pose:str,camera:str,adapt:str,frames:str,fps:str,brief:str,out:str,direction:str,apply:{type:"boolean"},seed:str,bars:str,bpm:str,key:str,
+    output:str,from:str,style:multi,job:multi,reference:multi,pose:str,camera:str,adapt:str,frames:str,fps:str,brief:str,out:str,direction:str,apply:{type:"boolean"},seed:str,bars:str,bpm:str,key:str,
   }})
   if(!v.out)throw Error("Choose a new --out folder")
   if(new Set(ids).size!==ids.length)throw Error("Duplicate workflow selection")
   const profile=resolveDirection(v,config)
-  if(command==="compose" && (ids.length||v.style?.length>1||v.job.length||v.reference.length||[v.brief,v.pose,v.adapt,v.camera,v.frames,v.fps,v.output].some(x=>x!==undefined)))throw Error("Use compose with a single lead style. Use plan for blends and reference files.")
+  if(command==="compose" && (ids.length||v.style?.length>1||v.job.length||v.reference.length||[v.brief,v.pose,v.adapt,v.camera,v.frames,v.fps,v.output,v.from].some(x=>x!==undefined)))throw Error("Use compose with a single lead style. Use plan for blends and reference files.")
   if(command==="plan" && [v.seed,v.bars,v.key,v.bpm].some(value=>value!==undefined))throw Error("Use compose to set bars, seed, key or tempo")
   if(command==="compose"){
     const options=Object.fromEntries(["bars","bpm","seed"].filter(k=>v[k]!==undefined).map(k=>[k, Number(v[k])]))
@@ -188,7 +195,9 @@ async function run([command,...args]) {
       throw Error("Use --output model, still, turntable or animation with blender, or animation with cpp-animation.")
     quality={...quality,output:v.output}
   }
-  console.log(plan({quality,brief:v.brief,out:v.out,entries:ids.map(card),profile,references:v.reference,jobs:v.job,pose:v.pose,camera:v.camera,adapt:v.adapt,
+  const prepared=v.from===undefined ? undefined : (await import("./studio/prepare.mjs")).preparedInfo(v.from)
+  if(prepared?.missing)console.error("Incomplete reference set · "+prepared.missing+" missing. See the manifest before delivery.")
+  console.log(plan({quality,prepared,brief:v.brief,out:v.out,entries:ids.map(card),profile,references:v.reference,jobs:v.job,pose:v.pose,camera:v.camera,adapt:v.adapt,
     frames:v.frames===undefined?undefined:Number(v.frames),fps:v.fps===undefined?undefined:Number(v.fps)}))
 }
 try {await run(process.argv.slice(2))}catch(e){console.error(e.message);process.exitCode=1}
