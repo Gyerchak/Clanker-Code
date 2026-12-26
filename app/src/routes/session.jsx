@@ -2,7 +2,7 @@ import { agentIdentity } from "../../phone/tree.js"
 import { createTaskFeed } from "../context/taskfeed"
 import { indexedChildren } from "../context/codexusage"
 import { workCounts, subagentTitle, taskEntries as collectTasks } from "../context/tasklist"
-import { movePrompt, promptActions, scheduleWaiting } from "../component/queue"
+import { movePrompt, promptActions, scheduleWaiting, selectedPrompt, selectForMerge } from "../component/queue"
 import { waitingPrompt, queueDate } from "../context/promptqueue"
 import { followupNotes } from "../context/followups"
 import { foldedHistory, transcriptRows, visibleTranscriptParts } from "../context/transcriptrows"
@@ -602,7 +602,13 @@ function UserMessageView(props                          ) {
           onMouseUp={(event) => {
             // Like opencode: a click opens the message actions, unless it ended a text selection.
             // Queued (not yet delivered) messages open it too, with the actions that apply to them.
-            if (renderer.getSelection()?.getSelectedText() || store.child || dialog.open) return
+            if (store.child || dialog.open) return
+            // Ctrl can extend an old terminal selection even on a simple click.
+            if (event.button === 0 && event.modifiers?.ctrl && waitingPrompt(props.message)) {
+              renderer.clearSelection?.()
+              return selectForMerge(active(), props.message.id)
+            }
+            if (renderer.getSelection()?.getSelectedText()) return
             // A click on a link in the message opens the link instead (opencode 2.4.3).
             const href = event && renderer.getLinkAt?.(event.x, event.y)
             if (href) return openLink(href)
@@ -652,10 +658,13 @@ function UserMessageView(props                          ) {
               <Show when={waitingPrompt(props.message) && !store.child}>
                 <box flexDirection="row" gap={1}
                   onMouseUp={e=>{ e.stopPropagation(); if (e.button===2) scheduleWaiting(active(),props.message.id) }}>
+                  <Show when={selectedPrompt(active()) === props.message.id}>
+                    <text fg={theme.success}>Selected · Ctrl+click another to merge</text>
+                  </Show>
                   <text fg={theme.primary} onMouseDown={e=>{if(e.button===0)draggingPrompt={tab:active(),id:props.message.id}}}
                     onMouseUp={e=>{if(draggingPrompt?.tab===active())active().changeWaiting(draggingPrompt.id,"move",props.message.id);draggingPrompt=undefined}}>≡</text>
-                  <text fg={theme.primary} onMouseUp={e=>{if(!e.button)movePrompt(active(),props.message.id,-1)}}>↑</text>
-                  <text fg={theme.primary} onMouseUp={e=>{if(!e.button)movePrompt(active(),props.message.id,1)}}>↓</text>
+                  <text fg={theme.primary} onMouseUp={e=>{if(!e.button)movePrompt(active(),props.message.id,e.modifiers?.ctrl?"first":-1)}}>↑</text>
+                  <text fg={theme.primary} onMouseUp={e=>{if(!e.button)movePrompt(active(),props.message.id,e.modifiers?.ctrl?"last":1)}}>↓</text>
                   <text fg={theme.primary} onMouseUp={e=>{if(!e.button)promptActions(active(),props.message.id)}}>Edit / remove</text>
                 </box>
               </Show>

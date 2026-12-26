@@ -1,7 +1,7 @@
 import { CommunicationControls, communicationAction, communicationRows, openCommunication } from "../component/communication"
 import { communicationBody, communicationPrompt } from "../context/communication.js"
 import { SetupPicker, setupName, nextSetup, switchSetup, promptReport } from "../component/setups"
-import { availableSetups, estimateText, restoreSetups } from "../context/setupchoices.js"
+import { availableSetups, restoreSetups } from "../context/setupchoices.js"
 import { toolChoices, skillText } from "../context/toolskills.js"
 import { openTesting, testingSummary } from "./testing"
 import { vc, voice } from "../context/voice"
@@ -31,7 +31,12 @@ import { preferenceSection, profileIntro, selectedSlugs } from "../context/profi
 import { studioControl, preferenceControl, preferenceMode, preferenceModes, memoryControl } from "../context/preferences"
 import { PlanRow } from "../component/control-row"
 import { runCommand } from "../context/keymap"
-import { registerPromptPart } from "../context/session"
+import { registerPromptPart, registerToolPart } from "../context/session"
+import { sessionCostReport } from "../context/sessioncost"
+import { sessionUsage } from "../context/apivalue"
+import { CreativeRows, CreatorDialog } from "../component/creative"
+import { creativeBrief, creatorState, productionMix } from "../../tools/studio/creative.mjs"
+import { openRea, registerRea, toggleRea } from "../component/rea"
 import { active, tabs } from "../context/tabs"
 import { syntax, theme } from "../context/theme"
 
@@ -228,8 +233,8 @@ const demote = (body        ) => body.replace(/^(#{1,4}) /gm, (_, hashes        
 function videoDirection(mix, styles, sessionId, video = true) {
   try {
     const file = saveFilmProfile(stateDir, sessionId, filmProfile(mix, styles, preferenceMode(mix)))
-    if (!video) return "## Studio direction\n\nFor relevant media tasks, pass --direction " + JSON.stringify(file) + " to the studio plan command. Keep the requested subject and use the selected strengths. The direction file contains only style choices."
-    return "## Video production\n\nFor the current session’s creative preferences use the local direction file at " + JSON.stringify(file) + ". Resolve the current brief first. For a new take, use the C++ content skill’s director.mjs to bind these preferences to the shot plan and check it before rendering."
+    if (!video) return "## Studio direction\n\nFor relevant media tasks, pass --direction " + JSON.stringify(file) + " to the studio plan command. Keep the requested subject and use the selected strengths. The direction file contains the selected styles and creative settings."
+    return "## Video production\n\nUse Studio plan. Analyze supplied footage with Studio reference. Keep an evidence.json with shot decisions and checks. Run Studio review on the encoded result and inspect the frame sheets before delivery. For this session use the local direction file at " + JSON.stringify(file) + ". Resolve the current brief first. For a new take, bind these preferences with the C++ content skill’s director.mjs when available. Choose the most faithful supported method for the shot."
   } catch (error) {
     log("Video direction unavailable", error)
     return "Video direction file unavailable. Use the current brief and active preferences in this message."
@@ -240,6 +245,8 @@ function videoDirection(mix, styles, sessionId, video = true) {
 export function compose(mix = scopeMix(), sessionId) {
   version()
   if (typeof mix.handwritten === "string") return mix.handwritten
+  mix = productionMix(mix)
+  const creative = creatorState(mix)
   let video = false, media = false, styles = [], hasPreference = false
   const keys = []
   const sections           = []
@@ -279,7 +286,8 @@ export function compose(mix = scopeMix(), sessionId) {
   }
   const communication=communicationPrompt(mix,hasPreference)
   if(communication)sections.push(communication)
-  if (sessionId && (video || media)) sections.push(videoDirection(mix, styles, sessionId, video))
+  if (creative.enabled && !mix.preferencesPaused) sections.push(creativeBrief(creative))
+  if (sessionId && (video || media || creative.enabled)) sections.push(videoDirection(mix, styles, sessionId, video))
   if (!sections.length) return undefined
   return [
     "# Working profile",
@@ -411,7 +419,7 @@ export function DialogAgents() {
       ...scopeRows,
       {title:"Saved setups",value:":setups",footer:setupName(scopeMix()),description:"Shift+Tab cycle · Alt+R reset"},
       {title:"Testing",value:":testing",footer:testingSummary(),description:"debug, text, photo, video, sound and other"},
-      {title:"Context breakdown",value:":context",description:"local totals per element and full text"},
+      {title:"Session Token Costs .md",value:":context",description:"usage, local estimates and active instructions"},
       ...LAYERS.map((layer) => {
         const names = titlesOf(layer)
         return {
@@ -763,10 +771,8 @@ function previewContext(){
   const parts=tab.previewContext()
   const mode=tab.currentAgent()
   if(mode.prompt)parts.push({id:"Working mode · "+mode.name,text:mode.prompt})
-  const text=parts.map(p=>p.text).join("\n\n")
-  const rows=parts.map(p=>({label:p.id,tokens:estimateText(p.text)}))
-  rows.push({label:"Schedules, pause, stop rules and display controls",tokens:0})
-  dialog.push(()=><PreviewDialog title="Context · local estimate" text={promptReport(text,rows)} reference />,undefined,"xlarge")
+  const text=sessionCostReport({ store:tab.store, parts, usage:sessionUsage(tab.store), ...tab.costInventory() })
+  dialog.push(()=><PreviewDialog title="Session Token Costs .md" text={text} reference />,undefined,"xlarge")
 }
 function openSetups(){
   sidebarScope()
@@ -810,6 +816,7 @@ export function AgentsSection() {
       </box>
       <PlanRow {...preferenceControl(active().store)} color={theme.success} />
       <PlanRow {...studioControl(active().store)} color={theme.primary} />
+      <CreativeRows mix={mix()} />
       <CommunicationControls mix={mix} updateMix={(k,v)=>{sidebarScope();updateMix(k,v)}} onClose={applyChanges}/>
       <box flexDirection="row" gap={1} paddingLeft={panelWidth() >= 30 ? 1 : 0} flexShrink={0}>
         <text wrapMode="none" truncate fg={voiceOptions().expressions?theme.success:theme.textMuted} onMouseUp={e=>runCommand(e.button===2?"voice.menu":"voice.expressions")}>Vocal Expressions</text>
@@ -841,6 +848,18 @@ export function openAgents() {
   // /mix opens on the focused session's own mix when it has one to edit.
   setScope(perSession() ? "session" : "default")
   dialog.replace(() => <DialogAgents />, applyChanges, "xlarge")
+}
+
+function editCreator(patch) {
+  sidebarScope()
+  updateMix("creative", { ...creatorState(scopeMix()), ...patch })
+  applyChanges()
+}
+
+function openCreator(video = false) {
+  sidebarScope()
+  dialog.replace(() => <CreatorDialog mix={scopeMix} tab={active()} video={video} change={editCreator}
+    openVideo={() => openCreator(true)} />, applyChanges, "large")
 }
 
 function openStyles() {
@@ -954,6 +973,8 @@ function importOpenCodeBox() {
 }
 
 export const agentsPlugin         = (api) => {
+  registerRea(api, registerToolPart, registerPromptPart, (title,text) =>
+    dialog.push(() => <PreviewDialog title={title} text={"```json\n" + text + "\n```"} reference />, undefined, "xlarge"))
   resetTemporary("restart")
   let previous = active()
   api.lifecycle.onDispose(onTabEvent(({ type, session }) => {
@@ -965,6 +986,7 @@ export const agentsPlugin         = (api) => {
   }))
   // Each session's prompt gets that session's own mix (a copy of the default, made when it first starts).
   api.lifecycle.onDispose(registerPromptPart("acode-agents", (context) => {
+    if (context?.workerMix) return compose(context.workerMix)
     if (target() === "prompt") return compose(sessionMix(context?.sessionId), context?.sessionId)
     // Codex and DeepSeek do not read opencode's global file or Claude's import.
     const engine = context?.session?.store.engine
@@ -972,11 +994,11 @@ export const agentsPlugin         = (api) => {
       return compose(config.agentMix ?? {}, context?.sessionId)
     }
     // Shared instructions are static. Only the private runtime prompt gets a session path.
-    const mix = config.agentMix
-    if (context?.sessionId && (mix?.workflow?.length || mix?.toolWorkflows?.length)) {
+    const mix = productionMix(config.agentMix)
+    if (context?.sessionId && (mix?.workflow?.length || mix?.toolWorkflows?.length || creatorState(mix).enabled)) {
       const workflow = LAYERS.find(layer => layer.key === "workflow")
       const video = options(workflow, picked(workflow, mix)).some(item => item.production === "video")
-      if (video || (!mix.preferencesPaused && options(studioLayer, picked(studioLayer, mix)).some(item => item.medium))) {
+      if (video || creatorState(mix).enabled || (!mix.preferencesPaused && options(studioLayer, picked(studioLayer, mix)).some(item => item.medium))) {
         const styles = mix.preferencesPaused ? [] : options(styleLayer, picked(styleLayer, mix))
         return videoDirection(mix, styles, context.sessionId, video)
       }
@@ -986,17 +1008,30 @@ export const agentsPlugin         = (api) => {
   api.slots.register({ id: "acode-agents", order: 160, slots: { sidebar_workspace: () => <AgentsSection /> } })
   api.keymap.registerLayer({
     commands: [
+      { name:"creative.settings", title:"Creative mode", category:"Agent", slashName:"creative", slashAliases:["creator"], run:()=>openCreator() },
+      { name:"creative.toggle", title:"Toggle creative mode", category:"Agent", run:()=>{
+        sidebarScope()
+        editCreator({enabled:!creatorState(scopeMix()).enabled})
+      }},
+      { name:"video.settings", title:"Video Creator", category:"Agent", slashName:"video-creator",run:()=>openCreator(true) },
+      { name:"video.toggle", title:"Toggle Video Creator", category:"Agent", run:()=>{
+        sidebarScope()
+        const previous=creatorState(scopeMix())
+        editCreator({enabled:true,video:!(previous.enabled && previous.video)})
+      }},
+      { name:"rea.toggle", title:"Toggle REA", category:"Tools", run:toggleRea },
+      { name:"rea.settings", title:"REA · inspect a file or configure", category:"Tools", slashName:"rea", run:openRea },
       { name:"setup.list", title:"Saved setups", category:"Agent", slashName:"setups",run:openSetups },
       { name:"setup.cycle", title:"Next setup",category:"Agent",keybind:"shift+tab",run:cycleSetup },
       { name:"setup.reload",title:"Reload saved setup",category:"Agent",keybind:"alt+r",run:reloadSetup },
-      { name:"setup.context",title:"Context breakdown",category:"Agent",slashName:"context-cost",run:previewContext },
+      { name:"setup.context",title:"Session Token Costs .md",category:"Agent",slashName:"context-cost",slashAliases:["token-costs"],run:previewContext },
       ...["dictionary","expressions","answers"].map(key=>({name:"preferences."+key,title:"Configure "+key,category:"Agent",slashName:key,
         run:()=>{sidebarScope();openCommunication(scopeMix,updateMix,key,applyChanges)}})),
       { name: "agents.mix", title: "Agents (working profile)", category: "Agent", slashName: "mix", run: () => openAgents() },
       { name: "preferences.studio", title: "Studio workflows", category: "Agent", slashName: "studio", slashAliases: ["recipes"], run: openStudio },
       { name: "preferences.toolkit", title: "Machine, tools and models", category: "Agent", slashName: "toolkit", run: () => showToolkit() },
       { name: "preferences.direction", title: "Preview production direction", category: "Agent", slashName: "direction", run: openDirection },
-      { name: "preferences.styles", title: "CreativieStyle (creative styles)", category: "Agent", slashName: "styles", slashAliases: ["creativestyle", "creativiestyle"], run: openStyles },
+      { name: "preferences.styles", title: "Styles (creative styles)", category: "Agent", slashName: "styles", slashAliases: ["creativestyle", "creativiestyle"], run: openStyles },
       { name: "preferences.list", title: "Edit preferences", category: "Agent", slashName: "preferences", run: () => openPreferences() },
       { name: "preferences.settings", title: "Preference strength", category: "Agent", run: () => openPreferences(true) },
       { name: "preferences.toggle", title: "Toggle preferences", category: "Agent", run: () => {

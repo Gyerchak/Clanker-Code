@@ -1,7 +1,7 @@
 import { agentIdentity } from "../phone/tree.js"
 import { WorkingModes } from "./component/working-modes"
 import { BotPanel, openBots, toggleBot } from "./feature-plugins/bots"
-import { PromptQueue, promptActions, scheduleWaiting, batchDialog } from "./component/queue"
+import { PromptQueue, promptActions, scheduleWaiting, batchDialog, movePrompt } from "./component/queue"
 import { codexPresets, nativeLabel } from "./context/nativechanges.js"
 import { openCodexSkills } from "./component/codex-skills"
 import { sdkDefaults } from "./context/sdkdefaults.js"
@@ -11,13 +11,16 @@ import { openWeekly } from "./component/weekly"
 import { UsageHistory } from "./component/usage-history"
 import { renameUsage } from "./context/usagehistory"
 import { Workflow } from "./component/workflow"
+import { openWorkerProfiles, profileSummary } from "./component/workerprofiles"
+import { mainProfile } from "./context/workerprofiles.js"
 import { followupMode, followupModes } from "./context/followups"
-import { currentFollowupMode, queueTogether, setFollowupMode, setQueueTogether } from "./context/queueconfig"
+import { currentFollowupMode, queueOrganized, queueTogether, setFollowupMode, setQueueOrganized, setQueueTogether } from "./context/queueconfig"
 import { freezeEntry, weeklyLabel } from "./context/weekly"
 import { copyText } from "./context/clipboard"
 import { forgetConversation, memoryEnabled, readConversation } from "./context/conversations"
 import { showFableControls } from "./context/controls"
 import { engineInstalled, modelInstalled } from "./context/startup"
+import { allowedProvider } from "./context/modelpolicy.js"
 import { currentClaudeModels, modelOrder, providerOrder } from "./context/modelpicker"
 import { findBinary, isWindows, openCommand, spawnOptions } from "./context/platform"
 import { dataDir } from "./context/paths"
@@ -1241,7 +1244,7 @@ function DialogExtraUsage() {
 function DialogConnect() {
   // The usual ones plus every provider in Agent Code's own list (e.g. several Ollama Cloud accounts).
   const own = Object.entries(config.providers ?? {})
-    .filter(([id]) => !CONNECTABLE.some((item) => item.id === id))
+    .filter(([id,entry]) => allowedProvider(id,entry) && !CONNECTABLE.some((item) => item.id === id))
     .map(([id, entry]) => ({ id, name: entry.name ?? id, hint: entry.baseURL ?? "" }))
   return (
     <DialogSelect
@@ -1948,7 +1951,10 @@ function DialogMessage(props                       ) {
       title="Message Actions"
       flatten
       options={[
-        ...(waiting() ? [{title:"Edit, move or remove…",value:"queue.edit"},{title:"Schedule prompt…",value:"queue.schedule"}] : []),
+        ...(waiting() ? [{title:"Edit, move or remove…",value:"queue.edit",description:"Ctrl+click two prompts to merge"},
+          {title:"Move first",value:"queue.first",description:"Ctrl+click ↑"},
+          {title:"Move last",value:"queue.last",description:"Ctrl+click ↓"},
+          {title:"Schedule prompt…",value:"queue.schedule"}] : []),
         { title: "Jump to", value: "message.jump", description: "view message in session" },
         ...(delivered() && (!store.engine || store.engine === "opencode") ? [{ title: "Revert", value: "session.revert", description: "undo messages and file changes" }] : []),
         { title: "Copy", value: "message.copy", description: "message text to clipboard" },
@@ -1958,6 +1964,8 @@ function DialogMessage(props                       ) {
         const msg = message()
         dialog.clear()
         if (!msg) return
+        if (option.value === "queue.first") return movePrompt(active(),msg.id,"first")
+        if (option.value === "queue.last") return movePrompt(active(),msg.id,"last")
         if (option.value === "queue.edit") return promptActions(active(),msg.id)
         if (option.value === "queue.schedule") return scheduleWaiting(active(),msg.id)
         if (option.value === "message.jump") {
@@ -2963,6 +2971,7 @@ function selectCodexDelivery(tab, value) {
 function DialogCodexQueue() {
   const tab = active()
   const together = () => queueTogether(tab.store)
+  const organized = () => queueOrganized(tab.store)
   const unavailable = () => !tab.store.ready || !tab.store.canSteer
   const ready = () => tab.store.messages.filter(m => m.followup === "hold").length
   const held = () => tab.store.messages.filter((m) => m.followup === "hold" || m.followup === "unknown").length
@@ -2985,11 +2994,17 @@ function DialogCodexQueue() {
           gutter: <text fg={together() ? theme.success : theme.textMuted}>{together() ? "[x]" : "[ ]"}</text>,
           footer: together() ? "Yes" : "No",
         },
+        {
+          title: "Org (Organized)", value: "organized", description: "Send ready prompts together as numbered requests",
+          gutter: <text fg={organized() ? theme.success : theme.textMuted}>{organized() ? "[x]" : "[ ]"}</text>,
+          footer: organized() ? "Yes" : "No",
+        },
         {title:"Prompt queue",value:"manage",footer:String(tab.waitingItems().length),description:"edit, reorder, remove and schedule"},
         ...(ready() ? [{ value: "release", title: "Queue held messages", footer: String(ready()), description: "Send in order, starting when free. Uses tokens." }] : []),
         ...(held() ? [{ value: "discard", title: "Discard local notes…", footer: String(held()), description: "this session only" }] : []),
       ]}
       onSelect={(option) => {
+        if (option.value === "organized") return setQueueOrganized(tab.store, !organized())
         if (option.value === "batch") return setQueueTogether(tab.store, !together())
         if (option.value === "manage") return dialog.push(()=><PromptQueue />)
         if (option.value === "release") {
@@ -3523,6 +3538,21 @@ let routingChanged = false
  * idle tabs restart once it closes, if anything changed (subagent types and the prompt live in the start options).
  */
 let orchestratorTab = "usage"
+function workerProfiles(role) {
+  openWorkerProfiles({
+    roles: [...taskEntries().map(entry => entry.role), ...ROUTE_KINDS.map(kind => kind.agent), ...ROUTE_LEVELS.map(level => level.agent)],
+    engine: store.engine,
+    refresh() {
+      for (const item of tabs()) if (item.live && item.store.engine && item.store.engine !== "acode") item.refreshProfile({ sharedFile:true })
+    },
+  }, role)
+}
+
+function mapContext() {
+  configRevision()
+  const agent = currentAgent()
+  return { mode: agent.id === "fullauto" && store.automaticMode || agent.name, profile:mainProfile(config, store.sessionID) }
+}
 function openOrchestrator(back, tab = "usage") {
   orchestratorTab = tab
   dialog.push(
@@ -3631,6 +3661,7 @@ function DialogOrchestrator(props) {
     const counts = `${countListed(rule.selected, store.engine)} selected · ${countListed(rule.excluded, store.engine)} excluded`
     return [
       { title: "Orchestrator mode", value: "enabled", description: store.engine ? "native agents · delegation and limits are guidance" : "the main chat plans and delegates to subagents", footer: rule.enabled ? "on" : "off", gutter: box(rule.enabled) },
+      { title: "Worker profiles…", value: "profiles", description: "Working instructions and personality by role", footer: profileSummary() },
       ...ORCH_STRATEGIES.map((item) => ({ title: item.title, value: `strategy:${item.key}`, category: "Subagents use", gutter: dot(rule.strategy === item.key) })),
       ...(usesLevels
         ? [{ title: "Higher reasoning than the orchestrator", value: "higherEffort", description: own, category: "Reasoning", footer: rule.higherEffort ? "allowed" : "off", gutter: box(rule.higherEffort) }]
@@ -3725,6 +3756,7 @@ function DialogOrchestrator(props) {
           return routed()
         }
         if (kind === "level") return pickRoute(option.value)
+        if (kind === "profiles") return workerProfiles()
         if (kind === "enabled") return bump({ enabled: !rule.enabled })
         if (kind === "strategy") return bump({ strategy: value })
         if (kind === "higherEffort") return bump({ higherEffort: !rule.higherEffort })
@@ -4408,7 +4440,8 @@ export function App() {
     { id: "session.child.prev", title: "Previous subagent", category: "Session", palette: false, enabled: () => !!store.child && !dialog.open, run: () => cycleChild(-1) },
     { id: "session.parent", title: "Go to parent session", category: "Session", palette: false, enabled: () => !!store.child && !dialog.open, run: () => openChild(undefined) },
     { id: "tasks.workflow", title: "Workflow map · processes and subagents", slash: "workflow", slashAliases: ["map", "workflows"], category: "Session",
-      run: () => dialog.replace(() => <Workflow entries={taskEntries()} main={{ model: modelLabel(), modelValue: store.model, variant: (store.engine && store.nativeEffort) || store.effort }} />, undefined, "xlarge") },
+      run: () => dialog.replace(() => <Workflow entries={taskEntries()} profiles={workerProfiles} main={{ ...mapContext(), model: modelLabel(), modelValue: store.model, variant: (store.engine && store.nativeEffort) || store.effort }} />, undefined, "xlarge") },
+    { id:"workers.profiles", title:"Subagent profiles and personality", category:"Session", slash:"worker-profiles", run:() => workerProfiles() },
     { id: "tasks.all", title: "All session work", palette: false, category: "Session", run: () => dialog.replace(() => <DialogTasks section="all" />, undefined, "large") },
     { id: "tasks.workers", title: "Subagents", slash: "workers", category: "Session", run: () => dialog.replace(() => <DialogTasks section="workers" />, undefined, "large") },
     { id: "tasks.other", title: "Tools and processes", slash: "background-tasks", category: "Session", run: () => dialog.replace(() => <DialogTasks section="other" />, undefined, "large") },
@@ -4605,6 +4638,11 @@ export function App() {
       id: "codex.queue.together", title: "Toggle sending queued prompts together", category: "Session",
       enabled: () => nativeEngine() === "codex",
       run: () => setQueueTogether(store, !queueTogether(store)),
+    },
+    {
+      id: "codex.queue.organized", title: "Toggle organized queue delivery", category: "Session",
+      enabled: () => nativeEngine() === "codex",
+      run: () => setQueueOrganized(store, !queueOrganized(store)),
     },
     {
       id: "codex.queue.toggle", title: "Switch Codex follow-ups between Queue and Steer", category: "Session",

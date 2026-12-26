@@ -1,3 +1,5 @@
+import { allowedProvider, eligibleModels, excludedModel } from "./modelpolicy.js"
+
 // Picker and favorite policy. Session, billing and transcript layers still understand historical ids.
 const ranks = new Map(["openai", "codex", "anthropic", "claude", "opencode", "opencode-zen", "opencode-go", "deepseek", "dsh"].map((id, i) => [id, i]))
 function rank(id) {
@@ -18,6 +20,7 @@ const versionNumber = (model) => {
 }
 
 export function currentClaudeModels(list) {
+  list = eligibleModels(list)
   const newest = new Map()
   for (const model of list) {
     const key = family(model)
@@ -43,7 +46,7 @@ export function currentClaudeModels(list) {
 // tag can carry digits without being an upgrade of anything else.
 const versioned = new Set([
   "gpt-", "o", "claude-opus-", "claude-sonnet-", "claude-haiku-", "claude-fable-",
-  "deepseek-v", "gemini-", "glm-", "grok-", "kimi-k", "minimax-m", "mimo-v", "qwen",
+  "deepseek-v", "gemini-", "glm-", "kimi-k", "minimax-m", "mimo-v", "qwen",
   "muse-ember-", "muse-spark-", "muse-wonder-", "mistral-large-", "flint-v", "hy",
   "jev-", "longcat-", "nemotron-", "step-", "subq-savant-", "amazon-ergo-",
 ])
@@ -89,6 +92,8 @@ function favoriteRelease(value) {
 }
 
 export function upgradeFavorites(favorites = [], favoriteVariants = {}, providers = [], claudeModels = []) {
+  favorites = eligibleModels(favorites)
+  favoriteVariants = Object.fromEntries(Object.entries(favoriteVariants).filter(([id]) => !excludedModel(id)))
   if (!favorites.length) return { favorites, favoriteVariants, upgrades: [] }
   const newest = new Map()
   const usesAcode = favorites.some(value => typeof value === "string" && value.startsWith("acode/"))
@@ -97,15 +102,16 @@ export function upgradeFavorites(favorites = [], favoriteVariants = {}, provider
     if (v && newer(v, newest.get(v.key))) newest.set(v.key, v)
   }
   for (const provider of providers) {
+    if (!allowedProvider(provider.id, provider)) continue
     for (const model of provider.models) {
-      if (model.deprecated || !model.id) continue
+      if (model.deprecated || !model.id || excludedModel(model)) continue
       const value = provider.id + "/" + model.id
       offer(value)
       if (usesAcode && provider.id !== "acode") offer("acode/" + value)
     }
   }
   for (const model of claudeModels) {
-    if (model.value && !model.deprecated) offer(model.value)
+    if (model.value && !model.deprecated && !excludedModel(model)) offer(model.value)
   }
 
   const upgrades = []
@@ -134,7 +140,8 @@ export function upgradeFavorites(favorites = [], favoriteVariants = {}, provider
 // used to resume a conversation or price a historical turn.
 export function currentProviderModels(providers, hosted = true) {
   const newest = new Map()
-  const rows = providers.map((provider) => {
+  const rows = providers.filter(p => allowedProvider(p.id,p)).map((item) => {
+    const provider = { ...item, models: eligibleModels(item.models) }
     const own = new Map()
     const available = provider.harness || (hosted && !["access denied", "key rejected", "list unavailable"].includes(provider.status))
     const releases = provider.models.map((model) => {
@@ -163,11 +170,12 @@ export function currentProviderModels(providers, hosted = true) {
 export function selectableModels(ids, provider, catalogues) {
   const offered = new Set(ids)
   return ids.filter((value) => {
+    if (excludedModel(provider, value)) return false
     const nested = provider === "opencode" && value.includes("/")
     const id = nested ? value.slice(value.indexOf("/") + 1) : value
     const source = nested ? value.split("/")[0] : provider
     const catalog = catalogues[source === "opencode-zen" ? "opencode" : source === "codex" ? "openai" : source]
-    if (catalog?.[id]?.deprecated) return false
+    if (catalog?.[id]?.deprecated || excludedModel(catalog?.[id])) return false
     if (source !== "openai" && source !== "codex") return true
     if (source === "openai" && (!/^(gpt-|o\d|codex|chatgpt)/.test(id) || /audio|realtime|tts|transcribe|image|search|embedding|moderation|instruct/.test(id))) return false
     const alias = value.replace(/-\d{4}-\d{2}-\d{2}$/, "")

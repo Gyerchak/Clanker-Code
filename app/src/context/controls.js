@@ -1,3 +1,5 @@
+import { currentMix } from "./workerprofiles.js"
+import { creatorState } from "../../tools/studio/creative.mjs"
 import { botControl } from "./botstatus.js"
 import { sidebarChoice } from "./setupchoices.js"
 import { breakEnd } from "./weekly"
@@ -8,7 +10,7 @@ import { accessEngineName } from "./access"
 import { catalog } from "./catalog"
 import { preferenceControl, studioControl, memoryControl } from "./preferences"
 import { config } from "./config"
-import { currentFollowupMode, queueTogether } from "./queueconfig"
+import { currentFollowupMode, queueOrganized, queueTogether } from "./queueconfig"
 import { providerKind } from "./providers"
 import { applicableSchedule, describeEntry, fableFallback, fableUpgrade, orchestrator, scheduleOf, subagentRouting, untilText, whenText } from "./session"
 
@@ -118,7 +120,7 @@ export function followupControl(s) {
   const next = mode === "queue" ? "steer" : "queue"
   const action = quick ? `Left ${next} · Right menu` : "Click for delivery modes"
   return {
-    id: "followups", on: true, together: queueTogether(s), color: hold ? "warning" : steer && quick ? "secondary" : "success",
+    id: "followups", on: true, together: queueTogether(s), organized: queueOrganized(s), color: hold ? "warning" : steer && quick ? "secondary" : "success",
     icon: hold ? "Ⅱ" : steer && quick ? "↗" : "≡",
     label: "Follow-ups · " + (hold ? "Hold" : steer && quick ? "Steer" : "Queue"),
     extra: steer && !quick ? " · steer unavailable" : "",
@@ -143,14 +145,26 @@ export function controlRows(s, phone) {
   const orch = config.subagents !== false && orchestrator().enabled
   const routing = config.subagents !== false && subagentRouting().enabled
   const resumeOn = config.autoResume !== false
+  const mix = currentMix(config, s.sessionID)
+  const creative = creatorState(mix)
+  const delivery = followupControl(s)
   return [
     { id:"thinking", icon:sidebarChoice(config, s.sessionID, "thinking") === "hide"?"○":"◉", on:sidebarChoice(config, s.sessionID, "thinking") !== "hide", label:"Thinking summaries", click:"session.toggle.thinking", right:"session.expand.thinking" },
     { id:"thinking-expanded", icon:"▾", on:sidebarChoice(config, s.sessionID, "thinkingExpanded") ?? sidebarChoice(config, s.sessionID, "transcriptDetail")==="high", label:"Expand summaries", click:"session.expand.thinking" },
     ...scheduleControls(s),
-    ...[preferenceControl(s), studioControl(s), memoryControl(s)].filter((row) => row.available),
+    ...[preferenceControl(s), studioControl(s)].filter((row) => row.available),
+    { id:"styles", icon:"◈", on:!!mix.creativeStyle?.length, label:"Styles", extra:mix.creativeStyle?.length ? " · "+mix.creativeStyle.length : "", click:"preferences.styles" },
+    { id:"creative",icon:creative.enabled?"◉":"○",on:creative.enabled,label:"Creative mode",click:"creative.toggle",right:"creative.settings" },
+    ...(creative.enabled ? [{ id:"video",icon:creative.video?"◉":"○",on:creative.video,label:"Video Creator",click:"video.toggle",right:"video.settings" }] : []),
+    { id:"rea",icon:config.rea?.enabled?"◉":"○",on:!!config.rea?.enabled,label:"REA",click:"rea.toggle",right:"rea.settings" },
+    ...[memoryControl(s)].filter((row) => row.available),
     { id:"auto-learn", icon:"◉", on:sidebarChoice(config, s.sessionID, "memoryLearn")!==false, label:"Auto-learn", click:"memory.learn", right:"memory.list" },
     { id:"promptqueue", icon:"≡", on:true, label:"Prompt queue", click:"prompts.queue", right:"prompts.schedule" },
-    ...[followupControl(s)].filter(Boolean),
+    ...(delivery ? [
+      delivery,
+      { id:"together", icon:"≡", on:delivery.together, label:"Together · " + (delivery.together ? "Yes" : "No"), click:"codex.queue.together", right:"codex.queue" },
+      { id:"organized", icon:"№", on:delivery.organized, label:"Org (Organized) · " + (delivery.organized ? "Yes" : "No"), click:"codex.queue.organized", right:"codex.queue", action:"Send ready prompts together as numbered requests" },
+    ] : []),
     {
       id: "autoresume",
       icon: resumeOn ? "◉" : "○",
@@ -183,5 +197,6 @@ export function controlRows(s, phone) {
         ]
       : []),
     accessControl(s), harnessControl(),
+    {id:"sessioncost",icon:"≈",on:true,label:"Session Token Costs .md",click:"setup.context"},
   ]
 }

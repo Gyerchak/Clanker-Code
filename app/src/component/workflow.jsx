@@ -206,7 +206,7 @@ export function Workflow(props) {
   return <Show when={view() === "map"} fallback={
     <History all={all()} entries={props.entries} identity={main()} workers={view() === "workers"} map={() => setView("map")} />
   }>
-    <LiveMap entries={props.entries} identity={main()} view={setView} all={all()} toggle={() => setAll(value => !value)} />
+    <LiveMap entries={props.entries} identity={main()} profiles={props.profiles} view={setView} all={all()} toggle={() => setAll(value => !value)} />
   </Show>
 }
 
@@ -255,6 +255,7 @@ function LiveMap(props) {
       if (event.name === "down" || event.name === "j") move(1)
       else if (event.name === "up" || event.name === "k") move(-1)
       else if (event.name === "a") toggle()
+      else if (event.name === "p") props.profiles(current().role)
       else if (event.name === "home") select(null)
       else if (event.name === "end") select(nodes().at(-1).key)
       else if (event.name === "pageup") move(-Math.max(1, Math.floor(height() / 4)))
@@ -311,8 +312,8 @@ function LiveMap(props) {
   const subtitle = n => {
     if (n.running) seconds()
     const elapsed = n.start && (n.running || n.end) ? duration((n.running ? Date.now() : n.end) - n.start) : undefined
-    const text = !n.level ? "View history" : !props.all && !n.running ? "Idle parent" :
-      [n.running ? type(n) : state(n), !n.running && type(n), elapsed].filter(Boolean).join(" · ")
+    const text = identity(n)?.context || (!n.level ? "View history" : !props.all && !n.running ? "Idle parent" :
+      [n.running ? type(n) : state(n), !n.running && type(n), elapsed].filter(Boolean).join(" · "))
     return "╰ " + (truncate(text, geometry().card - 4) + " ").padEnd(geometry().card - 3, "─") + "╯"
   }
   const seconds = createMemo(() => Math.floor(frame() / 5))
@@ -325,6 +326,7 @@ function LiveMap(props) {
     return props.all ? label + " · " + active().length + " running" : label
   })
   const hints = () => [
+    "↑↓ select   enter open   right-click role profile   tab history",
     "↑↓ select   ←→ branch   enter open   tab history",
     "↑↓ select  ←→ branch  enter open",
     "↑↓ move  enter open", "↑↓ move", "↑↓",
@@ -339,13 +341,14 @@ function LiveMap(props) {
           {props.all ? "Active only" : "Show all"}
         </text>
       </box>
-      <Show when={width() >= 31}><text fg={theme.secondary} onMouseUp={() => props.view("history")}>History</text></Show>
-      <Show when={width() >= 54}><text fg={theme.primary} onMouseUp={() => props.view("workers")}>Workers</text></Show>
+      <text fg={theme.primary} onMouseUp={() => props.profiles()}>{width() >= 55 ? "p  Profiles" : "Profiles"}</text>
+      <Show when={width() >= 43}><text fg={theme.secondary} onMouseUp={() => props.view("history")}>History</text></Show>
+      <Show when={width() >= 66}><text fg={theme.primary} onMouseUp={() => props.view("workers")}>Workers</text></Show>
       <text fg={theme.textMuted} onMouseUp={() => dialog.pop()}>esc</text>
     </box>
     <Show when={!empty()} fallback={
       <box padding={1} backgroundColor={theme.backgroundElement} onMouseUp={() => props.view("history")}>
-        <text fg={theme.primary}>◇ Main session</text>
+        <text fg={theme.primary} wrapMode="none" truncate>◇ Main session · {props.identity.context}</text>
         <text fg={theme.text} wrapMode="none" truncate>{props.identity.model} <span style={{ fg: theme.accent }}>· {props.identity.variant}</span></text>
         <text fg={theme.text}>{props.all ? "No work recorded yet." : props.entries.length
           ? "No active agents or tasks. Press A to see finished work." : "No active agents or tasks. New work appears here automatically."}</text>
@@ -365,7 +368,8 @@ function LiveMap(props) {
           const variant = () => truncate(info()?.variant ?? "", Math.max(1, geometry().card - 6))
           return <box position="absolute" top={geometry().y(node)} left={geometry().x(node)} width={geometry().card} height={cardHeight(node)}
             backgroundColor={focus() ? theme.backgroundElement : theme.backgroundPanel}
-            onMouseOver={() => setHover(node.key)} onMouseOut={() => setHover(undefined)} onMouseUp={e => { if (!e.button) inspect(node) }}>
+            onMouseOver={() => setHover(node.key)} onMouseOut={() => setHover(undefined)}
+            onMouseUp={e => { if (!e.button) inspect(node); else if (e.button === 2) props.profiles(node.role) }}>
             <text fg={color()} wrapMode="none">
               ╭{"─".repeat(geometry().card - 2 - (info() ? variant().length + 3 : 0))}
               <Show when={info()}><span style={{ fg: theme.accent, attributes: TextAttributes.BOLD }}>{" " + variant() + " "}</span>─</Show>╮

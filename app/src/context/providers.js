@@ -1,3 +1,4 @@
+import { allowedProvider, eligibleEndpoint, excludedModel, eligibleModels, discoveredModels, routeExcluded, checkDispatch } from "./modelpolicy.js"
 import { currentProviderModels, providerOrder, selectableModels, upgradeFavorites } from "./modelpicker"
 import { claudeAvailable } from "./claudesdk"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
@@ -140,7 +141,8 @@ function opencodeProviders()                                                    
       const out                                       = {}
       for (const [id, value] of Object.entries     (section)) {
         const settings = value?.settings ?? value?.options ?? {}
-        out[id] = { name: value?.name, apiKey: settings.apiKey, baseURL: settings.baseURL, models: Object.keys(value?.models ?? {}) }
+        const models = Object.entries(value?.models ?? {}).filter(([key, info]) => !excludedModel(key, info)).map(([key]) => key)
+        out[id] = { name: value?.name, apiKey: settings.apiKey, baseURL: settings.baseURL, models }
       }
       return out
     } catch {}
@@ -186,11 +188,12 @@ export function importFromOpencode(force = false) {
   const auth = opencodeAuth()
   const known = loadCache().modelsDev?.apis ?? {}
   for (const [id, oc] of Object.entries(opencodeProviders())) {
+    if (!allowedProvider(id, oc)) continue
     const match = oc.name?.match(/^\s*(\d+)\.\s*(.*)$/)
     list[id] ??= {
       name: match?.[2]?.replace(/-/g, " ") ?? oc.name,
       baseURL: oc.baseURL,
-      models: oc.models.length ? oc.models : undefined,
+      models: oc.models.length ? eligibleModels(oc.models) : undefined,
       order: match ? Number(match[1]) : undefined,
     }
     const baseURL = trimBase(list[id].baseURL ?? oc.baseURL ?? BUILTIN[id]?.baseURL ?? "")
@@ -199,9 +202,10 @@ export function importFromOpencode(force = false) {
   }
   // Providers opencode only knew through a stored key (e.g. "llama"): endpoint and name from models.dev.
   for (const [id, key] of Object.entries(auth)) {
+    if (!allowedProvider(id, list[id])) continue
     if (id === "opencode") keys["opencode-zen"] ??= key
     else if (BUILTIN[id] || list[id]) keys[id] ??= key
-    else if (known[id]) {
+    else if (known[id] && allowedProvider(id, { name:known[id].name, baseURL:known[id].api })) {
       list[id] = { name: known[id].name, baseURL: known[id].api }
       keys[id] ??= key
     }
@@ -256,7 +260,7 @@ function readAll()             {
   for (const id of ids) {
     const own = config.providers?.[id]
     const builtin = BUILTIN[id]
-    if (own?.enabled === false) continue
+    if (own?.enabled === false || !allowedProvider(id,own)) continue
     const rawBase = own?.baseURL ?? builtin?.baseURL
     if (!rawBase) continue
     const baseURL = own?.custom ? rawBase : trimBase(rawBase)
@@ -268,7 +272,7 @@ function readAll()             {
     const order = own?.order ?? builtin?.order ?? 50
     const protocol = ["chat", "responses", "anthropic"].includes(own?.protocol) ? own.protocol :
       kind === "anthropic" || /^https:\/\/api\.anthropic\.com(?:\/|$)/.test(baseURL) ? "anthropic" : undefined
-    list.push({ id, name, baseURL, apiKey, kind, protocol, local, configModels: own?.models ?? [], order, sessionHeader: kind === "opencode" })
+    list.push({ id, name, baseURL, apiKey, kind, protocol, local, configModels: eligibleModels(own?.models), order, sessionHeader: kind === "opencode" })
   }
   // Built-in entries only when Agent Code's own providers don't already point at the same endpoint.
   const configured = (item          ) => !!config.providers?.[item.id]
@@ -306,10 +310,12 @@ export function goUsage() {
 }
 
 function resolve(id        ) {
+  if (!allowedProvider(id, config.providers?.[id])) return
   return resolveAll().find((item) => item.id === id) ?? (BUILTIN[id] ? { id, ...BUILTIN[id], apiKey: "local", configModels: [], sessionHeader: false } : undefined)
 }
 
 async function getJSON(url, apiKey, timeout = 4000, anthropic = false)               {
+  if (!eligibleEndpoint(url)) throw new Error("Provider excluded")
   const response = await fetch(url, {
     redirect: "error",
     headers: { "user-agent": "agent-code/1.0",
@@ -325,6 +331,10 @@ async function getJSON(url, apiKey, timeout = 4000, anthropic = false)          
 let directoryRequest
 export function modelDirectory() {
   directoryRequest ??= getJSON("https://models.dev/api.json", undefined, 8000)
+    .then(all => Object.fromEntries(Object.entries(all)
+      .filter(([id, entry]) => allowedProvider(id, entry) && eligibleEndpoint(entry.api))
+      .map(([id, entry]) => [id, { ...entry, models:Object.fromEntries(Object.entries(entry.models ?? {})
+        .filter(([key, info]) => !excludedModel(key, info))) }])))
     .finally(() => { directoryRequest = undefined })
   return directoryRequest
 }
@@ -338,7 +348,7 @@ async function modelsDev(force = false) {
     const data                      = {}
     for (const id of Object.values(MODELS_DEV)) {
       data[id] = Object.fromEntries(
-        Object.entries     (all[id]?.models ?? {}).map(([model, info]) => [
+        Object.entries     (all[id]?.models ?? {}).filter(([key]) => !excludedModel(key)).map(([model, info]) => [
           model,
           { npm: info.provider?.npm, free: info.cost?.input === 0 && info.cost?.output === 0, deprecated: ["deprecated", "retired", "removed"].includes(info.status) || undefined },
         ]),
@@ -346,7 +356,7 @@ async function modelsDev(force = false) {
     }
     const apis                                                = {}
     for (const [id, info] of Object.entries     (all))
-      if (typeof info?.api === "string" && /openai-compatible/.test(info.npm ?? "")) apis[id] = { api: info.api, name: info.name ?? id }
+      if (!excludedModel(id,info?.name) && typeof info?.api === "string" && /openai-compatible/.test(info.npm ?? "")) apis[id] = { api: info.api, name: info.name ?? id }
     state.modelsDev = { v: 3, time: Date.now(), data, apis }
     resolved = undefined
     saveCache()
@@ -387,7 +397,8 @@ async function listModels(provider, data)                           {
         ids = provider.configModels
         status = "configured"
       }
-      else ids = ((await getJSON(`${provider.baseURL}/api/tags`, provider.apiKey, 2000)).models ?? []).map((model     ) => model.name).filter((name        ) => !VARIANT.test(name)).sort()
+      else ids = discoveredModels(provider.id, (await getJSON(`${provider.baseURL}/api/tags`, provider.apiKey, 2000)).models ?? [], "name")
+        .map(model => model.name).filter(name => !VARIANT.test(name)).sort()
     } else {
       const list = (apiKey         ) => getJSON(`${provider.baseURL}/v1/models`, apiKey, 8000, provider.protocol === "anthropic")
       // Prefer the workspace catalog. A public list never proves the key works.
@@ -397,11 +408,11 @@ async function listModels(provider, data)                           {
         log("model list authorization", provider.id, error.status, "using public catalog")
         return list(undefined)
       })
-      ids = (answer.data ?? [])
+      ids = discoveredModels(provider.id, answer.data ?? [])
         .filter((model) => !isConsole(provider.baseURL) || !model.type || model.type === "chat")
         .map((model) => model.id).sort()
     }
-    ids = [...new Set(ids.filter(id => typeof id === "string" && id.trim()))]
+    ids = [...new Set(eligibleModels(ids).filter(id => typeof id === "string" && id.trim()))]
     if (status === "connected") {
       state.models = { ...state.models, [key]: ids }
       saveCache()
@@ -422,7 +433,7 @@ async function listModels(provider, data)                           {
     ids = provider.configModels
     if (status === "connected") status = "configured"
   }
-  ids = selectableModels(ids, provider.id, data)
+  ids = selectableModels(ids, provider.id, data).filter(id => !routeExcluded(provider.id + "/" + id, config.providers))
   const models = ids.map((id) => ({ id, free: catalogue[id]?.free || /-free$/.test(id) || undefined }))
   // Zen's free tier only serves the opencode app itself ("FreeTierError"): these tabs run inside opencode (acp.ts).
   if (provider.id === "opencode-zen") for (const model of models) if (model.free) model.appOnly = true
@@ -447,6 +458,7 @@ export function opencodeModel(value                    )                     {
 // still-available older release can disappear permanently on withdrawal.
 let catalogues = []
 function publishProviders(list) {
+  list = list.filter(provider => allowedProvider(provider.id, provider))
   catalogues = list
   // Connected providers now have an independent runner even without the Claude SDK.
   // A faster release on a different route must not remove a connected server's only model.
@@ -535,7 +547,7 @@ export async function discoverHarnessModels(force = false) {
 export function refreshHarnessModels(id, confirmed = false) {
   const harness = harnessById(id)
   const entry = harnessInfo(id)
-  if (!harness || harness.builtin || (!entry?.models?.length && id !== "codex" && !harness.setup)) return
+  if (!harness || harness.builtin || (!entry?.models && id !== "codex" && !harness.setup)) return
   const next = harnessProvider(harness, entry)
   if (confirmed) updateModelFavorites([next])
   const current = catalogues.find((provider) => provider.id === id)
@@ -559,7 +571,7 @@ function harnessProvider(harness, entry) {
   }
   const visible = new Set(selectableModels(list.map((m) => m.id), harness.id, loadCache().modelsDev?.data ?? {}))
   const models = list.filter((m) => visible.delete(m.id) && !(m.id.startsWith("ollama/") && VARIANT.test(m.id)))
-    .map((model) => ({ id: model.id, label: model.name, maxContext: model.maxContext }))
+    .filter(model => !excludedModel(model.name)).map((model) => ({ id: model.id, label: model.name, maxContext: model.maxContext }))
   return { id: harness.id, name: harness.name, baseURL: "", harness: true, models }
 }
 
@@ -638,6 +650,7 @@ async function protocolOf(provider, model) {
 // Only a user turn may create a context variant. Metadata discovery never
 // generates a token, starts a model or creates a new local tag.
 export async function directProvider(value, sessionId, effort, signal) {
+  if (routeExcluded(value, config.providers)) throw new Error("This model is excluded from Agent Code.")
   const slash = value.indexOf("/")
   const id = value.slice(0, slash)
   const model = value.slice(slash + 1)
@@ -647,6 +660,7 @@ export async function directProvider(value, sessionId, effort, signal) {
   const protocol = await protocolOf(provider, model)
   signal?.throwIfAborted()
   const actual = provider.kind === "ollama" && provider.local ? await localModel(provider.baseURL, model, signal) : model
+  checkDispatch(provider, actual)
   return {
     model: actual,
     upstream: {
@@ -659,6 +673,7 @@ export async function directProvider(value, sessionId, effort, signal) {
 
 /** Environment for a Claude Code process that should talk to a third-party provider. */
 export async function providerEnv(value                    , sessionId                    )                                              {
+  if (routeExcluded(value, config.providers)) throw new Error("This model is excluded from Agent Code.")
   const split = splitModel(value)
   if (!split) return undefined
   const provider = resolve(split.provider.id)
@@ -695,8 +710,10 @@ export async function providerEnv(value                    , sessionId          
  * which sends "<provider>/<model>" requests to that provider and everything else to Anthropic.
  */
 export async function routerEnv(sessionId                    , main         )                                  {
+  if (routeExcluded(main, config.providers)) throw new Error("This model is excluded from Agent Code.")
   const url = await routerURL({
     async resolve(model) {
+      if (routeExcluded(model, config.providers)) throw new Error("Model unavailable")
       const split = splitModel(model)
       if (!split) return undefined
       const provider = resolve(split.provider.id)
@@ -740,12 +757,14 @@ export function modelRoutes(scope = "all", hosted = claudeAvailable()) {
   const latest = new Map((providers.upgrades ?? []).map(({ from, to }) => [to, from]))
   const rows = []
   for (const provider of providers.list) {
+    if (!allowedProvider(provider.id, provider)) continue
     const installed = provider.local && provider.status === "connected" ? provider.models.map(model => provider.id + "/" + model.id) : []
     const updates = upgradeFavorites(installed, {}, [provider]).upgrades
     const newer = new Map(updates.map(({ from, to }) => [from, to.slice(provider.id.length + 1)]))
     const current = new Set(updates.map(update => update.to))
     for (const model of provider.models) {
       const key = provider.id + "/" + model.id
+      if (routeExcluded(key, config.providers) || excludedModel(model)) continue
       const external = provider.harness || model.appOnly
       const row = { label: model.label ?? model.id, maxContext: model.maxContext,
         status: provider.status, appOnly: model.appOnly }

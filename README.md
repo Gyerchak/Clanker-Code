@@ -15,6 +15,10 @@ Run different coding agents in separate tabs. Follow their work in the terminal,
 
 ## Session controls
 
+- [Creative mode](app/docs/creator.md) · select styles, stage an action, compare takes and review the export. Right-click Video Creator for quality settings.
+- [REA](app/docs/rea.md) · optional local file inspection from `/rea`.
+- **Session Token Costs .md** under Harness opens `/context-cost`. The report separates usage so far from pending text estimates.
+
 - [Usage history](GUIDE.md#working-across-harnesses) · click a usage bar or open `/usage` to compare Acode and Acode-box activity by time and session.
 - [Discord Bot and Companion](app/docs/bots.md) · local practice, four independent model roles, optional speech and two-way app sync. Both services start off.
 - [Modes and saved setups](app/docs/workspace.md) · Tab and Shift+Tab, custom profiles, local context estimates and scheduled prompts.

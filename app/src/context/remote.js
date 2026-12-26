@@ -1,11 +1,12 @@
 import { sidebarChoice } from "./setupchoices.js"
+import { mainProfile } from "./workerprofiles.js"
 import { imageAvailable, openChatImage } from "./originalimage.js"
 import { claudeAvailable } from "./claudesdk"
 import { currentClaudeModels, modelOrder } from "./modelpicker"
 import { transcriptParts } from "./transcriptparts"
 import { createRemoteView, followupSnapshot, screenReader, taskSnapshot, workflowTasks } from "./remoteview.js"
 import { followupNotes, followupModes } from "./followups"
-import { currentFollowupMode, queueTogether, setFollowupMode, setQueueTogether } from "./queueconfig"
+import { currentFollowupMode, queueOrganized, queueTogether, setFollowupMode, setQueueOrganized, setQueueTogether } from "./queueconfig"
 import { execFileSync, spawn, spawnSync } from "node:child_process"
 import { createHash, randomBytes, X509Certificate } from "node:crypto"
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs"
@@ -218,9 +219,11 @@ function selfSigned() {
 
 function tabSummary(session) {
   const s = session.store
+  const agent = session.currentAgent()
   return {
     key: session.key,
     transcriptDetail: sidebarChoice(config, s.sessionID, "transcriptDetail"),
+    mode: agent.id === "fullauto" && s.automaticMode || agent.name, profile: mainProfile(config, s.sessionID),
     title: s.title ?? "New session",
     model: session.modelLabel?.() ?? s.model,
     engine: s.engine ?? "claude",
@@ -705,12 +708,14 @@ async function handleApi(request, response, url, who) {
     switch (parts[3]) {
       case "queue": {
         if (session.store.engine !== "codex") return json(response, 400, { error: "Select a Codex session first." })
-        if (Object.hasOwn(body, "together")) {
-          if (typeof body.together !== "boolean" || body.action !== undefined || body.mode !== undefined)
+        if (Object.hasOwn(body, "together") || Object.hasOwn(body, "organized")) {
+          const key = Object.hasOwn(body, "organized") ? "organized" : "together"
+          if (typeof body[key] !== "boolean" || Object.keys(body).length !== 1)
             return json(response, 400, { error: "Choose Yes or No separately from the follow-up mode." })
-          setQueueTogether(session.store, body.together)
+          if (key === "organized") setQueueOrganized(session.store, body.organized)
+          else setQueueTogether(session.store, body.together)
           broadcast("tab", { key: session.key })
-          return json(response, 200, { ok: true, queueTogether: queueTogether(session.store) })
+          return json(response, 200, { ok: true, queueTogether: queueTogether(session.store), queueOrganized: queueOrganized(session.store) })
         }
         if (body.action === "release") {
           const released = session.queueHeld()
@@ -880,9 +885,9 @@ function checkChanges() {
     const sig = `${config.thinking}:${config.thinkingExpanded}:${sidebarChoice(config, session.store.sessionID, "transcriptDetail")}:${session.store.activityRevision}:${controls}:${Object.keys(session.store.tasks ?? {}).join(",")}:${messages.length}:${last?.type === "assistant" ? last.parts.length : 0}:${grows}:${last?.error ?? ""}:${flags}:${session.store.status}:${session.store.permissions.length}:${!!session.store.pause}`
     const previous = signatures.get(session.key)
     const tail = messages.at(-1)
-    const fields = [sig, viewFor(s).workRevision(), s.sessionID, s.ready, s.fatal, s.model, s.modelId, s.effort, s.nativeEffort, s.mode, session.currentAgent().id, s.pause?.until,
+    const fields = [sig, viewFor(s).workRevision(), s.sessionID, s.ready, s.fatal, s.model, s.modelId, s.effort, s.nativeEffort, s.mode, session.currentAgent().id, s.automaticMode, mainProfile(config, s.sessionID), s.pause?.until,
       s.pause?.reason, last?.id, last?.end, lastPart?.text, lastPart?.output, tail?.id, tail?.text, tail?.output, tail?.running,
-      s.permissions[0]?.id, s.canSteer, s.engine === "codex" && queueTogether(s)]
+      s.permissions[0]?.id, s.canSteer, s.engine === "codex" && queueTogether(s), s.engine === "codex" && queueOrganized(s)]
     if (!previous || fields.some((value, i) => value !== previous[i])) {
       signatures.set(session.key, fields)
       broadcast("tab", { key: session.key })
@@ -1860,7 +1865,8 @@ function webActivity(s) {
     activity = { tasks, workflow, counts: workflow.counts, heldCount, queuedCount }
   }
   return { ...activity, variant: (s.engine && s.nativeEffort) || s.effort || "default", spend: spend && { ...spend, models: undefined },
-    canSteer: !!s.canSteer, followupMode: currentFollowupMode(), queueTogether: s.engine === "codex" && queueTogether(s) }
+    canSteer: !!s.canSteer, followupMode: currentFollowupMode(), queueTogether: s.engine === "codex" && queueTogether(s),
+    queueOrganized: s.engine === "codex" && queueOrganized(s) }
 }
 
 function webTab(session, full) {

@@ -1,5 +1,5 @@
-import { queuePolicy, queueTogether, setQueuePolicy } from "../context/queueconfig"
-import { createMemo } from "solid-js"
+import { queuePolicy, queueOrganized, queueTogether, setQueuePolicy } from "../context/queueconfig"
+import { createMemo, createSignal } from "solid-js"
 import { queueTime, queueDate } from "../context/promptqueue.js"
 import { active } from "../context/tabs"
 import { dialog, DialogSelect, DialogConfirm, DialogPrompt, DialogText } from "../ui/dialog"
@@ -11,10 +11,29 @@ const stale = () => warn("The prompt has changed or already left the queue.")
 const short = msg => msg.text.replace(/\s+/g," ").trim().slice(0,59) || "Attached files"
 const status = msg => msg.scheduledAt ? queueDate(msg.scheduledAt) : msg.followup === "hold" ? "Held" : msg.queued ? "Waiting" : "Unsent"
 const here = (tab,thread) => active() === tab && thread === tab.store.sessionID && !tab.store.child
+const [mergeSelection, setMergeSelection] = createSignal()
+export function selectedPrompt(tab) {
+  const selected = mergeSelection()
+  return selected?.key === tab.key && selected?.thread === tab.store.sessionID ? selected?.id : undefined
+}
+
+export function selectForMerge(tab, id) {
+  if (active() !== tab || tab.store.child) return
+  const first = selectedPrompt(tab)
+  setMergeSelection(undefined)
+  if (first === id) return
+  if (!first || !tab.waitingItems().some(row => row.id === first)) {
+    setMergeSelection({ key:tab.key, thread:tab.store.sessionID, id })
+    return
+  }
+  if (!tab.changeWaiting(first, "merge", id))
+    warn("Choose two waiting prompts with matching delivery times and no intervening command.")
+}
+
 export function movePrompt(tab,id,delta) {
   const rows=tab.waitingItems()
   const i=rows.findIndex(x=>x.id===id)
-  const target=i>=0 && rows[i+delta]
+  const target=i>=0 && rows[delta==="first" ? 0 : delta==="last" ? rows.length-1 : i+delta]
   return !!target && tab.changeWaiting(id,"move",target.id)
 }
 
@@ -46,6 +65,7 @@ export function promptActions(tab, id) {
     options={[
       {title:"Edit prompt",value:"edit",description:"keeps position and attachments"},
       {title:"Move up",value:"up"},{title:"Move down",value:"down"},
+      {title:"Move first",value:"first"},{title:"Move last",value:"last"},
       {title:"Schedule…",value:"time",description:"local time or date and time"},
       ...(msg.followup==="scheduled"||msg.followup==="hold"?[{title:"Queue when ready",value:"release"}]:[]),
       {title:"Remove prompt…",value:"remove"},
@@ -64,7 +84,7 @@ export function promptActions(tab, id) {
         case "remove":return dialog.push(()=><DialogConfirm title="Remove this waiting prompt?" message={short(msg)}
           onConfirm={()=>{if(!change("remove"))stale();dialog.pop();dialog.pop()}}/>)
         case "release": if(!change("release"))return warn("Resume or reconnect the session first.");break
-        default:if(!movePrompt(tab,id,option.value==="up"?-1:1))return warn("Already at the edge of the queue.")
+        default:if(!movePrompt(tab,id,option.value==="up"?-1:option.value==="down"?1:option.value))return warn("Already at the edge of the queue.")
       }
       dialog.pop()
     }}
@@ -76,6 +96,7 @@ export function batchDialog() {
   dialog.push(() => <DialogSelect title="Send queued together?" current={queuePolicy(tab.store)}
     options={[
       { title:"Yes", value:"all", description:"All at once · one combined message" },
+      { title:"Org (Organized)", value:"organized", description:"One message with numbered requests, in order" },
       { title:"No", value:"one", description:"One by one · a turn for each prompt" },
       { title:"Harness default", value:"default", description:"Codex and Claude send one by one" },
     ]}
@@ -84,10 +105,11 @@ export function batchDialog() {
 export function PromptQueue() {
   const tab=active(), thread=tab.store.sessionID
   const items=createMemo(()=>tab.waitingItems().map((msg,i)=>({
-    value:msg.id,title:short(msg),footer:status(msg),gutter:<text fg={theme.primary}>≡ {i+1}</text>
+    value:msg.id,title:short(msg),footer:status(msg),gutter:<text fg={theme.primary}>{selectedPrompt(tab)===msg.id ? "Merge" : "≡"} {i+1}</text>
   })))
-  return <DialogSelect title={"Prompt queue · "+items().length+" · "+(queueTogether(tab.store) ? "All at once" : "One by one")}
+  return <DialogSelect title={"Prompt queue · "+items().length+" · "+(queueOrganized(tab.store) ? "Organized" : queueTogether(tab.store) ? "All at once" : "One by one")}
     options={items()} flatten emptyText="Nothing waiting · Ctrl+N to schedule a prompt"
+    onCtrlClick={o=>here(tab,thread)&&selectForMerge(tab,o.value)}
     onReorder={(id,target)=>here(tab,thread)&&tab.changeWaiting(id,"move",target)}
     onSelect={o=>promptActions(tab,o.value)} onRightClick={o=>scheduleWaiting(tab,o.value)}
     actions={[
@@ -96,5 +118,5 @@ export function PromptQueue() {
       {keybind:"ctrl+up",label:"up",run:o=>movePrompt(tab,o.value,-1)},
       {keybind:"ctrl+down",label:"down",run:o=>movePrompt(tab,o.value,1)},
     ]}
-    footer={<text fg={theme.textMuted}>Drag · Enter edit/remove · right-click time</text>}/>
+    footer={<text fg={theme.textMuted}>Ctrl+click two to merge · Drag · Enter actions · Right-click time</text>}/>
 }

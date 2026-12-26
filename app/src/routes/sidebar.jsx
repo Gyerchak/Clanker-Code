@@ -650,13 +650,17 @@ function SessionControls() {
     <box flexShrink={0} gap={dimensions().height >= 36 ? 1 : 0}>
       <box flexShrink={0}>
         <ThinkingRow />
-        <PlanRow icon="≈" label="Context cost" on color={theme.textMuted} click="setup.context" right="setup.context" action="Local token breakdown" />
         <OrchestratorToggle />
       </box>
       <box flexShrink={0}>
         <PlanRow icon="≡" label="Prompt queue" on={!!waiting()} color={theme.primary}
           extra={" · " + waiting()} click="prompts.queue" right="prompts.schedule" action="Open · Right schedule" />
-        <Show when={followup()}>{row => <FollowupRow row={row()} />}</Show>
+        <Show when={followup()}>{row => <>
+          <FollowupRow row={row()} />
+          <PlanRow icon="№" label={"Org (Organized) · " + (row().organized ? "Yes" : "No")}
+            shortLabel={"Org · " + (row().organized ? "Yes" : "No")} on={row().organized} color={theme.success}
+            click="codex.queue.organized" right="codex.queue" action="Send ready prompts together as numbered requests" />
+        </>}</Show>
       </box>
       <box flexShrink={0}>
         <SchedulesRow />
@@ -685,6 +689,9 @@ function WorkspaceControls(props) {
         <Show when={props.split}><text fg={theme.text} attributes={TextAttributes.BOLD}>Harness</text></Show>
         <AccessRow />
         <PlanRow {...harnessControl()} color={theme.primary} />
+        <box paddingTop={1} flexShrink={0}>
+          <PlanRow icon="≈" label="Session Token Costs .md" on color={theme.textMuted} click="setup.context" right="setup.context" action="Inspect usage and context" />
+        </box>
       </box>
       <Show when={dimensions().height >= 20}>
         {/* This harness and its version; to the right, the harness the tab's model runs in. */}

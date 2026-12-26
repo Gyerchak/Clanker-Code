@@ -1,4 +1,5 @@
 // Each row supplies a small rehearsal to play alongside the selected brief.
+import { productionStudy } from "./study.mjs"
 // Keep the four media independent so a sound-only job can use its own cue.
 const categories = new Map([
   ["Andes", [
@@ -351,15 +352,19 @@ const original = [
 ]
 
 export function mediumNotes(style) {
-  const [visual, sound, voice, trap] = presets.get(style?.slug) ?? categories.get(style?.category) ?? original
+  const known = presets.get(style?.slug) ?? categories.get(style?.category)
+  const recipe = !known && productionStudy(style)
+  if (recipe) return {visual:recipe.construction, trap:recipe.repair,
+    sound:"Keep the scene silent unless a specific approved cue is available.",
+    voice:"Choose a speaker and a purpose only for a requested line."}
+  const [visual, sound, voice, trap] = known ?? original
   return { visual, sound, voice, trap }
 }
 
-export function mediumPreview(style) {
+export function mediumPreview(style, includeSound = false) {
   const cue = mediumNotes(style)
   return [
     "## Across media",
-    "**Picture** · " + cue.visual, "**Sound** · " + cue.sound,
-    "**Voice** · " + cue.voice, "**Watch for** · " + cue.trap,
+    "**Picture** · " + cue.visual, ...(includeSound ? ["**Sound** · " + cue.sound, "**Voice** · " + cue.voice] : []), "**Watch for** · " + cue.trap,
   ].join("\n\n")
 }

@@ -1,0 +1,70 @@
+import { Show } from "solid-js"
+import { creatorState, creativeOptions, defaults } from "../../tools/studio/creative.mjs"
+import { PlanRow } from "./control-row"
+import { reaControl } from "./rea"
+import { dialog, DialogSelect } from "../ui/dialog"
+import { theme } from "../context/theme"
+import { runCommand } from "../context/keymap"
+
+const labels = {
+  fidelity:["Style fidelity","Direction","How closely the visual language follows the reference"],
+  renderer:["Production method","Direction","Match medium chooses the appropriate method for each shot"],
+  finish:["Finishing route","Direction","Prefer a proven local workflow for the selected style"],
+  cast:["Subject construction","Performance","Test a model sheet, articulated rig or source footage"],
+  animation:["Motion","Performance","Weight shifts, held exposures or captured performance"],
+  camera:["Camera","Performance","Use the shot to reveal a change in intent or scale"],
+  depth:["Space","Performance","Choose perspective and staging appropriate to the style"],
+  edit:["Cutting","Performance","What motivates an edit"],
+  audio:["Audio","Delivery","No filler sounds. Preserve only approved sources or stems"],
+  resolution:["Master size","Delivery","Target dimensions before encoding"],
+  fps:["Frame rate","Delivery","Frames per second of the master"],
+  seconds:["Study length","Delivery","Seconds for a rehearsal when the brief omits duration"],
+  samples:["Reference frames","Review","Minimum overview samples, plus cuts"],
+  alternatives:["Alternatives","Review","Rehearsals to compare before the final pass"],
+  review:["Review level","Review","Strict requires evidence of matching and a second independent check"],
+}
+export function CreativeRows(props) {
+  const settings = () => creatorState(props.mix)
+  return <>
+    <PlanRow icon="◈" label="Styles" on={!!props.mix.creativeStyle?.length} extra={props.mix.creativeStyle?.length ? " · " + props.mix.creativeStyle.length : ""}
+      click="preferences.styles" right="preferences.styles" action="Choose visual styles" />
+    <PlanRow icon={settings().enabled ? "◉" : "○"} label="Creative mode" on={settings().enabled} color={theme.success}
+      click="creative.toggle" right="creative.settings" action="Toggle · Right settings"/>
+    <Show when={settings().enabled}>
+      <PlanRow icon={settings().video ? "◉" : "○"} label="Video Creator" on={settings().video} color={theme.success}
+        click="video.toggle" right="video.settings" action="Toggle · Right settings" />
+    </Show>
+    <PlanRow {...reaControl()} color={theme.success}/>
+  </>
+}
+
+export function CreatorDialog(props) {
+  const state = () => creatorState(props.mix())
+  const save = patch => props.change({ ...state(), ...patch })
+  const menu = () => [
+    {title:props.video ? "Video Creator" : "Creative mode", value:"enabled",
+      description:props.video ? "Use video direction and review settings on creative work" : "Keep normal Workflow choices separate",
+      footer:state().enabled && (!props.video || state().video) ? "on" : "off"},
+    ...(!props.video ? [{title:"Video Creator…",value:"video", description:"Performance, camera, sound, output and review",footer:state().video ? "on" : "off"}] : []),
+    {title:"Styles…",value:"styles",description:"First style leads. Give each support one job."},
+    {title:"Agent model and variant…",value:"model",description:"Choose explicitly for this tab · provider charges can apply",footer:props.tab.modelLabel()},
+    ...Object.keys(labels).filter(key=>props.video || ["fidelity","renderer","finish","samples","alternatives","review"].includes(key)).map(key=>({
+      title:labels[key][0],category:labels[key][1],value:key,description:labels[key][2],footer:String(state()[key]),
+    })),
+    {title:"Preview direction",value:"preview",category:"Check"},
+    {title:"Restore quality settings",value:"reset",category:"Check",description:"Keep selected styles and all basic Workflow choices"},
+  ]
+  return <DialogSelect title={props.video?"Video Creator":"Creative mode"} options={menu()} onSelect={item=>{
+    const key=item.value
+    if(key==="enabled")return save(props.video ? {enabled:true,video:!(state().enabled && state().video)} : {enabled:!state().enabled})
+    if(key==="video")return props.openVideo()
+    if(key==="reset")return save(defaults)
+    if(key==="styles")return runCommand("preferences.styles")
+    if(key==="preview")return runCommand("preferences.direction")
+    if(key==="model")return runCommand("model.list")
+    const choices=creativeOptions[key]
+    if(choices)dialog.push(() => <DialogSelect title={labels[key][0]} filter={false} current={String(state()[key])}
+      options={choices.map(choice=>({title:String(choice),value:String(choice),choice}))}
+      onSelect={option=>{ save({[key]:option.choice}); dialog.pop() }}/>)
+  }}/>
+}

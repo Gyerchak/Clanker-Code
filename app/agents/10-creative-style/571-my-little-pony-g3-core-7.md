@@ -4,20 +4,20 @@ summary: A compact recurring ensemble and tightly coordinated color
 category: My Little Pony
 ---
 
-Give a small original ensemble individual mane architecture, expressive hoof habits and one accent repeated in the working environment. Use soft rounded shapes, generous head volume and clean broad outlines. Let color carry the identity of each person through group movement.
+Give an original group of ponies broad heads, rounded cheeks and a common contour weight. Let one forelock curl inward, a second open into a fan and a third fall in two straight ribbons. Repeat those shapes at the tips of the tails. Keep the cast within a narrow pastel value range so the darkest line can travel with the handle of a woven basket.
 
-Build a chain of favors. Each member receives a prop, alters its purpose and passes it onward. Change the pace according to temperament, letting the most cautious member create the most surprising result. Hold the final group tableau.
+Make the basket change jobs along the line. One pony steadies a wobbling handle, another tucks stems between the slats and the most cautious props it on its side to form a flower stall. Set the camera just high enough to see the rim. Keep the other faces still through each small decision.
 
-**Direction test.** Can a child remember the whole chain by following the object? The prop should reveal a different aspect of each personality.
+**Direction test.** Hide the colors. Can you identify the three participants by silhouette and see exactly when the basket changes hands?
 
 ## Production study
 
-**Frame design.** Coordinate a small ensemble through shared pastel values. Distinguish spiral bangs, fan shaped forelocks and broad ribbon tails.
+**Frame design.** Stagger three round heads above the handle in a shallow arc. Interrupt the pastel slats with small dark gaps where the flower stems pass behind the weave.
 
 **One instant.** A pony with fan-shaped bangs lifts a basket by its handle while two companions with spiral curls and ribbon tails tuck fresh flowers between its pastel woven slats.
 
-**Motion.** Pass a basket along the line. Let each recipient use a different habitual hoof gesture before repurposing it.
+**Motion.** Track beside the basket at rim height. Let the first hoof steady the handle until the second touches it. Pause the track when the last pony braces the rim and tips the basket.
 
-**Correction.** If the favors blur together, isolate each receiving hoof against an uncluttered patch of floor.
+**Correction.** If ownership is unclear, hold the shared grip for one drawing and lift the departing hoof into open space. Delay every other head turn until the new grip bears the weight.
 
 **Working key.** cel · stagger · #5A355F #9162A0 #ED96B7 #FFE7BD #68CFBE

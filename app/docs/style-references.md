@@ -2,9 +2,25 @@
 
 Each row links the [style](creative-styles.md) to a visual observation. A frame sequence can support a timing choice. A still, cover or thumbnail can support decisions about shape, color or scale. Neither establishes the entire look of a film or game. Some links document a related technique, another edition or an early concept. Confirm the exact version when it matters.
 
-This pass used excerpts or frame sequences for **98** entries and stills for **281** more. The other **11** have an exercise and no verified visual here. Palettes and beat marks are proposals. Source images, films and audio remain separate from this distribution.
+The first 390 styles used excerpts or frame sequences for **98** entries and stills for **281** more. The other **11** have an exercise and no verified visual here. Palettes and beat marks are proposals. Source images, films and audio remain separate from this distribution.
 
 For a new take, open the relevant example, locate the described detail and identify what would change in a neighboring style. Stage an original scene and [compare the two treatments](../tools/visual/README.md) with the title hidden. Check a second subject before treating a resemblance as reliable.
+
+For the additional collection, see the [material studies](../agents/10-creative-style/references/material-studies.md) for links to museum objects, historical processes and writing on mythology. They inform original exercises. For comparative measurements, see [the coverage table](creator.md#how-to-read-the-style-evidence).
+
+## Video studies
+The seven studies below use picture-only samples from the supplied videos. Each card proposes a new scene to test one observed technique. The videos and their soundtracks are excluded from the app.
+| Study | Reference and observation |
+| --- | --- |
+| [Animated history of Poland · Living map](../agents/10-creative-style/980-animated-poland-continuous-chronicle.md) | [Video](https://www.youtube.com/watch?v=7SpddNW7a3k) · Move from terrain to people with a landmark that survives the change of scale. |
+| [Belarus · Embroidered chronicle](../agents/10-creative-style/981-belarus-embroidered-chronicle.md) | [Video](https://www.youtube.com/watch?v=tuI63MCxZa0) · Use a stitched border and flat ornament to carry a story between periods. |
+| [No Step Back · Wartime print parallax](../agents/10-creative-style/982-wartime-print-parallax.md) | [Video](https://www.youtube.com/watch?v=p26A0H3IoO4) · Separate printed masses in depth and reserve movement for a few narrative details. |
+| [This Land Is Mine · Recurring frieze satire](../agents/10-creative-style/983-recurring-frieze-satire.md) | [Video](https://www.youtube.com/watch?v=8tIdCsMufIY) · Repeat a lateral stage while the figures and the meaning of the gesture change. |
+| [Hey Boy · Neon stage revue](../agents/10-creative-style/984-neon-stage-pop-revue.md) | [Video](https://www.youtube.com/watch?v=JO0KjMapUqY) · Use spotlight shapes and stepped reactions to organize a crowded neon stage. |
+| [Crimson sky · Wind-field duel](../agents/10-creative-style/985-crimson-sky-duel.md) | [Video](https://www.youtube.com/watch?v=Vwnzcjx1gzE) · Break a dark silhouette against a red sky. Check the attack and its consequence without the flash. |
+| [Manners · Equipment-screen pop loop](../agents/10-creative-style/986-equipment-screen-pop-loop.md) | [Video](https://www.youtube.com/watch?v=82YiZVIxcyQ) · Keep equipment and framing stable while one small graphic loop changes. |
+
+The [editing demonstration](https://www.youtube.com/watch?v=Yr_U-o5_LUM) shows a storyboard and timeline. The workflow adapts those visual examples into a shot worksheet that ties each claim or action to a visible change. The study used sampled frames only. See [Creative mode](creator.md) for reproduction and limits.
 
 ## Andes
 

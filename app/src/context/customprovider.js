@@ -1,3 +1,4 @@
+import { allowedProvider, eligibleEndpoint, excludedModel } from "./modelpolicy.js"
 const reserved = new Set([
   "acode", "anthropic", "claude", "openai", "deepseek", "opencode-go", "opencode-zen",
   "ollama", "ollama-local", "ollama-cloud", "codex", "dsh", "opencode", "prototype",
@@ -5,12 +6,13 @@ const reserved = new Set([
 ])
 
 export function validProviderId(id, taken = []) {
-  return typeof id === "string" && /^[a-z][a-z0-9-]{0,62}$/.test(id) && !reserved.has(id) && !taken.includes(id)
+  return typeof id === "string" && /^[a-z][a-z0-9-]{0,62}$/.test(id) && allowedProvider(id) && !reserved.has(id) && !taken.includes(id)
 }
 
 export function customProviderId(baseURL, taken) {
+  if (!eligibleEndpoint(baseURL) || excludedModel(new URL(baseURL).hostname)) throw new Error("Provider excluded")
   const host = new URL(baseURL).host.replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-|-$/g, "")
-  const base = "custom-" + (host || "server")
+  const base = "custom-" + (host && !excludedModel(host) ? host : "server")
   let id = base
   for (let i = 2; !validProviderId(id, taken); i++) id = base + "-" + i
   return id
@@ -21,6 +23,7 @@ export function providerEndpoint(input) {
   if (!/^https?:\/\/[^/]/i.test(raw) || /[\s\\?#@]/.test(raw) || !URL.canParse(raw))
     throw new Error("Enter an HTTP or HTTPS base URL without credentials, query or fragment.")
   const url = new URL(raw)
+  if (!eligibleEndpoint(raw) || excludedModel(url.hostname)) throw new Error("This provider is excluded from Agent Code.")
   const path = url.pathname.replace(/\/+$/, "")
   const suffix = path.match(/\/v1(?:\/(chat\/completions|responses|messages|models))?$/)
   const root = suffix ? path.slice(0, suffix.index) : path
@@ -33,5 +36,6 @@ export function fallbackModels(input) {
   const ids = input.split(",").map(id => id.trim()).filter(Boolean)
   if (ids.some(id => /[\s\x00-\x1f\x7f]/.test(id) || id.startsWith("/") || id.includes("://")))
     throw new Error("Enter model IDs separated by commas, without spaces or URLs.")
+  if (ids.some(id => excludedModel(id))) throw new Error("Remove excluded models from this list.")
   return [...new Set(ids)]
 }

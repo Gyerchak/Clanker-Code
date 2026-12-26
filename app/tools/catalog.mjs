@@ -92,6 +92,7 @@ export function workflowPrompt(entries) {
   if(!entries.length)return ""
   return ["Local workflow library · "+JSON.stringify(join(toolRoot,"studio.mjs")),
     "For an applicable task, read its card before using the tools. Inspect local inputs and dependencies. Keep prior takes. Selecting a card never authorizes installation, paid work, uploads or account actions.",
+    "Define the expected result and one failure to catch. Check the riskiest step on a representative input, inspect its output and correct the cause before scaling. Verify the delivered file independently and record evidence and remaining gaps. Studio review checks the evidence in a plan folder.",
     "Selected IDs · "+entries.map(e=>e.slug).join(" ")+" · Use node <library> show ID or plan ID … --brief TEXT --out NEW_FOLDER when useful.",
     ...entries.map(e=>"### "+e.title+"\n"+e.summary+" · "+JSON.stringify(e.file)+
       (e.tools.length?"\nCheck "+e.tools.join(", "):""))].join("\n\n")

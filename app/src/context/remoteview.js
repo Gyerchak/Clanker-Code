@@ -28,8 +28,9 @@ export function followupSnapshot(messages) {
   return { heldCount, queuedCount, signature: JSON.stringify(flags) }
 }
 
-function taskCard({ key, kind, title, detail, running, failed, harness, model, variant, indexed, owner, start, end }) {
+function taskCard({ key, kind, title, detail, running, failed, harness, model, variant, indexed, owner, start, end, mode, profile }) {
   return {
+    ...(mode && { mode }), ...(profile && { profile }),
     key, kind, title, detail, running, failed, ...(harness && { harness }), model, variant, owner: owner ?? null, start, end,
     saved: !!indexed && !end && !running, worker: isWorker({ kind }),
   }

@@ -104,7 +104,7 @@ function providerNote(tab, identity) {
 function mainCaption(tab) {
   const identity = agentIdentity({ level: 0 }, tab)
   const provider = providerNote(tab, identity)
-  return '<span><strong>Main session</strong>' + identityLine(identity) +
+  return '<span><strong>Main session' + (identity.context ? ' · ' + esc(identity.context) : '') + '</strong>' + identityLine(identity) +
     (provider ? '<small>' + esc(provider) + '</small>' : '') + '</span>'
 }
 
@@ -205,6 +205,7 @@ function liveMap(flow, tasks, tab, all) {
   const summary = all ? number(total) + " shown · " + number(count) + " running" :
     count ? number(count) + " running" : "No active work"
   const head = '<div class="wf-tools"><strong>' + summary + '</strong>' +
+    '<button data-profiles>Profiles</button>' +
     '<button data-all aria-keyshortcuts="a" title="Toggle all activity (A)">' + (all ? "Active only" : "Show all") + '</button>' +
     (total ? '<span class="wf-zoom"><button data-scale="out" aria-label="Zoom out">−</button><button data-scale="fit">Fit</button>' +
     '<button data-scale="in" aria-label="Zoom in">+</button></span>' : '') + '<button data-history>History ›</button></div>' +
@@ -236,13 +237,14 @@ function liveMap(flow, tasks, tab, all) {
     const state = root ? (tab.paused ? "Paused" : count || tab.status === "running" ? "Live" : "Idle") :
       all ? status(n, "Finished") : n.running ? "Running" : "Idle parent"
     const title = [root ? "Main session · View history" : n.title, identity?.label, note].filter(Boolean).join("\n")
+    const detail = [identity?.context, note].filter(Boolean).join(" · ")
     cards += '<button class="wf-card ' + (root ? 'wf-main' : n.worker ? 'wf-agent' : 'wf-job') +
       (n.failed ? ' wf-failed' : '') + '" style="width:' + cardWidth + 'px;height:' + halfHeight(n) * 2 +
       'px;left:' + (x(n) - cardWidth / 2) + 'px;top:' + (y(n) - halfHeight(n)) + 'px" ' +
       (root ? 'data-history' : 'data-entry="' + esc(n.key) + '"') + ' title="' + esc(title) +
       '"><span>' + kind + '<em>' + state +
       '</em></span><b>' + esc(label) + '</b>' + identityLine(identity, true) +
-      (note ? '<small>' + esc(note) + '</small>' : '') + '</button>'
+      (detail ? '<small>' + esc(detail) + '</small>' : '') + '</button>'
   }
   return head + '<div class="wf-world" data-scope="' + (all ? "all" : "active") + '" tabindex="0" aria-label="Workflow map. Drag to pan or use arrow keys."><div class="wf-bounds">' +
     '<div class="wf-tree" style="width:' + width + 'px;height:' + height + 'px"><svg aria-hidden="true" width="' + width + '" height="' + height + '">' +
@@ -250,7 +252,7 @@ function liveMap(flow, tasks, tab, all) {
 }
 
 // One sheet for drill-down from the session sidebar or the phone's status row.
-export function createWorkflow(button, inspect, loadAll, get) {
+export function createWorkflow(button, inspect, loadAll, get, profiles) {
   const dialog = document.createElement("dialog")
   dialog.className = "wf-dialog"
   dialog.setAttribute("aria-label", "Session workflow")
@@ -443,6 +445,10 @@ export function createWorkflow(button, inspect, loadAll, get) {
   dialog.querySelector(".wf-close").onclick = () => dialog.close()
   pages.forEach(node => node.onclick = () => select(node.dataset.page))
   report.onclick = event => {
+    if (event.target.closest("[data-profiles]")) {
+      dialog.close()
+      return profiles()
+    }
     if (event.target.closest("[data-all]")) return toggleAll()
     if (event.target.closest("[data-retry]")) {
       all = {}
@@ -487,8 +493,12 @@ export function createQueue(element, submit) {
     <label>Send queued together <select name="together">
       <option value="yes">Yes</option><option value="no">No</option>
     </select></label>
+    <label>Org (Organized) <select name="organized">
+      <option value="yes">Yes</option><option value="no">No</option>
+    </select></label>
     <small></small><button type="button" hidden></button>`
   const select = element.querySelector("select")
+  const organized = element.querySelector('[name="organized"]')
   const together = element.querySelector('[name="together"]')
   const hint = element.querySelector("small")
   const release = element.querySelector("button")
@@ -499,9 +509,10 @@ export function createQueue(element, submit) {
     if (element.hidden || pending) return
     const mode = tab.followupMode?.value ?? tab.followupMode ?? "queue"
     select.value = mode
+    organized.value = tab.queueOrganized ? "yes" : "no"
     together.value = tab.queueTogether ? "yes" : "no"
     select.querySelector('[value="steer"]').disabled = !tab.canSteer
-    const queueHelp = tab.queueTogether ? "Send queued messages in one turn when idle." : "Send one queued message per turn."
+    const queueHelp = tab.queueOrganized ? "Send ready prompts together as numbered requests." : tab.queueTogether ? "Send queued messages in one turn when idle." : "Send one queued message per turn."
     const help = mode === "queue" ? queueHelp : mode === "hold" ? "Join the next manual message." :
       tab.canSteer ? "Guide the active turn with text. Attachments queue." : "Steering unavailable. Messages will queue."
     hint.textContent = [tab.queuedCount ? tab.queuedCount + " queued" : "", help,
@@ -511,11 +522,12 @@ export function createQueue(element, submit) {
   }
   async function change(body) {
     if (pending) return
-    select.disabled = together.disabled = release.disabled = pending = true
+    select.disabled = together.disabled = organized.disabled = release.disabled = pending = true
     try { await submit(body) }
-    finally { select.disabled = together.disabled = release.disabled = pending = false; update(tab) }
+    finally { select.disabled = together.disabled = organized.disabled = release.disabled = pending = false; update(tab) }
   }
   select.onchange = () => void change({ mode: select.value })
+  organized.onchange = () => void change({ organized: organized.value === "yes" })
   together.onchange = () => void change({ together: together.value === "yes" })
   release.onclick = () => void change({ action: "release" })
   return update

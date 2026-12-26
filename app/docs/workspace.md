@@ -22,17 +22,29 @@ Each picker can expose **FULLAUTO**. It starts hidden. It matches words in ordin
 
 ## Understand context
 
-Open **Context cost** or `/context-cost` for the working mode, active instruction sections and an approximate token count per section. Agent Code uses roughly four text characters per token. This estimate excludes conversation history, provider instructions and any provider-specific tokenization. A schedule or display setting alone contributes no instruction text. The preview needs no model request.
+Open **Session Token Costs .md** on the right, one row below Harness settings, or use `/context-cost` or `/token-costs`. The report shows context occupancy, measured session usage by provider, cache reads and writes, worker usage and available API prices. A partial estimate indicates missing pricing or incomplete records. Worker tokens are included once in the total.
+
+The local inventory estimates the size of active instructions, pending context, tools, expanded pastes, text attachments, the draft and waiting prompts. The estimate uses roughly four characters per token. These values overlap with context that an engine may already have and are displayed separately. Exact media, hidden instructions and provider-specific accounting can differ. Opening the preview makes no model request and never consumes a pending memory.
+
+Auto-learn records project lessons in memory notes. Built-in modes, setups and creative defaults are fixed in the application source. A working profile is a separate copy. The memory tool rejects reserved settings names, directory traversal and redirected memory folders.
 
 In `/mix`, **Skills** provides procedures and **Tools** adds independent tool references. Multiple skills using the same tool share one entry. Use [Testing](testing.md) for per-category checks or local human review. See [Communication](communication.md) for dictionaries, expressions and answer styles and [Voice](voice.md) for delivery cues and named voice presets. Auto-learn can be switched independently of retaining open memory notes.
 
 In Orchestrator, **Selective** delegates independent work when parallel execution helps. **Any model · any reasoning level** includes the main agent's own combination. Available choices depend on the adapter, explicit exclusions and concurrency limits.
+
+## Subagent profiles
+
+Open **Profiles** on the map, the Orchestrator settings or `/worker-profiles`. The default is **Off**. **Same as orchestrator** follows the current session. **Live** uses the mix saved before selecting a preset. **Automatic** matches role and task keywords locally. Choose Agent Code, VideoCreator or a saved setup for a consistent personality. **Set by role** assigns individual exceptions. Changes apply to future assignments.
+
+The map displays reported mode, personality, harness, model and variant where available. Opening it and matching a preset are local. Instructions actually sent to a worker use context. Claude workers receive them at dispatch. Native ACP workers require the adapter to expose and use the worker profile tool. Configuring a profile cannot add native delegation to an engine without that capability.
 
 ## Manage delivery
 
 Open **Prompt queue** or `/prompts`. Drag a waiting row by its handle, or open it to edit, move, remove or schedule it. Chat also offers drag handles and actions. Ctrl+S saves a multiline edit. In-flight requests and uncertain deliveries cannot be edited or silently resent.
 
 - In Codex, open **Follow-ups** (`/queue`) and toggle **Send queued together**. Use **Yes** for one combined message, with blank lines between prompts, or **No** for a separate turn per prompt. Switch while a turn is running to change the next delivery. The same choice appears in phone Settings and beside Follow-ups in the terminal.
+- Switch on **Org (Organized)** to number ready requests in queue order and send them as one message. Org enables Together. Turning Together off clears Org. Numbering is local and uses no extra model turn.
+- Ctrl+click two waiting rows to merge them at the earlier position. Attachments and expanded pastes travel with the text. Prompts must have compatible delivery rules and times. Ctrl+click a move arrow to jump to the beginning or end, or choose **Move first** or **Move last** in the message actions.
 - In `/prompts`, Ctrl+B changes this preference or restores the harness default. Codex and Claude default to one by one. Other ACP adapters default to grouping. Saved setups can override the default.
 - Grouping is local. Changing the switch sends no request to a model and leaves held notes alone. Normal token usage applies when messages are sent. Native slash commands stay separate. Future scheduled prompts wait for their own time.
 - Right-click a row to choose a local time. Ctrl+N or `/send-at` schedules a new prompt. Use `14:30` for the next occurrence or `2027-01-15 14:30` for a specific date.

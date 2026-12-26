@@ -20,7 +20,7 @@ export function queueTogether(store) {
 // Never select Queue on behalf of a user flipping this switch. That would
 // promote held notes and could start a paid turn.
 export function setQueuePolicy(store, policy) {
-  if (!["default", "one", "all"].includes(policy)) return
+  if (!["default", "one", "all", "organized"].includes(policy)) return
   syncQueuePreference()
   if (queuePolicy(store) === policy) return
   saveSidebarChoice(config, store.sessionID, "queueBatch", policy)
@@ -30,6 +30,15 @@ export function setQueuePolicy(store, policy) {
 
 export function setQueueTogether(store, value) {
   if (typeof value === "boolean") setQueuePolicy(store, value ? "all" : "one")
+}
+
+export function queueOrganized(store) {
+  return queuePolicy(store) === "organized"
+}
+
+export function setQueueOrganized(store, value) {
+  if (typeof value === "boolean" && value !== queueOrganized(store))
+    setQueuePolicy(store, value ? "organized" : "all")
 }
 
 export function currentFollowupMode() {

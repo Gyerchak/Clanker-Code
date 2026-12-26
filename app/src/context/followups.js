@@ -12,17 +12,19 @@ export function followupMode(value) {
 
 // This is a local delivery choice, independent of steering and holding.
 export function batchTogether(engine, policy) {
-  return policy === "all" || (policy !== "one" && !!engine && engine !== "codex" && engine !== "claude")
+  return policy === "organized" || policy === "all" || (policy !== "one" && !!engine && engine !== "codex" && engine !== "claude")
 }
 
-// Keep the wire message to the user's text. No extra instructions, summaries,
-// numbering or provider-side setting changes are needed.
-export const queuedText = items => items.map(item => item.text).join("\n\n")
+// Number only actual groups. Single prompts and commands stay byte-for-byte intact.
+export function queuedText(items, policy) {
+  const number = policy === "organized" && items.length > 1
+  return items.map(({text}, i) => number ? `${i + 1}. ${text}` : text).join("\n\n")
+}
 
 // Local timers and the Claude SDK enter send() with a single payload.
-export function combineQueued(items) {
+export function combineQueued(items, policy) {
   return {
-    text: queuedText(items),
+    text: queuedText(items, policy),
     images: items.flatMap(item => item.images ?? []),
     attachments: items.flatMap(item => item.attachments ?? []),
     pastes: items.flatMap(item => item.pastes ?? []),

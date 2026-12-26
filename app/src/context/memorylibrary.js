@@ -1,9 +1,31 @@
 // Markdown is the portable format, including for models without a memory API.
 // Import from this project only. The original model stores stay untouched.
 import { createHash } from "node:crypto"
-import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs"
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
 import path from "node:path"
+
+// The application data directory may itself be relocated. Within it notes
+// may only live in real directories, including intermediate project folders.
+export function memoryDirectory(root, dir) {
+  const relative = path.relative(root, dir)
+  if (!relative || path.isAbsolute(relative) || relative === ".." || relative.startsWith(".." + path.sep))
+    throw Error("The note must stay within the memory store.")
+  mkdirSync(root, {recursive:true, mode:0o700})
+  let current = root
+  for (const part of relative.split(path.sep)) {
+    current = path.join(current, part)
+    try { mkdirSync(current, {mode:0o700}) }
+    catch (error) { if (error.code !== "EEXIST") throw error }
+    if (!lstatSync(current).isDirectory()) throw Error("Memory folders cannot be links or files.")
+  }
+}
+
+export function validMemoryName(value) {
+  if (typeof value !== "string" || !value.trim() || /[/\\\0\r\n]/.test(value)) return false
+  const name = value.trim().toLowerCase().replace(/\.(?:json|md)$/,"")
+  return !/^(?:\.{0,2}|agents|claude|base[-_ ]?settings|config|settings)$/.test(name)
+}
 
 export function projectRoot(dataDir, cwd) {
   const project = createHash("sha256").update(path.resolve(cwd)).digest("hex").slice(0, 20)
@@ -62,7 +84,7 @@ export function importLibrary({ dataDir, cwd, claude, codex, onError }) {
   const root = projectRoot(dataDir, cwd)
   const dir = path.join(root, "shared")
   const manifest = path.join(dir, ".imports.json")
-  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  memoryDirectory(dataDir, dir)
   // Remember imported sources even after a user forgets or edits a note.
   const entries = new Map(existsSync(manifest) ? JSON.parse(readFileSync(manifest, "utf8")).entries : [])
   const before = entries.size

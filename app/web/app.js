@@ -541,7 +541,7 @@ const span = (ms) => {
 }
 
 const workflow = createWorkflow($("workflow"), showWorker, tab =>
-  get("web/workflow?" + new URLSearchParams({ tab: tab.key, session: tab.sessionId ?? "" })), get)
+  get("web/workflow?" + new URLSearchParams({ tab: tab.key, session: tab.sessionId ?? "" })), get, () => runCommandId("workers.profiles"))
 $("usage-history").onclick = () => openUsageHistory(get)
 $("usage").onclick = event => {
   const meter = event.target.closest("[data-meter]")
@@ -797,7 +797,7 @@ async function refreshLimits() {
       state.tab.spend = limits.spend
       state.tab.counts = limits.counts
       state.tab.tasks = limits.tasks
-      for (const key of ["workflow", "variant", "followupMode", "queueTogether", "canSteer", "heldCount", "queuedCount"])
+      for (const key of ["workflow", "variant", "followupMode", "queueTogether", "queueOrganized", "canSteer", "heldCount", "queuedCount"])
         if (key in limits) state.tab[key] = limits[key]
       renderTasks()
       renderSend()
@@ -830,6 +830,7 @@ function renderControls() {
   for (const row of rows) {
     const div = document.createElement("div")
     div.className = `ctl${row.on ? "" : " off"}${row.highlight ? " lit" : ""}`
+    if (row.id === "sessioncost") div.style.marginTop = "1em"
     div.title = row.action || row.hint || row.label
     div.innerHTML = `<span class="icon">${escape(row.icon ?? "")}</span><span>${escape(row.label)}<span class="extra">${escape(row.extra ?? "")}</span></span>`
     if (row.id === "followups") {
@@ -856,7 +857,7 @@ function renderControls() {
       div.append(options)
     }
     if (["remote", "remoteconnect", "discord", "companion"].includes(row.id)) connections.append(div)
-    else if (["preferences", "studio", "memory", "auto-learn", "access", "harness"].includes(row.id)) workspace.append(div)
+    else if (["preferences", "studio", "styles", "creative", "video", "rea", "memory", "auto-learn", "access", "harness", "sessioncost"].includes(row.id)) workspace.append(div)
     else box.append(div)
   }
   $("workspace-controls").hidden = !workspace.childElementCount
@@ -907,7 +908,7 @@ const dialogAct = (op, args = {}) => {
   // Refresh after choosing a delivery mode even if no tab event fires.
   const insert = op === "select" && state.dialog?.options?.find(item => item.value === args.value)?.promptInsert
   const destination = state.active
-  const delivery = op === "select" && ["queue", "steer", "hold", "release", "batch"].includes(args.value)
+  const delivery = op === "select" && ["queue", "steer", "hold", "release", "batch", "organized"].includes(args.value)
   return post("web/dialog", { op, seq: state.dialog?.seq, ...args })
     .then(() => {
       if (!insert || destination !== state.active) return
@@ -1037,7 +1038,7 @@ function renderDialog() {
     }
     if (option.side) chip(option.side, () => void dialogAct("side", { value: option.value }))
     for (const action of d.actions ?? []) if (action.requiresSelection !== false && !option.family) chip(action.label, () => void dialogAct("action", { value: option.value, keybind: action.keybind }))
-    row.onclick = () => void dialogAct("select", { value: option.value })
+    row.onclick = event => void dialogAct("select", { value: option.value, ctrl: event.ctrlKey })
     row.oncontextmenu = (event) => {
       event.preventDefault()
       if (d.rightClick) void dialogAct("right", { value: option.value })
@@ -2053,7 +2054,7 @@ async function main() {
       chat.scrollTop = chat.scrollHeight - chat.clientHeight - view.bottom
     }
     if (target?.panel === "controls") layout("left", false)
-    const panels = {harness:"harness.settings", studio:"preferences.studio", styles:"preferences.styles",
+    const panels = {harness:"harness.settings", studio:"preferences.studio", styles:"preferences.styles", workerProfiles:"workers.profiles",
       preferences:"preferences.list", direction:"preferences.direction"}
     if (target && Object.hasOwn(panels,target.panel) && state.active === target.key) await runCommandId(panels[target.panel])
     else await refreshDialog()

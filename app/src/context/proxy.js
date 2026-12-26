@@ -4,10 +4,11 @@ import http from "node:http"
 import { events, chatChunk, responsesChunk, readProvider } from "./providerstream.js"
 import { log } from "./log"
 import { applyVariant } from "./variants"
+import { checkDispatch } from "./modelpolicy.js"
 
 // ---------------------------------------------------------------------------
 // Claude Code only speaks the Anthropic Messages API. Many provider models (GLM, Kimi K2, MiMo,
-// GPT, Grok, …) only answer OpenAI Chat Completions or Responses, so Agent Code runs a small local
+// GPT, …) only answer OpenAI Chat Completions or Responses, so Agent Code runs a small local
 // server that takes Claude Code's /v1/messages requests and translates them both ways.
 // ---------------------------------------------------------------------------
 
@@ -43,6 +44,7 @@ function listen() {
 
 /** Register an upstream and return the base URL Claude Code should use for it. */
 export async function proxyURL(upstream          ) {
+  checkDispatch(upstream)
   const port = await listen()
   for (const [token, existing] of routes) if (JSON.stringify(existing) === JSON.stringify(upstream)) return `http://127.0.0.1:${port}/${token}`
   const token = randomBytes(12).toString("hex")
@@ -96,11 +98,12 @@ async function handle(req                      , res                     ) {
   if (!upstream) return sendError(res, 404, "unknown Agent Code proxy route")
   try {
     const text = req.method === "POST" ? await readBody(req) : ""
+    const body = text ? JSON.parse(text) : undefined
+    checkDispatch(upstream, body?.model)
     if (upstream.protocol === "anthropic") {
       // Same protocol: everything goes through as Claude Code sent it, plus the model's variant.
       let payload = text || undefined
       if (route === "/v1/messages" && text) {
-        const body = JSON.parse(text)
         applyVariant("anthropic", body, upstream.model)
         payload = JSON.stringify(body)
       }
@@ -114,7 +117,6 @@ async function handle(req                      , res                     ) {
       return res.end(JSON.stringify({ input_tokens: Math.ceil(text.length / 4) }))
     }
     if (route !== "/v1/messages") return sendError(res, 404, `acode proxy does not handle ${route}`)
-    const body = JSON.parse(text)
     // Claude Code's session header and the like go through; auth and protocol headers don't.
     const forwarded                         = { ...upstream.headers }
     for (const [name, value] of Object.entries(req.headers)) {
@@ -148,6 +150,7 @@ async function routed(router        , route        , query                    , 
     body = raw ? JSON.parse(raw.toString("utf8")) : undefined
   } catch {}
   // A routed subagent's model may carry its variant after "#": resolve the model without it.
+  checkDispatch(undefined, body?.model)
   const target = typeof body?.model === "string" ? await router.resolve(body.model.split("#")[0]) : undefined
   if (!target) {
     // A Claude model (or a non-model call): straight through to Anthropic with Claude Code's own login.
@@ -161,6 +164,7 @@ async function routed(router        , route        , query                    , 
     log("router", body.model, "→", target.upstream.baseURL, target.protocol)
   }
   const value = body.model
+  checkDispatch(target.upstream, target.model)
   body.model = target.model
   if (route === "/v1/messages/count_tokens") {
     res.writeHead(200, { "content-type": "application/json" })
@@ -473,6 +477,7 @@ async function viaOpenAI(protocol, upstream, body, headers, res, signal, value) 
 /** One native Acode turn, sent straight to the provider without starting the Claude Code proxy. */
 export async function streamProvider(upstream, body, { signal, onText, onThought } = {}) {
   signal?.throwIfAborted()
+  checkDispatch(upstream, body.model)
   const { protocol, model, headers } = upstream
   const request = { ...body, stream: true }
   let response

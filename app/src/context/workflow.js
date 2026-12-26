@@ -12,6 +12,7 @@ export function workflowSnapshot(entries, now = Date.now()) {
     const start = entry.start > 0 ? entry.start : undefined
     const end = !running && entry.end > 0 ? entry.end : undefined
     workers.set(key, {
+      ...(entry.role && { role: entry.role }), ...(entry.mode && { mode: entry.mode }), ...(entry.profile && { profile: entry.profile }),
       key, kind, title: entry.title.replace(/^↳ /, "").replace(/ Subagent(?= — |$)/, ""), parent: entry.parent ?? null, cumulative: entry.cumulative,
       start, end, running, failed, saved: !!entry.indexed && !end && !running,
       harness, model, variant, tools, tokens, activity, detail, shells: { running: 0, total: 0 }, order: entry.order,

@@ -1,5 +1,15 @@
 # Changelog
 
+## v5.77.0 — 2026-12-26
+
+- Creative mode sits below Styles. Right-click Video Creator to configure the camera, performance, output, sound and review. Ordinary workflows start blank. Visual production starts silent.
+- Studio can inspect reference footage, diagnose differences between takes and check a workflow's delivery evidence. The library adds 77 styles, 231 reproducible vector studies, a rigged courier exercise and 234 measured suggestions. The [creative guide](app/docs/creator.md) explains the evidence and its limits.
+- REA offers optional local reports on supported artifacts, JavaScript and API descriptions. See the [installation guide](app/docs/rea.md).
+- Set worker profiles from the workflow map or Orchestrator. Use a preset, inherit the current mix or match each task locally. Auto-learn keeps its notes separate from built-in profiles.
+- Ctrl+click two waiting prompts to merge them. Ctrl+click an arrow to move to the beginning or end. Org groups ready prompts into one numbered message.
+- Session Token Costs .md is under Harness settings. It separates recorded usage and worker costs from estimates for instructions, pending notes, tools, drafts and the queue.
+- Model discovery and routing exclude unsupported providers and their identified aliases. Typing /model keeps /models visible.
+
 ## v5.76.0 — 2026-12-26
 
 - Session details and controls are now on the left. The workspace is on the right, with **Discord Bot** and **App companion** directly below **Remote connect**. The browser also puts session controls on the left and chats and connections on the right.

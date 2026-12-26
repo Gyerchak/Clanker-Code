@@ -248,6 +248,8 @@ manual memory edits send no prompt. Model inference and content sent with a futu
 - **Follow-ups** sits above **Auto-resume** in Codex sessions. Left-click to switch between **Queue** and **Steer** when supported. Right-click or type `/queue` to choose a mode. Phones have the same choices in Settings.
   - **Queue** is the default. Selecting Queue releases confirmed held messages on this tab.
   - **Send queued together** in `/queue` or phone Settings switches between **Yes** (join ready prompts into one message in queue order) and **No** (a separate turn for each). The terminal also has a quick switch beside Follow-ups. Changing it is local and never releases a held note. Sent messages and replies count toward normal usage. Native commands keep their own turn.
+  - **Org (Organized)** below Together sends ready prompts as one numbered message in queue order. It needs no organizing model call. Turning Org off restores ordinary grouping.
+  - **Ctrl+click** two compatible waiting messages to merge them. Ctrl+click an up or down arrow to move to the first or last position. The message actions menu also has both moves.
   - **Prompt queue** opens with `/prompts`. Edit and drag waiting messages, or right-click to schedule them. Use `/send-at` for a new timed prompt.
   - **Steer mid-turn** sends plain text to an active Codex turn. Files, unsupported input and confirmed refusals go into the queue. If delivery is uncertain, check the thread before resending.
   - **Hold for later** keeps input locally until you send a new idle message or choose **Queue held messages**. Only this option intentionally waits for another manual send.
@@ -280,6 +282,9 @@ manual memory edits send no prompt. Model inference and content sent with a futu
 - **Preview working profile** in `/preferences` shows the selected mix and its approximate size.
   Optional preferences cover delivery quality, local model fit, measured performance,
   interaction quality and reproducibility. Only selected entries contribute to the profile.
+- Right-click **Creative mode** below Styles, or open [Video Creator](app/docs/creator.md) with `/video-creator`. Leave Creative mode off for an ordinary workflow. [REA](app/docs/rea.md) works independently.
+- Open **Profiles** on the workflow map or use `/worker-profiles` to inherit the orchestrator's working instructions, match a task locally, or select a preset by role. Extra worker instructions start off.
+- Select **Session Token Costs .md** below Harness settings or open `/token-costs` for current usage and local estimates.
 - Open **Studio workflows** in Preferences or type `/studio`. Search by tool or outcome.
   **Ctrl+O** shows a guide and local tools. **Enter** selects a workflow, **Ctrl+S** selects it
   alone and **Ctrl+E** opens styles. In technical preferences, **Ctrl+T** finds related workflows.

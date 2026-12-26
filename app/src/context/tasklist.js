@@ -92,6 +92,9 @@ function workerDescription(text, { model, variant }) {
 function workerEntry(part, row, task, nested, engine) {
   const harness = workerHarness(row ? "codex" : engine)
   const { model, variant } = displayedWorker(part, row, task)
+  const role = part?.workerContext?.role || part?.workerRoute?.role || row?.agent_role || part?.input?.subagent_type
+  const mode = part?.workerContext?.mode ?? part?.workerRoute?.mode
+  const profile = part?.workerContext?.profile ?? part?.workerRoute?.profile
   const name = short(row?.agent_nickname) || short(part?.input?.subagent_type) || short(row?.agent_role)
   const raw = row ? short(part?.input?.description) || short(task?.description) : part.input?.description
   const description = workerDescription(raw, { model, variant })
@@ -112,6 +115,7 @@ function workerEntry(part, row, task, nested, engine) {
   ].filter(Boolean).join(" · ")
   return {
     key: "agent:" + id, part: id, title, kind: /remote/i.test(name) ? "remote" : "subagent",
+    ...(role && { role: short(role) }), ...(mode && { mode }), ...(profile && { profile }),
     running, failed, harness, model, variant, tools, tokens, cumulative: !!row?.tokens_used, activity, detail, indexed,
     start: part?.start || row?.start, end: running ? undefined : part?.end || row?.end,
   }

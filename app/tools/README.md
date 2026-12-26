@@ -2,9 +2,15 @@
 
 From the sidebar open **Studio workflows**, or type **/studio**. Search for a tool, an output or a technique. Press **Ctrl+O** to see a guide and local tool paths. **Enter** toggles a method, **Ctrl+S** makes it the only workflow, **Ctrl+L** clears workflows and **Ctrl+E** opens styles. Existing work and creative selections survive clearing workflows.
 
-In **/preferences** highlight a technical preference and press **Ctrl+T** to find related tools. From **/styles**, use **Ctrl+O** to see picture, music, voice and review notes for a preset, or **Ctrl+T** to pick workflows. **/direction** shows the current mix. **/workflow** still opens the live process map.
+In **/preferences** highlight a technical preference and press **Ctrl+T** to find related tools. From **/styles**, use **Ctrl+O** to see visual direction and review notes for a preset, or **Ctrl+T** to pick workflows. **/direction** shows the current mix. **/workflow** still opens the live process map.
 
 Selections follow the same session scope, ordering, pause and strength rules as preferences. **Be aware** is background only. Choose **ALWAYS** to follow each relevant preference and explain any necessary fallback. **Always no matter what** asks before skipping or replacing a preference. Both apply without `--apply` when reading an active session direction. The picker checks names and local paths. It never submits a job, starts a model or installs a dependency. Short selected instructions reach the agent with paths to the detailed recipes. The agent can run those tools within the actual request and permissions.
+
+## Creative mode and evidence
+
+[Creative mode](../docs/creator.md) covers the video defaults, reference sheets, picture diagnosis and delivery review. Studio plans include an `evidence.json` for both creative and technical workflows. Record real inputs, the output and an independent check for each step. Run `node studio.mjs review TAKE --out Review01` to identify missing evidence. For an optional file inventory open [REA](../docs/rea.md).
+
+For an action study try `node studio.mjs figure --out Rig01 --render`. For source analysis try `node studio.mjs reference INPUT.mp4 --out Reference01`. Visual plans default to silence. Only choose the separate audio workflows for a specific audio request.
 
 ## Test one shot
 

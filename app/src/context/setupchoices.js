@@ -1,21 +1,22 @@
 // Portable presets contain only working-profile instructions. Connections,
 // credentials, permissions and external actions never travel with a setup.
+import { defaults, videoCards } from "../../tools/studio/creative.mjs"
 const video = ["video-creator"]
 const take = (id,name,cards,style,keywords) => ({id,name,folder:"Video creation",keywords,
-  mix:{workflow:video,toolWorkflows:cards,creativeStyle:style?[style]:[],preferenceIntensity:"best"}})
+  mix:{workflow:video,toolWorkflows:cards,creativeStyle:style?[style]:[],creative:{...defaults,enabled:true,video:true},preferenceIntensity:"possible"}})
 export const coreSetups = [
   {id:"clean",name:"Blank",folder:"Basics",mix:{}},
-  {id:"build",name:"Agent Code",folder:"Basics",keywords:"code feature implementation refactor fix build",mix:{workflow:["think-simplify-verify"],preferences:["delivery-quality"],preferenceIntensity:"best"}},
+  {id:"build",name:"Agent Code",folder:"Basics",keywords:"code feature implementation refactor fix build",mix:{workflow:[],preferences:["delivery-quality"],preferenceIntensity:"best"}},
   {id:"debug",name:"Bug investigation",folder:"Engineering",keywords:"bug failure error crash debug regression lag",mix:{logic:["systematic"],toolWorkflows:["build-test","performance"],preferences:["reproducible-work"],preferenceIntensity:"best"}},
   {id:"research",name:"Research and sources",folder:"Research",keywords:"research document paper browse sources investigate",mix:{role:["researcher"],toolWorkflows:["research","documents"],preferenceIntensity:"best"}},
   {id:"maps",name:"Terrain atlas",folder:"Research",keywords:"terrain relief map cartography geography elevation",mix:{toolWorkflows:["map","data"],preferenceIntensity:"best"}},
   {id:"audio",name:"Sound design",folder:"Audio",keywords:"sound audio score mix ambient music",mix:{toolWorkflows:["score","sfx","mix"],preferenceIntensity:"best"}},
   {id:"bot",name:"Community assistant",folder:"Automation",keywords:"discord bot interactive",mix:{toolWorkflows:["discord","discord-bot"],preferenceIntensity:"best"}},
-  take("video","VideoCreator",["assets","direct","look","animation","likeness"],"lucamaxxim-surreal-cinema","video film animate animation scene movie shot"),
+  take("video","VideoCreator",videoCards,null,"video film animate animation scene movie shot"),
   take("performance","Performance transfer",["assets","retarget","detail","animation","likeness"],null,"motion capture retarget gesture rig performance"),
   take("cut","Source edit",["assets","edit","replace","mix","likeness"],null,"cut footage composite splice replace video editing"),
-  take("abstract","Impossible worlds",["direct","look","animation","sfx"],"surreal-causality","surreal abstract impossible"),
-  take("pixel","Pixel animation",["assets","look","animation","sfx","likeness"],"terraria-underground-cutaway","pixel sprite"),
+  take("abstract","Impossible worlds",["direct","look","animation","likeness"],"surreal-causality","surreal abstract impossible"),
+  take("pixel","Pixel animation",["assets","look","animation","likeness"],"terraria-underground-cutaway","pixel sprite"),
   take("voice","Narrated short",["direct","narration","voice-bank","mix"],null,"voice narration dubbing"),
 ]
 export const extraModes = [
@@ -24,6 +25,17 @@ export const extraModes = [
   {id:"diagnose",name:"Diagnose",mode:"default",keywords:"why error crash debug trace bug",prompt:"Reproduce the symptom, isolate its cause and test a minimal correction. Preserve evidence and unrelated changes."},
   {id:"design",name:"Design",mode:"default",keywords:"design layout art storytelling",prompt:"Explore two distinct treatments against the same brief. Choose one and carry it through to a usable result."}
 ]
+// Source-defined baselines cannot be changed through edits to a live setup,
+// the memory tools, or an imported preset reusing one of these IDs.
+function freezeTree(value) {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const child of Object.values(value)) freezeTree(child)
+    Object.freeze(value)
+  }
+}
+freezeTree(coreSetups)
+freezeTree(extraModes)
+
 export function availableSetups(settings) {
   const ids=new Set(["live","fullauto",...coreSetups.map(x=>x.id)])
   return [...coreSetups,...(settings.agentSetups ?? []).filter(x=>{

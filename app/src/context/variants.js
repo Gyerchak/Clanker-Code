@@ -2,6 +2,7 @@ import { createSignal } from "solid-js"
 import { catalog,                      } from "./catalog"
 import { config } from "./config"
 import { codexModels, harnessInfo, harnessTick } from "./harnesses"
+import { eligibleEndpoint, routeExcluded } from "./modelpolicy.js"
 import { log } from "./log"
 import { providerKind, providers, splitModel } from "./providers"
 import { effortChoices, isSolInstant } from "./solinstant"
@@ -50,7 +51,6 @@ function guess(id        )       {
   if (/(^|\/)gpt-(?:5|6)|(^|\/)o\d/.test(name)) return effortSpec(["minimal", "low", "medium", "high"])
   if (/gpt-oss/.test(name)) return effortSpec(["low", "medium", "high"])
   if (/gemini/.test(name)) return effortSpec(["low", "high"])
-  if (/grok-3-mini/.test(name)) return effortSpec(["low", "high"])
   return effortSpec([])
 }
 
@@ -64,9 +64,9 @@ function localSpec(value        )       {
   const split = splitModel(value)
   const baseURL = providers.list.find((provider) => provider.id === split.provider.id)?.baseURL
   const key = `${baseURL}|${split.model}`
-  if (!(key in local) && baseURL && !asking.has(key)) {
+  if (!(key in local) && baseURL && eligibleEndpoint(baseURL) && !asking.has(key)) {
     asking.add(key)
-    fetch(`${baseURL}/api/show`, { method: "POST", body: JSON.stringify({ model: split.model }), signal: AbortSignal.timeout(4000) })
+    fetch(`${baseURL}/api/show`, { method: "POST", redirect: "error", body: JSON.stringify({ model: split.model }), signal: AbortSignal.timeout(4000) })
       .then((response) => (response.ok ? response.json() : undefined))
       .then((info     ) => (local[key] = info?.capabilities ?? null))
       .catch((error) => {
@@ -110,12 +110,14 @@ function spec(value        )       {
 
 /** A provider model's variants ([] = it has none); undefined for Claude models (Claude Code's own list). */
 export function modelVariants(value                    )                       {
+  if (routeExcluded(value, config.providers)) return []
   if (!splitModel(value)) return undefined
   return spec(value ).levels
 }
 
 /** The variant chosen for a provider model (stored per model), if it is one of the model's own. */
 export function chosenVariant(value        )                     {
+  if (routeExcluded(value, config.providers)) return undefined
   // A routed subagent carries its own variant: "<provider>/<model>#<variant>".
   const hash = value.indexOf("#")
   if (hash > 0) {

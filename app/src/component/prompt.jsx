@@ -427,7 +427,7 @@ export function Prompt(props                                         ) {
         // name isn't offered for it (that name means the other command).
         ...local.flatMap((command) => {
           const names = [command.slash , ...(command.slashAliases ?? []).filter((alias) => !ownNames.has(alias))]
-          const best = names.reduce((a, b) => (fit(b) < fit(a) ? b : a))
+          const best = fit(command.slash) <= 1 ? command.slash : names.reduce((a, b) => (fit(b) < fit(a) ? b : a))
           if (fit(best) > 2) return []
           const text = command.description ?? command.title
           return [{ display: "/" + best, value: best, description: best === command.slash ? text : `${text} (also /${command.slash})`, kind: "command"          }]

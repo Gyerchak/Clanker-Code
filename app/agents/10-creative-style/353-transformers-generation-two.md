@@ -4,20 +4,20 @@ summary: Broadcast graphics and mechanical transitions with attitude
 category: Transformers
 ---
 
-Give a retro mechanical adventure its own extravagant broadcast package. Keep the main action in bright flat cel colors and design the transitions as chunky rendered machinery with chrome edges, beveled labels and fluorescent accents. Invent an industrial camera that appears to be scanning the incident for a distant audience.
+Package an original rescue stunt as a mechanical broadcast replay. Keep the vehicle in flat outlined cel colors with one underside shadow. Build the camera housing separately from heavy solids. Give a rounded chrome piston a pair of white bands with a dark gap, and cut wide violet recesses into the jaws. Keep the cel’s vanishing point on the axis of the housing.
 
-Replay one difficult maneuver from two angles. Let a clamping frame wipe across the screen between them, with a matching pneumatic sound and a flash of the camera's classification system. Reserve the most elaborate transition for an apparent victory. On the correction, show the raw view without decoration. Match the vanishing point of the last cel to the central axis of the rendered iris so the transition appears to grab the picture.
+Let the first view suggest a clean jump. Stop on the apparent victory and clamp the picture into the machine. Rotate the inset to a second angle that exposes the tow hook snagging a pipe. Drop the housing away to let the mistake play out. In an interactive treatment, make the rotating lens the control for switching views.
 
-For an interactive archive, turn each transition mechanism into a useful control. A rotating lens should actually change the viewpoint and expose evidence the first angle concealed.
+**Direction test.** Can a viewer identify the same hook and pipe in both views, and explain what the second angle reveals?
 
 ## Production study
 
-**Frame design.** Set flat outlined footage inside a chunky beveled viewport with chrome cylinders and aggressively foreshortened grille teeth.
+**Frame design.** Frame a flat inked stunt inside deep violet grille teeth. Foreshorten the nearest chrome piston until its bright end cap crowds the lime hook.
 
 **One instant.** Chrome jaws of a bulky mechanical viewport nearly pinch the extended tow hook of a lime recovery buggy leaping over violet drainage pipes.
 
-**Motion.** Clamp the viewport shut on impact. Rotate the inset replay into place while the outer piston stays stationary.
+**Motion.** Close the jaws along their rails on the landing pose. Hold the outer cylinder fixed as the inset turns. Resume from the same wheel height in the side view.
 
-**Correction.** If the insert resembles a modern HUD, thicken its hardware until it briefly obscures the action.
+**Correction.** If the wipe reads as a flat overlay, hide the hook behind the near jaw before the far jaw crosses the pipe. Carry the piston glint around its bevel.
 
 **Working key.** collage · snap · #120B36 #502475 #00ABCE #E2FAFE #C4FD24

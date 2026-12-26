@@ -123,7 +123,7 @@ test("Codex groups ready prompts locally, without sending the switch or releasin
     export { createSession } from "./session"
     export { harnessById } from "./harnesses"
     export { config } from "./config"
-    export { queueTogether, setQueueTogether, setFollowupMode } from "./queueconfig"
+    export { queueTogether, setQueueTogether, setQueueOrganized, setFollowupMode } from "./queueconfig"
   `)
   isolated.write("mock.mjs", `
     import { createInterface } from "node:readline"
@@ -154,7 +154,7 @@ test("Codex groups ready prompts locally, without sending the switch or releasin
   isolated.check(`
     import { existsSync, readFileSync, writeFileSync } from "node:fs"
     import { setTimeout as sleep } from "node:timers/promises"
-    const {createSession,harnessById,queueTogether,setQueueTogether,setFollowupMode,config} = await import("./window.mjs")
+    const {createSession,harnessById,queueTogether,setQueueTogether,setQueueOrganized,setFollowupMode,config} = await import("./window.mjs")
     Object.assign(harnessById("codex"),{bin:path.basename(process.execPath),args:[path.resolve("mock.mjs")]})
     const requests=()=>existsSync("requests")?readFileSync("requests","utf8").trim().split("\\n").map(line=>JSON.parse(line)):[]
     const tab=createSession({model:"codex/test",cwd:process.cwd()})
@@ -174,6 +174,28 @@ test("Codex groups ready prompts locally, without sending the switch or releasin
       await waitFor(()=>requests().length===1)
       send("first note")
       send("second note")
+      send("third note")
+      const [first,second,third] = tab.waitingItems()
+      assert.ok(tab.lockWaiting(first.id))
+      assert.equal(tab.changeWaiting(first.id,"merge",third.id),false)
+      tab.unlockWaiting(first.id)
+      assert.ok(tab.changeWaiting(third.id,"merge",first.id))
+      assert.deepEqual(tab.waitingItems().map(row=>row.id),[first.id,second.id])
+      assert.equal(tab.waitingItems()[0].text,"first note\\n\\nthird note")
+      assert.ok(tab.changeWaiting(first.id,"edit","first note","first note\\n\\nthird note"))
+      assert.equal(tab.changeWaiting(first.id,"merge",third.id),false)
+      for (const name of ["x","y"]) tab.send("@"+name,{manual:true,pastes:[name],attachments:[{path:name,kind:"text"}]})
+      const [x,y]=tab.waitingItems().slice(-2)
+      assert.ok(tab.changeWaiting(y.id,"merge",x.id))
+      assert.ok(tab.changeWaiting(x.id,"move",first.id))
+      const merged=tab.waitingItems()[0]
+      assert.equal(merged.id,x.id)
+      assert.deepEqual(merged.attachments.map(item=>item.path),["x","y"])
+      assert.deepEqual(merged.files,["x","y"])
+      assert.deepEqual(merged.pastes,["x","y"])
+      assert.ok(tab.changeWaiting(x.id,"move",second.id))
+      assert.equal(tab.waitingItems().at(-1).id,x.id)
+      assert.ok(tab.changeWaiting(x.id,"remove"))
       setFollowupMode("hold",tab)
       send("held")
       setQueueTogether(tab.store,true)
@@ -189,8 +211,18 @@ test("Codex groups ready prompts locally, without sending the switch or releasin
       setQueueTogether(tab.store,false)
       assert.equal(tab.waitingItems().length,1)
       assert.equal(requests().length,2)
-      for (const [together,expected] of [[false,["A","B"]],[true,["A\\n\\nB"]]]) {
-        setQueueTogether(tab.store,together)
+      const later=Date.now()+60000
+      for (const [text,at] of [["early",later],["late",later+5000],["same",later],["/compact",later]])
+        assert.ok(tab.schedulePrompt(text,at))
+      const [held,early,late,same,command]=tab.waitingItems()
+      for (const {id} of [held,late,command]) assert.equal(tab.changeWaiting(early.id,"merge",id),false)
+      assert.ok(tab.changeWaiting(early.id,"merge",same.id))
+      assert.equal(tab.waitingItems()[1].scheduledAt,later)
+      assert.equal(config.sessionUnsent[tab.store.sessionID].find(row=>row.id===early.id).text,"early\\n\\nsame")
+      for (const {id} of [early,late,command]) assert.ok(tab.changeWaiting(id,"remove"))
+      for (const [together,expected] of [[false,["A","B"]],[true,["A\\n\\nB"]],["organized",["1. A\\n\\n2. B"]]]) {
+        if (together==="organized") setQueueOrganized(tab.store,true)
+        else setQueueTogether(tab.store,together)
         const start=requests().length
         const at=Date.now()+150
         assert.ok(tab.schedulePrompt("A",at))

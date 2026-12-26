@@ -2,6 +2,7 @@ import { mkdirSync, statSync, readFileSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { createSignal } from "solid-js"
+import { eligibleModels, excludedModel, modelChoices, routeExcluded } from "./modelpolicy.js"
 import { AcpClient } from "./acp"
 import { acpClients } from "./acpclients"
 import { config } from "./config"
@@ -70,6 +71,8 @@ export function harnessSetup(harness) {
  * (harnesshome.js: the main window's, or the box's).
  */
 export function harnessLaunch(harness, keyFor, model, sessionID) {
+  if (excludedModel(harness.id, harness.name) || routeExcluded(model, config.providers))
+    throw new Error("This model or provider is excluded from Agent Code.")
   if (harness.builtin) return { builtin: true, model }
   const command = findBinary(harness.bin)
   if (!command) return undefined
@@ -110,6 +113,7 @@ function load() {
   if (cache) return cache
   try {
     cache = JSON.parse(readFileSync(cacheFile, "utf8"))
+    for (const entry of Object.values(cache)) if (Array.isArray(entry?.models)) entry.models = eligibleModels(entry.models)
   } catch {
     cache = {}
   }
@@ -124,20 +128,27 @@ function save() {
 }
 
 /** The model option of an ACP session (`configOptions` with category/id model, or the `models` block). */
-export function acpModels(result) {
+export function acpModels(result, previous) {
   const option = (result?.configOptions ?? []).find((item) => item.id === "model" || item.category === "model")
-  if (option?.options?.length)
-    return { via: "config", configId: option.id, current: option.currentValue, list: flatOptions(option.options).map((item) => ({ id: item.value, name: item.name ?? item.value })) }
+  if (option?.options?.length) {
+    const rows = flatOptions(option.options).map(item => ({ ...item, id:item.value }))
+    const choices = modelChoices(rows, option.currentValue)
+    return { via:"config", configId:option.id, ...choices, list:choices.list.map(item => ({ id:item.id, name:item.name ?? item.id })) }
+  }
   const models = result?.models
-  if (models?.availableModels?.length)
-    return { via: "set_model", current: models.currentModelId, list: models.availableModels.map((item) => ({ id: item.modelId, name: item.name ?? item.modelId })) }
+  if (models?.availableModels?.length) {
+    const choices = modelChoices(models.availableModels.map(item => ({ ...item, id:item.modelId })), models.currentModelId)
+    return { via:"set_model", ...choices, list:choices.list.map(item => ({ id:item.id, name:item.name ?? item.id })) }
+  }
+  const current = option?.currentValue ?? models?.currentModelId
+  if (current) return { ...(previous ?? { via:option ? "config" : "set_model", configId:option?.id, list:[] }), current }
   return undefined
 }
 
 /** A select option's choices, flat: ACP allows groups ({ group, name, options }), as DeepSeek Harness uses per provider. */
 function flatOptions(options) {
   return options.flatMap((item) =>
-    Array.isArray(item?.options) ? item.options.map((inner) => ({ ...inner, name: item.name && inner.name ? `${item.name} · ${inner.name}` : inner.name })) : [item],
+    Array.isArray(item?.options) ? item.options.map((inner) => ({ ...inner, group:item.group, name: item.name ? `${item.name} · ${inner.name ?? inner.value}` : inner.name })) : [item],
   )
 }
 
@@ -182,7 +193,7 @@ export function harnessModelName(id, engine) {
 
 // An active session can report a newer catalogue than the daily discovery pass.
 export function rememberHarnessModels(id, models) {
-  if (!models?.list?.length) return
+  if (!models?.list?.length && !models?.denied?.length) return
   const previous = load()[id]
   if (JSON.stringify(previous?.models) === JSON.stringify(models.list)) return
   cache[id] = { ...previous, models: models.list, error: undefined, time: Date.now() }
@@ -239,7 +250,8 @@ export function discoverHarness(harness, keyFor, force = false) {
         let result
         // session/options (Codex) previews the options without a session, and without a login.
         if (caps.options) result = await client.request("session/options", { cwd }).catch(() => undefined)
-        if (!acpModels(result)) {
+        const preview = acpModels(result)
+        if (!preview?.list.length && !preview?.denied?.length) {
           result = await client.request("session/new", { cwd, mcpServers: [] })
           // The throwaway session goes again: deleted where the harness can, else closed and its files removed.
           const sessionId = result?.sessionId
@@ -292,7 +304,7 @@ export function codexModels() {
     if (!entries) return codexCatalog
     const models = new Map()
     for (const m of entries) {
-      if (!m?.slug) continue
+      if (!m?.slug || excludedModel(m.slug, m.display_name)) continue
       models.set(m.slug, {
         hidden: !!m.visibility && m.visibility !== "list",
         name: m.display_name || m.slug,

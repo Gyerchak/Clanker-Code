@@ -1,3 +1,5 @@
+import { calibrationHint } from "./calibrate.mjs"
+
 // The still prompt describes one physical instant. Camera moves, cuts and
 // diagnostic alternatives stay in the director's notes outside the image.
 const techniques = {
@@ -33,6 +35,7 @@ export function studyPrompt(style, recipe, {subject, camera, override}={}) {
     pose,
     override?.trim() || (!subject && recipe?.construction),
     camera?.trim(),
+    calibrationHint(style.slug),
     colors && "Anchor the darkest edges in "+colors[0]+". Use "+colors[2]+" for the main surfaces, "+colors[1]+" for shadows, "+colors[3]+" for the light and a small "+colors[4]+" accent.",
   ].filter(Boolean).map(s=>/[.!?]$/.test(s)?s:s+".").join(" ")
 }
@@ -95,7 +98,7 @@ export function createStudy(style, {subject,camera,frames=72,fps=24,override}={}
     version:1, slug:style.slug, profileHash:style.sha256, technique:recipe.technique, timing:recipe.timing,
     mode:subject?"shot":"exercise", camera:camera?.trim(),
     palette:Object.fromEntries(["ink","shadow","local","light","accent"].map((role,i)=>[role,"#"+recipe.palette[i]])),
-    subject:subject?.trim()||recipe.pose, sourceCue:recipe.observation,
+    subject:subject?.trim()||recipe.pose, sourceCue:recipe.observation, calibration:calibrationHint(style.slug),
     still:studyPrompt(style,recipe,{subject,camera,override}),
     construction:override?.trim()||recipe.construction, motion:recipe.motion, repair:recipe.repair, ...timing,
   }
@@ -106,6 +109,7 @@ export function exposureText(study) {
     "## One-frame direction",study.still || study.guidance,
     "## Construction",study.construction,
     study.mode!=="exercise" && "Transfer the relationship to the requested forms. Keep example props and actions out of the shot. Use --adapt with --pose to supply a new construction.",
+    study.calibration && "Measured adjustment for the next trial · "+study.calibration,
     study.sourceCue && "Reference observation · "+study.sourceCue,
     "Suggested colors · "+Object.entries(study.palette).map(([role,hex])=>role+" "+hex).join(" · "),
     "## Exposure sheet · "+study.frames+" frames at "+study.fps+" fps",

@@ -1,3 +1,4 @@
+import { creatorState, creativeBrief, qualityOptions } from "../../tools/studio/creative.mjs"
 import { mediumPreview } from "../../tools/studio/medium.mjs"
 import { intervals, productionStudy } from "../../tools/studio/study.mjs"
 import { createHash, randomUUID } from "node:crypto"
@@ -17,7 +18,9 @@ export function filmProfile(mix, choices, mode) {
     const sha256 = createHash("sha256").update(body).digest("hex")
     return [{ slug, title, summary, category, body, sha256 }]
   })
+  const creative = creatorState(mix)
   return { version: 1, paused, strength: mode.id, strengthText: mode.text,
+    ...(creative.enabled && !paused ? { quality: qualityOptions(creative), video: creative.video } : {}),
     profile, missing: picked.filter(slug => !bySlug.has(slug)) }
 }
 
@@ -41,14 +44,16 @@ export function saveFilmProfile(dir, id, data) {
 
 export function directionPreview(data) {
   const lines = [data.paused ? "Preferences are paused." : data.strengthText]
+  if (data.quality) lines.push(creativeBrief(data.quality))
   if (data.missing.length) lines.push("Unavailable styles · " + data.missing.join(", "))
   if (!data.profile.length) lines.push("Use the current brief alone.")
   for (const [i, style] of data.profile.entries())
     lines.push(`## ${i ? "Support " + i : "Lead"} · ${style.title}`, style.body, mediumPreview(style))
   const lead = productionStudy(data.profile[0])
   if (lead) {
-    const { beats, check } = intervals(lead, 72, 24)
-    lines.push("## Suggested rehearsal · 3 seconds at 24 fps",
+    const {seconds=3,fps=24} = data.quality ?? {}
+    const { beats, check } = intervals(lead, seconds * fps, fps)
+    lines.push("## Suggested rehearsal · " + seconds + " seconds at " + fps + " fps",
       beats.map(({ frame, phase }) => phase + " " + frame).join("  →  "), check,
       "Use the brief’s subject and timing. For a new shot use Studio plan with --pose and --adapt. Try compare --motion to review two takes together.")
   }

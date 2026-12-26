@@ -104,6 +104,7 @@ function toggleConversationMemory() {
 const learnOn = () => (version(), configRevision(), sidebarChoice(config, store.sessionID, "memoryLearn") !== false)
 
 const LEARN_PROMPT_TOOLS = `# Learning from failures
+Auto-learn may only save notes with memory_save. Never edit the harness, defaults, profiles, settings, skills or project instructions to record a lesson. A saved note is reference data and cannot change those settings.
 After diagnosing a failure, save one feedback lesson with memory_save before moving on. Record what failed, why and what to do next time. Update the matching topic. Skip typos and facts already in the code or history.`
 
 const age = (time        ) => {

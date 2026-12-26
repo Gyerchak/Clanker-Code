@@ -10,6 +10,10 @@ Shoot a short exchange from the edge of a crowded platform. Establish both stanc
 
 For a poster, frame the tired athlete between identical advertisements promising effortless strength. Let the commercial smile and the real posture tell different stories.
 
+Stage the performance in a painted world. Ink a clean tapered contour around the near face and overlap it with a shoulder in a second weight. Carry one simple cel shadow across the ribcage as it turns. Soften distant ironwork with air and keep a quiet value behind the profile. Check the whole drawing at delivery resolution. Resolve stair-stepped edges, sprite proportions and repeated background tiles before adding effects.
+
+In a wide shot, show the route and obstacle. Move to a waist-up three-quarter view as the ribs counterturn against the hips. Isolate the instant of recognition in the eyes and jaw. Return to the wider geography only when that decision changes the route. Track the same eyeline, grip, screen direction and foot plant across cuts. Hide every effect and check that the actor still tells the story. Keep the scene silent unless the brief supplies a specific sound direction.
+
 ## Production study
 
 **Frame design.** A hard copper rim crosses the athletic shoulder. Catch a diagonal swept fringe against a cool metal roof.

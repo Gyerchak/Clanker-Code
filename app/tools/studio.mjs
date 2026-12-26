@@ -9,7 +9,7 @@ import {join, resolve} from "node:path"
 import {parseArgs} from "node:util"
 import {existsSync,mkdirSync,readFileSync,statSync,writeFileSync} from "node:fs"
 import {toolRoot, readWorkflows, workflowRoots, readiness, previewWorkflow} from "./catalog.mjs"
-import {plan, styles, resolveDirection} from "./studio/direction.mjs"
+import {plan, styles, resolveDirection, selectedQuality} from "./studio/direction.mjs"
 
 const help = `Agent Code Studio · all file arguments are relative to your working directory
   assets init | list | find own-NAME | add FAMILY NAME FILE …
@@ -27,6 +27,12 @@ const help = `Agent Code Studio · all file arguments are relative to your worki
   compose --out NEW_FOLDER [--style NAME | --direction SESSION.json] [--bars 8 --seed 42]
   vocal SCORE.json --lyrics "SYLLABLES" --singer ID [--phonemizer NAME] --out NEW.ustx
   compare --reference FILE --candidate FILE --out NEW_FOLDER [--motion | --audio]
+  reference VIDEO --out NEW_FOLDER [--samples 12 | --direction SESSION.json]
+  review PROJECT [--candidate VIDEO] [--reference VIDEO] [--out NEW_FOLDER]
+  diagnose --style SLUG --candidate FILE [--candidate SECOND] --out NEW_FOLDER
+  atelier NEW_FOLDER [STYLE_NUMBER …]
+  figure --out NEW_FOLDER [--size HEIGHT --samples N --render]
+  rea status | list | run ANALYSIS FILE
   audio | vst | voice | replace | utility | film  …     pass --help for tool options
   No installs, account changes or uploads occur when browsing. See tools/README.md.`
 const config=join(process.env.XDG_CONFIG_HOME || join(homedir(),".config"),"agent-code")
@@ -46,6 +52,13 @@ function launch(cmd,file,args) {
 }
 
 async function run([command,...args]) {
+  if(command==="reference" || command==="review"){
+    const {inspect}=await import("./studio/review.mjs")
+    const result=inspect(command,args)
+    console.log(result.summary)
+    if(result.incomplete)process.exitCode=2
+    return
+  }
   if(command==="assets"){
     const result=assets(args)
     return console.log(typeof result==="string"?result:JSON.stringify(result,null,2))
@@ -54,7 +67,8 @@ async function run([command,...args]) {
   const js=process.execPath, py=process.env.ACODE_PYTHON||"python3"
   const local=process.env.ACODE_AUDIO_HOME||join(homedir(),".local/share/agent-code/tools/audio")
   const commands={
-    map:[py,"studio/terrain.py"],
+    diagnose:[py,"studio/diagnose.py"], atelier:[js,"studio/atelier.mjs"],
+    figure:[js,"studio/figure.mjs"], rea:[js,"rea/index.js"], map:[py,"studio/terrain.py"],
     voice:[js,"voice/voice.mjs"],audio:[js,"audio/audio.js"],replace:[py,"replacement/replace.py"],
     compare:[py,"visual/compare.py"],utility:[js,"utility/run.mjs"],vst:[join(local,"venv/bin/python"),"fl/render.py"]
   }
@@ -103,7 +117,9 @@ async function run([command,...args]) {
     const choices=resolveDirection(v,config)
     if(choices.length!==1)throw Error("Study needs one active lead. Use plan for blends, or choose a single --style.")
     if(!v.render && [v.port,v.guide,v.look,v.steps,v.seed,v.size].some(x=>x!==undefined))throw Error("Rendering options require --render")
-    const item=createStudy(choices[0],{subject:v.pose,camera:v.camera,override:v.adapt,fps:Number(v.fps??24),frames:Number(v.frames??72)})
+    const quality=selectedQuality(v.direction)
+    const fps=Number(v.fps??quality?.fps??24)
+    const item=createStudy(choices[0],{subject:v.pose,camera:v.camera,override:v.adapt,fps,frames:Number(v.frames??(quality?.seconds??3)*fps)})
     const refs=mentioned([v.pose,v.adapt].join(" "))
     if(refs.length)item.assets=refs
     const output=resolve(v.out)
@@ -145,7 +161,7 @@ async function run([command,...args]) {
     console.log(JSON.stringify(exportSong(v.out,score),null,2))
     return
   }
-  console.log(plan({brief:v.brief,out:v.out,entries:ids.map(card),profile,references:v.reference,jobs:v.job,pose:v.pose,camera:v.camera,adapt:v.adapt,
+  console.log(plan({quality:selectedQuality(v.direction),brief:v.brief,out:v.out,entries:ids.map(card),profile,references:v.reference,jobs:v.job,pose:v.pose,camera:v.camera,adapt:v.adapt,
     frames:v.frames===undefined?undefined:Number(v.frames),fps:v.fps===undefined?undefined:Number(v.fps)}))
 }
 try {await run(process.argv.slice(2))}catch(e){console.error(e.message);process.exitCode=1}

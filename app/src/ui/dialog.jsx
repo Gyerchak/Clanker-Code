@@ -407,9 +407,10 @@ export function DialogSelect   (props
         footer: plain(props.footer),
       },
       {
-        select: ({ value }) => {
+        select: ({ value, ctrl }) => {
           const option = byValue(value)
           if (!option) return false
+          if (ctrl && props.onCtrlClick) return props.onCtrlClick(option)
           if (option.promptInsert) dialog.clear()
           else choose(option)
         },
@@ -665,6 +666,10 @@ export function DialogSelect   (props
                             if (props.onRightClick) props.onRightClick(option)
                             else props.side.run(option)
                             return
+                          }
+                          if (event.button === 0 && event.modifiers?.ctrl && props.onCtrlClick) {
+                            dragValue = undefined
+                            return props.onCtrlClick(option)
                           }
                           // Released on another row: the held row moves there (drag events don't reach the rows).
                           if (props.onReorder && dragValue !== undefined && dragValue !== option.value) {

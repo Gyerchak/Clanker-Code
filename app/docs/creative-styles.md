@@ -1,10 +1,30 @@
-# CreativieStyle
+# Creative styles
 
-Agent Code includes 390 styles in 38 categories. In `/styles`, type any part of a name, use **Ctrl+O** to preview or **Ctrl+S** to select only that style. **Enter** builds a mix in selection order. The first entry leads.
+Agent Code includes 467 styles in 46 categories. In `/styles`, type any part of a name, use **Ctrl+O** to preview or **Ctrl+S** to select only that style. **Enter** builds a mix in selection order. The first entry leads.
 
 These are creative interpretations for original work. Season and generation entries describe distinct approaches to staging, artwork and timing. They are not a patch history. Prospective designs are identified as concepts or interpretations.
 
 Read a preset’s **Production study** for framing, a single instant, a timing exercise and a specific correction. Check the [reference notebook](style-references.md) for what the sources show and [try the same idea in your own shot](../tools/README.md#test-one-shot).
+
+## Ancient cultures (15)
+
+| Style | Direction |
+| --- | --- |
+| [Moche · Stirrup spout](../agents/10-creative-style/950-moche-stirrup-spout.md) | Peruvian sculptural ceramics with a bridged silhouette |
+| [Nasca · Painted bridge bottle](../agents/10-creative-style/951-nasca-painted-bridge-bottle.md) | Nazca polychrome bands on a double-spout vessel |
+| [Paracas · Embroidered mantle](../agents/10-creative-style/952-paracas-embroidered-mantle.md) | Dense camelid fiber stitches on an open cotton ground |
+| [Jōmon · Cord impressions](../agents/10-creative-style/953-jomon-cord-impressions.md) | Coiled Japanese clay and a heavily modeled rim |
+| [Bactria–Margiana · Composite figure](../agents/10-creative-style/954-bactria-margiana-composite-figure.md) | BMAC stone figures in pale limestone and green chlorite |
+| [Luristan · Bronze openwork](../agents/10-creative-style/955-luristan-bronze-openwork.md) | Iranian Iron Age standard top with opposed animals |
+| [Sumerian · Cylinder seal](../agents/10-creative-style/956-sumerian-cylinder-seal.md) | Rolling stone intaglio into a raised clay frieze |
+| [Urartian · Bronze belt](../agents/10-creative-style/957-urartian-bronze-belt.md) | Narrow metal registers wrapped around a moving waist |
+| [Arslan Tash · Pierced plaque](../agents/10-creative-style/958-arslan-tash-pierced-plaque.md) | North Syrian furniture inlay with Phoenician-style carving |
+| [Etruscan · Bucchero](../agents/10-creative-style/959-etruscan-bucchero.md) | Black ceramic forms defined by polished highlights |
+| [Egyptian · Faience pool](../agents/10-creative-style/960-egyptian-faience-pool.md) | Blue lotus bowl with a radial water garden |
+| [Maya · Chamá court vessel](../agents/10-creative-style/961-maya-chama-court-vessel.md) | Guatemalan slip painting around a cylinder |
+| [Shang · Bronze vessel relief](../agents/10-creative-style/962-shang-bronze-vessel-relief.md) | Paired eyes and branching fields of shallow bronze relief |
+| [Cycladic · Folded arms](../agents/10-creative-style/963-cycladic-folded-arms.md) | Early Cycladic marble planes and traces of pigment |
+| [Scythian · Gold dress ornament](../agents/10-creative-style/964-scythian-gold-dress-ornament.md) | Animal forms compressed into a small garment fitting |
 
 ## Andes (3)
 
@@ -28,7 +48,7 @@ Read a preset’s **Production study** for framing, a single instant, a timing e
 | [Mulan (Disney animation)](../agents/10-creative-style/157-mulan-disney.md) | Balance ceremonial order against a quietly improvised solution |
 | [The Princess and the Frog (Disney)](../agents/10-creative-style/159-princess-and-the-frog-disney.md) | Pair an ambitious craftsperson’s dream with a nocturnal duet |
 
-## Anime (23)
+## Anime (24)
 
 | Style | Direction |
 | --- | --- |
@@ -55,6 +75,7 @@ Read a preset’s **Production study** for framing, a single instant, a timing e
 | [Dante’s Inferno · An Animated Epic](../agents/10-creative-style/345-dante-animated-epic.md) | A multi-artist descent with a changing visual grammar |
 | [Dante · Devil May Cry anime 2026](../agents/10-creative-style/346-dante-devil-may-cry-2026.md) | Mirrored combat, family grievance and two opposing tempos |
 | [Cyberpunk · Edgerunners (Netflix)](../agents/10-creative-style/769-cyberpunk-edgerunners-netflix.md) | Compress a neon city’s speed into violent graphic contrasts |
+| [Crimson sky · Wind-field duel](../agents/10-creative-style/985-crimson-sky-duel.md) | Foreshortened cel acting in a wind-driven silver field |
 
 ## Arcane (3)
 
@@ -63,6 +84,33 @@ Read a preset’s **Production study** for framing, a single instant, a timing e
 | [Arcane · Painterly 3D](../agents/10-creative-style/520-arcane-painterly-3d.md) | Sculpted acting with painted surfaces and graphic effects |
 | [Arcane · Season 1 industrial intimacy](../agents/10-creative-style/521-arcane-season-1-industrial-intimacy.md) | Unequal cities, personal objects and close facial acting |
 | [Arcane · Season 2 graphic interlude](../agents/10-creative-style/522-arcane-season-2-graphic-interlude.md) | Shift visual media to express memory and fracture |
+
+## Architecture (8)
+
+| Style | Direction |
+| --- | --- |
+| [Gothic architecture · Rib vault](../agents/10-creative-style/910-gothic-architecture-rib-vault.md) | Pointed arches and converging ribs in a cathedral nave |
+| [Flamboyant Gothic · Stone lace](../agents/10-creative-style/911-flamboyant-gothic-stone-lace.md) | Flame-shaped tracery and asymmetrical window light |
+| [Romanesque architecture · Deep portal](../agents/10-creative-style/912-romanesque-architecture-deep-portal.md) | Round archivolts and a threshold cut through heavy walls |
+| [Art Nouveau · Iron conservatory](../agents/10-creative-style/913-art-nouveau-iron-conservatory.md) | Whiplash ironwork growing through curved glass |
+| [Art Deco · Lift lobby](../agents/10-creative-style/914-art-deco-lift-lobby.md) | Stepped brass reveals and stone sunbursts |
+| [Brutalism · Cantilever rain](../agents/10-creative-style/915-brutalism-cantilever-rain.md) | Board-marked concrete and a deep suspended soffit |
+| [Bauhaus · Glass workshop](../agents/10-creative-style/916-bauhaus-glass-workshop.md) | Offset volumes and transparent stair landings |
+| [Baroque architecture · Oval stair](../agents/10-creative-style/917-baroque-architecture-oval-stair.md) | Sweeping balustrades and concealed daylight |
+
+## Art history (9)
+
+| Style | Direction |
+| --- | --- |
+| [Early Renaissance · Fresco courtyard](../agents/10-creative-style/920-early-renaissance-fresco-courtyard.md) | Florentine perspective and chalky patches of daylight |
+| [High Renaissance · Turning triangle](../agents/10-creative-style/921-high-renaissance-turning-triangle.md) | Pyramidal figure groups and softly modeled transitions |
+| [Northern Renaissance · Window interior](../agents/10-creative-style/922-northern-renaissance-window-interior.md) | Oil glazes, reflected rooms and precise domestic detail |
+| [Mannerism · Serpentine procession](../agents/10-creative-style/923-mannerism-serpentine-procession.md) | Elongated turns in an impossibly shallow crowd |
+| [Baroque painting · Tenebrism](../agents/10-creative-style/924-baroque-painting-tenebrism.md) | Raking light and a foreshortened moment of decision |
+| [Rococo · Garden arabesque](../agents/10-creative-style/925-rococo-garden-arabesque.md) | Feathered leaves around a pastel open center |
+| [Impressionism · River crossing](../agents/10-creative-style/926-impressionism-river-crossing.md) | Broken reflected color and a fleeting outdoor crossing |
+| [Ukiyo-e · Rain at the bridge](../agents/10-creative-style/927-ukiyo-e-rain-at-the-bridge.md) | Woodblock key lines, graded sky and a severe crop |
+| [Cubism · Hinged still life](../agents/10-creative-style/928-cubism-hinged-still-life.md) | Multiple viewpoints locked by recurring facets |
 
 ## Avatar (3)
 
@@ -93,18 +141,6 @@ Read a preset’s **Production study** for framing, a single instant, a timing e
 | [Batman (comics)](../agents/10-creative-style/129-batman-comics.md) | Solve a nocturnal mystery through ink, architecture and evidence |
 | [Spider-Man (comics)](../agents/10-creative-style/130-spider-man-comics.md) | Choreograph urban momentum around a badly timed responsibility |
 | [Asterix and Obelix](../agents/10-creative-style/158-asterix-and-obelix.md) | Deflate imperial grandeur with village-scale practical jokes |
-
-## Creative thinking (7)
-
-| Style | Direction |
-| --- | --- |
-| [Surreal causality](../agents/10-creative-style/01-surreal-causality.md) | Break one familiar law and follow the consequences |
-| [Deadpan absurdity](../agents/10-creative-style/02-deadpan-absurdity.md) | Treat a ridiculous premise with painstaking sincerity |
-| [Intimate realism](../agents/10-creative-style/03-intimate-realism.md) | Reveal emotion through behavior, omission and small traces |
-| [Fractured perspective](../agents/10-creative-style/04-fractured-perspective.md) | Let different witnesses change the meaning of one event |
-| [Material metaphors](../agents/10-creative-style/05-material-metaphors.md) | Turn an invisible idea into a substance with physical rules |
-| [Rhythmic abstraction](../agents/10-creative-style/06-rhythmic-abstraction.md) | Compose with repetition, silence, density and broken patterns |
-| [Radical alternatives](../agents/10-creative-style/07-radical-alternatives.md) | Escape the obvious answer by changing the question |
 
 ## Eastern European animation (7)
 
@@ -149,6 +185,33 @@ Read a preset’s **Production study** for framing, a single instant, a timing e
 | [Ratchet & Clank · Mechanical adventure](../agents/10-creative-style/822-ratchet-clank-mechanical-adventure.md) | Elastic character acting and exuberant machine comedy |
 | [Ratchet & Clank · Dimensional chase](../agents/10-creative-style/823-ratchet-clank-dimensional-chase.md) | Seamless world changes anchored to one physical trajectory |
 
+## Creative thinking (7)
+
+| Style | Direction |
+| --- | --- |
+| [Surreal causality](../agents/10-creative-style/01-surreal-causality.md) | Break one familiar law and follow the consequences |
+| [Deadpan absurdity](../agents/10-creative-style/02-deadpan-absurdity.md) | Treat a ridiculous premise with painstaking sincerity |
+| [Intimate realism](../agents/10-creative-style/03-intimate-realism.md) | Reveal emotion through behavior, omission and small traces |
+| [Fractured perspective](../agents/10-creative-style/04-fractured-perspective.md) | Let different witnesses change the meaning of one event |
+| [Material metaphors](../agents/10-creative-style/05-material-metaphors.md) | Turn an invisible idea into a substance with physical rules |
+| [Rhythmic abstraction](../agents/10-creative-style/06-rhythmic-abstraction.md) | Compose with repetition, silence, density and broken patterns |
+| [Radical alternatives](../agents/10-creative-style/07-radical-alternatives.md) | Escape the obvious answer by changing the question |
+
+## Goth (10)
+
+| Style | Direction |
+| --- | --- |
+| [Trad goth · Photocopy club](../agents/10-creative-style/900-trad-goth-photocopy-club.md) | Post-punk silhouettes and torn club flyers |
+| [Romantic goth · Velvet garden](../agents/10-creative-style/901-romantic-goth-velvet-garden.md) | Wilted petals, velvet folds and fine mesh |
+| [Victorian goth · Mourning cabinet](../agents/10-creative-style/902-victorian-goth-mourning-cabinet.md) | Jet jewelry and narrow pools of window light |
+| [Cybergoth · Ultraviolet coils](../agents/10-creative-style/903-cybergoth-ultraviolet-coils.md) | Fluorescent tubing and industrial dance arcs |
+| [Pastel goth · Sugar enamel](../agents/10-creative-style/904-pastel-goth-sugar-enamel.md) | Lilac vinyl and pin-sharp black accessories |
+| [Corporate goth · Office eclipse](../agents/10-creative-style/905-corporate-goth-office-eclipse.md) | Tailored black planes and fluorescent grids |
+| [Gothic Lolita · Bell silhouette](../agents/10-creative-style/906-gothic-lolita-bell-silhouette.md) | Structured skirts, scalloped lace and miniature fastenings |
+| [Deathrock · Safety pin stage](../agents/10-creative-style/907-deathrock-safety-pin-stage.md) | Jagged club graphics and torn mesh |
+| [Vampire goth · Garnet salon](../agents/10-creative-style/908-vampire-goth-garnet-salon.md) | Lacquered tailoring and candlelit theatrical reveals |
+| [Nu goth · Concrete crescent](../agents/10-creative-style/909-nu-goth-concrete-crescent.md) | Minimal streetwear with a hard slice of daylight |
+
 ## Heroes III (13)
 
 | Style | Direction |
@@ -180,6 +243,25 @@ Read a preset’s **Production study** for framing, a single instant, a timing e
 | [Heroes V · Fortress](../agents/10-creative-style/736-heroes-5-fortress.md) | Subterranean forge craft, carved signs and molten light |
 | [Heroes V · Stronghold](../agents/10-creative-style/737-heroes-5-stronghold.md) | A mobile war camp charged by gathering momentum |
 | [Heroes V · Battlefield choreography](../agents/10-creative-style/871-heroes-v-battlefield-choreography.md) | A dimensional strategy board becomes a character close-up |
+
+## Historical animation (14)
+
+| Style | Direction |
+| --- | --- |
+| [Phenakistoscope · Radial loop](../agents/10-creative-style/930-phenakistoscope-radial-loop.md) | Slotted optical disc and a closed cycle of twelve drawings |
+| [Silhouette animation · Pinned paper](../agents/10-creative-style/931-silhouette-animation-pinned-paper.md) | Black hinged cutouts on a luminous field |
+| [Rubber hose · Elastic ink](../agents/10-creative-style/932-rubber-hose-elastic-ink.md) | Looping limbs and buoyant early cartoon timing |
+| [Multiplane cel animation · Forest passage](../agents/10-creative-style/933-multiplane-cel-animation-forest-passage.md) | Painted depth layers and an inked traveling figure |
+| [Limited animation · Held cel comedy](../agents/10-creative-style/934-limited-animation-held-cel-comedy.md) | Economical substitutions and long reaction holds |
+| [Rotoscope · Contour study](../agents/10-creative-style/935-rotoscope-contour-study.md) | Observed weight edited into selective brush lines |
+| [Pinscreen · Sculpted dusk](../agents/10-creative-style/936-pinscreen-sculpted-dusk.md) | Relief animation in fields of tiny cast shadows |
+| [Paint on glass · Wet traces](../agents/10-creative-style/937-paint-on-glass-wet-traces.md) | Opaque pigment, wiped light and residual motion |
+| [Sand animation · Backlit tide](../agents/10-creative-style/938-sand-animation-backlit-tide.md) | Granular silhouettes and light carved by hand |
+| [Direct film animation · Scratched light](../agents/10-creative-style/939-direct-film-animation-scratched-light.md) | Cameraless marks and hand-colored film strips |
+| [Animated history of Poland · Living map](../agents/10-creative-style/980-animated-poland-continuous-chronicle.md) | Relief maps become deep crowds and changing skylines |
+| [Belarus · Embroidered chronicle](../agents/10-creative-style/981-belarus-embroidered-chronicle.md) | Folk stitch intervals break into ink and reassemble |
+| [No Step Back · Wartime print parallax](../agents/10-creative-style/982-wartime-print-parallax.md) | Family photographs open into angular poster relief |
+| [This Land Is Mine · Recurring frieze satire](../agents/10-creative-style/983-recurring-frieze-satire.md) | One stage measures successive arrivals and reversals |
 
 ## Historical games (5)
 
@@ -241,6 +323,17 @@ Read a preset’s **Production study** for framing, a single instant, a timing e
 | [Marvel movies](../agents/10-creative-style/104-marvel-movies.md) | Anchor an ensemble spectacle in one small human obligation |
 | [Joker (2019)](../agents/10-creative-style/111-joker-film.md) | Build uneasy subjectivity through framing and public sound |
 
+## Meme formats (6)
+
+| Style | Direction |
+| --- | --- |
+| [Gigachad · Monumental reaction](../agents/10-creative-style/965-gigachad-monumental-reaction.md) | Giga Chad confidence in a deadpan grayscale portrait |
+| [Expanding brain · Escalation](../agents/10-creative-style/966-expanding-brain-escalation.md) | Four steps from a tiny idea to cosmic absurdity |
+| [Two buttons · Impossible choice](../agents/10-creative-style/967-two-buttons-impossible-choice.md) | Setup and reaction linked by one hovering hand |
+| [Distracted glance · Three-way reaction](../agents/10-creative-style/968-distracted-glance-three-way-reaction.md) | A passing attraction and a triangle of conflicting gazes |
+| [Expectation vs reality · Match cut](../agents/10-creative-style/969-expectation-vs-reality-match-cut.md) | Identical framing with one decisive physical failure |
+| [Surprised reaction · Pixel freeze](../agents/10-creative-style/970-surprised-reaction-pixel-freeze.md) | A predictable consequence and an oversized tiny face |
+
 ## Middle-earth (17)
 
 | Style | Direction |
@@ -289,6 +382,16 @@ Read a preset’s **Production study** for framing, a single instant, a timing e
 | [My Little Pony · Equestria Girls shorts](../agents/10-creative-style/572-my-little-pony-equestria-girls-shorts.md) | Compact everyday vignettes and fashion-led graphic timing |
 | [My Little Pony · Stop-motion toy shorts](../agents/10-creative-style/573-my-little-pony-stop-motion-toy-shorts.md) | Small physical sets, tactile hair and stepped object motion |
 
+## Mythology (5)
+
+| Style | Direction |
+| --- | --- |
+| [Greek mythology · Ariadne’s thread](../agents/10-creative-style/940-greek-mythology-ariadne-s-thread.md) | A labyrinth in red-figure silhouette and a continuous line |
+| [Roman mythology · Janus at the gate](../agents/10-creative-style/941-roman-mythology-janus-at-the-gate.md) | Two outward profiles framing one passage |
+| [Tengrist mythology · Sky and earth](../agents/10-creative-style/942-tengrist-mythology-sky-and-earth.md) | Tengrism, a blue vault and a thin band of inhabited land |
+| [Mesopotamian mythology · Cedar forest](../agents/10-creative-style/943-mesopotamian-mythology-cedar-forest.md) | Gilgamesh and Enkidu framed by towering trunks |
+| [Hindu mythology · Govardhan shelter](../agents/10-creative-style/944-hindu-mythology-govardhan-shelter.md) | Krishna beneath a mountain in a densely painted refuge |
+
 ## Political art history (7)
 
 | Style | Direction |
@@ -300,6 +403,20 @@ Read a preset’s **Production study** for framing, a single instant, a timing e
 | [Cuban screen-print cinema poster](../agents/10-creative-style/654-cuban-screen-print-cinema-poster.md) | Flat ink, wit and an unexpected visual equation |
 | [Polish poster school](../agents/10-creative-style/655-polish-poster-school.md) | Painted paradox, handmade letters and visual restraint |
 | [Eastern Bloc · Space-age editorial](../agents/10-creative-style/656-eastern-bloc-space-age-editorial.md) | Airbrushed futures, technical cutaways and restrained optimism |
+
+## Pop music and pop culture (9)
+
+| Style | Direction |
+| --- | --- |
+| [Disco pop · Mirror floor](../agents/10-creative-style/972-disco-pop-mirror-floor.md) | Faceted silver reflections and sweeping stage turns |
+| [Synthpop · Prism broadcast](../agents/10-creative-style/973-synthpop-prism-broadcast.md) | Split color keys and angular television staging |
+| [Bubblegum pop · Sticker parade](../agents/10-creative-style/974-bubblegum-pop-sticker-parade.md) | Die-cut color, inflated lettering and bouncing poses |
+| [K-pop · Formation switch](../agents/10-creative-style/975-k-pop-formation-switch.md) | Ensemble precision and a moving center of attention |
+| [Hyperpop · Desktop rupture](../agents/10-creative-style/976-hyperpop-desktop-rupture.md) | Oversized interface fragments and abrupt scale jumps |
+| [Pop art · Halftone repeat](../agents/10-creative-style/977-pop-art-halftone-repeat.md) | Mass print repetition with a single changed panel |
+| [Fan zine · Photobooth foldout](../agents/10-creative-style/978-fan-zine-photobooth-foldout.md) | Teen magazine energy, marker stars and candid portraits |
+| [Hey Boy · Neon stage revue](../agents/10-creative-style/984-neon-stage-pop-revue.md) | Spotlit performance expands into impossible candy scale |
+| [Manners · Equipment-screen pop loop](../agents/10-creative-style/986-equipment-screen-pop-loop.md) | An animated wardrobe grid drives a short visualizer loop |
 
 ## Realism (9)
 

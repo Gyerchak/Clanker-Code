@@ -1,5 +1,7 @@
 import {mentioned,isAssetName} from "./assets.mjs"
 import {createStudy, exposureText, productionStudy} from "./study.mjs"
+import {creativeBrief,qualityOptions} from "./creative.mjs"
+import {evidenceTemplate,reviewInstructions} from "./review.mjs"
 import {mediumNotes} from "./medium.mjs"
 import {statSync, readFileSync, readdirSync, mkdirSync, writeFileSync} from "node:fs"
 import {join, resolve} from "node:path"
@@ -39,6 +41,12 @@ export function selection(rows,term) {
   return hits[0]
 }
 
+export function selectedQuality(file) {
+  if (!file) return
+  const p=JSON.parse(readFileSync(file,"utf8"))
+  if (p.version===1 && !p.paused && p.quality) return qualityOptions(p.quality)
+}
+
 export function resolveDirection({direction,style=[],apply=false},config) {
   if(direction && style.length)throw Error("Choose a session direction or an explicit style, not both")
   if(direction){
@@ -73,7 +81,7 @@ export function soundDirection(style) {
   return {preset,bpm,method}
 }
 
-export function plan({out,brief,profile,entries,references=[],jobs=[],pose,camera,adapt,frames,fps}) {
+export function plan({out,brief,profile,entries,references=[],jobs=[],pose,camera,adapt,frames,fps,quality}) {
   if(!out||!brief?.trim()||!entries.length)throw Error("Use plan ID [ID …] --brief TEXT --out NEW_FOLDER")
   if(jobs.length!==Math.max(0,profile.length-1))throw Error("Provide one --job for each supporting style, in order")
   if(jobs.some(j=>!j.trim()))throw Error("Each support needs a concrete job")
@@ -83,10 +91,15 @@ export function plan({out,brief,profile,entries,references=[],jobs=[],pose,camer
     if(!statSync(file).isFile())throw Error("Reference must be a regular file")
     return file
   })
-  const sound=soundDirection(profile[0])
   const creative=entries.some(e=>e.medium)
   const cues=profile.map(s=>mediumNotes(s))
   const visual=entries.some(e=>["animation","film","image","composite","review"].includes(e.medium))
+  const settings=qualityOptions(quality)
+  const sound=visual ? {mode:settings.audio} : soundDirection(profile[0])
+  if (visual && quality && productionStudy(profile[0])) {
+    fps ??= settings.fps
+    frames ??= settings.seconds * fps
+  }
   const lead=profile[0]
   if(camera!==undefined && !pose?.trim())throw Error("Use --camera with --pose in a plan")
   // A full brief can contain several cuts. Never send it to the still renderer.
@@ -104,14 +117,15 @@ export function plan({out,brief,profile,entries,references=[],jobs=[],pose,camer
     ...(!profile.length?["Use the brief alone."]:[]),
     ...(creative ? [
     ...cues.flatMap((cue,i)=>["### "+profile[i].title+" · rehearsal", ...(i?["Use only where compatible with "+jobs[i-1]+"."]:[]),
-      "**Picture** · "+cue.visual, "**Music and sound** · "+cue.sound, "**Voice** · "+cue.voice, "**Watch for** · "+cue.trap]),
+      "**Picture** · "+cue.visual, ...(!visual ? ["**Music and sound** · "+cue.sound, "**Voice** · "+cue.voice] : []), "**Watch for** · "+cue.trap]),
     ...(study ? [exposureText(study)] : []),
     "## Rehearsal",
     "Identify three cues a viewer could recognize without a title, familiar character, logo or melody. Pick a likely look-alike and one feature that separates it. Use a second shot or passage to check that the choice generalizes.",
-    "Try a reversal of agency, a physical change to a memory and a consequence that arrives before its cause. Compare these readings in a small test. Keep the strongest one and name the cost the subject pays. Reprise one detail so the last image or sound reinterprets the first.",
-    "## Sound sketch · "+sound.preset+" · "+sound.bpm+" BPM", sound.method,
+    "Locate the first decision. Mark the evidence that motivates it, the physical change it causes and the reaction that tells us who is affected. Check the sequence once with all decorative effects removed. If you cannot infer the change, revise the staging.",
+    ...(visual ? [creativeBrief(settings,study)] : ["## Sound sketch · "+sound.preset+" · "+sound.bpm+" BPM", sound.method]),
     ] : []),
     ...entries.map(item=>"## "+item.title+"\n\n"+item.body+"\n\n"+(item.example||"")),
+    reviewInstructions(visual),
     "## Review before delivery", creative ? "Watch and listen once without labels. Record your guess, strongest cue, mismatch and time. Then reveal the references. Change one variable, compare the same passage again and keep the previous candidate. If the result reads as a generic genre, return to staging, spacing or orchestration before polish." : "Check the output against the brief. Reproduce the result and retain the evidence.",
     ...refs.map((f,i)=>"Reference "+(i+1)+" · "+f),
   ].join("\n\n")
@@ -120,7 +134,8 @@ export function plan({out,brief,profile,entries,references=[],jobs=[],pose,camer
   for(const name of ["inputs","drafts","review","delivery"])mkdirSync(join(dest,name))
   const write=(file,data)=>writeFileSync(join(dest,file),data+"\n",{flag:"wx",mode:0o600})
   write("direction.md",text)
+  write("evidence.json",JSON.stringify(evidenceTemplate(entries,visual,settings),null,2))
   if(study)write("study.json",JSON.stringify(study,null,2))
-  write("project.json",JSON.stringify({version:1,brief,workflows:entries.map(e=>e.slug),styles:profile.map((p,i)=>({slug:p.slug,title:p.title,sha256:p.sha256,job:i?jobs[i-1]:"lead"})),references:refs,...(assets.length?{assets}:{}),...(creative?{sound,cues}:{})},null,2))
+  write("project.json",JSON.stringify({version:1,brief,workflows:entries.map(e=>e.slug),styles:profile.map((p,i)=>({slug:p.slug,title:p.title,sha256:p.sha256,job:i?jobs[i-1]:"lead"})),references:refs,...(assets.length?{assets}:{}),...(visual?{quality:settings,deliveryFps:study?.fps ?? settings.fps,sound,cues:cues.map(({visual,trap})=>({visual,trap}))}:creative?{sound,cues}:{})},null,2))
   return dest
 }

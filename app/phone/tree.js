@@ -76,7 +76,8 @@ export function agentIdentity(node, tab = {}) {
   let variant = text(data.variant) || forced || text(data.effort)
   if (!variant) variant = main ? "Default" : "Unknown"
   else if (variant === "default") variant = "Default"
-  return { harness, model, variant, label: [harness, model, variant].filter(Boolean).join(" · ") }
+  const context = [text(data.mode), text(data.profile)].filter(Boolean).join(" · ")
+  return { harness, model, variant, ...(context && { context }), label: [harness, model, variant, context].filter(Boolean).join(" · ") }
 }
 
 // Prefer an identifiable model over a clipped provider prefix. The complete

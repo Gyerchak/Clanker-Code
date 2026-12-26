@@ -1,5 +1,6 @@
 // Local selection only. An explicit or saved selection belongs to its own
 // engine. Never launch another harness to discover a default model.
+import { routeExcluded } from "./modelpolicy.js"
 import { existsSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -18,7 +19,7 @@ export function engineInstalled(engine) {
 }
 
 export function modelInstalled(model) {
-  return engineInstalled(harnessModel(model)?.harness.id)
+  return !routeExcluded(model, config.providers) && engineInstalled(harnessModel(model)?.harness.id)
 }
 
 // Hints only. Native keyrings can also be logged in, and a file may be
@@ -51,5 +52,5 @@ export function startupModel(requested) {
 // a provider or ACP prompt to it, including while its tab is starting.
 export function autoModelEligible(session) {
   const { model, engine } = session.store
-  return !!config.autoModel && !engine && !!model && !model.includes("/") && claudeAvailable()
+  return !!config.autoModel && !engine && !!model && !model.includes("/") && !routeExcluded(model, config.providers) && claudeAvailable()
 }

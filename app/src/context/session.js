@@ -3,6 +3,7 @@ import { waitingPrompt, moveWaiting, editWaiting } from "./promptqueue.js"
 import { TranscriptReplay } from "./replay.js"
 import { appendCompaction, compactionNotice, hasCompaction, insertCompaction } from "./compaction.js"
 import { breakEnd, nextWeekly, weeklyLabel } from "./weekly"
+import { eligibleModels, excludedClaudeRoute, excludedModel, routeExcluded } from "./modelpolicy.js"
 import { currentClaudeModels } from "./modelpicker"
 import { pathToFileURL } from "node:url"
 import { acpTools } from "./acptools"
@@ -47,6 +48,7 @@ import { codexStats, harnessSessionEngine, nativeHistory } from "./harnesssessio
 import { chosenVariant, modelVariants } from "./variants"
 import { effortChoices, instantEffort, isSolInstant } from "./solinstant"
 import { acpWorkerSettings, mergeWorkerSettings, routedSettings, workerSettings } from "./workeridentity.js"
+import { workerContext, workerInstructions, workerProfilesEnabled, workerProfileTool } from "./workerprofiles.js"
 import { sessionSpend, spendSnapshot } from "./spendhistory"
 import { accessEngine, accessFor } from "./access"
 import { sdkLaunchOptions } from "./sdkdefaults.js"
@@ -68,7 +70,7 @@ import { cumulativeSpend, providerKey } from "./cumulative"
 const claudeModelsFile = path.join(stateDir, "claude-models.json")
 let claudeModels              = (() => {
   try {
-    return JSON.parse(readFileSync(claudeModelsFile, "utf8"))
+    return eligibleModels(JSON.parse(readFileSync(claudeModelsFile, "utf8")))
   } catch {
     return []
   }
@@ -80,6 +82,7 @@ export function claudeModelList() {
 }
 
 function rememberClaudeModels(models             ) {
+  models = eligibleModels(models)
   if (!models.length || JSON.stringify(models) === JSON.stringify(claudeModels)) return
   claudeModels = models
   updateModelFavorites([], models)
@@ -1642,6 +1645,7 @@ function acodeServer(session) {
 
 // Built-in plugins (acode-agents, acode-memory) add to Claude's system prompt and pre-approve their own tool calls.
 const promptParts = new Map                                  ()
+const composeWorker = workerMix => promptParts.get("acode-agents")?.({ workerMix })
 const autoAllows = new Map                                                                   ()
 
 /** Add a system-prompt section; returns the unregister function. Applies from the next Claude Code start. */
@@ -1808,8 +1812,9 @@ export function subagentRouting(engine) {
   const slot = (item, group) => {
     const saved = own[group]?.[item.key]
     const local = native?.[group]?.[item.key]
+    const model = engine ? local?.model ?? "same" : saved?.model ?? item.model
     return {
-      model: engine ? local?.model ?? "same" : saved?.model ?? item.model,
+      model: routeExcluded(model, config.providers) ? "same" : model,
       effort: local?.effort !== undefined ? local.effort : saved?.effort === undefined ? item.effort : saved.effort,
       ...(group === "kinds" ? { on: (local?.on ?? saved?.on) !== false } : {}),
     }
@@ -2264,6 +2269,8 @@ function subagentHooks(main              , effort                               
       timeout: 86_400,
       hooks: [
         async (input     , toolUseId, options) => {
+          if (routeExcluded(input.tool_input?.model, config.providers))
+            return { hookSpecificOutput: { hookEventName:"PreToolUse", permissionDecision:"deny", permissionDecisionReason:"This worker model is excluded." } }
           // Orchestrator mode's limits: per message (refused, with the reason) and at once (waits).
           if (orch && limits && orchestrator().enabled) {
             const refused = await limits.admit(input.tool_use_id ?? toolUseId, options?.signal)
@@ -2272,9 +2279,10 @@ function subagentHooks(main              , effort                               
           const policy = subagentPolicy()
           const next = { ...(input.tool_input ?? {}) }
           const finish = () => {
-            onRoute(input.tool_use_id ?? toolUseId, next)
-            if (JSON.stringify(next) === JSON.stringify(input.tool_input ?? {})) return {}
-            return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: next } }
+            const rerouted = JSON.stringify(next) !== JSON.stringify(input.tool_input ?? {})
+            onRoute(input.tool_use_id ?? toolUseId, next, input.tool_input?.subagent_type || "general-purpose")
+            if (!rerouted && next.prompt === input.tool_input?.prompt) return {}
+            return { hookSpecificOutput: { hookEventName: "PreToolUse", ...(rerouted && { permissionDecision: "allow" }), updatedInput: next } }
           }
           // Routing: every delegation goes to one of the user's routed types, with exactly its model and variant.
           if (routes?.size) {
@@ -2649,7 +2657,7 @@ export function createSession(seed             ) {
         const models = await owner.q.supportedModels()
         if (!models?.length || owner !== current || disposed) return false
         rememberClaudeModels(models)
-        setStore("models", reconcile(models))
+        setStore("models", reconcile(eligibleModels(models)))
         return true
       } catch { return false }
     },
@@ -2820,6 +2828,12 @@ export function createSession(seed             ) {
     stop()
     resetMemoryContext(api)
     if (disposed) return
+    if (routeExcluded(store.model, config.providers)) {
+      setStore("ready", false)
+      setStore("booting", false)
+      setStore("fatal", "This model is excluded. Pick a different model in /models.")
+      return
+    }
     const pinned = options.resume ?? store.sessionID
     if (pinned && config.codeModeSessions?.[pinned] && !store.engine && !harnessModel(store.model)) {
       batch(() => {
@@ -2918,6 +2932,11 @@ export function createSession(seed             ) {
         : policy.providers
     const providerVars = routed ? await routerEnv(sessionKey, store.model) : external ? await providerEnv(store.model, sessionKey) : undefined
     if (gen !== generation) return
+    if (excludedClaudeRoute(process.env, providerVars)) {
+      setStore("booting", false)
+      setStore("fatal", "An excluded Claude Code provider or model override is active. Check your model environment or choose another harness.")
+      return
+    }
     if (routed && !providers.list.length) await refreshProviders({ discover: false })
     if (gen !== generation) return
     // Routing replaces Claude's own pick and the provider tiers: the user's slots decide every subagent's model.
@@ -2932,11 +2951,28 @@ export function createSession(seed             ) {
         : routed && policy.pick
           ? providerAgents(store.model)
           : { agents: {}, lines: []             }
-    function rememberRoute(id, input) {
-      if (!id || gen !== generation) return
+    function rememberRoute(id, input, requestedType) {
+      if (gen !== generation) return
       const type = input.subagent_type
       const definition = Object.hasOwn(agents, type) ? agents[type] : undefined
       const route = routedSettings(input, definition, { model: store.model, variant: store.effort }, chosenVariant)
+      // Model routing can rewrite Explore or Plan to another agent type.
+      // Honour explicit profiles for the requested role before its route.
+      route.role = Object.hasOwn(config.workerProfiles?.roles ?? {}, requestedType) ? requestedType : type || requestedType
+      if (typeof input.prompt === "string" && workerProfilesEnabled(config)) {
+        try {
+          const task = [input.description, input.prompt.slice(0, 1024)].join(" ")
+          const selected = workerInstructions(config, store.sessionID, route.role, task, composeWorker)
+          if (selected) {
+            input.prompt = selected.text + "\n\n" + input.prompt
+            route.profile = selected.profile
+          }
+        } catch (error) {
+          log("worker profile failed", error)
+          pushNotice("Could not load the worker profile. Launching without it.", "warning")
+        }
+      }
+      if (!id) return
       // The SDK may run its hook before it delivers the matching tool block.
       if (!updateTool(id, part => { part.workerRoute = route })) pendingWorkerRoutes.set(id, route)
     }
@@ -3031,7 +3067,7 @@ export function createSession(seed             ) {
         if (!external) rememberClaudeModels(init.models ?? [])
         rememberSessionModel(store.sessionID, store.model)
         rememberSessionEngine(store.sessionID, "claude")
-        setStore("models", reconcile(external ? claudeModels : (init.models ?? [])))
+        setStore("models", reconcile(external ? claudeModels : eligibleModels(init.models)))
         setStore("agents", reconcile(init.agents ?? []))
         if (init.account) setStore("account", init.account)
         if (init.output_style) setStore("outputStyle", init.output_style)
@@ -3276,13 +3312,18 @@ export function createSession(seed             ) {
       setStore("fatal", "Choose /acode or /connect")
       return
     }
-    const tools = sessionTools(api, (name, description, schema, run) => ({
+    const makeTool = (name, description, schema, run) => ({
       name, description, schema, run: async (args, extra) => {
         const result = await run(args, extra)
         if (name === "todowrite" && gen === generation) setStore("todos", reconcile(args.todos))
         return result
       },
-    }))
+    })
+    const tools = sessionTools(api, makeTool)
+    if (!harness.builtin) {
+      const workerTool = workerProfileTool(config, api, makeTool, z, composeWorker)
+      if (workerTool) tools.push(workerTool)
+    }
     const shareMcp = harness.mcp || config[harness.id + "Mcp"] === true
     const mcpServers = shareMcp ? acpMcpServers().filter((server) => server.name !== ACODE_MCP) : []
     let client
@@ -3291,7 +3332,7 @@ export function createSession(seed             ) {
     try {
       if (!harness.builtin && tools.length) bridge = await acpTools(tools, (name) =>
         gen === generation && oc?.client === client && !!oc?.id && harnessModel(store.model)?.harness.id === harness.id &&
-        (name === "todowrite" ? config.planning : name === "human_review" ? accessFor(store).runTests : memoryEnabled(store.sessionID) && (name !== "memory_save" || store.mode !== "plan")))
+        (name === "worker_profile" ? workerProfilesEnabled(config) : name === "rea_inspect" ? config.rea?.enabled === true : name === "todowrite" ? config.planning : name === "human_review" ? accessFor(store).runTests : memoryEnabled(store.sessionID) && (name !== "memory_save" || store.mode !== "plan")))
     } catch (error) {
       pushNotice("Local tools unavailable: " + errorMessage(error), "warning")
     }
@@ -3386,7 +3427,7 @@ export function createSession(seed             ) {
         model, tools,
         mode: () => store.mode === "plan" ? "plan" : currentAgent().id,
         effort: () => store.effort,
-        enabled: name => gen === generation && (name === "todowrite" ? config.planning :
+        enabled: name => gen === generation && (name === "rea_inspect" ? config.rea?.enabled === true : name === "todowrite" ? config.planning :
           name === "human_review" ? accessFor(store).runTests : name.startsWith("memory_") && memoryEnabled(store.sessionID)),
         permission: (tool, input, id, signal) => requestPermission(tool.name, input, {
           toolUseID: id, signal, suppressAlwaysAllowRule: true, requireApproval: tool.kind === "execute",
@@ -3552,7 +3593,7 @@ export function createSession(seed             ) {
         if (!model) throw new Error("No saved model. Choose one with /models.")
         setStore("model", harness.id + "/" + model)
       }
-      if (!(await acpSetModel(model))) throw new Error("Model unavailable. Choose a model with /models.")
+      if (excludedModel(model) || !(await acpSetModel(model))) throw new Error("Model unavailable. Choose a model with /models.")
       if (gen !== generation) return
       // The variant remembered for this model (setEffort only sends changes).
       oc.initialEffort ??= oc.caps.effort?.current
@@ -3681,7 +3722,7 @@ export function createSession(seed             ) {
       if (order) oc.optionOrder = order
       result = { ...result, configOptions: result.configOptions.filter(item => typeof item?.id === "string") }
     }
-    const models = acpModels(result)
+    const models = acpModels(result, oc.caps.models)
     const effort = acpEffort(result)
     oc.caps = { ...oc.caps, models: models ?? oc.caps.models, effort: effort ?? oc.caps.effort, modes: acpModes(result, oc.harness) ?? oc.caps.modes }
     if (models && rememberHarnessModels(oc.harness, models)) refreshHarnessModels(oc.harness, true)
@@ -3765,6 +3806,7 @@ export function createSession(seed             ) {
     const session = oc
     if (!session) return
     const models = session.caps.models
+    if (routeExcluded(model, config.providers, models)) return false
     const instant = isSolInstant(session.harness + "/" + model)
     let acknowledged = false
     try {
@@ -3781,6 +3823,7 @@ export function createSession(seed             ) {
       acknowledged = true
       learnNativeOptions(response)
       const selected = acpModels(response)?.current
+      if (routeExcluded(model, config.providers, session.caps.models)) throw new Error("Model unavailable")
       if ((instant || selected) && selected !== model) throw new Error("Adapter did not confirm the requested model")
       if (instant) await confirmInstant(session, acpEffort(response))
       session.initialEffort = session.caps.effort?.current
@@ -3963,6 +4006,8 @@ export function createSession(seed             ) {
     }
     updateTool(key, (part) => {
       const settings = acpWorkerSettings(update)
+      const context = workerContext(update)
+      if (context.mode || context.profile) part.workerContext = { ...part.workerContext, ...context }
       if (settings.model || settings.variant) part.workerSettings = mergeWorkerSettings(part.workerSettings, settings)
       if (parent && parent !== oc.id) part.parentAgent = parent
       if (update.title) part.input.subagent_type = update.title
@@ -4025,9 +4070,15 @@ export function createSession(seed             ) {
     const key = oc.agents.get(id)
     if (!key) return
     const kind = update.sessionUpdate
+    if (kind === "current_mode_update" && oc.harness !== "codex" && oc.caps?.modes?.via !== "config") {
+      updateTool(key, part => { part.workerContext = { ...part.workerContext, ...workerContext(update) } })
+      return
+    }
     if (kind === "config_option_update") {
       const settings = acpWorkerSettings(update)
-      if (settings.model || settings.variant) updateTool(key, part => {
+      const context = workerContext(update)
+      if (settings.model || settings.variant || context.mode || context.profile) updateTool(key, part => {
+        if (context.mode || context.profile) part.workerContext = { ...part.workerContext, ...context }
         part.workerSettings = mergeWorkerSettings(part.workerSettings, settings)
         if (settings.model) part.input.model = settings.model
       })
@@ -4089,6 +4140,11 @@ export function createSession(seed             ) {
         if (!fresh && !update.status && !update.title) return
         const title = part.title || toolTitle(part.name, part.input)
         updateTool(key, (parent) => {
+          // Some ACP adapters preserve MCP metadata. Without it, leave the
+          // profile unknown instead of guessing from current preferences.
+          const meta = update.rawOutput?._meta
+          if (part.status === "completed" && /worker_profile$/i.test(part.name) && typeof meta?.workerProfile === "string")
+            parent.workerContext = { ...parent.workerContext, profile:meta.workerProfile.slice(0, 256), role:meta.workerRole }
           if (fresh) {
             parent.children = (parent.children ?? 0) + 1
             parent.childTitle = title
@@ -4510,6 +4566,8 @@ export function createSession(seed             ) {
     if (!policy.enabled) lines.push("Do not start subagents. Do the work yourself.")
     else if (store.ready && (rule.enabled || routing.enabled) && !pool.length) lines.push("No allowed worker model is available. Handle the task directly.")
     else {
+      if (bridge && workerProfilesEnabled(config) && tools.some(t => t.name === "worker_profile"))
+        lines.push("Ask each delegated worker to call worker_profile once with its role and short task, then follow the returned preferences if available.")
       if (!policy.models || !policy.pick) lines.push("Use the session model for subagents.")
       if (!policy.effort || !policy.pick) lines.push("Use the session reasoning level for subagents.")
       if (rule.enabled) {
@@ -4579,6 +4637,7 @@ export function createSession(seed             ) {
     const stopped = () => oc !== session || lastTurn()?.id !== turnId || lastTurn()?.interrupted
     for (let attempt = 0; ; attempt++) {
       try {
+        if (dispatchBlocked(session)) throw new Error("Model excluded. Choose a different model with /models.")
         return await session.client.request("session/prompt", { sessionId: session.id, prompt })
       } catch (failure) {
         // dsh rejects this specific request before admission while a previous
@@ -4677,7 +4736,7 @@ export function createSession(seed             ) {
     const carry = native ? undefined : pendingCarry(items.length)
     if (carry) prompt.push({ type: "text", text: carry })
     const pendingMode = native || (session.harness === "acode" && !modeNote?.startsWith("[Automatic mode")) ? undefined : modeNote
-    prompt.push({ type: "text", text: [pendingMode, queuedText(items)].filter(Boolean).join("\n\n") })
+    prompt.push({ type: "text", text: [pendingMode, queuedText(items, queuePolicy(store))].filter(Boolean).join("\n\n") })
     if (!native) {
       carryNote = undefined
       modeNote = undefined
@@ -4837,7 +4896,29 @@ export function createSession(seed             ) {
     const index = ocQueue.indexOf(item)
     const source = index >= 0 ? ocQueue : unsent
     const extra = index >= 0 ? {images:item.images, attachments:item.attachments, pastes:item.pastes} : item.extra
-    if (action === "move") {
+    if (action === "merge") {
+      const target = queuedItem(arg)
+      if (!target || target === item || !source.includes(target) || [id,arg].includes(editingPrompt) ||
+          item.followup !== target.followup || item.at !== target.at || item.merged || target.merged) return false
+      // Keep the earlier row's identity, position and delivery rules even on reverse clicks.
+      const rows = waitingItems()
+      const a = rows.findIndex(row => row.id === id), b = rows.findIndex(row => row.id === arg)
+      if (a < 0 || b < 0) return false
+      const range = rows.slice(Math.min(a,b), Math.max(a,b)+1)
+      if (range.some(row => sdkCommand(row.text.trim()))) return false
+      const [first, second] = a < b ? [item, target] : [target, item]
+      const { text, ...payload } = combineQueued([first, second].map(entry =>
+        ({ ...(entry.extra ?? entry), text: entry.text })))
+      first.text = text
+      if (index >= 0) Object.assign(first, payload)
+      else first.extra = { ...first.extra, ...payload }
+      source.splice(source.indexOf(second), 1)
+      const pair = [range[0], range.at(-1)]
+      const files = pair.flatMap(row => row.files ?? [])
+      const attachments = pair.flatMap(row => row.attachments ?? [])
+      setStore("messages", list => list.filter(row => row.id !== second.id).map(row =>
+        row.id === first.id ? { ...row, text, files, attachments, pastes: payload.pastes } : row))
+    } else if (action === "move") {
       const target = queuedItem(arg)
       if (!target || target === item) return false
       const rows = [...waitingItems()]
@@ -4997,7 +5078,7 @@ export function createSession(seed             ) {
         oc ? nativeCommand : sdkCommand, queuePolicy(store))
       if (count > 1) {
         const batch = items.splice(0, count).map(item => ({ ...item.extra, text: item.text }))
-        const { text, ...extra } = combineQueued(batch)
+        const { text, ...extra } = combineQueued(batch, queuePolicy(store))
         send(text, { ...extra, manual: false })
       }
     }
@@ -5171,7 +5252,16 @@ export function createSession(seed             ) {
   // Sending
   // -------------------------------------------------------------------------
 
+  function dispatchBlocked(session) {
+    const models = session?.caps?.models
+    return routeExcluded(store.model, config.providers) || routeExcluded(models?.current, config.providers, models)
+  }
+
   function send(text        , extra            = {}) {
+    if (dispatchBlocked(oc)) {
+      pushNotice("Prompt held. Choose an allowed model in /models.", "warning")
+      return holdUnsent(text, extra, true)
+    }
     if (store.permissionBlocked && oc) {
       pushNotice("Prompt held. Confirm native permissions in /access before sending.", "warning")
       return holdUnsent(text, extra, true)
@@ -5299,7 +5389,7 @@ export function createSession(seed             ) {
     const items = ocQueue.splice(0,count)
     const ids = new Set(items.map(item=>item.id))
     setStore("messages",list=>list.filter(row=>!ids.has(row.id)))
-    const { text, ...extra } = combineQueued(items)
+    const { text, ...extra } = combineQueued(items, queuePolicy(store))
     send(text, { ...extra, dequeued:true })
   }
 
@@ -5396,7 +5486,7 @@ export function createSession(seed             ) {
 
   let switchingModel = false
   async function setModel(value) {
-    if (disposed) return false
+    if (disposed || routeExcluded(value, config.providers)) return false
     const via = harnessModel(value)
     const crossing = value !== store.model && !(via && oc?.harness === via.harness.id) &&
       (!!splitModel(value) || !!splitModel(store.model))
@@ -7571,8 +7661,24 @@ export function createSession(seed             ) {
   }
 
   const api = Object.assign(self, {
+    costInventory() {
+      const tools = oc?.harness === "acode" ? oc.client.availableTools() :
+        oc ? (oc.bridge ? oc.tools : []) : sessionTools(api, (name, description, schema) => ({name,description,schema}))
+      const schemas = tools.map(({ name, description, input_schema, schema }) => {
+        let input = input_schema
+        if (!input && schema) try { input = z.toJSONSchema(z.object(schema), { io:"input" }) } catch {}
+        return { name, description, input_schema: input }
+      })
+      const notes = promptParts.has("acode-memory-tools") && pendingMemory(api, true)
+      return { tools:schemas, pending:[notes?.text, ...(oc?.contextQueue ?? []), carryNote], draft,
+        queue:waitingItems().map(row => {
+          const item = queuedItem(row.id)
+          const payload = item?.extra ?? item
+          return { text:item?.text ?? row.text, followup:row.followup, attachments:payload?.attachments ?? row.attachments }
+        }) }
+    },
     previewContext() {
-      if (oc?.id) return harnessParts(oc.id,oc.tools,oc.bridge)
+      if (oc?.id) return harnessParts(oc.id,oc.tools,oc.harness === "acode" ? currentAgent().id !== "chat" : oc.bridge)
       const retained = startedParts.filter(part=>part.id==="orchestrator"||part.id==="routing")
       return behaviourParts(retained,{sessionId:store.sessionID,session:api})
     },

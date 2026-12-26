@@ -63,3 +63,14 @@ test("combined prompts preserve original text, files, images and paste order", (
     text:"First\nline\n\nSecond", images:["pic"], attachments:["one","two"], pastes:["a","b"],
   })
 })
+
+test("organized batches number only grouped text and keep native commands separate", () => {
+  const items = [{text:"First\nline", images:["pic"], attachments:["one"], pastes:["a"]},
+    {text:"Second", attachments:["two"], pastes:["b"]}, {text:"/compact"}]
+  const { count } = nextPromptBatch(items, "codex", isCommand, "organized")
+  assert.equal(count, 2)
+  assert.deepEqual(combineQueued(items.slice(0,count), "organized"), {
+    text:"1. First\nline\n\n2. Second", images:["pic"], attachments:["one","two"], pastes:["a","b"],
+  })
+  assert.equal(combineQueued(items.slice(count), "organized").text, "/compact")
+})
