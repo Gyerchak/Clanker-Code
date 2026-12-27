@@ -1,5 +1,9 @@
 # Changelog
 
+## v6.5.1 — 2026-12-27
+
+- Restored the large, two-tone **ClankerCode** wordmark above the prompt. Terminal and browser use the same shaded block lettering. The logo fits around sidebars and keeps Tips at the bottom.
+
 ## v6.5.0 — 2026-12-27
 
 - **Usage history** now has a rolling **3d** range. **Back to graph** or **Y** returns from the yearly calendar to your previous graph.

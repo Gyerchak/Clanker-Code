@@ -69,8 +69,6 @@ button { cursor: pointer; }
 .chat { flex: 1; overflow-y: auto; scroll-behavior: smooth; }
 .messages { max-width: 820px; margin: 0 auto; padding: 8px 22px 30px; display: flex; flex-direction: column; gap: 18px; }
 .empty { display: grid; place-items: center; height: 100%; }
-.hello { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-bottom: 40px; }
-.hello h1 { font-size: 26px; font-weight: 600; margin: 0; }
 .app.fresh .chat { flex: 0 0 auto; height: 38vh; }
 .app.fresh .composer-wrap { margin-bottom: 18vh; }
 
@@ -319,7 +317,6 @@ textarea#input { width: 100%; resize: none; border: 0; outline: none; background
   .left, .right { max-width: 86vw; }
   .app.fresh .chat { height: 28vh; }
   .app.fresh .composer-wrap { margin-bottom: 10vh; }
-  .hello h1 { font-size: 20px; text-align: center; }
   .overlay { padding: 8px; }
   .sheet { margin: 2vh auto; padding: 12px; max-height: 96vh; }
   .hint { display: none; }
@@ -388,9 +385,11 @@ kbd { font: 11px var(--sans); margin-left: auto; border: 1px solid var(--border)
 .app.fresh .chat { height: auto; flex: 1 1 0; min-height: 0; }
 .app.fresh .composer-wrap { margin-bottom: clamp(20px,29vh,380px); }
 .empty { align-items: end; }
-.hello { gap: 12px; margin: 18px 12px 30px; text-align: center; }
-.hello h1 { font: 750 clamp(31px,6.6vw,66px)/1.03 var(--mono); letter-spacing: -.105em; color: var(--text); }
-.hello h1 span { color: var(--muted); }
+.hello { width: min(510px, calc(100% - 44px), 88vh); margin: 12px 0 clamp(16px,4vh,36px); text-align: center; }
+.hello h1 { margin: 0; font: 750 clamp(24px,6vw,54px)/1.03 var(--mono); color: var(--muted); }
+.hello h1 span { color: var(--text); }
+.hello:has(svg) h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.hello svg { display: block; width: 100%; height: auto; }
 .messages { width: 100%; max-width: calc(var(--measure) + 44px); gap: 26px; }
 .messages:empty { display: none; }
 .msg-assistant { min-width: 0; line-height: 1.7; overflow-wrap: anywhere; }

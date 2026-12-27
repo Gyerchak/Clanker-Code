@@ -1,5 +1,6 @@
 import { escape, markdown } from "./markdown.js"
 import { installDwell } from "./dwell.js"
+import { wordmarkSVG } from "./wordmark.js"
 import { renderRecord, renderProviderAlert } from "./phone/transcript.js"
 import { openUsageHistory } from "./phone/history.js"
 import { queueActions, mergeChoice, queueMergeToolbar, patchTranscript, sameSnapshot, originalButton } from "./phone/transcript.js"
@@ -13,6 +14,7 @@ import { attachmentBytes, attachmentLimit, createAttachmentQueue, MiB, transferF
 // another device (signed in with a pairing code or a login; #pair=… / #user=… fill the sign-in in). Chats live in
 // Clanker-Code; this page shows them and sends what you type. The "terminal view" shows Clanker-Code's own screen.
 const $ = (id) => document.getElementById(id)
+document.querySelector("#empty .hello")?.append(wordmarkSVG())
 const REMOTE_KEY = "acode.remote.token"
 const hashArgs = new URLSearchParams(location.hash.slice(1))
 // "web": the launcher's key (this window only); "remote": a device's sign-in to a Remote server.
