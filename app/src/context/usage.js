@@ -25,7 +25,7 @@ import { mergePlanUsage, WEEK } from "./claudeplan.js"
  * The claude.ai plan of the logged-in account, from Anthropic itself (GET /api/oauth/profile: organization type
  * and rate-limit tier), so a plan change shows at once. Claude Code's credentials file keeps the plan it saw at
  * login (it said "pro" long after an upgrade to Max) and is only the fallback. Cached 30 minutes, shared by
- * every Agent Code window. Undefined for API-key logins.
+ * every Clanker-Code window. Undefined for API-key logins.
  */
 export async function planDetails() {
   const stamp = claudeLoginStamp()
@@ -156,20 +156,20 @@ function window(raw, observedAt) {
  * Fetch the live 5-hour and weekly windows. Returns undefined when no OAuth token is readable
  * (macOS Keychain, API key login, expired token) so callers can fall back to the SDK.
  */
-// Every Agent Code window polls; share one result (and one backoff) through a file so they don't trip the 429 limit together.
-// One file for every Agent Code process on the machine. An acode-box has its own state folder (XDG_STATE_HOME), so it
+// Every Clanker-Code window polls; share one result (and one backoff) through a file so they don't trip the 429 limit together.
+// One file for every Clanker-Code process on the machine. An ccode-box has its own state folder (XDG_STATE_HOME), so it
 // gets the main one from its launcher (ACODE_SHARED_STATE); otherwise each box polled alone and got rate limited.
 const sharedDir =
   process.env.ACODE_SHARED_STATE ||
-  (process.env.ACODE_BOX_DIR ? path.join(process.env.ACODE_MAIN_STATE || path.join(os.homedir(), ".local", "state"), "agent-code") : stateDir)
+  (process.env.ACODE_BOX_DIR ? path.join(process.env.ACODE_MAIN_STATE || path.join(os.homedir(), ".local", "state"), "clanker-code") : stateDir)
 // Alternate Claude roots may use different accounts on the same machine.
-// Keep their files separate even when they share the Agent Code state root.
+// Keep their files separate even when they share the Clanker-Code state root.
 const defaultRoot = path.resolve(os.homedir(), ".claude")
 const configRoot = path.resolve(process.env.CLAUDE_CONFIG_DIR || defaultRoot)
 export const claudeStateDir = configRoot === defaultRoot ? sharedDir :
   path.join(sharedDir, "claude-meters", crypto.createHash("sha256").update(configRoot).digest("hex").slice(0,20))
 const sharedFile = path.join(claudeStateDir, "plan-usage.json")
-/** The state folder every Agent Code window shares (an acode-box gets the main one). */
+/** The state folder every Clanker-Code window shares (an ccode-box gets the main one). */
 export const sharedStateDir = sharedDir
 
 function readShared(stamp = claudeLoginStamp()) {
@@ -316,7 +316,7 @@ export async function fetchPlanUsage(force = false, maxAge = 100_000)           
 // ---------------------------------------------------------------------------
 // What the plan is worth: API dollars per 1 % of the 5-hour and of the weekly window, measured from Claude Code's
 // transcripts (every Claude request on this computer in the window, at API prices) against Anthropic's reading of
-// that window (see liveWindow in planspend.js). Shared by every Agent Code window. Work done
+// that window (see liveWindow in planspend.js). Shared by every Clanker-Code window. Work done
 // elsewhere (claude.ai, another computer) also moves the meters, so the numbers err on the cheap side.
 // Format 3 scopes the two independent calibrations to a login and records
 // the provider timestamp so the same poll in two windows counts once.
@@ -372,7 +372,7 @@ export function planRate(label, price) {
 // ---------------------------------------------------------------------------
 // Limit resets Anthropic sometimes offers at the 5-hour wall ("Reset your 5-hour limit now · uses weekly limit ·
 // 1/week", or reset grants from an event). Read from the usage endpoint's at-the-wall view, claimed with the same
-// request Claude Code's /limit-reset makes. Agent Code only shows what Anthropic says is available to it.
+// request Claude Code's /limit-reset makes. Clanker-Code only shows what Anthropic says is available to it.
 // ---------------------------------------------------------------------------
 
 let offerStamp
@@ -424,7 +424,7 @@ export async function claimResetOffer(offer) {
   const token = await accessToken()
   let org = (await planDetails())?.org
   if (!org) {
-    forgetPlan() // a cached plan from before Agent Code kept the organization
+    forgetPlan() // a cached plan from before Clanker-Code kept the organization
     org = (await planDetails())?.org
   }
   if (!token || !org) return "auth_error"

@@ -7,7 +7,7 @@ import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, Show
 import { createStore } from "solid-js/store"
 import { theme } from "../context/theme"
 import { readClipboardText } from "../context/clipboard"
-import { matchesId, shortcut, useLayer,              } from "../context/keymap"
+import { matchesId, shortcut, shortcutHints, useLayer,              } from "../context/keymap"
 
 
 
@@ -59,7 +59,7 @@ export function mirrorPanel(read, actions) {
   onCleanup(() => unmirror(owner))
 }
 
-/** Read-only Agent Code profile previews in the web dialog stack. */
+/** Read-only Clanker-Code profile previews in the web dialog stack. */
 export function mirrorPreview(title, text, footer, formatted = false) {
   const owner = {}
   mirror(owner, { kind: "preview", title, text, footer, formatted }, { close: () => dialog.pop() })
@@ -442,6 +442,7 @@ export function DialogSelect   (props
           promptInsert: option.promptInsert,
           reviewDraft: option.reviewDraft || undefined,
           description: plain(option.description),
+          explanation: props.guide ? option.explanation : undefined,
           category: option.category ?? "",
           footer: plain(option.footer),
           mark: option.position ? "≡ " + option.position : plain(option.gutter),
@@ -605,10 +606,10 @@ export function DialogSelect   (props
           <box flexDirection="row" gap={2}>
             <For each={actions().filter(action => action.header)}>
               {action => <text fg={theme.primary} onMouseUp={() => action.run(selected())}>
-                {action.label}<span style={{ fg: theme.textMuted }}> {action.keybind}</span>
+                {action.label}<Show when={shortcutHints()}><span style={{ fg: theme.textMuted }}> {action.keybind}</span></Show>
               </text>}
             </For>
-            <text fg={theme.textMuted} onMouseUp={() => props.onDismiss ? props.onDismiss() : dialog.pop()}>esc</text>
+            <text fg={theme.textMuted} onMouseUp={() => props.onDismiss ? props.onDismiss() : dialog.pop()}>{shortcutHints() ? "esc" : "×"}</text>
           </box>
         </box>
         <Show when={props.tabs?.length}>
@@ -758,6 +759,14 @@ export function DialogSelect   (props
                         <Show when={option.position} fallback={<Show when={option.gutter}><box flexShrink={0}>{option.gutter}</box></Show>}>
                           <text flexShrink={0} fg={active() ? fg() : theme.primary}>≡ {option.position}</text>
                         </Show>
+                        <Show when={!props.guide} fallback={
+                          <box flexGrow={1} flexShrink={1} minWidth={0}>
+                            <text fg={fg()} wrapMode="word"><b>{option.title}</b><span style={{fg:active()?fg():theme.textMuted}}>{option.description ? "  "+option.description : ""}</span></text>
+                            <Show when={option.explanation}>
+                              <text fg={active()?fg():theme.text} wrapMode="word" paddingLeft={2} paddingBottom={1}>{option.explanation}</text>
+                            </Show>
+                          </box>
+                        }>
                         <Show when={option.worker && workerGrid()} fallback={
                           <>
                             <text
@@ -782,6 +791,7 @@ export function DialogSelect   (props
                           <WorkerCells option={option} grid={workerGrid()} active={active()} />
                         </Show>
                         {/* `side`: the same choice for something wider (e.g. every tab), clickable at the row's right. */}
+                        </Show>
                         <Show when={props.side && option.side !== false}>
                           <text
                             flexShrink={0}
@@ -819,12 +829,14 @@ export function DialogSelect   (props
         </box>
       </Show>
       <Show when={props.footer || actions().length}>
-        <box paddingRight={2} paddingLeft={4} flexDirection="row" flexWrap={props.onOrder ? "wrap" : undefined} columnGap={2} flexShrink={0}>
+        <box paddingRight={2} paddingLeft={4} flexDirection="row" flexWrap={props.onOrder || props.guide ? "wrap" : undefined} columnGap={2} flexShrink={0}>
           {props.footer}
           <For each={actions().filter(action => !action.header && !action.orderOnly)}>
             {(action) => (
-              <text fg={theme.text}>
-                {shortcut(action.keybind) || action.keybind} <span style={{ fg: theme.textMuted }}>{action.label}</span>
+              <text fg={theme.text} onMouseUp={event => {
+                if (event.button === 0 && (selected() || action.requiresSelection === false)) action.run(selected())
+              }}>
+                <Show when={shortcutHints()}>{(shortcut(action.keybind) || action.keybind)+" "}</Show><span style={{ fg: theme.textMuted }}>{action.label}</span>
               </text>
             )}
           </For>

@@ -432,7 +432,7 @@ export function PluginsSection() {
           {(plugin) => (
             <text fg={theme.text} wrapMode="none" truncate onMouseUp={() => runCommand("plugins.list")}>
               <span style={{ fg: plugin.active ? theme.success : plugin.enabled ? theme.error : theme.textMuted }}>•</span> {plugin.id}
-              <span style={{ fg: theme.textMuted }}> Agent Code</span>
+              <span style={{ fg: theme.textMuted }}> Clanker-Code</span>
             </text>
           )}
         </For>
@@ -548,7 +548,7 @@ export function RemoteRow() {
   return <SwitchRow on={live().running} label={label()} shortLabel={compact()} toggle="remote.toggle" settings="remote.settings" />
 }
 
-/** Remote connect: control another computer's Agent Code from this terminal. */
+/** Remote connect: control another computer's Clanker-Code from this terminal. */
 export function RemoteConnectRow() {
   return <PlanRow icon="⇄" accent label="Remote connect" action="Connect to another PC" click="remote.connect" right="remote.connect" />
 }

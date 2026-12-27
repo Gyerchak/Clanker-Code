@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-// acode-web: Agent Code as a desktop app in a browser window. It starts Agent Code without a terminal (the same
+// ccode-web: Clanker-Code as a desktop app in a browser window. It starts Clanker-Code without a terminal (the same
 // program, drawing into memory, with a web server on 127.0.0.1) and opens its page in an app window of the browser
 // engine you chose: Chromium-based (Chromium, Chrome, Brave, Edge, Vivaldi) or Firefox. Closing the window ends it.
-//   acode-web [folder] [--engine chromium|firefox] [--user NAME] [--port N] [--no-window]
+//   ccode-web [folder] [--engine chromium|firefox] [--user NAME] [--port N] [--no-window]
 import { spawn, spawnSync } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import net from "node:net"
+import { storageDirectory } from "../src/context/storage.js"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -31,9 +32,9 @@ const mac = process.platform === "darwin"
 const home = os.homedir()
 const dataHome = win ? process.env.LOCALAPPDATA ?? path.join(home, "AppData", "Local") : process.env.XDG_DATA_HOME ?? path.join(home, ".local", "share")
 const configHome = win ? process.env.APPDATA ?? path.join(home, "AppData", "Roaming") : process.env.XDG_CONFIG_HOME ?? path.join(home, ".config")
-const base = path.join(dataHome, "agent-code")
+const base = storageDirectory(dataHome)
 const usersDir = path.join(base, "users")
-const prefsFile = path.join(configHome, "agent-code", "web.json")
+const prefsFile = path.join(storageDirectory(configHome), "web.json")
 const prefs = (() => {
   try {
     return JSON.parse(readFileSync(prefsFile, "utf8"))
@@ -73,13 +74,13 @@ let browser = prefs.browser && existsSync(prefs.browser) && prefs.engine === eng
 if (!browser && !noWindow) {
   const other = engine === "firefox" ? find(CHROMIUM) : find(FIREFOX)
   if (other) {
-    console.error(`acode-web: no ${engine === "firefox" ? "Firefox" : "Chromium-based"} browser found; using ${path.basename(other)} instead.`)
+    console.error(`ccode-web: no ${engine === "firefox" ? "Firefox" : "Chromium-based"} browser found; using ${path.basename(other)} instead.`)
     engine = engine === "firefox" ? "chromium" : "firefox"
     browser = other
   }
 }
 if (!noWindow && !browser) {
-  console.error(`acode-web: no ${engine === "firefox" ? "Firefox" : "Chromium-based"} browser found. Install one (see the README, "Web app"), or pass --engine chromium|firefox.`)
+  console.error(`ccode-web: no ${engine === "firefox" ? "Firefox" : "Chromium-based"} browser found. Install one (see the README, "Web app"), or pass --engine chromium|firefox.`)
   process.exit(1)
 }
 prefs.engine = engine
@@ -89,7 +90,7 @@ savePrefs()
 function profileDir() {
   const name = user.replace(/[^\p{L}\p{N}_.-]/gu, "_")
   // Snap browsers can't open profiles in hidden folders of the home: theirs go under ~/snap/<name>/common.
-  const snap = browser?.startsWith("/snap/") ? path.join(home, "snap", path.basename(browser), "common", "agent-code-web") : undefined
+  const snap = browser?.startsWith("/snap/") ? path.join(home, "snap", path.basename(browser), "common", "clanker-code-web") : undefined
   const parent = snap ?? path.join(base, `web-${engine}`)
   let dir = path.join(parent, name)
   const lock = (folder) => path.join(folder, ".acode-web.pid")
@@ -134,12 +135,12 @@ function openWindow(url) {
       ].join("\n"),
     )
     writeFileSync(path.join(profile, "chrome", "userChrome.css"), "#TabsToolbar, #nav-bar, #PersonalToolbar, #sidebar-box, #sidebar-splitter { visibility: collapse !important; }\n")
-    return spawn(browser, ["--profile", profile, "--no-remote", "--new-instance", "--name", "agent-code", "--class", "agent-code", url], { stdio: "ignore" })
+    return spawn(browser, ["--profile", profile, "--no-remote", "--new-instance", "--name", "clanker-code", "--class", "clanker-code", url], { stdio: "ignore" })
   }
-  return spawn(browser, [`--app=${url}`, `--user-data-dir=${profile}`, "--class=agent-code", "--no-first-run", "--no-default-browser-check", "--disable-features=Translate", "--window-size=1320,860"], { stdio: "ignore" })
+  return spawn(browser, [`--app=${url}`, `--user-data-dir=${profile}`, "--class=clanker-code", "--no-first-run", "--no-default-browser-check", "--disable-features=Translate", "--window-size=1320,860"], { stdio: "ignore" })
 }
 
-// --- Agent Code, without a terminal --------------------------------------------------------------------------------
+// --- Clanker-Code, without a terminal --------------------------------------------------------------------------------
 const freePort = () =>
   new Promise((resolve, reject) => {
     const server = net.createServer()
@@ -155,14 +156,14 @@ const token = randomBytes(18).toString("base64url")
 let code = randomBytes(12).toString("base64url")
 let codeSpent = false
 const port = await freePort()
-// A private folder for the note Agent Code leaves when it wants a restart (another user) or to quit.
-const control = path.join(mkdtempSync(path.join(os.tmpdir(), "acode-web-")), "control.json")
+// A private folder for the note Clanker-Code leaves when it wants a restart (another user) or to quit.
+const control = path.join(mkdtempSync(path.join(os.tmpdir(), "ccode-web-")), "control.json")
 let core
 let window
 let quitting = false
 
 function userEnv(name) {
-  // "main" is the Agent Code you already have; any other user is a setup of its own (settings, keys, tabs, chats).
+  // "main" is the Clanker-Code you already have; any other user is a setup of its own (settings, keys, tabs, chats).
   if (name === "main") return { cwd: folder, env: {} }
   const dir = path.join(usersDir, name)
   for (const part of ["config", "state", "data", "workspace"]) mkdirSync(path.join(dir, part), { recursive: true })
@@ -173,7 +174,7 @@ function startCore() {
   const { cwd, env } = userEnv(user)
   const index = path.join(root, "dist", "index.js")
   if (!existsSync(index)) {
-    console.error("acode-web: Agent Code isn't built yet. Run: npm ci && npm run build   (in " + root + ")")
+    console.error("ccode-web: Clanker-Code isn't built yet. Run: npm ci && npm run build   (in " + root + ")")
     process.exit(1)
   }
   rmSync(control, { force: true })
@@ -190,11 +191,11 @@ function startCore() {
       // The code in the window's address works once: later starts (another user, a reset) don't accept it again.
       codeSpent = true
       started = Date.now()
-      if (noWindow) console.log(`Agent Code web: http://127.0.0.1:${port}/#c=${code}`)
+      if (noWindow) console.log(`Clanker-Code web: http://127.0.0.1:${port}/#c=${code}`)
       else if (!window) {
         window = openWindow(`http://127.0.0.1:${port}/#c=${code}`)
         const opened = Date.now()
-        // The window closing ends Agent Code. A browser that handed the window to one already running exits at
+        // The window closing ends Clanker-Code. A browser that handed the window to one already running exits at
         // once: then the page going away (below) is what ends it.
         window.on("exit", () => {
           if (Date.now() - opened < 4000) return
@@ -208,7 +209,7 @@ function startCore() {
       cleanProfile()
       return process.exit(0)
     }
-    // Agent Code left a note: another user, a restart, or quit.
+    // Clanker-Code left a note: another user, a restart, or quit.
     let next
     try {
       next = JSON.parse(readFileSync(control, "utf8"))
@@ -216,7 +217,7 @@ function startCore() {
     rmSync(control, { force: true })
     // No note: it quit (/exit) or crashed. Either way this ends here (no restart loop).
     if (!next || next.quit) {
-      if (!next && exitCode) console.error(`acode-web: Agent Code stopped (exit ${exitCode}); see its log in your state folder (agent-code/log.txt).`)
+      if (!next && exitCode) console.error(`ccode-web: Clanker-Code stopped (exit ${exitCode}); see its log in your state folder (clanker-code/log.txt).`)
       return quit()
     }
     if (next.user) {
@@ -233,7 +234,7 @@ function quit() {
   if (quitting) return
   quitting = true
   window?.kill()
-  // Agent Code ends itself first (it saves its tabs and settings; on Windows a kill can't be caught), and is ended
+  // Clanker-Code ends itself first (it saves its tabs and settings; on Windows a kill can't be caught), and is ended
   // for sure a moment later.
   fetch(`http://127.0.0.1:${port}/api/web/quit`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: "{}" }).catch(() => {})
   setTimeout(() => core?.kill("SIGTERM"), 3000).unref?.()
@@ -244,7 +245,7 @@ function quit() {
 }
 
 // Whether the page is still open (for browsers that keep running after the window closes, e.g. on macOS, or that
-// handed the window to an instance already running): once a page was there and none is for 40 s, Agent Code ends.
+// handed the window to an instance already running): once a page was there and none is for 40 s, Clanker-Code ends.
 let started = 0
 let seenPage = false
 let lastPage = Date.now()

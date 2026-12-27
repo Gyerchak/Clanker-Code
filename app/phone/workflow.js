@@ -6,7 +6,7 @@ import { defaultHistoryMinutes, historyBar, historyMinutes, historyRanges, histo
 export { workerTitleParts }
 
 // The same read-only activity view is used on the web and in the phone PWA.
-// It only consumes snapshots from Agent Code, never prompts a model.
+// It only consumes snapshots from Clanker-Code, never prompts a model.
 const esc = value => String(value ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c])
 const number = n => Number.isFinite(n) ? n.toLocaleString() : "—"
 const time = ms => {
@@ -30,8 +30,10 @@ function metrics(label, data) {
   if (!data) return ""
   const prefix = data.thinkingEstimated ? "~" : ""
   const thinking = data.thinkingMs == null ? "—" : prefix + time(data.thinkingMs)
+  const elapsed = data.elapsedMs == null ? "—" : (data.elapsedEstimated ? "~" : "") + time(data.elapsedMs)
   return '<div class="wf-metric"><div><b>' + label + '</b><span>' + (data.streaming ? "~" : "") + number(data.tokens) +
-    ' tokens</span></div><div><b>' + esc(amount(data)) + '</b><span>' + (data.thinkingNow ? "● " : "") + 'Thinking ' + esc(thinking) + '</span></div></div>'
+    ' tokens</span></div><div><b>' + esc(amount(data)) + '</b><span>' + (data.thinkingNow ? "● " : "") + 'Thinking ' + esc(thinking) +
+    ' · ' + (data.elapsedNow ? "● " : "") + 'Elapsed ' + esc(elapsed) + '</span></div></div>'
 }
 
 function breakdown(label, data) {
@@ -46,10 +48,17 @@ export function renderSpend(element, tab) {
   const spend = tab?.spend
   const extra = spend?.others ?? []
   const open = element.dataset.key === keyFor(tab) && element.querySelector("details")?.open
+  const unknown = spend?.unattributed && ["mainUsage", "subUsage"].map((role, i) => {
+    const item = spend.unattributed[role]
+    const show = kind => item[kind + "Ms"] == null ? "—" :
+      (item[kind + "Now"] ? "● " : "") + (item[kind + "Estimated"] ? "~" : "") + time(item[kind + "Ms"])
+    return (i ? "Subagents" : "Main") + " · Thinking " + show("thinking") + " · Elapsed " + show("elapsed")
+  })
   const html = spend ? '<details class="wf-spend"><summary>Whole session <span>' + (1 + extra.length) + ' provider' + (extra.length ? "s" : "") + '</span></summary>' +
     '<div class="wf-detail">' + [spend.current, ...extra].map(provider => breakdown(provider.label, provider)).join("") +
     '<small>' + (spend.total.cached ? number(spend.total.cached) + ' cached input tokens · ' : '') +
-    '~ estimate · * partial · — unavailable</small></div></details>' +
+    '~ estimate · * partial · — unavailable</small>' + (unknown ? '<section class="wf-block"><h4>Timing · provider unknown</h4><small>' +
+      unknown.map(esc).join("<br>") + '</small></section>' : "") + '</div></details>' +
     breakdown("", spend.total) + (extra.length ? breakdown(current(tab) + " · current", spend.current) : '<small>Current · ' + esc(current(tab)) + '</small>')
     : '<small>No usage recorded yet</small>'
   if (element.dataset.key === keyFor(tab) && element.dataset.content === html) return
@@ -238,11 +247,12 @@ function processMap(flow, tasks, tab, expanded) {
 // A vertical tree on a pannable surface. The links and motion are rendered
 // by the browser. Refreshes with identical activity preserve the entire DOM.
 function liveMap(flow, tasks, tab, all, aspect) {
-  const tree = liveTree(flow.nodes, tasks, { all: !!all })
+  const tree = liveTree([...flow.nodes, ...(flow.workerSeats ?? [])], tasks, { all: !!all })
   const count = tree.nodes.filter(n => n.running).length
   const total = tree.nodes.length - 1
-  const summary = all ? number(total) + " shown · " + number(count) + " running" :
-    count ? number(count) + " running" : "No active work"
+  const seats = tree.nodes.filter(n => n.seat).length
+  const summary = (all ? number(total - seats) + " shown · " + number(count) + " running" :
+    count ? number(count) + " running" : "No active work") + (seats ? " · " + seats + " idle" : "")
   const head = '<div class="wf-tools"><strong>' + summary + '</strong>' +
     '<button data-full aria-keyshortcuts="f" title="Toggle full screen (F)">Full screen</button>' +
     '<button data-profiles>Profiles</button>' +
@@ -275,18 +285,18 @@ function liveMap(flow, tasks, tab, all, aspect) {
     }
     const root = n.level === 0
     const [label, description] = root ? ["Main session", ""] : n.worker ? workerTitleParts(n.title) : [n.title, ""]
-    const kind = root ? "Session" : n.worker ? "Agent" : kinds[n.kind] || "Task"
+    const kind = root ? "Session" : n.seat ? "Configured worker" : n.worker ? "Agent" : kinds[n.kind] || "Task"
     const identity = agentIdentity(n, tab)
     const note = root ? providerNote(tab, identity) : n.unlinked ? "Owner unavailable" :
       (n.worker ? activityNote(n) || description : n.activity || n.detail || n.title.split(" — ")[1] || kind)
-    const state = root ? (tab.paused ? "Paused" : count || tab.status === "running" ? "Live" : "Idle") :
+    const state = root ? (tab.paused ? "Paused" : count || tab.status === "running" ? "Live" : "Idle") : n.seat ? "Idle seat" :
       all ? status(n, "Finished") : n.running ? "Running" : "Idle parent"
-    const title = [root ? "Main session · View history" : n.title, identity?.label, note].filter(Boolean).join("\n")
+    const title = [root ? "Main session · View history" : n.title, identity?.label, note, "Right-click or press I for settings"].filter(Boolean).join("\n")
     const detail = [identity?.context, note].filter(Boolean).join(" · ")
     cards += '<button class="wf-card ' + (root ? 'wf-main' : n.worker ? 'wf-agent' : 'wf-job') +
-      (n.failed ? ' wf-failed' : '') + '" style="width:' + cardWidth + 'px;height:' + halfHeight(n) * 2 +
+      (n.failed ? ' wf-failed' : '') + (n.seat ? ' wf-seat' : '') + '" style="width:' + cardWidth + 'px;height:' + halfHeight(n) * 2 +
       'px;left:' + (x(n) - cardWidth / 2) + 'px;top:' + (y(n) - halfHeight(n)) + 'px" ' +
-      (root ? 'data-history' : 'data-entry="' + esc(n.key) + '"') + ' title="' + esc(title) +
+      (root ? 'data-history' : n.seat ? 'data-seat="' + esc(n.key) + '"' : 'data-entry="' + esc(n.key) + '"') + ' title="' + esc(title) +
       '"><span>' + kind + '<em>' + state +
       '</em></span><b>' + esc(label) + '</b>' + identityLine(identity, true) +
       (detail ? '<small>' + esc(detail) + '</small>' : '') + '</button>'
@@ -310,6 +320,20 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
     '<form class="wf-time-custom" hidden><label>Minutes <input inputmode="numeric" name="minutes" required></label><button>Apply</button><small role="alert"></small></form>' +
     '<div class="wf-time-scrub"><label>Scrub <output></output><input type="range" min="0" max="1" value="1" step="1" aria-label="Scrub session history"></label><button data-time-latest>Latest</button></div></div>'
   document.body.append(dialog)
+  const workerInfo = document.createElement("dialog")
+  workerInfo.className = "wf-dialog wf-worker-info"
+  workerInfo.setAttribute("aria-label", "Worker configuration")
+  workerInfo.innerHTML = '<div class="wf-head"><strong>Worker configuration</strong><button class="wf-close" aria-label="Close configuration" autofocus>×</button></div>' +
+    '<div class="wf-scroll"><div class="wf-worker-facts"></div><p>To read private instructions or file paths, right-click the activity in the local terminal with Remote off.</p>' +
+    '<button class="wf-more" data-worker-settings>Open worker settings</button></div>'
+  workerInfo.querySelector(".wf-close").onclick = () => workerInfo.close()
+  workerInfo.onkeydown = event => event.stopPropagation()
+  workerInfo.querySelector("[data-worker-settings]").onclick = () => {
+    workerInfo.close()
+    dialog.close()
+    profiles()
+  }
+  document.body.append(workerInfo)
   const report = dialog.querySelector(".wf-report")
   const ledger = dialog.querySelector(".wf-ledger")
   const limitBox = ledger.querySelector(".wf-limits")
@@ -435,7 +459,7 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
     if (!all) return liveMap(flow, tasks, tab, undefined, aspect)
     // Polls also update token usage and elapsed times. Avoid rebuilding a
     // potentially large tree when none of its inputs changed.
-    const signature = JSON.stringify([aspect, tasks, counts, flow.nodes, tab.paused, tab.status, agentIdentity({ level: 0 }, tab),
+    const signature = JSON.stringify([aspect, tasks, counts, flow.nodes, flow.workerSeats, tab.paused, tab.status, agentIdentity({ level: 0 }, tab),
       tab.spend?.current?.label, all.loading, all.error])
     if (all.signature === signature) return prior
     all.signature = signature
@@ -575,7 +599,7 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
       fullscreen(dialog.classList.contains("wf-full"))
       resizeMap(undefined, position)
       if (focused) {
-        const attr = ["full", "group", "scale", "entry", "all", "history", "timeline", "time-branch", "time-more", "time-retry"]
+        const attr = ["full", "group", "scale", "entry", "seat", "all", "history", "timeline", "time-branch", "time-more", "time-retry"]
           .find(key => focused.hasAttribute("data-" + key))
         const target = attr ? report.querySelector('[data-' + attr + '="' + CSS.escape(focused.getAttribute("data-" + attr)) + '"]') :
           focused === world ? report.querySelector(".wf-world") : null
@@ -610,6 +634,38 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
     rangeForm.hidden = true
     prior = ""
     report.replaceChildren()
+    workerInfo.close()
+  }
+  function showWorkerInfo(target) {
+    if (!tab || !target) return
+    const flow = tab.workflow ?? { nodes: [] }
+    const root = target.hasAttribute("data-history") && target.classList.contains("wf-card")
+    const key = target.dataset.seat ?? target.dataset.entry
+    if (!root && !key) return
+    const node = root ? { level: 0, title: "Main session" } :
+      [...flow.nodes, ...(flow.workerSeats ?? []), ...(tab.tasks ?? [])].find(row => row.key === key) ??
+        all?.calls?.get(key) ?? chronology.calls.rows?.get(key)
+    if (!node) return
+    const prefs = flow.workerOptions
+    const config = root ? prefs?.defaults : node.role && Object.hasOwn(prefs?.roles ?? {}, node.role)
+      ? prefs.roles[node.role] : prefs?.defaults
+    const facts = workerInfo.querySelector(".wf-worker-facts")
+    const reported = agentIdentity(node, tab)?.label
+    const worker = node.worker || node.seat || node.kind === "subagent" || node.kind === "remote"
+    const fields = [
+      [node.seat ? "Status" : "Reported", node.seat ? "Idle seat" : reported || node.detail],
+      ["Role", node.role],
+      ["Configured name", worker && config?.name],
+      ["Requested model", worker && config?.model],
+      ["Requested reasoning", worker && config?.effort],
+      ["Requested mode", worker && config?.mode],
+      ["Concurrent limit", worker && config?.max],
+    ].filter(([, value]) => value)
+    facts.innerHTML = '<h3>' + esc(node.title) + '</h3>' + (fields.length
+      ? '<dl>' + fields.map(([label, value]) => '<dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd>').join("") + '</dl>' : "") +
+      (!root && (worker || prefs?.native) ? '<small>' + (prefs?.native ? "The native adapter decides which launch preferences it can apply." :
+        "Configured preferences apply to new assignments.") + '</small>' : "")
+    if (!workerInfo.open) workerInfo.showModal()
   }
   dialog.onkeydown = event => {
     event.stopPropagation()
@@ -617,6 +673,7 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
     const key = event.key.toLowerCase()
     const command = { "+": "in", "=": "in", "-": "out", "0": "fit" }[key]
     if (command) resizeMap(command)
+    else if (!event.repeat && key === "i") showWorkerInfo(document.activeElement?.closest(".wf-card"))
     else if (!event.repeat && key === "a") toggleAll()
     else if (!event.repeat && key === "f") toggleFull()
     else return
@@ -629,6 +686,12 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
   }
   dialog.querySelector(".wf-close").onclick = () => dialog.close()
   pages.forEach(node => node.onclick = () => select(node.dataset.page))
+  report.oncontextmenu = event => {
+    const target = event.target.closest(".wf-card, [data-entry]")
+    if (!target) return
+    event.preventDefault()
+    showWorkerInfo(target)
+  }
   report.onclick = event => {
     if (event.target.closest("[data-profiles]")) {
       dialog.close()
@@ -641,6 +704,8 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
       return render()
     }
     if (event.target.closest("[data-history]")) return select("history")
+    const seat = event.target.closest("[data-seat]")
+    if (seat) return showWorkerInfo(seat)
     if (event.target.closest("[data-timeline]")) return select("timeline")
     if (event.target.closest("[data-live]")) return select("map")
     if (event.target.closest("[data-time-retry]")) {
@@ -670,6 +735,7 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
   function update(next) {
     if (keyFor(tab) !== keyFor(next) || tab?.sessionId !== next?.sessionId) {
       if (dialog.open) dialog.close()
+      workerInfo.close()
       expanded.clear()
       zoom = undefined
       chronology = newTimeline()

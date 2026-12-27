@@ -65,7 +65,7 @@ export function watchBuilds({ enabled, blocked, notify, snapshot, replace }) {
       lastNotice = undefined
     }
     const reason = blocked()
-    const label = `Agent Code ${build.version}`
+    const label = `Clanker-Code ${build.version}`
     if (reason) {
       quietSince = 0
       status = `${label} is ready. Waiting for ${reason}.`

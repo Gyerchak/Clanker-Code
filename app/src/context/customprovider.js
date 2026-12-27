@@ -23,7 +23,7 @@ export function providerEndpoint(input) {
   if (!/^https?:\/\/[^/]/i.test(raw) || /[\s\\?#@]/.test(raw) || !URL.canParse(raw))
     throw new Error("Enter an HTTP or HTTPS base URL without credentials, query or fragment.")
   const url = new URL(raw)
-  if (!eligibleEndpoint(raw) || excludedModel(url.hostname)) throw new Error("This provider is excluded from Agent Code.")
+  if (!eligibleEndpoint(raw) || excludedModel(url.hostname)) throw new Error("This provider is excluded from Clanker-Code.")
   const path = url.pathname.replace(/\/+$/, "")
   const suffix = path.match(/\/v1(?:\/(chat\/completions|responses|messages|models))?$/)
   const root = suffix ? path.slice(0, suffix.index) : path

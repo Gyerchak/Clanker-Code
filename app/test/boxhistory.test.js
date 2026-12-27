@@ -65,8 +65,8 @@ test("a moved box restores its own tabs, portable replay, voice links and isolat
     return child.stdout
   }
   mkdirSync(path.join(old, "box", "scripts"), { recursive: true, mode: 0o700 })
-  mkdirSync(path.join(state(old), "agent-code"), { recursive: true, mode: 0o700 })
-  writeFileSync(path.join(old, "box", "scripts", "acode-box.sh"), "#!/bin/sh\n", { mode: 0o700 })
+  mkdirSync(path.join(state(old), "clanker-code"), { recursive: true, mode: 0o700 })
+  writeFileSync(path.join(old, "box", "scripts", "ccode-box.sh"), "#!/bin/sh\n", { mode: 0o700 })
   const home = path.join(old, "sessions", "harnesses", "codex")
   const rollout = path.join(home, "sessions", "rollout.jsonl")
   mkdirSync(path.dirname(rollout), { recursive: true, mode: 0o700 })
@@ -131,7 +131,7 @@ test("a moved box restores its own tabs, portable replay, voice links and isolat
   `)
 
   const ordinary = path.join(root, "Ordinary")
-  const mainHome = path.join(root, "data", "agent-code", "harnesses", "codex")
+  const mainHome = path.join(root, "data", "clanker-code", "harnesses", "codex")
   const linkedRollouts = path.join(mainHome, "sessions")
   const customRollouts = path.join(root, "custom-rollouts")
   mkdirSync(ordinary)

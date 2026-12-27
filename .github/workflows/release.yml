@@ -65,28 +65,28 @@ jobs:
           npm ci --include=dev --include=optional --no-audit --no-fund --ignore-scripts
           npm run build
           node --test scripts/release/launcher.test.mjs
-          node scripts/release/stage.mjs ../payload/agent-code
-          node scripts/release/smoke.mjs ../payload/agent-code "$VERSION"
+          node scripts/release/stage.mjs ../payload/clanker-code
+          node scripts/release/smoke.mjs ../payload/clanker-code "$VERSION"
       - name: Portable archive
         run: |
           cd ../payload
           if [[ "$TARGET" == windows ]]; then
-            7z a -tzip -mx=5 "../out/agent-code-windows-$ARCH.zip" agent-code > /dev/null
+            7z a -tzip -mx=5 "../out/clanker-code-windows-$ARCH.zip" clanker-code > /dev/null
           else
-            COPYFILE_DISABLE=1 tar -czf "../out/agent-code-$TARGET-$ARCH.tar.gz" agent-code
+            COPYFILE_DISABLE=1 tar -czf "../out/clanker-code-$TARGET-$ARCH.tar.gz" clanker-code
           fi
       - name: Native Linux packages
         if: runner.os == 'Linux'
-        run: bash scripts/release/linux.sh ../payload/agent-code "$VERSION" "$ARCH" ../out
+        run: bash scripts/release/linux.sh ../payload/clanker-code "$VERSION" "$ARCH" ../out
       - name: Build and verify the Linux container
         if: runner.os == 'Linux'
         run: |
-          docker build --file scripts/release/container.Dockerfile --tag agent-code:latest --tag "agent-code:$VERSION" ../payload
-          sh scripts/release/container-smoke.sh agent-code:latest
-          docker save agent-code:latest "agent-code:$VERSION" | gzip -1 > "../out/agent-code-container-$ARCH.tar.gz"
+          docker build --file scripts/release/container.Dockerfile --tag clanker-code:latest --tag "clanker-code:$VERSION" ../payload
+          sh scripts/release/container-smoke.sh clanker-code:latest
+          docker save clanker-code:latest "clanker-code:$VERSION" | gzip -1 > "../out/clanker-code-container-$ARCH.tar.gz"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: agent-code-${{ matrix.os }}-${{ matrix.arch }}
+          name: clanker-code-${{ matrix.os }}-${{ matrix.arch }}
           path: out/*
           if-no-files-found: error
           compression-level: 0
@@ -107,7 +107,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: out
-          pattern: agent-code-*
+          pattern: clanker-code-*
           merge-multiple: true
       - name: Check all assets before publishing
         run: bash app/scripts/release/publish.sh out "$GITHUB_REF_NAME"

@@ -1,6 +1,6 @@
 # Studio for this box
 
-Open **Preferences → Studio workflows** or **/studio**. The box uses your installed Agent Code tools. Add a private Markdown recipe in **tools/workflows/** and reopen the picker. Store selected local files in **tools/inputs/** or a project's inputs folder. Keep permanent work in **Projekt/**.
+Open **Preferences → Studio workflows** or **/studio**. The box uses your installed Clanker-Code tools. Add a private Markdown recipe in **tools/workflows/** and reopen the picker. Store selected local files in **tools/inputs/** or a project's inputs folder. Keep permanent work in **Projekt/**.
 
 From the box root run `node tools/studio.mjs list`, `node tools/studio.mjs show replace` or `node tools/studio.mjs doctor`. A moved installation can set ACODE_STUDIO to its absolute tools/studio.mjs. The runtime keeps the installed tools current without copying models, account files or keys.
 

@@ -31,7 +31,7 @@ async function setup() {
     throw Error("Use npm run bot:setup -- discord or openai. Append --replace to rotate.")
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw Error("Run in a private local terminal.")
   const data = process.env.XDG_DATA_HOME || join(homedir(), ".local/share")
-  const dir = join(data, "agent-code", "bots")
+  const dir = join(data, "clanker-code", "bots")
   const controller = new AbortController()
   const reader = createInterface({input:process.stdin, terminal:true, historySize:0,
     output:new Writable({write(data, encoding, done) { done() }})})
@@ -42,7 +42,7 @@ async function setup() {
   try { value = await reader.question("", {signal:controller.signal}) }
   finally { reader.close(); process.stdout.write("\n") }
   const file = storeToken(dir, provider, value, args[1] === "--replace")
-  console.log("Saved " + file + ". Open /discord in Agent Code to finish setup. No connection was made.")
+  console.log("Saved " + file + ". Open /discord in Clanker-Code to finish setup. No connection was made.")
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

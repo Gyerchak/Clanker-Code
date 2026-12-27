@@ -14,7 +14,7 @@ import { compactionNotice } from "./compaction.js"
 import { stateDir } from "./paths.js"
 
 // ---------------------------------------------------------------------------
-// Session history for the other harnesses (DeepSeek Harness, opencode, Codex). Their sessions live in Agent Code's
+// Session history for the other harnesses (DeepSeek Harness, opencode, Codex). Their sessions live in Clanker-Code's
 // own store for this window (harnesshome.js: <dataDir>/harnesses, or a box's sessions/harnesses), so the Sessions
 // dialog and the web app list them beside the Claude Code transcripts of the same directory.
 // ---------------------------------------------------------------------------
@@ -42,6 +42,14 @@ function codexRollout(home, cwd, stored) {
   const file = path.resolve(stored)
   if (!file.endsWith(".jsonl")) return undefined
   if (file.startsWith(sessions + path.sep)) return file
+  // v5 recorded absolute rollout paths. Accept a compatibility link
+  // only when it resolves back into this installation's own sessions.
+  if (file.includes(path.sep+"agent-code"+path.sep)) {
+    try {
+      const current = realpathSync(file)
+      if (current.startsWith(realpathSync(sessions)+path.sep)) return current
+    } catch {}
+  }
   const box = boxHistoryScope(cwd)
   if (!box || !sessions.startsWith(box.root + path.sep)) return undefined
   const suffix = path.relative(box.root, sessions)
@@ -55,13 +63,13 @@ function codexRollout(home, cwd, stored) {
   return undefined
 }
 
-/** What the user typed, without Agent Code's notes in front of it (session.js cleanUserText, kept here to avoid a cycle). */
+/** What the user typed, without Clanker-Code's notes in front of it (session.js cleanUserText, kept here to avoid a cycle). */
 function cleanPrompt(text) {
   let value = String(text ?? "")
   for (let pass = 0; pass < 2; pass++) {
-    value = value.replace(/^\[Agent Code instructions[^\]]*\][\s\S]*?\[End of Agent Code instructions\]\s*/, "")
-    value = value.replace(/^\[Agent Code memory\][^\n]*\n[^\n]*\n\[End of Agent Code memory\]\s*/, "")
-    value = value.replace(/^\[Agent Code\] This conversation went on with [\s\S]*?\[End of the earlier conversation\.\]\s*/, "")
+    value = value.replace(/^\[(?:Clanker-Code|Agent Code) instructions[^\]]*\][\s\S]*?\[End of (?:Clanker-Code|Agent Code) instructions\]\s*/, "")
+    value = value.replace(/^\[(?:Clanker-Code|Agent Code) memory\][^\n]*\n[^\n]*\n\[End of (?:Clanker-Code|Agent Code) memory\]\s*/, "")
+    value = value.replace(/^\[(?:Clanker-Code|Agent Code)\] This conversation went on with [\s\S]*?\[End of the earlier conversation\.\]\s*/, "")
     value = value.replace(/^(\[Mode "[^"]*": [\s\S]*?\](?:\n\n|\s*$))+/, "")
   }
   return value.trim()
@@ -126,7 +134,7 @@ function decodeZstdFrames(buf) {
   return Buffer.concat(out)
 }
 
-const GENERIC_TITLE = /^\[(Agent Code|Mode "|resource_link|Agent Code instructions)/
+const GENERIC_TITLE = /^\[(Clanker-Code|Agent Code|Mode "|resource_link|Clanker-Code instructions)/
 
 function parseDshLog(text) {
   const lines = text.split("\n")
@@ -455,7 +463,7 @@ function codexHasSession(id) {
 // Public API
 // ---------------------------------------------------------------------------
 
-/** Every session the window's harness stores hold for this directory (main + acode-box each their own store). */
+/** Every session the window's harness stores hold for this directory (main + ccode-box each their own store). */
 export function listHarnessSessions(cwd, ids) {
   if (!cwd) return []
   const all = new Map()
@@ -464,7 +472,7 @@ export function listHarnessSessions(cwd, ids) {
   const scope = boxHistoryScope(cwd)
   for (const { id, engine, cwd: folder, title, lastModified, boxId } of acpConversationIndex(ids)) {
     if ((boxId && boxId !== scope?.id) || !matches(folder)) continue
-    const summary = titleOf(title) || acpClient(engine)?.name || "Acode"
+    const summary = titleOf(title) || acpClient(engine)?.name || "Clanker-Code"
     all.set(id, { sessionId: id, engine, summary, firstPrompt: summary, lastModified, ...renamed(id) })
   }
   for (const [engine, read] of [["dsh", listDsh], ["opencode", listOpencode], ["codex", listCodex]]) {
@@ -487,7 +495,7 @@ export function harnessSessionEngine(id) {
   return undefined
 }
 
-/** Rename a harness session in Agent Code's own list (the harness's own log keeps its title). */
+/** Rename a harness session in Clanker-Code's own list (the harness's own log keeps its title). */
 export function renameHarnessSession(id, title) {
   if (!id) return
   const all = { ...(config.harnessTitles ?? {}) }
@@ -533,7 +541,7 @@ function run(file, args, env, cwd, timeout = 60_000) {
 export async function deleteHarnessSession(id, engine = harnessSessionEngine(id)) {
   if (!id) return false
   if (engine === "acode" || acpClient(engine)) {
-    // The caller forgets Agent Code's index and transcript. Native deletion
+    // The caller forgets Clanker-Code's index and transcript. Native deletion
     // isn't portable across these adapters and needs their own interface.
     forgetHarnessTitle(id)
     return true

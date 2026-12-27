@@ -1,4 +1,4 @@
-# Agent Code Studio
+# Clanker-Code Studio
 
 From the sidebar open **Studio workflows**, or type **/studio**. Search for a tool, an output or a technique. Press **Ctrl+O** to see a guide and local tool paths. **Enter** toggles a method, **Ctrl+S** makes it the only workflow, **Ctrl+L** clears workflows and **Ctrl+E** opens styles. Existing work and creative selections survive clearing workflows.
 
@@ -77,7 +77,7 @@ The project contains direction.md, project.json, inputs, drafts, review and deli
 
 ## Add a workflow
 
-Use a new lowercase filename such as `radio-drama.md` under `~/.config/agent-code/tools/workflows/` for a personal card, or `tools/workflows/` inside a box for that workspace. Use the [example](../box-template/tools/example.md) as a template. A custom card needs a unique ID, title, summary, category and body. A box can also read the main personal library. The first definition wins. Keep each file under 32 KiB. Reopen Studio to pick up changes.
+Use a new lowercase filename such as `radio-drama.md` under `~/.config/clanker-code/tools/workflows/` for a personal card, or `tools/workflows/` inside a box for that workspace. Use the [example](../box-template/tools/example.md) as a template. A custom card needs a unique ID, title, summary, category and body. A box can also read the main personal library. The first definition wins. Keep each file under 32 KiB. Reopen Studio to pick up changes.
 
 List required and optional programs as space-separated names. Use technical to link the card to preference slugs. Set medium for creative work that uses style choices. Keep commands in example as guidance. Only the named Studio subcommands dispatch programs. Review any third-party script yourself before adding instructions that reference it. Store inputs outside source control. Personal workflows, private media and login details never belong in the repository.
 
@@ -93,7 +93,7 @@ In the paired phone client open **Settings → Studio workflows** or **Creative 
 
 ## Reuse a private reference
 
-Run these commands from the tools directory. For the box library, run the box's own `tools/studio.mjs` wrapper or set `ACODE_BOX_DIR` to its root. The box uses `$ACODE_BOX_DIR/assets` exclusively. Outside a box the default is `$XDG_DATA_HOME/agent-code/assets`, normally `~/.local/share/agent-code/assets`. The workspace's `assets` shortcut points there.
+Run these commands from the tools directory. For the box library, run the box's own `tools/studio.mjs` wrapper or set `ACODE_BOX_DIR` to its root. The box uses `$ACODE_BOX_DIR/assets` exclusively. Outside a box the default is `$XDG_DATA_HOME/clanker-code/assets`, normally `~/.local/share/clanker-code/assets`. The workspace's `assets` shortcut points there.
 
 ```sh
 node studio.mjs assets init
@@ -158,4 +158,4 @@ Open `sheet.png` for the print sheet. Load `height.tif`, `relief.tif` and `conto
 
 ## Local workspace
 
-Run `npm run workspace` in the source directory to link **Projekt**, **assets**, **work**, **sessions**, **memory** and **knowledge** to private storage under the Agent Code data directory. The older **knowladge** spelling continues to work. Existing files and directories are left alone. Boxes use their own folders. Treat the links as entrances to real data, including when removing files through them. Keep project plans private if they contain local paths or production notes.
+Run `npm run workspace` in the source directory to link **Projekt**, **assets**, **work**, **sessions**, **memory** and **knowledge** to private storage under the Clanker-Code data directory. The older **knowladge** spelling continues to work. Existing files and directories are left alone. Boxes use their own folders. Treat the links as entrances to real data, including when removing files through them. Keep project plans private if they contain local paths or production notes.

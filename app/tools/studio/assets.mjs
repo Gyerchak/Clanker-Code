@@ -14,7 +14,7 @@ const ext=f=>extname(f).toLowerCase()
 
 export function library(env=process.env) {
   return env.ACODE_BOX_DIR ? resolve(env.ACODE_BOX_DIR,"assets") :
-    resolve(env.XDG_DATA_HOME||join(homedir(),".local/share"),"agent-code/assets")
+    resolve(env.XDG_DATA_HOME||join(homedir(),".local/share"),"clanker-code/assets")
 }
 function directory(path,create=false){
   if(create)mkdirSync(path,{recursive:true,mode:0o700})

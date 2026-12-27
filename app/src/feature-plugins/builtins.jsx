@@ -2,7 +2,7 @@ import { testingPlugin } from "./testing"
 // Built-in features implemented on the plugin API, like opencode's packages/tui/src/feature-plugins.
 import { createMemo, createSignal, Show } from "solid-js"
 import { useTerminalDimensions } from "@opentui/solid"
-import { runCommand } from "../context/keymap"
+import { runCommand, shortcutHints } from "../context/keymap"
 import { active } from "../context/tabs"
 import { theme } from "../context/theme"
 
@@ -77,7 +77,10 @@ function HomeFooter() {
 }
 
 const TIPS = [
-  "Press {tab.next} to switch between independent sessions",
+  "Release {leader}, then press Right for the next tab or Left for the previous one",
+  "Press Ctrl+Shift+1 to 9 to focus a numbered session and type in it",
+  "Open /shortcuts to find every key combination or /hints to hide on-screen shortcuts",
+  "Use /features to browse the tools and expand any explanation",
   "Press {session.child.first} to open the first subagent, then ←/→ to cycle and ↑ to return",
   "Press {tasks.list} to inspect subagents, tools and shell processes",
   "Press {model.list} and ctrl+f to favourite a model",
@@ -92,7 +95,7 @@ const TIPS = [
 function HomeTips(props                                                           ) {
   const dimensions = useTerminalDimensions()
   const [index] = createSignal(Math.floor(Math.random() * TIPS.length))
-  const text = createMemo(() => TIPS[index()].replace(/\{([\w.]+)\}/g, (_, id) => props.format(id) || id))
+  const text = createMemo(() => !shortcutHints() ? "Browse /features or use /hints to restore shortcuts" : TIPS[index()].replace(/\{([\w.]+)\}/g, (_, id) => props.format(id) || id))
   return (
     <Show when={!props.hidden() && dimensions().height >= 24 && dimensions().width >= 60}>
       <box width="100%" maxWidth={75} paddingTop={2} flexDirection="row" gap={1}>
@@ -148,6 +151,7 @@ export const builtins            = [
         commands: [
           {
             name: "tips.toggle",
+            slashName:"tips",
             title: hidden() ? "Show tips" : "Hide tips",
             category: "System",
             run: () => api.kv.set("tips_hidden", !hidden()),

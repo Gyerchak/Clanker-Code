@@ -8,7 +8,7 @@ You can start with one Studio project and take it through either host. The arran
 2. Run `node studio.mjs compose --style Terraria --bars 8 --seed 19 --out Bell`. Keep **arrangement.mid**, **score.json**, six aligned stems and **mix.wav** together. The tempo and track names are in the MIDI file. The WAVs start on the same downbeat. Panorama and echo can already be present in rendered stems.
 3. In a new FL project import the MIDI with all channels and tempo, or match the tempo in score.json and drop each WAV onto a separate Playlist track at bar one. Verify the last downbeat lines up with the grid. Avoid playing the original mix at the same time as the stems. Keep it as a muted reference.
 4. Open **Options → Manage plugins → Find installed plugins**. For FL under Wine use the Windows x64 builds in the active prefix's Common Files/VST3 folder. The Linux native bundles below belong in a Linux host. Try one generator and one effect in a new project. Render a short tail, save a test project and reopen it before relying on that chain. See the [installation manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/basics_externalplugins.htm).
-5. In a Piano roll use **Scripts → Agent Code - Motif**. The [five themes and selection humanizer](piano/README.md) work on editable notes. For a vocal, export an OpenUtau WAV against the same tempo. Allow the singer's pickups and tails to extend outside strict bar boundaries. Listen against the reference before moving a phrase.
+5. In a Piano roll use **Scripts → Clanker-Code - Motif**. The [five themes and selection humanizer](piano/README.md) work on editable notes. For a vocal, export an OpenUtau WAV against the same tempo. Allow the singer's pickups and tails to extend outside strict bar boundaries. Listen against the reference before moving a phrase.
 
 ## Practical routing
 
@@ -25,7 +25,7 @@ Use the same launcher and prefix that already run the DAW. If sound fails, check
 
 ## Native Linux render path
 
-Use a dedicated Python environment at `~/.local/share/agent-code/tools/audio/venv` or set ACODE_AUDIO_HOME to the parent of venv and vst3. The tested Python environment has Pedalboard, Mido and NumPy. Keep approved Linux VST3 bundles in the adjacent vst3 directory. The renderer only addresses the names in render.py.
+Use a dedicated Python environment at `~/.local/share/clanker-code/tools/audio/venv` or set ACODE_AUDIO_HOME to the parent of venv and vst3. The tested Python environment has Pedalboard, Mido and NumPy. Keep approved Linux VST3 bundles in the adjacent vst3 directory. The renderer only addresses the names in render.py.
 
 - [JS80P](https://github.com/attilammagyar/js80p/releases) uses JS80P.vst3/Contents/x86_64-linux/JS80P.so on this Linux host. The Windows build is a separate download.
 - [Dragonfly Reverb](https://github.com/michaelwillis/dragonfly-reverb/releases) provides room, hall, plate and early reflections.

@@ -56,7 +56,7 @@ export class TranscriptReplay {
   finish(clean) {
     this.closeTurn()
     for (const message of this.messages) {
-      if (message.type === "user" && /^\[(Agent Code|Mode )/.test(message.text))
+      if (message.type === "user" && /^\[(Clanker-Code|Agent Code|Mode )/.test(message.text))
         message.text = clean(message.text)
     }
     return this.messages

@@ -13,7 +13,7 @@ const sharedViews = ["web/voicenote.js", "web/markdown.js", "phone/transcript.js
 async function rebuildNative() {
   if (process.platform !== "linux" || process.env.ACODE_NATIVE === "0") return
   const targets = []
-  for (const file of ["dist/acode", "dist/acode-app", "dist/transcripts.node"]) {
+  for (const file of ["dist/ccode", "dist/ccode-app", "dist/transcripts.node"]) {
     if (await stat(file).catch(() => undefined)) targets.push(file)
   }
   if (!targets.length) return

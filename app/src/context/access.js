@@ -20,8 +20,8 @@ export const ACCESS = [
 ]
 
 /**
- * Who has access settings: Claude Code ("claude"), every provider Agent Code knows (a provider's models run in Claude
- * Code through Agent Code's proxy, with that provider's own settings), and every harness.
+ * Who has access settings: Claude Code ("claude"), every provider Clanker-Code knows (a provider's models run in Claude
+ * Code through Clanker-Code's proxy, with that provider's own settings), and every harness.
  */
 export function accessEngines() {
   const harnessIds = new Set(HARNESSES.map((harness) => harness.id))

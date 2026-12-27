@@ -1,5 +1,13 @@
 # Changelog
 
+## v6.0.0 — 2026-12-27
+
+- Agent Code is now Clanker-Code. Run ccode for the terminal, ccode-app for the desktop and ccode-box for Clanker-Box. The installers, graphics, release packages and repository links use the new names. Older user data and provider IDs remain supported.
+- /prompts offers Merge selected and Merge all. Retry current turn lets you try a queued separate turn again when the active Codex turn supports steering. Pauses and uncertain delivery remain protected.
+- /worker-profiles adds a planned role tree, custom names, setup, mode, model, effort, per-role concurrency and idle cards. Launch enforcement depends on the harness. Right-click a local workflow card for its available instructions and file details.
+- /features and /shortcuts have search and expandable explanations. /hints toggles shortcut labels. Ctrl+X displays the second-key choices. Ctrl+Shift+1 through 9 focuses numbered tabs. The active title follows the mode color.
+- /spend separates thinking and elapsed times, identifies estimated measurements and keeps unassigned historical time outside provider charges. Worker logging reads asynchronously.
+
 ## v5.87.0 — 2026-12-27
 
 - Create, register and open named workspaces with /box. The folder supplies the name, and a persistent ID links the box to its history after a move. Desktop launchers and the local web app use the shared registry.

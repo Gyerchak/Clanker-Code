@@ -51,7 +51,7 @@ class Dialog(dict):
 api = types.ModuleType("flpianoroll")
 api.Note, api.ScriptDialog = Note, Dialog
 sys.modules["flpianoroll"] = api
-script = runpy.run_path(str(Path(__file__).with_name("Agent Code - Motif.pyscript")))
+script = runpy.run_path(str(Path(__file__).with_name("Clanker-Code - Motif.pyscript")))
 
 
 def run(score, **settings):

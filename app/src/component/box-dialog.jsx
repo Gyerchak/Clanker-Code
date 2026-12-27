@@ -63,7 +63,7 @@ function BoxDialog(props) {
   ))
   return (
     <DialogSelect
-      title="Boxes"
+      title="Clanker-Box · Boxes"
       options={[
         { title: "Create a box…", value: "create", description: "Choose its folder name and where it goes" },
         { title: "Register an existing box…", value: "register", description: "Find a box you moved or renamed" },

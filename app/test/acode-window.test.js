@@ -6,9 +6,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
-const launcher = fileURLToPath(new URL("../bin/acode-window", import.meta.url))
+const launcher = fileURLToPath(new URL("../bin/ccode-window", import.meta.url))
 function mock(t, terminal) {
-  const cwd = mkdtempSync(join(tmpdir(), "acode-window-"))
+  const cwd = mkdtempSync(join(tmpdir(), "ccode-window-"))
   t.after(() => rmSync(cwd, { recursive: true, force: true }))
   mkdirSync(join(cwd, "alacritty-config"))
   const config = join(cwd, "alacritty-config")

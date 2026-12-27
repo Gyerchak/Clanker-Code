@@ -95,7 +95,7 @@ export function routeExcluded(value, providers = {}, choices) {
 
 export function checkDispatch(upstream, model) {
   if (routeExcluded(upstream?.model) || excludedModel(model) || !eligibleEndpoint(upstream?.baseURL))
-    throw new Error("This model or provider is excluded from Agent Code.")
+    throw new Error("This model or provider is excluded from Clanker-Code.")
 }
 
 // Inspect only effective routing variables. Provider credentials and other

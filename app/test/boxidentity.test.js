@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import test from "node:test"
 
 const identity = new URL("../src/context/boxidentity.js", import.meta.url)
-const creator = fileURLToPath(new URL("../bin/acode-box", import.meta.url))
+const creator = fileURLToPath(new URL("../bin/ccode-box", import.meta.url))
 const bash = process.platform !== "win32"
 
 function fixture(t) {
@@ -43,7 +43,7 @@ function fixture(t) {
   function legacy(dir) {
     const scripts = path.join(dir, "box", "scripts")
     mkdirSync(scripts, { recursive: true, mode: 0o700 })
-    writeFileSync(path.join(scripts, "acode-box.sh"), "#!/bin/sh\n", { mode: 0o700 })
+    writeFileSync(path.join(scripts, "ccode-box.sh"), "#!/bin/sh\n", { mode: 0o700 })
   }
   return { root, bin, env, run, node, legacy }
 }
@@ -94,9 +94,9 @@ test("concurrent first launches agree on the same legacy box identity", async (t
 
 test("creates anywhere and opens a moved desktop launcher without replacing user shortcuts", { skip: !bash }, (t) => {
   const { root, bin, run } = fixture(t)
-  symlinkSync(creator, path.join(bin, "acode-box"))
+  symlinkSync(creator, path.join(bin, "ccode-box"))
   writeFileSync(path.join(bin, "gio"), "#!/bin/sh\nexit 0\n", { mode: 0o700 })
-  writeFileSync(path.join(bin, "acode"), [
+  writeFileSync(path.join(bin, "ccode"), [
     "#!/bin/sh",
     'printf "%s\\n" "$ACODE_BOX_ID" "$ACODE_BOX_DIR" "$ACODE_SHARED_STATE" "$ACODE_BOX_SCRATCH"',
     "",
@@ -122,10 +122,10 @@ test("creates anywhere and opens a moved desktop launcher without replacing user
   const launched = run(creator, ["--open-desktop", id, pathToFileURL(desktop).href, "run"])
   assert.equal(launched.status, 0, launched.stderr)
   assert.ok(launched.stdout.includes(moved + "\n"))
-  assert.ok(launched.stdout.includes(path.join(root, "acode-box", id)))
+  assert.ok(launched.stdout.includes(path.join(root, "ccode-box", id)))
   assert.equal(readFileSync(custom, "utf8"), "[Desktop Entry]\nName=My shortcut\n")
   assert.equal(existsSync(desktop), false)
-  const current = path.join(moved, "Agent Code Box.desktop")
+  const current = path.join(moved, "Clanker-Code Box.desktop")
   assert.match(readFileSync(current, "utf8"), /^Name=New box$/m)
   assert.equal(run(creator, ["--launch", id]).status, 0)
 })

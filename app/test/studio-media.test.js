@@ -19,7 +19,7 @@ function fixture(t){
 test("assets stay scoped, reject unsafe paths and never replace an existing source",t=>{
   const {dir,env,root}=fixture(t)
   assert.equal(root,join(dir,"box/assets"))
-  assert.equal(library({...env,ACODE_BOX_DIR:""}),join(dir,"data/agent-code/assets"))
+  assert.equal(library({...env,ACODE_BOX_DIR:""}),join(dir,"data/clanker-code/assets"))
   const src=join(dir,"a.png")
   writeFileSync(src,"source")
   const [copy]=assets(["add","own-characters","Żaba",src],root).files

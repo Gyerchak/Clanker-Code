@@ -1,6 +1,6 @@
 # Creative styles
 
-Agent Code includes 467 styles in 46 categories. In `/styles`, type any part of a name, use **Ctrl+O** to preview or **Ctrl+S** to select only that style. **Enter** builds a mix in selection order. The first entry leads.
+Clanker-Code includes 467 styles in 46 categories. In `/styles`, type any part of a name, use **Ctrl+O** to preview or **Ctrl+S** to select only that style. **Enter** builds a mix in selection order. The first entry leads.
 
 These are creative interpretations for original work. Season and generation entries describe distinct approaches to staging, artwork and timing. They are not a patch history. Prospective designs are identified as concepts or interpretations.
 

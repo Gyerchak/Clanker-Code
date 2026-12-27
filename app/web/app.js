@@ -1,15 +1,15 @@
 import { escape, markdown } from "./markdown.js"
 import { renderRecord, renderProviderAlert } from "./phone/transcript.js"
 import { openUsageHistory } from "./phone/history.js"
-import { sendNowButton, patchTranscript, sameSnapshot, originalButton } from "./phone/transcript.js"
+import { sendNowButton, mergeChoice, queueMergeToolbar, patchTranscript, sameSnapshot, originalButton } from "./phone/transcript.js"
 import { quotaReset } from "./phone/quota.js"
 import { agentIdentity } from "./phone/tree.js"
 import { activityNote, createWorkflow, identityLine, quotaNote, quotaValue, renderSpend, sinceHitLabel, workerTitleParts } from "./phone/workflow.js"
 import { captureVoice, voicePlayer } from "./voicenote.js"
-// Agent Code web app: the browser side. It talks to an Agent Code window: the one on this computer (acode-web's
+// Clanker-Code web app: the browser side. It talks to an Clanker-Code window: the one on this computer (ccode-web's
 // server on 127.0.0.1, with the launcher's one-time code in the address, #c=…), or any window's Remote server from
 // another device (signed in with a pairing code or a login; #pair=… / #user=… fill the sign-in in). Chats live in
-// Agent Code; this page shows them and sends what you type. The "terminal view" shows Agent Code's own screen.
+// Clanker-Code; this page shows them and sends what you type. The "terminal view" shows Clanker-Code's own screen.
 const $ = (id) => document.getElementById(id)
 const REMOTE_KEY = "acode.remote.token"
 const hashArgs = new URLSearchParams(location.hash.slice(1))
@@ -43,7 +43,7 @@ async function claimKey() {
     if (data.token) {
       token = data.token
       tokenKind = "web"
-    } else if (!token) throw new Error(data.error || "This link was used already: start acode-web again.")
+    } else if (!token) throw new Error(data.error || "This link was used already: start ccode-web again.")
   }
   if (tokenKind === "web") sessionStorage.setItem("acode.web.t", token)
 }
@@ -60,7 +60,7 @@ function deviceName() {
 let leaving = false
 /** This device's sign-in stopped working (revoked, another device took the single account, expired): back to sign-in. */
 function signedOut(reason) {
-  if (tokenKind === "web") throw new Error("This page's key is old: open Agent Code again from acode-web.")
+  if (tokenKind === "web") throw new Error("This page's key is old: open Clanker-Code again from ccode-web.")
   if (leaving) return
   leaving = true
   localStorage.removeItem(REMOTE_KEY)
@@ -71,7 +71,7 @@ function signedOut(reason) {
 
 async function loadInfo() {
   const response = await fetch("api/remote/info")
-  if (!response.ok) throw new Error(`This Agent Code can't be reached (HTTP ${response.status}).`)
+  if (!response.ok) throw new Error(`This Clanker-Code can't be reached (HTTP ${response.status}).`)
   info = await response.json()
 }
 
@@ -137,9 +137,9 @@ function showRemoteBadge() {
   if (onThisComputer || !info) return
   const badge = $("remote-badge")
   badge.textContent = `⇄ remote · ${info.name}`
-  badge.title = `Agent Code on ${info.name} (${info.folder})${info.tls ? `\nCertificate SHA-256 ${info.tls}` : ""}`
+  badge.title = `Clanker-Code on ${info.name} (${info.folder})${info.tls ? `\nCertificate SHA-256 ${info.tls}` : ""}`
   badge.classList.remove("hidden")
-  $("hint").textContent = `Agent Code runs on ${info.name} · Enter sends · Shift+Enter new line`
+  $("hint").textContent = `Clanker-Code runs on ${info.name} · Enter sends · Shift+Enter new line`
 }
 
 // composingNew: "New chat" was clicked; the next message makes a new tab (nothing may switch the page back meanwhile).
@@ -187,13 +187,15 @@ const dayOf = (ms) => {
 
 function renderTabs() {
   const box = $("tabs")
-  const signature = JSON.stringify([state.active, state.boot?.tabs?.map(({ key, title, agent, permissions, status }) => [key, title, agent, permissions, status])])
+  const signature = JSON.stringify([state.active, state.boot?.tabs?.map(({ key, title, agent, mode, permissions, status }) => [key, title, agent, mode, permissions, status])])
   if (box.signature === signature) return
   box.signature = signature
   box.innerHTML = ""
   for (const tab of state.boot?.tabs ?? []) {
     const item = document.createElement("div")
     item.className = `item${tab.key === state.active ? " active" : ""}`
+    item.dataset.mode = String(tab.agent ?? tab.mode ?? "").toLowerCase()
+    if (tab.key === state.active) item.setAttribute("aria-current","page")
     item.tabIndex = 0
     item.onkeydown = (event) => { if (event.key === "Enter" && event.target === item) item.click() }
     const status = tab.permissions ? "attention" : tab.status === "running" ? "running" : ""
@@ -399,6 +401,15 @@ function renderMessages() {
   $("empty").classList.toggle("hidden", !!messages.length)
   const owner = JSON.stringify([state.active, tab?.sessionId])
   patchTranscript(box, $("chat"), owner, tab?.transcriptDetail, messages, renderMessage)
+  const key = state.active
+  queueMergeToolbar(box, tab?.sessionId, async body => {
+    if (!key || state.active !== key) return false
+    try {
+      await post("tabs/" + encodeURIComponent(key) + "/queue", body)
+      if (state.active === key) await refreshTab()
+      return true
+    } catch (error) { toast(error.message); return false }
+  })
   pruneVoicePlayers()
 }
 
@@ -442,15 +453,23 @@ function renderMessage(message) {
       tag.textContent = message.followup ?? (message.unsent ? "not sent yet · goes out when the engine is up" : "queued")
       div.append(tag)
     }
-    if (message.sendRevision !== undefined) {
+    if (message.sendRevision !== undefined || message.retryRevision !== undefined) {
       const key = state.active
       div.append(sendNowButton(message, state.tab.sessionId, async body => {
         try {
-          await post("tabs/" + encodeURIComponent(key) + "/queue", body)
+          const result = await post("tabs/" + encodeURIComponent(key) + "/queue", body)
+          if (result.result === "next") toast("Queued separately after the current turn.")
           if (state.active === key) await refreshTab()
         } catch (error) { toast(error.message) }
       }))
     }
+    if (message.queueReason) {
+      const reason = document.createElement("small")
+      reason.className = "queue-reason"
+      reason.textContent = message.queueReason
+      div.append(reason)
+    }
+    if (message.mergeRevision !== undefined) div.append(mergeChoice(message))
     return div
   } else if (message.type === "assistant") {
     const div = document.createElement("div")
@@ -1194,6 +1213,16 @@ function renderDialog() {
     const footer = `<span class="foot">${escape(option.footer ?? "")}</span>`
     const copy = identity ? `<span class="dlg-worker">${title}${identityLine(identity)}${description}${footer}</span>` : title + description
     row.innerHTML = `<span class="mark">${escape(option.mark ?? "")}</span>${copy}<span class="chips"></span>${identity ? "" : footer}`
+    if (typeof option.explanation === "string") {
+      row.classList.add("guide-entry")
+      row.setAttribute("aria-expanded",String(!!option.explanation))
+      if (option.explanation) {
+        const more=document.createElement("div")
+        more.className="guide-explanation"
+        more.textContent=option.explanation
+        row.append(more)
+      }
+    }
     if (d.reorder && option.draggable !== false) {
       row.draggable = true
       row.ondragstart = event => event.dataTransfer.setData("application/acode-row", option.value)
@@ -1369,12 +1398,13 @@ async function refreshBoot() {
   finishBoot()
 }
 function finishBoot() {
+  $("hint").hidden = state.boot.promptHints === false
   const folder = state.boot.cwd?.split(/[\\/]/).filter(Boolean).pop() || state.boot.host
   $("workspace-name").textContent = `${state.boot.box ? "Box · " : ""}${folder}`
   $("workspace-name").title = state.boot.cwd
   $("user-name").textContent = state.boot.users.current
   $("avatar").textContent = state.boot.users.current.slice(0, 1).toUpperCase()
-  document.title = `Agent Code${state.boot.box ? " · box" : ""}`
+  document.title = `Clanker-Code${state.boot.box ? " · box" : ""}`
 }
 let tabRequest = 0
 async function refreshTab() {
@@ -1743,7 +1773,7 @@ async function openTerminal() {
   // The terminal view shows the dialog itself: hide ours.
   renderDialog()
   $("screen").focus()
-  // After a restart (another user) Agent Code is back at its own size: always send it.
+  // After a restart (another user) Clanker-Code is back at its own size: always send it.
   term.cols = term.rows = 0
   await fitTerminal()
   if (!term.open || term.generation !== generation) return
@@ -1870,7 +1900,7 @@ function openSettings() {
 }
 
 function openBoxSettings() {
-  if (!localBoxes()) return toast("Box management is available in local Agent Code web.")
+  if (!localBoxes()) return toast("Box management is available in local Clanker-Code web.")
   openSettings()
   $("box-section").scrollIntoView({block: "start"})
   $("box-name").focus({preventScroll: true})
@@ -2328,10 +2358,16 @@ function wire() {
   }
   // Stay in this tab so a session-only login keeps its original lifetime.
   $("open-desktop").onclick = () => location.assign("phone/")
-  $("quit").onclick = () => confirm("Quit Agent Code?") && void post("web/quit").then(() => window.close())
+  $("quit").onclick = () => confirm("Quit Clanker-Code?") && void post("web/quit").then(() => window.close())
   document.addEventListener("keydown", (event) => {
     if (term.open) return
-    if (event.ctrlKey && event.key === "b") {
+    if (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && /^Digit[1-9]$/.test(event.code) &&
+        !state.dialog && !document.querySelector("dialog[open],.overlay:not(.hidden)") && !$("input").disabled) {
+      const tab = state.boot?.tabs?.[Number(event.code.at(-1))-1]
+      if (!tab) return
+      event.preventDefault()
+      void selectTab(tab.key).then(()=>{if (state.active===tab.key) $("input").focus()})
+    } else if (event.ctrlKey && event.key === "b") {
       event.preventDefault()
       toggleSidebar("right")
     } else if (event.ctrlKey && event.key === ".") {
@@ -2346,7 +2382,7 @@ function wire() {
 
 /**
  * Server-sent events read with fetch (not EventSource), so the key goes in a header and never into an address.
- * Reconnects by itself (Agent Code restarting, sleep, a network blip).
+ * Reconnects by itself (Clanker-Code restarting, sleep, a network blip).
  */
 function eventStream(path, on) {
   let first = true
@@ -2431,7 +2467,7 @@ function listen() {
     dialog: () => later("dialog", refreshDialog),
     // Signed out on the server, or another device took the single account.
     kicked: (data) => signedOut(data.reason),
-    bye: () => toast("Agent Code stopped its remote server", 6000),
+    bye: () => toast("Clanker-Code stopped its remote server", 6000),
     // Each (re)connection: whatever changed meanwhile is fetched (nothing is sent again for an idle chat).
     open: (first) => {
       if (first) return

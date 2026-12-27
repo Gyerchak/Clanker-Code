@@ -1,12 +1,13 @@
 import { TextAttributes } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createMemo, createSignal, For, Show } from "solid-js"
-import { runCommand, shortcut } from "../context/keymap"
+import { runCommand, shortcut, shortcutHints } from "../context/keymap"
 import { active, canReopenTab, closeTab, focusTab, moveTabTo, tabCloseWarning, tabs } from "../context/tabs"
 import { dialog, DialogConfirm } from "../ui/dialog"
 import { toast } from "../ui/toast"
 import { tabOffset } from "../context/windows"
-import { theme } from "../context/theme"
+import { theme, agentColor } from "../context/theme"
+import { agentIndex } from "../context/session"
 import { sidebarShown, toggleSidebarSide } from "../context/app"
 import { Spinner } from "./spinner"
 
@@ -27,7 +28,7 @@ export function requestTabClose(session) {
       dialog.clear()
       const reopenable = canReopenTab(session)
       if (closeTab(session, { confirmed: true }) && reopenable) {
-        toast.show({ variant: "info", message: "Tab closed. Restore this chat with /reopen (" + shortcut("tab.reopen") + ").", duration: 6000 })
+        toast.show({ variant: "info", message: "Tab closed. Restore this chat with /reopen" + (shortcutHints() ? " (" + shortcut("tab.reopen") + ")." : "."), duration: 6000 })
       }
     }}/>
   ))
@@ -90,8 +91,8 @@ export function TabBar() {
   }
   // Budget the always-visible controls before deciding which tabs fit.
   const showNames = () => dimensions().width >= 70
-  const actionsWidth = () => showNames() ? 37 : 12
-  const nextHint = () => hover() === "sidebars" ? "Left click · Session   Right click · Workspace  " : shortcut("tab.next") + " next  "
+  const actionsWidth = () => showNames() ? 29 : 12
+  const nextHint = () => hover() === "sidebars" ? "Left click · Session   Right click · Workspace  " : ""
   // Keep a window of tabs around the focused one when they don't all fit.
   const visible = createMemo(() => {
     const list = tabs()
@@ -112,6 +113,7 @@ export function TabBar() {
           // Numbers go on from the windows opened before this one (1 2 there, 3 4 5 here).
           const index = () => tabs().indexOf(session) + 1 + tabOffset()
           const focused = () => active() === session
+          const modeInk = createMemo(() => focused() ? agentColor(agentIndex(session.currentAgent().id)) : theme.textMuted)
           const running = () => session.store.status === "running" || session.store.booting
           const hovered = () => hover() === session.key
           // Children report "over" too: leaving the tab box for its own ✕ must not count as leaving the tab.
@@ -169,7 +171,7 @@ export function TabBar() {
                 focusTab(held && dragged ? held : session)
               }}
             >
-              <text selectable={false} fg={ink(theme.textMuted)}>{index() <= 9 ? index() : "·"}</text>
+              <text selectable={false} fg={ink(modeInk())}>{index()}</text>
               <Show
                 when={running()}
                 fallback={
@@ -180,7 +182,7 @@ export function TabBar() {
               >
                 <Spinner color={ink(attention() ? theme.warning : theme.textMuted)} />
               </Show>
-              <text selectable={false} fg={ink(focused() ? theme.text : theme.textMuted)} attributes={focused() ? TextAttributes.BOLD : undefined} wrapMode="none">
+              <text selectable={false} fg={ink(modeInk())} attributes={focused() ? TextAttributes.BOLD : undefined} wrapMode="none">
                 {label(session)}
               </text>
               {/* The ✕ cell always exists, so moving onto it never collapses the tab under the pointer. */}
@@ -245,7 +247,7 @@ export function TabBar() {
         <text selectable={false} fg={theme.textMuted}>+</text>
       </box>
       <box flexGrow={1} />
-      <Show when={dimensions().width >= 110 && dimensions().width - actionsWidth() - visible().length * (MAX_TITLE + 8) - (hidden() ? 9 : 0) >= nextHint().length}>
+      <Show when={nextHint() && dimensions().width >= 110 && dimensions().width - actionsWidth() - visible().length * (MAX_TITLE + 8) - (hidden() ? 9 : 0) >= nextHint().length}>
         <text selectable={false} fg={theme.textMuted}>{nextHint()}</text>
       </Show>
       <box
@@ -272,7 +274,7 @@ export function TabBar() {
         onMouseUp={() => runCommand("session.list")}
       >
         <text selectable={false} fg={theme.text}>
-          {showNames() ? "≡ sessions " : "≡"}<span style={{ fg: theme.textMuted }}>{showNames() ? shortcut("session.list") : ""}</span>
+          {showNames() ? "≡ Sessions" : "≡"}
         </text>
       </box>
     </box>

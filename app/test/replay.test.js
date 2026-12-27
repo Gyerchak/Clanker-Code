@@ -8,14 +8,14 @@ const tool = id => ({ type: "tool", name: "Bash", id, status: "running" })
 
 test("split user prompts and late tool results survive a long history restore", () => {
   const replay = new TranscriptReplay()
-  replay.user("q0", "[Agent Code")
+  replay.user("q0", "[Clanker-Code")
   replay.user("q0", "] hello")
   replay.update(turn, t => t.parts.push({ type: "reasoning", text: "summary" }))
   for (let i = 0; i < 1000; i++) replay.update(turn, t => t.parts.push(tool(String(i))))
   replay.user("q1", "second")
   replay.update(turn, t => t.parts.push({ type: "text", text: "done" }))
   replay.tools.get("5").status = "completed"
-  const rows = replay.finish(text => text.replace("[Agent Code] ", ""))
+  const rows = replay.finish(text => text.replace("[Clanker-Code] ", ""))
   assert.equal(rows.length, 4)
   assert.equal(rows[0].text, "hello")
   assert.equal(rows[1].parts.length, 1001)

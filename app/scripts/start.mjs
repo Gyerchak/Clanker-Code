@@ -3,6 +3,14 @@
 import { readFileSync } from "node:fs"
 import { help } from "../src/context/help.js"
 
+// Keep the established adapter environment and accept public CCODE_ names.
+// Strip the public aliases after translation so launch credentials never
+// survive the normal one-shot cleanup under a second name.
+for (const name of Object.keys(process.env)) {
+  if (!name.startsWith("CCODE_")) continue
+  process.env["ACODE_"+name.slice(6)] ??= process.env[name]
+  delete process.env[name]
+}
 const flag = process.argv[2]
 if (flag === "--version" || flag === "-v") console.log(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version)
 else if (flag === "--help" || flag === "-h") console.log(help)

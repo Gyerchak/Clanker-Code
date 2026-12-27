@@ -3,10 +3,10 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 
 /** The app's name, shown wherever the harness names itself. */
-export const APP_NAME = "Agent Code"
+export const APP_NAME = "Clanker-Code"
 
 let version
-/** Agent Code's own version (package.json). */
+/** Clanker-Code's own version (package.json). */
 export function appVersion() {
   if (version !== undefined) return version
   try {

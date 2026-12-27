@@ -9,10 +9,10 @@ import { dataDir } from "./paths"
 import { applyPersonalSeed } from "./personal"
 
 // ---------------------------------------------------------------------------
-// Agent Code's own MCP servers live in its secrets file (auth.ts, auth.json; server env often holds tokens):
+// Clanker-Code's own MCP servers live in its secrets file (auth.ts, auth.json; server env often holds tokens):
 //   "mcp:<name>": { "type": "mcp", "server": { command, args, env } | { type, url, headers }, "disabled": true? }
-// The server part has Claude Code's `mcpServers` shape; `"disabled": true` keeps one without starting it. Agent Code hands them to every Claude Code process;
-// an Agent Code server overrides a same-named one from ~/.claude.json. Project `.mcp.json`, plugin and claude.ai
+// The server part has Claude Code's `mcpServers` shape; `"disabled": true` keeps one without starting it. Clanker-Code hands them to every Claude Code process;
+// an Clanker-Code server overrides a same-named one from ~/.claude.json. Project `.mcp.json`, plugin and claude.ai
 // servers still load as Claude Code decides (and approves) them.
 // Use /connect to import servers from Claude Code and opencode explicitly.
 // ---------------------------------------------------------------------------

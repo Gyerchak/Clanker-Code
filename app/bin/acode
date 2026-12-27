@@ -1,29 +1,9 @@
 #!/bin/sh
-# Agent Code: Claude Code with an opencode-style TUI
-# Follow relative links too, including on macOS without GNU readlink.
+# Old checkouts and desktop shortcuts may still invoke the v5 entry point.
+set -eu
 self=$0
 while [ -L "$self" ]; do
   link=$(readlink "$self") || exit 1
   case "$link" in /*) self=$link ;; *) self="$(dirname "$self")/$link" ;; esac
 done
-DIR="$(cd -P "$(dirname "$self")/.." && pwd)" || exit 1
-if [ "${1:-}" != --doctor ] && [ -z "${ACODE_RECOVER_LAUNCH:-}" ] && [ "${ACODE_NATIVE:-1}" != 0 ] && [ -x "$DIR/dist/acode" ]; then
-  exec "$DIR/dist/acode" "acode" "${ACODE_NODE:-$(command -v node 2>/dev/null)}" "$@"
-fi
-unset ACODE_RECOVER_LAUNCH
-. "$DIR/scripts/node.sh"
-case "${1:-}" in --help|-h|--version|-v) exec "$NODE" "$DIR/scripts/start.mjs" "$@" ;; esac
-if [ ! -f "$DIR/dist/index.js" ] || [ ! -f "$DIR/dist/web/app.js" ] || [ ! -f "$DIR/dist/live.json" ] ||
-   [ -n "$(find "$DIR/src" "$DIR/web" "$DIR/phone" "$DIR/native" "$DIR/scripts" "$DIR/package.json" -type f -newer "$DIR/dist/index.js" 2>/dev/null | head -n 1)" ]; then
-  echo "acode: building…" >&2
-  (
-    cd "$DIR" || exit 1
-    PATH="$(dirname "$NODE"):$PATH"
-    [ -d node_modules ] || npm ci --include=dev --include=optional >&2 || exit 1
-    npm run build >&2
-  ) || echo "acode: the build failed (run npm ci && npm run build in $DIR)." >&2
-  if [ ! -f "$DIR/dist/index.js" ]; then exit 1; fi
-fi
-# acode-window runs Alacritty through XWayland (so dropped files arrive): acode itself still talks to Wayland.
-if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -n "${ACODE_WAYLAND_DISPLAY:-}" ]; then export WAYLAND_DISPLAY="$ACODE_WAYLAND_DISPLAY"; fi
-exec "$NODE" --experimental-ffi --no-warnings "$DIR/scripts/start.mjs" "$@"
+exec "$(dirname "$self")/ccode" "$@"

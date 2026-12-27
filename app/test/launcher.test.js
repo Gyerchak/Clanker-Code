@@ -24,6 +24,6 @@ test("help and version exit without loading a session or creating state", t => {
   }
   assert.equal(run("--version"), pkg.version)
   assert.equal(run("-v"), pkg.version)
-  assert.match(run("--help"), /Usage: acode/)
+  assert.match(run("--help"), /Usage: ccode/)
   assert.deepEqual(readdirSync(cwd), ["stdout"])
 })

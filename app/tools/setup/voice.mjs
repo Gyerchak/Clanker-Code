@@ -60,7 +60,7 @@ export function scanVoice({ home, env, config, platform, hardware, linuxSystem, 
       add("studio-kokoro", "Audio production", ["audio"], "Studio narration interpreter",
         "The reply reader has an environment, but the Studio speech command uses another path.",
         ["Reuse the working /voice interpreter. Set ACODE_KOKORO_PYTHON to its absolute executable path in Studio’s environment. Leave voice.paths.kokoroPython unchanged."],
-        "Use that interpreter to import kokoro, misaki, numpy and torch, then run voice/acode_voice.py probe.",
+        "Use that interpreter to import kokoro, misaki, numpy and torch, then run voice/ccode_voice.py probe.",
         { kind: "setup", recommended: false })
     }
     if (!python) {
@@ -74,9 +74,9 @@ export function scanVoice({ home, env, config, platform, hardware, linuxSystem, 
             (platform === "win32" ? 'python -m venv "$HOME/.local/share/acode-voice/' + id + '" in PowerShell and use Scripts/python.exe.' :
               "python3 -m venv ~/.local/share/acode-voice/" + id + " and use its bin/python."),
           "In that environment run python -m pip install " + packages + " for missing dependencies only. " + acceleration]),
-        "Set voice.paths." + key + " to its absolute Python executable in Agent Code settings." +
+        "Set voice.paths." + key + " to its absolute Python executable in Clanker-Code settings." +
         (id === "kokoro" ? " Point ACODE_KOKORO_PYTHON at that same interpreter for Studio." : "")],
-        "Run python -c \"import " + modules.join(", ") + "\" and python voice/acode_voice.py probe in the chosen environment.",
+        "Run python -c \"import " + modules.join(", ") + "\" and python voice/ccode_voice.py probe in the chosen environment.",
         { kind: ready ? "setup" : "install", depends: id === "kokoro" ? ["python", "espeak"] : ["python"], recommended })
     }
   }
@@ -91,7 +91,7 @@ export function scanVoice({ home, env, config, platform, hardware, linuxSystem, 
       ["Check HF_HUB_CACHE and HF_HOME for an existing snapshot. Reuse a cached voice by selecting it in /voice if approved.",
         "Replace VOICE_ID with the published ID selected under /voice (RVC base for conversion, default jf_alpha). Confirm the filename in the official model’s voices directory.",
         "In the reader’s Python shell run from huggingface_hub import snapshot_download then snapshot_download('hexgrad/Kokoro-82M', revision='main', allow_patterns=['config.json','kokoro-v1_0.pth','voices/VOICE_ID.pt'])."],
-      'With HF_HUB_OFFLINE=1 run python voice/acode_voice.py kokoro. Send one JSON line {"id":1,"text":"Test","voice":"VOICE_ID","lang":"a","out":"NEW.wav"} with a fresh output path. Check for success and positive duration.',
+      'With HF_HUB_OFFLINE=1 run python voice/ccode_voice.py kokoro. Send one JSON line {"id":1,"text":"Test","voice":"VOICE_ID","lang":"a","out":"NEW.wav"} with a fresh output path. Check for success and positive duration.',
       { kind: "setup", depends: ["kokoro"], recommended: synth, source: "https://huggingface.co/hexgrad/Kokoro-82M" })
   }
   const requested = voice.sttModel ?? "small"
@@ -144,7 +144,7 @@ export function scanVoice({ home, env, config, platform, hardware, linuxSystem, 
   program("rubberband", "Singing", features, "Rubber Band CLI", ["rubberband"], "OpenUtau pitch and timing", "rubberband --version", { recommended: !synth })
   if (missing(which("python3"), ["numpy"]).length) {
     voiceItem("utau-python", "Singing worker NumPy", "The singing worker calls python3 directly.",
-      ["Ensure the python3 on Agent Code’s PATH resolves to a Python environment containing NumPy. Reuse the Studio environment where possible."],
+      ["Ensure the python3 on Clanker-Code’s PATH resolves to a Python environment containing NumPy. Reuse the Studio environment where possible."],
       "Run python3 -c \"import numpy\" and python3 -B voice/test_delivery.py.", { kind: "setup", recommended: !synth, depends: ["python"] })
   }
   const roots = [...(Array.isArray(paths.singers) ? paths.singers.slice(0, 16) : []),

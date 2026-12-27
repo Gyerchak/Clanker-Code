@@ -11,8 +11,8 @@
       "Bash",
       "Edit(/**)",
       "Write(/**)",
-      "Edit(//tmp/acode-box/**)",
-      "Write(//tmp/acode-box/**)"
+      "Edit(//tmp/ccode-box/**)",
+      "Write(//tmp/ccode-box/**)"
     ],
     "deny": [
       "Bash(rm -rf:*)",

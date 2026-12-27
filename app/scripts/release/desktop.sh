@@ -19,7 +19,7 @@ done
 # Only headers and the libraries linked directly by the app are required.
 usr="$tmp/sysroot/usr"
 lib="$usr/lib/$("${CXX:-g++-12}" -print-multiarch)"
-"${CXX:-g++-12}" -std=c++23 -O2 native/desktop.cpp -o dist/acode-app \
+"${CXX:-g++-12}" -std=c++23 -O2 native/desktop.cpp -o dist/ccode-app \
   -I"$usr/include/gtk-3.0" -I"$usr/include/vte-2.91" -I"$usr/include/glib-2.0" -I"$lib/glib-2.0/include" \
   -I"$usr/include/pango-1.0" -I"$usr/include/harfbuzz" -I"$usr/include/cairo" \
   -I"$usr/include/gdk-pixbuf-2.0" -I"$usr/include/atk-1.0" -I"$usr/include" \

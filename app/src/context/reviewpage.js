@@ -1,10 +1,10 @@
 // Fixed local UI. Keep all filenames, prompts, and file contents out of HTML.
 export const reviewPage = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Agent Code · Local review</title>
+<title>Clanker-Code · Local review</title>
 <link rel="stylesheet" href="style.css"><script defer src="review.js"></script></head>
 <body><main>
-<header><strong>Agent Code</strong> <span>Local review</span><output id="progress"></output></header>
+<header><strong>Clanker-Code</strong> <span>Local review</span><output id="progress"></output></header>
 <h1>Check the result</h1>
 <p>Inspect each part and choose a verdict. Only your answers go back to the agent.</p>
 <form><section></section>

@@ -64,6 +64,15 @@ export function supportsSteering(hello) {
     !!version && (+version[1] > 16 || (+version[1] === 16 && +version[2] >= 1))
 }
 
+export function waitingSteerReason({engine, supported, active, admitting, pending, busy, text, images, attachments}) {
+  if (engine !== "codex" || !supported) return "This adapter cannot insert prompts into a running turn."
+  if (images?.length || attachments?.length) return "This prompt has files. Mid-turn steering accepts text only."
+  if (!text?.trim() || text.trimStart().startsWith("/")) return "Commands need a separate turn."
+  if (pending) return "Waiting for Codex to confirm another steering request."
+  if (!active || admitting) return "Codex has no active turn accepting prompts."
+  if (busy) return "Wait for the current command or session change to finish."
+}
+
 export async function steerText(session, text) {
   if (!session?.steering || session.harness !== "codex") return "queue"
   try {

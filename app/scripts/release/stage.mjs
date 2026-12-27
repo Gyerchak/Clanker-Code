@@ -12,7 +12,7 @@ const platform = process.platform
 const binary = platform === "win32" ? "node.exe" : "node"
 if (process.argv.length !== 3) throw Error("Usage: node scripts/release/stage.mjs NEW_APP_DIRECTORY")
 const dest = resolve(process.argv[2])
-if (existsSync(join(root, "personal")) || pkg.repository?.url !== "https://github.com/Gyerchak/agent-code.git" ||
+if (existsSync(join(root, "personal")) || pkg.repository?.url !== "https://github.com/Gyerchak/Clanker-Code.git" ||
     !readFileSync(join(root, "src/context/personal.js"), "utf8").includes("export function applyPersonalSeed() {}"))
   throw Error("Build release packages from the clean public app directory only.")
 if (existsSync(dest) || !relative(root, dest).startsWith("..")) throw Error("Use a new directory outside the source tree.")
@@ -29,7 +29,7 @@ function copy(src, name, executable = false) {
 }
 const runtimeFiles = [
   "LICENSE", "OPENCODE-LICENSE", "NOTICE", "scripts/start.mjs", "scripts/doctor.mjs",
-  "scripts/renderer-ffi.cjs", "scripts/window-size.mjs", "src/context/help.js",
+  "scripts/renderer-ffi.cjs", "scripts/window-size.mjs", "src/context/help.js", "src/context/storage.js",
   "src/context/acpclients.js", "src/context/toolprofile.js", "src/context/sidebar-layout.js", "src/context/sdk-loader.js",
   "src/context/boxidentity.js", "src/context/boxdesktop.js",
 ]
@@ -41,8 +41,8 @@ for (const name of tracked) {
 for (const name of ["dist/index.js","dist/live.json","dist/web/index.html","dist/web/app.js","dist/web/style.css","dist/web/icon.svg"])
   copy(join(root,name),name)
 if (platform === "linux") {
-  for (const name of ["acode-window","acode-box"]) copy(join(root,"bin",name),"bin/"+name,true)
-  copy(join(root,"dist/acode-app"),"bin/acode-app",true)
+  for (const name of ["ccode-window","ccode-box"]) copy(join(root,"bin",name),"bin/"+name,true)
+  copy(join(root,"dist/ccode-app"),"bin/ccode-app",true)
 }
 copy(process.execPath,"runtime/"+binary,true)
 const license = [join(dirname(process.execPath),"../LICENSE"),join(dirname(process.execPath),"LICENSE")]
@@ -60,7 +60,7 @@ delete pkg.optionalDependencies
 delete lock.packages[""].optionalDependencies
 pkg.scripts = { doctor:"node scripts/doctor.mjs", "bot:setup":"node tools/bots/setup.mjs" }
 pkg.agentCodeBinary = true
-pkg.bin = { acode:"bin/acode"+(platform === "win32" ? ".exe" : "") }
+pkg.bin = { ccode:"bin/ccode"+(platform === "win32" ? ".exe" : "") }
 lock.packages[""].bin = pkg.bin
 for (const [file, contents] of [["package.json",pkg],["package-lock.json",lock]]) {
   writeFileSync(join(dest,file), JSON.stringify(contents,null,2)+"\n")

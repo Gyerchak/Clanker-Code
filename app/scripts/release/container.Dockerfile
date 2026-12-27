@@ -1,6 +1,6 @@
 # Build only from a staged portable Linux distribution of the target architecture.
 FROM debian:trixie-slim
-LABEL org.opencontainers.image.source="https://github.com/Gyerchak/agent-code"
+LABEL org.opencontainers.image.source="https://github.com/Gyerchak/Clanker-Code"
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates curl git libatomic1 libstdc++6 ripgrep \
@@ -25,9 +25,9 @@ RUN set -eu; \
     chmod 755 /usr/local/bin/opencode; \
     rm /tmp/opencode.tgz
 
-COPY agent-code/ /opt/agent-code/
+COPY clanker-code/ /opt/clanker-code/
 ENV HOME=/home/agent LANG=C.UTF-8 TERM=xterm-256color \
-    PATH="/opt/agent-code/bin:/opt/agent-code/runtime:${PATH}"
+    PATH="/opt/clanker-code/bin:/opt/clanker-code/runtime:${PATH}"
 WORKDIR /workspace
 USER agent
-ENTRYPOINT ["acode"]
+ENTRYPOINT ["ccode"]

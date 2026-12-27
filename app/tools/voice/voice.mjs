@@ -162,7 +162,7 @@ function speech(engine, voice, file, output) {
       const inputFd = openSync(request, 'r')
       const outputFd = openSync(response, 'w')
       try {
-        run(python, [join(here, '..', '..', 'voice', 'acode_voice.py'), 'kokoro'], {
+        run(python, [join(here, '..', '..', 'voice', 'ccode_voice.py'), 'kokoro'], {
           ...options, stdio: [inputFd, outputFd, 'inherit'],
         })
       } finally {

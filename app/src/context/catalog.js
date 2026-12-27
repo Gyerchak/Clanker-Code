@@ -145,7 +145,7 @@ export const CLAUDE_IDS                         = { opus: "claude-opus-5-5", son
 
 
 
-               // OpenCode Zen free tier: served only to opencode, so Agent Code runs these through opencode itself
+               // OpenCode Zen free tier: served only to opencode, so Clanker-Code runs these through opencode itself
 
 
 

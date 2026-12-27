@@ -1,6 +1,6 @@
 
 import { createSignal, onCleanup } from "solid-js"
-import { config } from "./config"
+import { config, configRevision } from "./config"
 import { log } from "./log"
 
 // Default bindings mirror opencode's (packages/tui/src/config/keybind.ts).
@@ -85,15 +85,15 @@ export const DEFAULT_KEYBINDS                         = {
   "prompt.shell.toggle": "ctrl+shift+x",
   "tab.close.right": "none",
   "tab.unread": "none",
-  "tab.goto.1": "<leader>1,ctrl+1,alt+1",
-  "tab.goto.2": "<leader>2,ctrl+2,alt+2",
-  "tab.goto.3": "<leader>3,ctrl+3,alt+3",
-  "tab.goto.4": "<leader>4,ctrl+4,alt+4",
-  "tab.goto.5": "<leader>5,ctrl+5,alt+5",
-  "tab.goto.6": "<leader>6,ctrl+6,alt+6",
-  "tab.goto.7": "<leader>7,ctrl+7,alt+7",
-  "tab.goto.8": "<leader>8,ctrl+8,alt+8",
-  "tab.goto.9": "<leader>9,ctrl+9,alt+9",
+  "tab.goto.1": "ctrl+shift+1,<leader>1,ctrl+1,alt+1",
+  "tab.goto.2": "ctrl+shift+2,<leader>2,ctrl+2,alt+2",
+  "tab.goto.3": "ctrl+shift+3,<leader>3,ctrl+3,alt+3",
+  "tab.goto.4": "ctrl+shift+4,<leader>4,ctrl+4,alt+4",
+  "tab.goto.5": "ctrl+shift+5,<leader>5,ctrl+5,alt+5",
+  "tab.goto.6": "ctrl+shift+6,<leader>6,ctrl+6,alt+6",
+  "tab.goto.7": "ctrl+shift+7,<leader>7,ctrl+7,alt+7",
+  "tab.goto.8": "ctrl+shift+8,<leader>8,ctrl+8,alt+8",
+  "tab.goto.9": "ctrl+shift+9,<leader>9,ctrl+9,alt+9",
   "settings.show": "none",
   "plugins.list": "none",
   "terminal.suspend": "ctrl+z",
@@ -165,7 +165,9 @@ export function bindings(id        ) {
 export function matches(event          , binding         , leader         ) {
   if (binding.leader !== leader) return false
   const name = event.name === "enter" ? "return" : event.name
-  if (name !== binding.name) return false
+  // Kitty and browser bridges can report shifted digits as punctuation.
+  if (name !== binding.name && !(event.ctrl && event.shift && name?.length === 1 &&
+      "!@#$%^&*(".includes(name) && String("!@#$%^&*(".indexOf(name) + 1) === binding.name)) return false
   if (!!event.ctrl !== binding.ctrl) return false
   if (!!(event.meta || event.option) !== binding.meta) return false
   if (binding.shift !== !!event.shift) {
@@ -180,15 +182,35 @@ export function matchesId(event          , id        , leader = false) {
 }
 
 /** Human readable shortcut, the way opencode prints it ("ctrl+x n"). */
-export function shortcut(id        ) {
-  const first = bindings(id)[0]
+const formatKey = b => [b.ctrl && "ctrl",b.meta && "alt",b.shift && "shift",
+  b.name==="return"?"enter":b.name==="escape"?"esc":b.name].filter(Boolean).join("+")
+
+export function shortcutLabels(id) {
+  const prefix=bindings("leader")[0]
+  return bindings(id).filter(b=>!b.leader || prefix).map(b=>
+    b.leader ? formatKey(prefix)+" → "+formatKey(b) : formatKey(b))
+}
+export function shortcut(id) {
+  const first=bindings(id)[0]
   if (!first) return ""
-  const leaderKey = bindings("leader")[0]
-  const fmt = (b         ) =>
-    [b.ctrl ? "ctrl" : "", b.meta ? "alt" : "", b.shift ? "shift" : "", b.name === "return" ? "enter" : b.name === "escape" ? "esc" : b.name]
-      .filter(Boolean)
-      .join("+")
-  return first.leader && leaderKey ? `${fmt(leaderKey)} ${fmt(first)}` : fmt(first)
+  const prefix=bindings("leader")[0]
+  return first.leader && prefix ? formatKey(prefix)+" "+formatKey(first) : formatKey(first)
+}
+export function shortcutHints() {
+  configRevision()
+  return config.promptHints !== false
+}
+export function leaderHints(columns) {
+  const output = []
+  const prefix = formatKey(bindings("leader")[0] ?? {name:"…"})
+  let room=columns-prefix.length-10
+  for (const [id,label] of [["tab.next","next tab"],["tab.prev","previous"],["session.list","sessions"],["model.list","models"],["session.find","find"],["tasks.list","tasks"]]) {
+    const key=bindings(id).find(b=>b.leader)
+    if (!key) continue
+    const hint=formatKey(key).replace("right","→").replace("left","←")+" "+label
+    if (hint.length+3<=room) {output.push(hint);room-=hint.length+3}
+  }
+  return output.join("   ")
 }
 
 // ---------------------------------------------------------------------------
@@ -293,8 +315,8 @@ function activeLayers() {
   return out
 }
 
-// A view that wants the keys for itself (Code Mode's terminal): it returns true when it handled a key as Agent Code's,
-// "terminal" when the key is its own (Agent Code stays out), false to let Agent Code have it.
+// A view that wants the keys for itself (Code Mode's terminal): it returns true when it handled a key as Clanker-Code's,
+// "terminal" when the key is its own (Clanker-Code stays out), false to let Clanker-Code have it.
 let keyCapture
 export function setKeyCapture(fn) {
   keyCapture = fn
@@ -346,6 +368,6 @@ export function dispatchKey(event          ) {
   if (!leader && matchesId(event, "leader")) {
     event.preventDefault()
     setLeaderActive(true)
-    leaderTimer = setTimeout(() => setLeaderActive(false), 2000)
+    leaderTimer = setTimeout(() => setLeaderActive(false), 3000)
   }
 }

@@ -150,10 +150,6 @@ export async function cumulativeSpend(id, cwd, engine, model, resolveEngine, pen
   const counted = new Set(), wanted = new Set(pendingIds)
   const ids = [...new Set(sessionChain(id).filter((part) => part !== id)), id]
   const codexTiming = {}
-  const onThinking = (child, ms) => {
-    const role = child ? "sub" : "main"
-    codexTiming[role] = (codexTiming[role] ?? 0) + ms
-  }
   let active
   for (const part of ids) {
     const valid = typeof part === "string" && /^[\w-]{1,160}$/.test(part)
@@ -193,7 +189,16 @@ export async function cumulativeSpend(id, cwd, engine, model, resolveEngine, pen
     }
     try {
       if (kind === "codex") {
-        if (!await codexSpend(part, cwd, { seen: codex, record, meters, onThinking, onActivity: part === id ? onActivity : undefined })) record({ partial: true })
+        const timing = { thinking: {}, elapsed: {}, thinkingPartial: {}, elapsedPartial: {} }
+        const onTiming = (child, sample) => {
+          const role = child ? "sub" : "main"
+          for (const kind of ["thinking", "elapsed"]) {
+            if (sample[kind] == null) timing[kind + "Partial"][role] = true
+            else timing[kind][role] = (timing[kind][role] ?? 0) + sample[kind]
+          }
+        }
+        if (!await codexSpend(part, cwd, { seen: codex, record, meters, onTiming, onActivity: part === id ? onActivity : undefined })) record({ partial: true })
+        if (Object.keys(timing.thinking).length || Object.keys(timing.elapsed).length) codexTiming[part] = timing
       } else if (kind === "acode") {
         let turn = 0
         for (const row of readConversation(part, cwd) ?? []) {

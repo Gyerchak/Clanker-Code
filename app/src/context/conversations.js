@@ -1,6 +1,6 @@
 import { applyVoiceLinks, voiceLinks } from "./voicelinks.js"
 import { discardVoiceNote, validateVoiceNote } from "./voicenote.js"
-// A native thread is one segment of an Agent Code conversation. Each segment
+// A native thread is one segment of an Clanker-Code conversation. Each segment
 // keeps its own replay data, while all segments point at the same memory list.
 // The state directory belongs to the current installation or box.
 import { randomUUID, createHash } from "node:crypto"

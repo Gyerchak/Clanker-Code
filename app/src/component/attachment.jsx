@@ -138,7 +138,7 @@ function Pixels(props) {
 
 /**
  * A frame that can be drawn: whole positive pixel sizes and enough bytes. Anything else (a thumbnail saved by
- * an older Agent Code in another shape, a cut-off decode) is skipped: a frame buffer of NaN width throws while the
+ * an older Clanker-Code in another shape, a cut-off decode) is skipped: a frame buffer of NaN width throws while the
  * transcript is drawn, which used to stop the saved tabs from coming back.
  */
 function drawable(frame) {

@@ -1,63 +1,45 @@
 import { TextAttributes } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { For } from "solid-js"
-import { theme, tint } from "../context/theme"
+import { theme } from "../context/theme"
+import { APP_NAME } from "../context/version"
 
-// Same glyph language as opencode's logo, spelling "agent" + "code".
-const logo = {
-  left: [
-    "                     ▄ ",
-    "▀▀▀█ █▀▀▀ █▀▀█ █▀▀█ ▀█▀",
-    "█▀▀█ █_▀█ █^^^ █  █  █ ",
-    "▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀  ▀  ▀▀",
-  ],
-  right: ["             ▄     ", "█▀▀▀ █▀▀█ █▀▀█ █▀▀█", "█___ █__█ █__█ █^^^", "▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀"],
+// Four terminal rows, two text runs per row. Keep the wordmark centered
+// inside the space left by the two sidebars.
+import { dockedSidebarWidth } from "../context/app"
+
+const glyphs = {
+  C:["▄▀▀▀","█   ","█   ","▀▄▄▄"],
+  L:["█   ","█   ","█   ","▀▄▄▄"],
+  A:["▄▀▀▄","█  █","█▀▀█","█  █"],
+  N:["█  █","█▄ █","█ ▀█","█  █"],
+  K:["█  █","█▄▀ ","█▀▄ ","█  █"],
+  E:["█▀▀▀","█▄▄ ","█   ","▀▄▄▄"],
+  R:["█▀▀▄","█▄▄▀","█ ▀▄","█  █"],
+  O:["▄▀▀▄","█  █","█  █","▀▄▄▀"],
+  D:["█▀▀▄","█  █","█  █","█▄▄▀"],
+  "-":["   ","   ","▀▀▀","   "],
 }
+const word = (label,row) => Array.from(label,c=>glyphs[c][row]).join(" ")
+const rows = Array.from({length:4},(_,i)=>[word("CLANKER-",i),word("CODE",i)])
+const compact = [" ▄▀▀▀ ▄▀▀▀", " █    █   ", " ▀▄▄▄ ▀▄▄▄"]
 
 export function Logo() {
-  const dimensions = useTerminalDimensions()
-  const renderLine = (line        , fg      , bold         )                => {
-    const shadow = tint(theme.background, fg, 0.25)
-    const attrs = bold ? TextAttributes.BOLD : undefined
-    return Array.from(line).map((char) => {
-      if (char === "_")
-        return (
-          <text fg={fg} bg={shadow} attributes={attrs} selectable={false}>
-            {" "}
-          </text>
-        )
-      if (char === "^")
-        return (
-          <text fg={fg} bg={shadow} attributes={attrs} selectable={false}>
-            ▀
-          </text>
-        )
-      return (
-        <text fg={fg} attributes={attrs} selectable={false}>
-          {char}
-        </text>
-      )
-    })
-  }
-  return (
-    <box>
-      {dimensions().height < 12 ? null : dimensions().width < 52 ? (
-        <>
-          <For each={logo.left.slice(1)}>
-            {(line) => <box flexDirection="row">{renderLine(line, theme.textMuted, false)}</box>}
-          </For>
-          <For each={logo.right}>{(line) => <box flexDirection="row">{renderLine(line, theme.text, true)}</box>}</For>
-        </>
-      ) : (
-        <For each={logo.left}>
-          {(line, index) => (
-            <box flexDirection="row" gap={1}>
-              <box flexDirection="row">{renderLine(line, theme.textMuted, false)}</box>
-              <box flexDirection="row">{renderLine(logo.right[index()], theme.text, true)}</box>
-            </box>
-          )}
-        </For>
-      )}
-    </box>
-  )
+  const size = useTerminalDimensions()
+  const space = () => size().width - dockedSidebarWidth(size().width) - 6
+  return <box alignItems="center">
+    {size().height < 14 || space() < 18 ?
+      <text fg={theme.primary} attributes={TextAttributes.BOLD}>{APP_NAME}</text>
+    : space() < 60 ?
+      <>
+        <For each={compact}>{row=><text fg={theme.primary} selectable={false}>{row}</text>}</For>
+        <text fg={theme.text} attributes={TextAttributes.BOLD} selectable={false}>{APP_NAME}</text>
+      </>
+    : <For each={rows}>{row=>
+        <box flexDirection="row" gap={1} height={1}>
+          <text fg={theme.primary} selectable={false}>{row[0]}</text>
+          <text fg={theme.text} attributes={TextAttributes.BOLD} selectable={false}>{row[1]}</text>
+        </box>
+      }</For>}
+  </box>
 }

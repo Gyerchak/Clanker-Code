@@ -23,7 +23,7 @@ function fixture(t) {
     XDG_CACHE_HOME: path.join(root, "cache"),
     XDG_DATA_HOME: path.join(root, "data"),
   }
-  const state = path.join(env.XDG_STATE_HOME, "agent-code")
+  const state = path.join(env.XDG_STATE_HOME, "clanker-code")
   const log = path.join(state, "log.txt")
   const archive = path.join(state, "log-archive")
   return { root, state, log, archive, env }

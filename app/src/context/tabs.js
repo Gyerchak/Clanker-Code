@@ -84,7 +84,7 @@ export function canReopenTab(session) {
 
 function isPristine(session         ) {
   return !session.disposed && !canReopenTab(session) && !session.store.messages.length &&
-    !session.draft.attachments.size && !session.draft.pastes.size &&
+    !session.draft.attachments.size && !session.draft.pastes.size && !session.draft.voice?.state() &&
     session.store.status === "idle" && !session.store.dormant && !session.store.booting
 }
 
@@ -123,9 +123,9 @@ export function addTab(session         , focus = true) {
 }
 
 /** New conversation: reuse the focused tab if it's untouched, otherwise open a new tab. */
-export async function newSession() {
+export async function newSession({newTab=false} = {}) {
   const current = activeTab()
-  if (current && isPristine(current) && current.live) {
+  if (!newTab && current && isPristine(current) && current.live) {
     current.setStore("view", "home")
     return current
   }
@@ -138,7 +138,7 @@ export async function newSession() {
 export async function openSession(id, title, withModel) {
   const elsewhere = otherWindows().find((window) => (window.tabs ?? []).some((tab) => tab.id === id))
   if (elsewhere) {
-    active()?.notice?.("That conversation is open in another Agent Code window: continue it there (or close it there first).", "info")
+    active()?.notice?.("That conversation is open in another Clanker-Code window: continue it there (or close it there first).", "info")
     return undefined
   }
   const existing = findTab(id)
@@ -671,7 +671,7 @@ export async function pickModel(prompt, session) {
         persistSession: false,
         abortController: abort,
         systemPrompt: "You are a request router. Output only the JSON object.",
-        env: { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: "agent-code" },
+        env: { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: "clanker-code" },
       }       ,
     })
     let text = ""

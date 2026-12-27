@@ -1,4 +1,4 @@
-# Agent Code guide
+# Clanker-Code guide
 
 [Install](README.md#install) · [First prompt](README.md#first-prompt) · [Commands](#use) · [Remote access](#on-your-phone) · [Source build](#build-from-source)
 
@@ -16,12 +16,12 @@
 
 ## Binary releases
 
-[Download a release](https://github.com/Gyerchak/agent-code/releases/latest) or follow the [platform commands](README.md#install). Match the operating system and CPU, then verify the archive with `SHA256SUMS`. These are portable folders with native executables, Node, OpenTUI, themes and the prebuilt terminal and web clients. The Linux packages also include the GTK desktop client. Optional media, speech and bot tools have their own requirements. The OS or a browser may warn that a binary is unsigned.
+[Download a release](https://github.com/Gyerchak/Clanker-Code/releases/latest) or follow the [platform commands](README.md#install). Match the operating system and CPU, then verify the archive with `SHA256SUMS`. These are portable folders with native executables, Node, OpenTUI, themes and the prebuilt terminal and web clients. The Linux packages also include the GTK desktop client. Optional media, speech and bot tools have their own requirements. The OS or a browser may warn that a binary is unsigned.
 
-- Run `acode --version` and `acode --doctor`. Acode is built in. Use `/acode` to pick a connected model or `/login` to sign in to a separate harness. Provider CLIs may have their own runtime requirements. The container includes OpenCode.
+- Run `ccode --version` and `ccode --doctor`. Clanker-Code is built in. Use `/ccode` to pick a connected model or `/login` to sign in to a separate harness. Provider CLIs may have their own runtime requirements. The container includes OpenCode.
 - Upgrade by repeating the platform installation with a newer release. A package manager tracks local packages, but no repository is added. Reinstall optional integrations if needed. The Git-based `/update` command is for source checkouts.
-- Remove Linux packages with `sudo pacman -R agent-code`, `sudo apt remove agent-code` or `sudo dnf remove agent-code`. Remove portable builds by deleting their version folder and corresponding PATH entry or link. Settings and conversations are separate.
-- On Linux, install `libgtk-3-0` and `libvte-2.91-0` on Debian/Ubuntu, `gtk3` and `vte291` on Fedora, or `gtk3` and `vte3` on Arch to use `acode-app`.
+- Remove Linux packages with `sudo pacman -R clanker-code`, `sudo apt remove clanker-code` or `sudo dnf remove clanker-code`. Remove portable builds by deleting their version folder and corresponding PATH entry or link. Settings and conversations are separate.
+- On Linux, install `libgtk-3-0` and `libvte-2.91-0` on Debian/Ubuntu, `gtk3` and `vte291` on Fedora, or `gtk3` and `vte3` on Arch to use `ccode-app`.
 
 ### Optional Claude SDK
 
@@ -31,7 +31,7 @@ Binary releases keep the Claude Agent SDK separate. With Node and npm installed,
 
 ```sh
 npm install -g @anthropic-ai/claude-code
-npm install --prefix "${XDG_DATA_HOME:-$HOME/.local/share}/agent-code/claude-sdk" @anthropic-ai/claude-agent-sdk@0.3.358
+npm install --prefix "${XDG_DATA_HOME:-$HOME/.local/share}/clanker-code/claude-sdk" @anthropic-ai/claude-agent-sdk@0.3.358
 claude auth login
 ```
 
@@ -39,7 +39,7 @@ claude auth login
 
 ```powershell
 npm install -g @anthropic-ai/claude-code
-npm install --prefix "$HOME\.local\share\agent-code\claude-sdk" @anthropic-ai/claude-agent-sdk@0.3.358
+npm install --prefix "$HOME\.local\share\clanker-code\claude-sdk" @anthropic-ai/claude-agent-sdk@0.3.358
 claude auth login
 ```
 
@@ -51,22 +51,22 @@ Start with the [quick install](README.md#install). Installers use your current u
 
 | Variable | Default | What it controls |
 | --- | --- | --- |
-| `ACODE_HARNESS` | `none` | `codex`, `claude`, `opencode` or `dsh` installs missing global npm commands for that one agent. Sign-in remains separate. |
-| `ACODE_BROWSER` | `auto` | Detect an installed Chromium-based browser or Firefox. Choose `chromium`, `firefox` or `none` to skip the shortcut. No browser is installed. |
-| `ACODE_HOME` | `~/.local/share/acode` or `%LOCALAPPDATA%\acode` | Parent of the installer-managed `app` folder. Choose a dedicated directory. |
-| `ACODE_BIN` | `~/.local/bin` | Command directory on Linux and macOS. Windows uses `%ACODE_HOME%\bin`. |
+| `CCODE_HARNESS` | `none` | `codex`, `claude`, `opencode` or `dsh` installs missing global npm commands for that one agent. Sign-in remains separate. |
+| `CCODE_BROWSER` | `auto` | Detect an installed Chromium-based browser or Firefox. Choose `chromium`, `firefox` or `none` to skip the shortcut. No browser is installed. |
+| `CCODE_HOME` | `~/.local/share/ccode` or `%LOCALAPPDATA%\ccode` | Parent of the installer-managed `app` folder. Choose a dedicated directory. |
+| `CCODE_BIN` | `~/.local/bin` | Command directory on Linux and macOS. Windows uses `%CCODE_HOME%\bin`. |
 
 For a terminal-only install with OpenCode from an extracted ZIP on Linux or macOS, run this from the extracted folder.
 
 ```sh
-ACODE_BROWSER=none ACODE_HARNESS=opencode sh install.sh
+CCODE_BROWSER=none CCODE_HARNESS=opencode sh install.sh
 ```
 
 On Windows use PowerShell in the extracted folder. These settings last for the current shell.
 
 ```powershell
-$env:ACODE_BROWSER = "none"
-$env:ACODE_HARNESS = "opencode"
+$env:CCODE_BROWSER = "none"
+$env:CCODE_HARNESS = "opencode"
 .\install.cmd /quiet
 ```
 
@@ -74,22 +74,28 @@ $env:ACODE_HARNESS = "opencode"
 
 Once you can chat, [choose a first prompt](README.md#first-prompt). The first adds useful tools for your workflows. The second refreshes the inventory without downloads and asks whether you want any upgrades. For an existing workstation, start with the second.
 
-Run the inventory from the host. On Windows, `~` means your user home directory. The inventory lives under `agent-code/agents/tools-inventory/` inside `XDG_CONFIG_HOME` or the default `~/.config` on all three platforms. The installer’s `ACODE_HOME` contains the program itself. A box can use its own inventory if it has separate settings and a local inventory folder.
+Run the inventory from the host. On Windows, `~` means your user home directory. The inventory lives under `clanker-code/agents/tools-inventory/` inside `XDG_CONFIG_HOME` or the default `~/.config` on all three platforms. The installer’s `CCODE_HOME` contains the program itself. A box can use its own inventory if it has separate settings and a local inventory folder.
 
 Open `/toolkit` and search for a tool you know is installed. If the report is missing, check that `index.md` exists and `summary.md` starts with a single short paragraph, followed by a blank line. Keep the summary under 8 KiB and its first paragraph under 420 characters. Keep `index.md` under 512 KiB and optional `notes.md` under 64 KiB.
 
 ### Verify and recover
 
-Run `acode --version` and `acode --doctor`. The latter checks local files and commands without opening a session, contacting a provider or testing a login. You need one working harness. An unused harness can be missing. If Codex is incomplete, follow the suggested command for its missing component.
+Run `ccode --version` and `ccode --doctor`. The latter checks local files and commands without opening a session, contacting a provider or testing a login. You need one working harness. An unused harness can be missing. If Codex is incomplete, follow the suggested command for its missing component.
 
 - **Command missing:** use the exact launcher path printed by setup. On Linux and macOS, add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile for the default location. On Windows, reopen your terminal.
-- **Old Node version:** use Node.js 26.4 or newer. Compare `node -v` in the same terminal you use to launch Agent Code. On Linux and macOS, `ACODE_NODE` can point to an absolute Node executable.
-- **npm permission error:** use a writable user npm prefix or a Node version manager. You can install Agent Code without adding any global agent packages.
-- **Conflicting command or folder:** keep your existing copy and choose a different installation directory and command directory. On Windows, change only `ACODE_HOME`.
+- **Old Node version:** use Node.js 26.4 or newer. Compare `node -v` in the same terminal you use to launch Clanker-Code. On Linux and macOS, `CCODE_NODE` can point to an absolute Node executable.
+- **npm permission error:** use a writable user npm prefix or a Node version manager. You can install Clanker-Code without adding any global agent packages.
+- **Conflicting command or folder:** keep your existing copy and choose a different installation directory and command directory. On Windows, change only `CCODE_HOME`.
 - **Update:** rerun the installer for an installed copy. For a Git checkout, fast-forward the checkout and run `npm run setup` inside `app/`. Use `/live` to check an open window’s update status.
-- **Remove:** close Agent Code, remove its installer-created commands and shortcuts, then remove the installer-managed `app` directory. Keep the [settings, state and conversation folders](#files) if you plan to reinstall. Harnesses installed separately remain available.
+- **Remove:** close Clanker-Code, remove its installer-created commands and shortcuts, then remove the installer-managed `app` directory. Keep the [settings, state and conversation folders](#files) if you plan to reinstall. Harnesses installed separately remain available.
 
-## Running Agent Code
+## Upgrading from Agent Code
+
+The main command is now `ccode`. Use `ccode-app`, `ccode-web`, `ccode-box` and `ccode-connect` for the other launchers. Close older windows before upgrading. Existing XDG data folders move to `clanker-code` when the destination is empty. The upgrade keeps compatibility links where supported. If both directories already exist, neither is merged into the other. Existing provider IDs, extension IDs, protocol tokens and `ACODE_` settings remain valid.
+
+Use `ccode-box --desktop "/path/to/box"` to refresh a desktop launcher. A legacy box may still use the old shell entry point. Keep the existing launchers available until you have verified your sessions.
+
+## Running Clanker-Code
 
 ### Live updates
 
@@ -97,13 +103,13 @@ A completed local build automatically reaches open terminals, boxes and the engi
 
 On Linux and other systems with Node's `process.execve`, the window stays open while the engine replaces itself. The terminal may briefly redraw. Tabs resume from their saved histories with the previous selection and order. The original command-line prompt is never replayed. Browser styles update in place. A page with new JavaScript or HTML reloads once it is idle and has no drafts. A change to the native desktop window itself takes effect the next time it opens.
 
-Updates follow successful builds on this computer. Use `npm run dev` to build continuously while editing, or `npm run build` for one build. The `/update` command builds after a Git fast-forward. There is no periodic GitHub download. Turn off **Live updates** in Settings or start a window with `ACODE_LIVE_UPDATE=0` for manual updates.
+Updates follow successful builds on this computer. Use `npm run dev` to build continuously while editing, or `npm run build` for one build. The `/update` command builds after a Git fast-forward. There is no periodic GitHub download. Turn off **Live updates** in Settings or start a window with `CCODE_LIVE_UPDATE=0` for manual updates.
 
 ### Linux desktop and native processing
 
-Run `acode-app [folder]` for a native C++23 window. Use **Appearance** to customize the Standard, Compact and Reading profiles. Each profile saves font, zoom, cell spacing, padding, colors, cursor and bell settings. Press **F11** for full screen. **Ctrl+Shift+C/V** copies a terminal selection or pastes from the clipboard.
+Run `ccode-app [folder]` for a native C++23 window. Use **Appearance** to customize the Standard, Compact and Reading profiles. Each profile saves font, zoom, cell spacing, padding, colors, cursor and bell settings. Press **F11** for full screen. **Ctrl+Shift+C/V** copies a terminal selection or pastes from the clipboard.
 
-For a trusted box, launch `acode-app --box /path/to/box` or run `box/scripts/acode-box.sh app` inside the box. The app runs the box launcher in its own terminal, keeping the box's settings, session storage and memory. Each box has its own appearance file. The desktop client uses GTK 3 and VTE and needs no browser or network listener.
+For a trusted box, launch `ccode-app --box /path/to/box` or run `box/scripts/ccode-box.sh app` inside the box. The app runs the box launcher in its own terminal, keeping the box's settings, session storage and memory. Each box has its own appearance file. The desktop client uses GTK 3 and VTE and needs no browser or network listener.
 
 Build from the directory containing `package.json` (`app/` in the public repository). Run `npm run build` for the shared runtime and web assets. Run `npm run build:native` for the C++23 components, or select a target below. The Linux desktop launcher can build the desktop target on first use.
 
@@ -112,16 +118,16 @@ Build from the directory containing `package.json` (`app/` in the public reposit
 | `make -f native/Makefile core` | Linux launcher, asynchronous transcript reader and rolling usage index | Node 26+ headers, yyjson |
 | `make -f native/Makefile desktop` | Linux desktop window | GTK 3 and VTE 2.91 |
 
-Both targets use Make, pkg-config and a C++23 compiler. Set `NODE_INCLUDE` if the Node headers are outside the runtime prefix. Build products stay in `dist/`. The terminal and web commands automatically use the native components when built. Set `ACODE_NATIVE=0` to use the portable launcher and reader. Node still runs the OpenTUI and Solid interface, provider integrations, session logic and plugins.
+Both targets use Make, pkg-config and a C++23 compiler. Set `NODE_INCLUDE` if the Node headers are outside the runtime prefix. Build products stay in `dist/`. The terminal and web commands automatically use the native components when built. Set `CCODE_NATIVE=0` to use the portable launcher and reader. Node still runs the OpenTUI and Solid interface, provider integrations, session logic and plugins.
 
-### Web app (`acode-web`)
+### Web app (`ccode-web`)
 
 Setup detects an existing browser. It can add a Linux app menu entry, a macOS shortcut in `~/Applications` or a Windows Start menu shortcut. The terminal command also works without a shortcut. Use `--no-window` to open the printed local URL yourself.
 
 ```sh
-acode-web                     # this folder, the saved engine
-acode-web ~/project --engine firefox
-acode-web --user work         # another user: a setup of its own (settings, keys, tabs, chats)
+ccode-web                     # this folder, the saved engine
+ccode-web ~/project --engine firefox
+ccode-web --user work         # another user: a setup of its own (settings, keys, tabs, chats)
 ```
 
 Use **Ctrl+B** for chat history and **Ctrl+.** for session controls, tasks and usage. Search by title, harness or session ID. **Ctrl+K** or **Ctrl+P** opens the command palette. Use the arrow keys and Enter to run a command. Settings links to the terminal settings, agents, providers, memory, MCP servers, mods and schedules. The live terminal view (**Ctrl + backtick**) handles custom dialogs. Drafts and attachments stay in memory per tab until you close the page. Closing a local web window ends that instance.
@@ -132,19 +138,43 @@ Run `npm test` in the app source to exercise the reactive runtime used by the te
 The desktop, terminal, box and web server use the same startup entry. For a renderer compatibility check, set `ACODE_EAGER_FFI=1` for one launch to prepare all OpenTUI bindings up front.
 In the phone app, open Settings to reach the current tab’s harness settings or session controls in a separate full-client tab. The mobile draft stays on the phone page.
 
+## Find commands and shortcuts
+
+Type `/features` to search built-in commands and installed plugin features. Select a row to expand its explanation, or choose **Expand all** and **Collapse all**. Opening a guide entry never runs the command. `/shortcuts` lists the configured key combinations. Use `/hints` to hide or restore everyday shortcut labels and `/tips` for the rotating home tips.
+
+**Ctrl+X is a prefix.** Press it once, release it and press a second key within three seconds. The strip shows available choices. For example, Right moves to the next tab and L opens the session list. Esc cancels the prefix. When text is selected, Ctrl+X cuts the selection.
+
+Press **Ctrl+Shift+1** through **Ctrl+Shift+9** to focus a numbered session and continue typing. Some terminals reserve these combinations. Ctrl+X followed by a digit, Ctrl+digit and Alt+digit remain available. Tab colors follow the active working mode, with blue for Build and purple for Plan under the default theme.
+
+## Configure a worker team
+
+Open `/worker-profiles` → **Advanced worker settings**. Choose a default model for the harness, then use **Planned worker tree** to create and arrange roles. Select a role to set an exception. For example, pick an available Sol model as the default. Add a Reviewer, choose its mode and setup, then set **Concurrent limit** to **1**. Enable **Keep an idle seat visible** to show the role on the map without starting a worker or using tokens.
+
+An idle card shows a plan. Running cards use the reported worker and its actual parent. The Claude launch hooks apply supported choices and caps within the current permissions. Other harnesses control native launches, so model, effort, concurrent limit and parent preferences depend on adapter support. A model excluded by a policy remains unavailable.
+
+In the local terminal, right-click a card in `/map` for the configured instructions, assignment and available file details. The main card includes the working mode and a readable project `AGENTS.md` up to 512 KiB. Private text is hidden while Remote is running. Browser views show the public configuration summary.
+
+## Manage waiting prompts
+
+Use `/prompts` to inspect the queue. Ctrl+click compatible rows and press **Alt+M** to merge the selected prompts. **Alt+A** merges all compatible waiting prompts in their original order. Files, voice clips and pasted text stay attached. Commands and incompatible delivery rules stay separate. A pause stays in effect.
+
+On a supported Codex adapter, **Send now** can inject a message into the current turn. **Next · separate turn** means it is still queued. Choose **Retry current turn** or use **Alt+R** on that row while the turn is still accepting input. If delivery is uncertain, check the chat before resending. A completed turn cannot accept more input.
+
+Open `/spend` to compare thinking time and elapsed time for the main chat and its workers. Approximate measurements use ~. Parallel workers can overlap, so their summed elapsed time may exceed wall-clock time. Earlier timing data without reliable attribution stays separate from provider charges.
+
 ## Working across harnesses
 
 Choose **Harness settings** below **Access**, right-click the Access row or use `/harness-settings`.
 The menu follows the active provider. Left-click Access for permissions and Ctrl+click to copy them.
 Use **Restart this engine** when idle for settings marked “next engine start”.
 
-- **Codex** offers response verbosity for supported models, native permissions when reported, follow-ups and a searchable **Codex skills** picker. Verbosity applies to Agent Code's Codex tabs. Choose **Use native default** to clear that override.
+- **Codex** offers response verbosity for supported models, native permissions when reported, follow-ups and a searchable **Codex skills** picker. Verbosity applies to Clanker-Code's Codex tabs. Choose **Use native default** to clear that override.
 - **Claude Code** lets you configure prompt suggestions, subagent summaries and thinking summaries separately for each provider hosted through the Claude Agent SDK.
 - **OpenCode, DeepSeek Harness and Codex** can expose additional live settings through ACP. The menu shows supported choices and switches from the active adapter. Available settings vary by version, model and session.
 
 In the terminal or local desktop chat, left-click a local file link to open its folder. Right-click to open the file. Links to directories open the directory. Selecting text leaves files closed. Remote viewers cannot launch files on the host.
 
-Select **Cumulative** in usage history to see running token or API cost totals over the filtered time range. In the terminal press **G**. The graph starts at the beginning of that range and keeps Acode and Acode-box separate. Quota readings stay as percentages at each point in time.
+Select **Cumulative** in usage history to see running token or API cost totals over the filtered time range. In the terminal press **G**. The graph starts at the beginning of that range and keeps Clanker-Code and Clanker-Box separate. Quota readings stay as percentages at each point in time.
 
 Use **Agents → Skills** for [Web Research and TopQuality](app/docs/research.md). Open `/references` to prepare a set of supplied materials before starting a project.
 
@@ -155,11 +185,11 @@ agent settings. Select a row to copy it. On Codex, the local thread index also s
 direct child threads when available. Reopen the dialog to refresh the snapshot. Inspection, copying and
 manual memory edits send no prompt. Model inference and content sent with a future turn still consume tokens.
 
-- Open **Acode** with `/acode` or the Acode tab in `/models`. Choose **Local** for an installed Ollama model or a server on this machine. Acode runs the conversation itself. You can also start with `acode --model acode/ollama/qwen3:4b` if that exact tag is installed.
-- Use **Connect** (`Ctrl+K`) for provider keys. **Add API endpoint** accepts a local or hosted OpenAI Chat, OpenAI Responses or Anthropic Messages URL. For example, enter `http://localhost:1234/v1` for a local OpenAI-compatible server. Choose its format and leave the key blank if it needs none. Add model IDs if the server cannot list them. Keys go into Agent Code’s local credentials file.
-- **Import from opencode** copies missing provider settings, API keys and MCP configuration. Acode can use compatible API connections. Provider logins and app-only offers stay with their own harness. Select **Other harnesses** for OpenCode, Codex, Claude Code and other installed agents. Existing conversations retain their original route.
+- Open **Clanker-Code** with `/ccode` or the Clanker-Code tab in `/models`. Choose **Local** for an installed Ollama model or a server on this machine. Clanker-Code runs the conversation itself. You can also start with `ccode --model ccode/ollama/qwen3:4b` if that exact tag is installed.
+- Use **Connect** (`Ctrl+K`) for provider keys. **Add API endpoint** accepts a local or hosted OpenAI Chat, OpenAI Responses or Anthropic Messages URL. For example, enter `http://localhost:1234/v1` for a local OpenAI-compatible server. Choose its format and leave the key blank if it needs none. Add model IDs if the server cannot list them. Keys go into Clanker-Code’s local credentials file.
+- **Import from opencode** copies missing provider settings, API keys and MCP configuration. Clanker-Code can use compatible API connections. Provider logins and app-only offers stay with their own harness. Select **Other harnesses** for OpenCode, Codex, Claude Code and other installed agents. Existing conversations retain their original route.
 - **Refresh** (`Ctrl+R`) checks installed tags, provider catalogs and harness model lists. It sends no inference prompt and downloads no model weights. A matching newer version takes a favorite’s place on the same connection, keeping its variant choices. Local size and quantization tags must match. Open tabs and recent history keep their model. A failed connection can show cached choices but cannot upgrade a favorite.
-- Acode **Chat** answers without tools. **Plan** can inspect the workspace. **Build** can also create and edit files and run commands. Use a tool-capable model for Plan and Build. Commands always ask for approval and run with your account’s privileges. Provider charges apply when you send messages, including any tool follow-ups. Acode saves its conversation locally and restores completed text turns on reopen. External MCP servers and native delegation remain features of their respective harnesses.
+- Clanker-Code **Chat** answers without tools. **Plan** can inspect the workspace. **Build** can also create and edit files and run commands. Use a tool-capable model for Plan and Build. Commands always ask for approval and run with your account’s privileges. Provider charges apply when you send messages, including any tool follow-ups. Clanker-Code saves its conversation locally and restores completed text turns on reopen. External MCP servers and native delegation remain features of their respective harnesses.
 - **Subagents**, **Tasks** and **All** below the prompt show running and total counts or open the combined list.
   Click a row to inspect a worker or a process. The down arrow opens a worker directly. The keyboard shortcut
   leaves draft editing and history navigation alone.
@@ -167,7 +197,7 @@ manual memory edits send no prompt. Model inference and content sent with a futu
 - Select [Record](app/docs/voice.md#voice-messages) on the right of the model row. **Stop** puts a playable waveform above the prompt. Click it to seek, edit the transcript and press Enter to send. Click **×** to discard.
 - `/export` saves Markdown and `/export-json` saves a structured transcript in the session folder. Both wait for loaded history and preserve earlier exports with numbered filenames. JSON includes user text, file references, voice durations, replies, tool names and status, notices and shell output. Check the content before sharing.
 - In the terminal, **Ctrl+X H** or `/prompt-history` searches submitted text from this session. Enter appends a result to the draft, preserving any attached files. Queued prompts, commands and turns with attachments or collapsed pastes are excluded. The key binding is `prompt.history.search`.
-- Agent Code shares confirmed usage readings between windows and boxes using the same login and reset window.
+- Clanker-Code shares confirmed usage readings between windows and boxes using the same login and reset window.
   It keeps the precision supplied by the provider and displays up to two decimal places. A **~** marks a local estimate.
 - Click the arrow beside a tool, progress update or thinking summary to open or close it. In Settings,
   **Transcript detail** cycles between low (group successful tools), medium (list steps) and high
@@ -175,17 +205,17 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   without a summary, the row shows the reported count where it can be matched to the turn.
 - `/fast` shows the speed tiers offered by the active adapter. Faster tiers can change usage.
   `/fork` opens a separate copy of the whole Codex conversation when the adapter supports fork, close and load.
-  Message-specific forks still require a harness that supports them in Agent Code.
+  Message-specific forks still require a harness that supports them in Clanker-Code.
 - Codex account meters use provider updates. The footer shows primary percentages when available.
   The sidebar also shows other percentage windows. An account without usage data has no plan bars.
 - `/tasks` opens native child sessions when the adapter publishes them. Claude Code uses hooks for model
   routing and limits. Other harnesses receive delegation, effort and concurrency instructions. Their own
   tools determine what they can enforce.
-- **Codex models** in `/models` and Orchestrator come from the same catalogue. Agent Code offers
+- **Codex models** in `/models` and Orchestrator come from the same catalogue. Clanker-Code offers
   the newest listed version of each family. It requests the model's maximum context when starting
-  Codex in Agent Code or a box. The token meter shows usable capacity. A **~** marks estimates
+  Codex in Clanker-Code or a box. The token meter shows usable capacity. A **~** marks estimates
   until Codex supplies a reading. The standalone Codex configuration stays unchanged.
-- **DeepSeek Harness** can briefly refuse a new prompt while the previous turn finishes. Agent Code
+- **DeepSeek Harness** can briefly refuse a new prompt while the previous turn finishes. Clanker-Code
   waits and retries that refusal for up to a minute, keeping the files and message order. If it
   stays busy, messages marked **NOT SENT** go out before your next message.
 - **Orchestrator mode** opens its settings on right-click. In a Codex tab, open **Choose models…**,
@@ -196,7 +226,7 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   Use the **Subagent routing** tab to request models and effort by task. Check `/harness` for the
   eligible pool. Native tools decide which requests they support.
 - **Live activity** shows running tools, command output and worker progress as the harness reports them.
-  Click a command to expand long output. Agent Code retains the latest 65,536 characters of a streamed
+  Click a command to expand long output. Clanker-Code retains the latest 65,536 characters of a streamed
   command. Web and phone views show shorter excerpts. Open a worker in the terminal for its transcript.
   In Settings, **Thinking blocks** shows provider summaries and **Transcript detail** controls folding.
   High detail opens summaries automatically in the terminal. Thinking time measures visible event
@@ -206,14 +236,14 @@ manual memory edits send no prompt. Model inference and content sent with a futu
 - The right panel groups setups, agents, memory, **Connections** and harness settings. Find **Discord Bot** and **App companion** directly below **Remote connect**.
 - Use `/sidebars`, `/sidebar` or **Ctrl+X B** to hide or restore the current layout. **Settings → Sidebars** or `/sidebar-layout` offers both panels, either individual panel, both groups combined on either side, or hidden. At 80–109 columns the default combines the panels on the left. When only one side fits, clicking the other side switches directly to it. Below 80 columns, panels open as temporary drawers. **Esc** dismisses them.
 - In the web client, **Sidebars** uses the same mouse buttons. **Ctrl+.** toggles the session panel and **Ctrl+B** toggles chats. Tap the chats button to open the right panel on touchscreens.
-- On Linux, `acode-window` reads explicit Alacritty TOML dimensions with Python 3.11+ and adds the
+- On Linux, `ccode-window` reads explicit Alacritty TOML dimensions with Python 3.11+ and adds the
   old sidebar width. A 100 × 30 default opens at 136 × 30, leaving 64 columns for chat between
   two 36-column panels. `ACODE_WINDOW_BASE=100x30` supplies the original size for Alacritty, Kitty,
   foot, WezTerm, GNOME Terminal, Xfce Terminal and xterm. Use `ACODE_WINDOW_BASE=off` to
   skip widening. Existing terminals keep their size. The native Linux desktop app also adds a panel
   to its initial size and respects saved window dimensions.
 - Left-click a switch to toggle it. Right-click for options or tap **⋯** on the web.
-  Access and Remote connect open menus. Ctrl+click Access to copy Agent Code settings.
+  Access and Remote connect open menus. Ctrl+click Access to copy Clanker-Code settings.
 - **Schedules** opens with `/schedules`. Choose a weekly stop, resume or break, pick local times and
   weekdays, then save. An earlier end time means the following day. Left-click a saved rule to
   pause it, right-click to edit. Break toggles an immediate pause. Keep the tab open for events.
@@ -235,12 +265,12 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   guide the agent. They cannot guarantee that the harness asks before each action.
 - Click a **Usage** bar in the left sidebar to graph the corresponding quota. Open **History** or `/usage` for activity across providers. On a phone, use **Map → Usage**. The graph reads local records without sending a model prompt.
   - Pick **1h**, **5h**, **24h**, **7d**, **30d**, **All** or **Custom**. Custom times use your local clock and exclude the end minute. Earlier and Later move by one full period. Hover over the chart or use the arrow keys to inspect an interval.
-  - **Quota %** shows the last observed account reading in each interval. Gaps mean no reading. Changes of limit window are marked. The account may also include usage outside Agent Code. A plan selection narrows the activity list to the related provider and harness, which may have other billing arrangements.
-  - Choose **Tokens** or **API $** to compare Acode and named boxes on a shared time axis. Each source has its own color and computer label. Press **V** to switch between stacked bars and lines. Web and phone also have grouped bars. **G** toggles cumulative activity. Use **S** to compare all sources, all boxes, or a specific installation. Older box usage with no reliable match stays under **Earlier boxes**. Select a named session to focus its activity and inspect input, output, cached and subagent tokens. The API value is an estimate, including for subscriptions. Missing rates make a total partial. Cached and worker tokens are already included in the total.
+  - **Quota %** shows the last observed account reading in each interval. Gaps mean no reading. Changes of limit window are marked. The account may also include usage outside Clanker-Code. A plan selection narrows the activity list to the related provider and harness, which may have other billing arrangements.
+  - Choose **Tokens** or **API $** to compare Clanker-Code and named boxes on a shared time axis. Each source has its own color and computer label. Press **V** to switch between stacked bars and lines. Web and phone also have grouped bars. **G** toggles cumulative activity. Use **S** to compare all sources, all boxes, or a specific installation. Older box usage with no reliable match stays under **Earlier boxes**. Select a named session to focus its activity and inspect input, output, cached and subagent tokens. The API value is an estimate, including for subscriptions. Missing rates make a total partial. Cached and worker tokens are already included in the total.
   - Click **All providers**, **All harnesses** or **All models** to search and select a filter. In the terminal **P**, **H** and **L** cycle through those choices. Hold **Shift** with the shortcut to search. **X** clears the activity filters and keeps the selected time period.
   - Activity filters apply to the graph, totals and named sessions. Selecting a model hides account quota, since account readings cannot be divided between models.
   - Press **Tab** to change the metric, **M** for the meter, **S** for the source, **C** for custom dates and **[** or **]** to change period. Use **↑/↓** and **Enter** to select a session.
-  - Agent Code stores time, usage, model, source and short session labels in `usage-history.sqlite` in the shared state folder (normally `~/.local/state/agent-code`). A label can come from the first line of a chat. Paired clients can view the same history. The log does not store transcripts, attachments or tool output. History stays after a chat closes or is deleted.
+  - Clanker-Code stores time, usage, model, source and short session labels in `usage-history.sqlite` in the shared state folder (normally `~/.local/state/clanker-code`). A label can come from the first line of a chat. Paired clients can view the same history. The log does not store transcripts, attachments or tool output. History stays after a chat closes or is deleted.
   - Opening history imports dated records from supported saved sessions in that installation or box. Older records without source or time information cannot be placed on the chart. To clear the log, close all windows and boxes and remove the database and any adjacent `-wal` and `-shm` files. Retained native histories can populate the graph again.
 - **Session total** in the sidebar accumulates tokens and API value across the linked conversation,
   with separate Main and Subagents columns for tokens, API value and thinking time. When the conversation spans multiple providers, the active provider appears underneath. Click the total for a breakdown. The footer shows current context and the active provider's value. Open
@@ -276,7 +306,7 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   - **Plan** appears below the map button for the current request. Click it to see ordered steps, progress and the original proposal when available. Queued and held messages leave the plan in place until the next request starts. The display reads existing data locally.
   - Click a card for its transcript or output. Each agent shows its model and reasoning variant. **Default** means the model’s own setting. **Unknown** means the agent supplied no value. **History** opens a separate timeline.
   - In the terminal, use ↑/↓ to select, ←/→ to follow a branch, Enter to inspect, Tab for history, W for workers and T for all work. Use Home, End or Page Up/Down to move through a large map. In a browser or on your phone, drag to pan and use −, Fit and + to zoom. Viewing the map uses no inference tokens.
-- **Codex usage** shows the windows Codex reports. A single weekly bar means no separate five-hour meter was reported. A tilde marks an estimate. A dash in the bar means the last reading expired. Agent Code requests updated status without starting a model turn. When usage drops and the deadline moves forward, **Window changed** shows when Agent Code first observed it.
+- **Codex usage** shows the windows Codex reports. A single weekly bar means no separate five-hour meter was reported. A tilde marks an estimate. A dash in the bar means the last reading expired. Clanker-Code requests updated status without starting a model turn. When usage drops and the deadline moves forward, **Window changed** shows when Clanker-Code first observed it.
 - **Tokens since last limit hit** counts locally recorded Codex input and output tokens since the last confirmed hit for that meter. Rolling and weekly counts are independent and include matching boxes. A dash means there is no recorded hit. Activity on other machines and history outside the local records may be missing.
 - **Subagents and Tasks** below the prompt show separate running and total counts. Click either
   group, use `/workers` or `/background-tasks`, or open `/tasks`, the Work tab or
@@ -284,7 +314,7 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   harness, model and reasoning variant between its name and activity. Search by any of these
   fields. Missing values are marked **Unknown**. The list uses local records without prompting
   a model. Finished rows keep their tool and token counts. Codex live updates and local
-  thread records are merged. When the live transcript is missing, Agent Code shows up to 128
+  thread records are merged. When the live transcript is missing, Clanker-Code shows up to 128
   recent text and tool entries from the worker's local log. An open thread can be idle.
   Orchestrator limits are requests to native agents. Availability,
   model choice and the permissions inherited by workers depend on the adapter and parent session.
@@ -312,7 +342,7 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   reference comparisons, documents, engineering and adding your own recipes.
 - Open **Machine & tools** from `/preferences` or type `/toolkit`. Inspect the current model,
   access switches and tool prompt, or search for a tool or model in an optional local catalog.
-  Place personal reports under `~/.config/agent-code/agents/tools-inventory/` on Linux.
+  Place personal reports under `~/.config/clanker-code/agents/tools-inventory/` on Linux.
   Use `summary.md` for a short overview, `index.md` for the inventory and optionally `notes.md`
   for verified capabilities. Use level-two Markdown headings for searchable sections.
   **Prefer installed tools** includes the first paragraph of the summary (up to 420 characters)
@@ -320,7 +350,7 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   stays local unless a tool reads it. Pausing preferences and disabling tool context are
   separate controls. Reports are read as files, so opening the picker starts no scanner or model.
 - Use `/direction` to preview this conversation’s creative direction and preference strength.
-  For a personal workflow in `~/.config/agent-code/agents/6-workflow/`, add `production: video`
+  For a personal workflow in `~/.config/clanker-code/agents/6-workflow/`, add `production: video`
   to its Markdown front matter to provide tools with a local JSON file on profile assembly.
   The prompt gives its path. It contains selected styles in order, content hashes, missing
   selections and preference strength. Paused profiles omit the entries. A request for a
@@ -338,7 +368,7 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   run [Studio compare](app/tools/visual/README.md) with `--motion`.
   No style is selected by default. These references guide original compositions, materials,
   performances and camera work. Entries for prospective releases are interpretations.
-  Personal Markdown entries go under `~/.config/agent-code/agents/10-creative-style/`.
+  Personal Markdown entries go under `~/.config/clanker-code/agents/10-creative-style/`.
   Set `title`, `summary` and an optional `category` in the front matter.
 - In `/mix`, choose this session or the default for new sessions and preview the composed prompt.
   System prompt changes take effect on the next ordinary message. With a shared AGENTS.md or
@@ -354,14 +384,14 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   current model. In web history, use **Shift+click**. A change of harness creates a linked native thread.
   The new model receives a text handoff of up to 60,000 characters, plus the open notes. Earlier messages
   remain in the local history. Sending this context uses the selected provider's input tokens.
-- The main library lives in `~/.local/share/agent-code/memory/<project hash>/shared/`. Agent Code imports
+- The main library lives in `~/.local/share/clanker-code/memory/<project hash>/shared/`. Clanker-Code imports
   the project's earlier Claude, Codex and per-model notes without modifying the originals. It can also
   import Codex thread memories from this installation when their working directory matches. External
   provider stores are not continuously synchronized. Each box uses its own `memory/` folder and dated logs.
 - The session state directory holds conversation links and open note names in `conversations/` and local
   replay copies in `harness-chats/`. All models in one project can search that project's library when
   memory tools are enabled. Open notes also work on harnesses without tool support.
-- Agent Code offers memory and checklist tools through a per-tab MCP server according to Settings.
+- Clanker-Code offers memory and checklist tools through a per-tab MCP server according to Settings.
   External MCP servers are separate. DeepSeek receives enabled servers. For Codex and opencode, enable
   the corresponding sharing switch in Settings only if the harness should receive their commands,
   environment and headers.
@@ -369,13 +399,13 @@ manual memory edits send no prompt. Model inference and content sent with a futu
 ## Use
 
 ```sh
-acode --doctor        # check setup without starting any sessions
-acode                 # new session in the current folder (or the tabs you left open)
-acode ~/project       # open a folder
-acode -c              # continue the last session here
-acode -r [id]         # resume a session (no id: the session list)
-acode -m sonnet       # start with a model
-acode "fix the tests" # start with a prompt
+ccode --doctor        # check setup without starting any sessions
+ccode                 # new session in the current folder (or the tabs you left open)
+ccode ~/project       # open a folder
+ccode -c              # continue the last session here
+ccode -r [id]         # resume a session (no id: the session list)
+ccode -m sonnet       # start with a model
+ccode "fix the tests" # start with a prompt
 ```
 
 | Key | Action |
@@ -397,7 +427,7 @@ acode "fix the tests" # start with a prompt
 | `esc esc` | interrupt |
 | `@` / `/` / `!` | mention a file / commands / shell mode |
 
-`/login` runs each harness's own login (Claude Code, opencode, Codex) right inside Agent Code, `/find` searches your
+`/login` runs each harness's own login (Claude Code, opencode, Codex) right inside Clanker-Code, `/find` searches your
 chats, `/settings` holds the options (and can save, restore or reset them), `/connect` adds provider keys,
 `/mods` manages Claude Code mods, `/update` updates a Git checkout. Rerun the installer for a downloaded copy.
 
@@ -411,17 +441,17 @@ The computer runs the work. Switching windows can mean switching ports. Disconne
 
 ## Boxes that move with their folders
 
-Open `/box` and choose **Create a box**. Enter a folder name such as `Studio`, then an existing parent directory. A blank location uses the current directory. The local web app offers the same fields under **Settings → Boxes**. On a system with the box launcher, the terminal equivalent is `acode-box Studio --at "$HOME/Desktop"`.
+Open `/box` and choose **Create a box**. Enter a folder name such as `Studio`, then an existing parent directory. A blank location uses the current directory. The local web app offers the same fields under **Settings → Boxes**. On a system with the box launcher, the terminal equivalent is `ccode-box Studio --at "$HOME/Desktop"`.
 
-The folder name is the display name. Each box has a random identity in `box/id`. The app and other boxes on the computer share a registry under the main state directory. A rename in the same parent can be rediscovered by matching the folder and ID. After moving a box elsewhere, open the launcher inside the moved folder, or choose **Register an existing box** and enter its new full path. The equivalent command is `acode-box --desktop "/path/to/Studio"`. Agent Code never scans the whole disk. A copy gets a new identity when the original remains registered.
+The folder name is the display name. Each box has a random identity in `box/id`. The app and other boxes on the computer share a registry under the main state directory. A rename in the same parent can be rediscovered by matching the folder and ID. After moving a box elsewhere, open the launcher inside the moved folder, or choose **Register an existing box** and enter its new full path. The equivalent command is `ccode-box --desktop "/path/to/Studio"`. Clanker-Code never scans the whole disk. A copy gets a new identity when the original remains registered.
 
 Open a registered box from `/box`. Its working files and local session state travel with the folder. Some external agents store transcripts outside it or bind a conversation to a path. Keep the original until you verify those agents can resume. Register each copy on the computer that owns it. LAN sync identifies the computer separately.
 
 ## Remote server and Remote connect
 
-The Remote server lets you use a running Agent Code window from another device: a browser, a phone, or the terminal
+The Remote server lets you use a running Clanker-Code window from another device: a browser, a phone, or the terminal
 of another computer. You see the same screen and your keys and clicks act in the window itself. Each window (the main
-Agent Code, every acode-box, every extra window of a folder) has its own server and its own port.
+Clanker-Code, every ccode-box, every extra window of a folder) has its own server and its own port.
 
 **Turn it on.** In the sidebar, click the Remote row with the left mouse button to switch it on or off. Right-click it
 for the settings: where it listens, the port, HTTPS, how devices sign in, the devices that are signed in, and the
@@ -437,7 +467,7 @@ Signed-in devices can be removed in the settings. A device that was asked to be 
 **Phone.** Scan the QR code in the settings with the phone's camera. It opens the page in the browser; add it to the
 home screen if you like.
 
-**Another computer.** Run `acode-connect <address>` (for example `acode-connect 192.168.1.20:7787`) in a terminal.
+**Another computer.** Run `ccode-connect <address>` (for example `ccode-connect 192.168.1.20:7787`) in a terminal.
 It shows the window's screen in your terminal. Press `ctrl+]` to detach.
 
 ### Sync usage on a local network
@@ -445,17 +475,17 @@ It shows the window's screen in your terminal. Press `ctrl+]` to detach.
 Use two installations that can reach each other. Only one needs a listening port. No public address or router forwarding is required on a shared LAN.
 
 1. On the host, open `/sync`, choose **Open Remote server**, enable **Local network** and HTTPS, then show its address and pairing code. Pair only trusted computers because a Remote login can also control that window.
-2. On the second computer, open `/sync` → **Pair with a computer**. Enter the LAN address and port, check the certificate fingerprint against the host, enter the pairing code and confirm sync. For an existing remembered connection, choose **Sync with**. The terminal pairing command is `acode-connect --pair ADDRESS`.
+2. On the second computer, open `/sync` → **Pair with a computer**. Enter the LAN address and port, check the certificate fingerprint against the host, enter the pairing code and confirm sync. For an existing remembered connection, choose **Sync with**. The terminal pairing command is `ccode-connect --pair ADDRESS`.
 3. On the host, reopen `/sync` and select **Allow sync with** for that device. On the second computer choose **Sync now** or wait for the next automatic update. Choose the top row on each installation to give it a recognizable name.
 4. Open `/usage` and select **All sources**. The two computers exchange dated usage, model, provider, harness, computer and box labels. Each direction resumes where it left off. Account quota readings stay on the original installation. Connect each pair directly to share their own activity.
 
 Sync runs about once a minute while the applications can reach each other. **Copy display settings** previews the other computer’s theme, sidebar layout, details and scrollbar before applying them here. The history exchange excludes chat text, session titles, paths, recordings, working files, login secrets and permissions. Use **Remote connect** to work in a remote conversation. Stopping sync preserves existing imported history. Revoke a device under `/remote` to end its remote login too.
 
-**Start with the computer.** In the Remote settings, switch on "Start in the background". Agent Code then runs
-without a window (`acode --background <folder>`) when you log in, with the Remote server on and your tabs restored.
-On Linux this is a systemd user service (`agent-code-remote.service`); to run it without logging in, run
+**Start with the computer.** In the Remote settings, switch on "Start in the background". Clanker-Code then runs
+without a window (`ccode --background <folder>`) when you log in, with the Remote server on and your tabs restored.
+On Linux this is a systemd user service (`clanker-code-remote.service`); to run it without logging in, run
 `loginctl enable-linger <your user>` once. On macOS it is a launch agent, on Windows a file in the Startup folder.
-You can also run `acode --background [folder]` by hand; stop it with `SIGTERM` (`kill`).
+You can also run `ccode --background [folder]` by hand; stop it with `SIGTERM` (`kill`).
 
 **Network access.** Use a trusted network and verify the server identity before signing in. The server supports HTTPS with a self-signed certificate. The settings and terminal client show its fingerprint. A paired device can control the session and request commands. Keep the server off when you do not need it.
 
@@ -467,20 +497,20 @@ Use **Break** or `Ctrl+X P` to pause a session. New prompts and attachments stay
 
 | What | Where |
 | --- | --- |
-| Settings | `~/.config/agent-code/config.json` |
-| Provider keys | `~/.local/share/agent-code/auth.json` (only on your machine) |
-| State and logs | `~/.local/state/agent-code/` |
+| Settings | `~/.config/clanker-code/config.json` |
+| Provider keys | `~/.local/share/clanker-code/auth.json` (only on your machine) |
+| State and logs | `~/.local/state/clanker-code/` |
 
-Claude history stays in the Claude project store. Other native histories use `~/.local/share/agent-code/harnesses/` or the box’s `sessions/harnesses/`. The open memory selection follows the conversation when you switch models.
+Claude history stays in the Claude project store. Other native histories use `~/.local/share/clanker-code/harnesses/` or the box’s `sessions/harnesses/`. The open memory selection follows the conversation when you switch models.
 
 ## Build from source
 
 ```sh
-git clone https://github.com/Gyerchak/agent-code.git
-cd agent-code/app
+git clone https://github.com/Gyerchak/Clanker-Code.git
+cd clanker-code/app
 npm run setup
 npm run doctor
-./bin/acode          # Windows PowerShell uses .\bin\acode.cmd
+./bin/ccode          # Windows PowerShell uses .\bin\ccode.cmd
 ```
 
 Run `npm test` for regression tests. Use `npm run dev` to rebuild while editing. A portable build requires Node.js 26.4+ and npm. The [Linux native targets](#linux-desktop-and-native-processing) are optional.
@@ -489,5 +519,5 @@ Run `npm test` for regression tests. Use `npm run dev` to rebuild while editing.
 
 MIT — see [LICENSE](LICENSE). The TUI's look and components are adapted from
 [opencode](https://github.com/anomalyco/opencode) (MIT, see [OPENCODE-LICENSE](OPENCODE-LICENSE)).
-Agent Code is an independent project, not affiliated with Anthropic, OpenAI, DeepSeek or the opencode authors;
-their names identify the tools Agent Code can run.
+Clanker-Code is an independent project, not affiliated with Anthropic, OpenAI, DeepSeek or the opencode authors;
+their names identify the tools Clanker-Code can run.

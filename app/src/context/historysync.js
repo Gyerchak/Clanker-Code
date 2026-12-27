@@ -21,7 +21,7 @@ export async function exchangePages(peers, call, expectedId) {
   const from = peers.machine().id
   const hello = await call({version:1,hello:true,from})
   const target = hello?.machine?.id
-  if (hello?.version!==1 || !identity(target) || from===target || !index(hello.want)) throw new Error("Choose another compatible Agent Code computer.")
+  if (hello?.version!==1 || !identity(target) || from===target || !index(hello.want)) throw new Error("Choose another compatible Clanker-Code computer.")
   if (expectedId && expectedId!==target) throw new Error("This address now belongs to another installation. Disable sync and pair it again.")
   let sent=0, received=0, want=hello.want
   // Bound a single pass so a large first import can be resumed in chunks.

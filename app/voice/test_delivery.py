@@ -61,7 +61,7 @@ class VoiceConverter:
                 w.writeframes(np.full(240, 16000, dtype=np.int16).tobytes())
             req = {"id": 1, "in": "source.wav", "out": "out.wav", "model": "test.pth", "index": "test.index",
                    "pitch": 2, "indexRate": 0.75, "protect": 0.2, "volume": 0.5}
-            result = subprocess.run([sys.executable, "-B", str(Path(__file__).with_name("acode_voice.py")), "rvc", "--applio", temp],
+            result = subprocess.run([sys.executable, "-B", str(Path(__file__).with_name("ccode_voice.py")), "rvc", "--applio", temp],
                                     input=json.dumps(req) + "\n", text=True, capture_output=True, check=True, timeout=30)
             self.assertTrue(json.loads(result.stdout.splitlines()[-1])["ok"], result.stdout)
             with wave.open(str(root / "out.wav"), "rb") as w:
@@ -81,7 +81,7 @@ class VoiceConverter:
                  "out": str(root / f"{i}.wav"), "volume": 0.5, "intensity": 1.0, "expressivity": 1.0}
                 for i, (style, articulation) in enumerate([("talking", "natural"), ("singing", "brisk"), ("singing", "held")], 1)
             ]
-            result = subprocess.run([sys.executable, "-B", str(Path(__file__).with_name("acode_voice.py")), "utau"],
+            result = subprocess.run([sys.executable, "-B", str(Path(__file__).with_name("ccode_voice.py")), "utau"],
                                     input="".join(json.dumps(r) + "\n" for r in requests), text=True, capture_output=True,
                                     check=True, timeout=30)
             rows = [json.loads(row) for row in result.stdout.splitlines()][1:]

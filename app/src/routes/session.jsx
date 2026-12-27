@@ -99,7 +99,7 @@ export function cycleChild(direction        ) {
 const MOD_PANE_WIDTH = 46
 /**
  * Messages drawn at once. Every drawn message stays a live renderable that the renderer re-styles on each
- * frame (syntax highlighting), so a day-long transcript made Agent Code crawl. Older ones load when scrolled to.
+ * frame (syntax highlighting), so a day-long transcript made Clanker-Code crawl. Older ones load when scrolled to.
  */
 const TRANSCRIPT_WINDOW = 30
 const HISTORY_PAGE = 6
@@ -680,19 +680,23 @@ function UserMessageView(props                          ) {
               <Show when={waitingPrompt(props.message) && !store.child}>
                 <box flexDirection="row" gap={1}
                   onMouseUp={e=>{ e.stopPropagation(); if (e.button===2) scheduleWaiting(active(),props.message.id) }}>
-                  <Show when={!props.message.solo} fallback={<text fg={theme.success}>Next · separate turn</text>}>
-                    <text bg={theme.primary} fg={theme.selectedListItemText}
+                  <Show when={props.message.solo}>
+                    <text fg={theme.success}>Next · separate turn</text>
+                  </Show>
+                  <text bg={theme.primary} fg={theme.selectedListItemText}
                       onMouseDown={e=>{sendPressed=e.button===0 && !e.modifiers?.ctrl}}
                       onMouseDrag={()=>{sendPressed=false}}
                       onMouseUp={e=>{
                         const pressed=sendPressed
                         sendPressed=false
                         if(pressed && e.button===0 && !dialog.open && !renderer.getSelection()?.getSelectedText())
-                          sendPromptNow(active(),props.message.id,props.message.queueRevision)
-                      }}> Send now </text>
+                          sendPromptNow(active(),props.message.id,props.message.queueRevision,!!props.message.solo)
+                      }}>{props.message.solo ? " Retry current turn " : " Send now "}</text>
+                  <Show when={props.message.solo && (active().waitingDelivery(props.message.id)?.reason ?? props.message.queueReason)}>
+                    {reason => <text fg={theme.textMuted}>{reason()}</text>}
                   </Show>
-                  <Show when={selectedPrompt(active()) === props.message.id}>
-                    <text fg={theme.success}>Selected · Ctrl+click another to merge</text>
+                  <Show when={selectedPrompt(active(),props.message.id)}>
+                    <text fg={theme.success}>Selected for merge · /prompts</text>
                   </Show>
                   <text fg={theme.primary} onMouseDown={e=>{if(e.button===0)draggingPrompt={tab:active(),id:props.message.id}}}
                     onMouseUp={e=>{if(draggingPrompt?.tab===active())active().changeWaiting(draggingPrompt.id,"move",props.message.id);draggingPrompt=undefined}}>≡</text>

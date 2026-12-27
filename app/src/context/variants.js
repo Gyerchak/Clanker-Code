@@ -11,7 +11,7 @@ import { effortChoices, isSolInstant } from "./solinstant"
 // Variants (reasoning levels) of non-Claude models, like opencode: every model has its own set.
 // Claude models keep the levels Claude Code reports. Provider models take theirs from models.dev's
 // `reasoning_options` (effort values, an on/off toggle, a thinking budget); local Ollama models from
-// their capabilities. Claude Code can't send these, so Agent Code's proxy (proxy.ts) writes the chosen
+// their capabilities. Claude Code can't send these, so Clanker-Code's proxy (proxy.ts) writes the chosen
 // variant into each request in the provider's own format.
 // ---------------------------------------------------------------------------
 

@@ -18,6 +18,18 @@ export const queueDate = time => new Date(time).toLocaleString(undefined, {
 export const waitingPrompt = m => m.type === "user" && !m.fromChain &&
   (m.queued || (m.unsent && (!m.followup || ["hold","scheduled"].includes(m.followup))))
 
+export function mergeRows(rows, choices, all, isCommand) {
+  if (!Array.isArray(choices) || choices.length < 2 || choices.length > rows.length ||
+      (all && choices.length !== rows.length)) return
+  const revisions = new Map(choices.map(choice => [choice?.id, choice?.revision]))
+  if (revisions.size !== choices.length || revisions.has(undefined)) return
+  const selected = rows.filter(row => revisions.has(row.id))
+  if (selected.length !== choices.length || selected.some(row => (row.queueRevision ?? 0) !== revisions.get(row.id))) return
+  const start = rows.indexOf(selected[0]), end = rows.indexOf(selected.at(-1))
+  if (rows.slice(start, end + 1).some(row => isCommand(row.text.trim()))) return
+  return selected
+}
+
 export function moveWaiting(items, from, to) {
   const a = items.findIndex(x => x.id === from), b = items.findIndex(x => x.id === to)
   if (a < 0 || b < 0 || a === b) return false

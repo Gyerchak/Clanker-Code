@@ -1,5 +1,5 @@
 import { providerKey, providerLabel } from "./cumulative"
-import { attachTiming, splitUsage, thinkingText } from "./usagebreakdown.js"
+import { attachTiming, splitUsage, thinkingText, timingText } from "./usagebreakdown.js"
 
 // One view for the terminal, /spend and web. Context occupancy is a different
 // metric: summing context sizes double counts earlier turns after compaction.
@@ -87,11 +87,12 @@ export function sessionUsage(store, now = Date.now()) {
   }
   splitUsage(total)
   for (const item of providers.values()) splitUsage(item)
-  attachTiming(store, saved?.codexTiming, total, providers, provider, now)
-  const visible = item => item.tokens || item.total || item.mainUsage.thinkingMs != null || item.subUsage.thinkingMs != null
+  const unattributed = attachTiming(store, saved?.codexTiming, total, providers, provider, now)
+  const visible = item => item.tokens || item.total || [item.mainUsage, item.subUsage].some(
+    role => role.thinkingMs != null || role.elapsedMs != null)
   if (!visible(total)) return
-  const others = [...providers.values()].filter(item => item !== current && visible(item))
-  return { current, total, others, segments: saved?.segments ?? 1, models: saved?.models ?? [] }
+  const others = [...providers.values()].filter(item => item !== current && item !== unattributed && visible(item))
+  return { current, total, others, unattributed, segments: saved?.segments ?? 1, models: saved?.models ?? [] }
 }
 
 export function apiAmount(value, estimated = true) {
@@ -111,24 +112,30 @@ export function tokenText(view) {
 
 export function spendDetails(view, add) {
   if (!view) return
-  const { current, total, others, models } = view
+  const { current, total, others, models, unattributed } = view
   const summary = (item) => tokenText(item) + " tokens · " + amountText(item)
   const section = "Whole session · " + view.segments + (view.segments === 1 ? " thread" : " linked threads")
+  const timing = (item, group) => {
+    add("Thinking", "Main " + thinkingText(item.mainUsage) + " · Subagents " + thinkingText(item.subUsage), group)
+    add("Elapsed", "Main " + timingText(item.mainUsage, "elapsed") + " · Subagents " + timingText(item.subUsage, "elapsed"), group)
+  }
   const breakdown = (item, group) => {
     add("Main chat", summary(item.mainUsage), group)
     add("Subagents", summary(item.subUsage), group)
-    add("Thinking", "Main " + thinkingText(item.mainUsage) + " · Subagents " + thinkingText(item.subUsage), group)
+    timing(item, group)
   }
   breakdown(total, section)
   add("Total API value", summary(total), section)
   for (const item of [current, ...others]) {
+    if (item === unattributed) continue
     const group = item.label + (item === current ? " · current provider" : "")
     breakdown(item, group)
     for (const model of models) if (model.provider === item.provider && model.model)
       add(model.model, summary(row(model)), group)
   }
+  if (unattributed) timing(unattributed, "Timing · provider unknown")
   const details = "Token details · all providers"
-  add("Thinking time", "— unavailable · ~ estimated · • active", details)
+  add("Timing", "— unavailable · ~ estimate · • active · overlapping worker times are summed", details)
   add("Uncached input", Math.max(0, total.input - total.cached - total.write).toLocaleString(), details)
   add("Cache reads", total.cached.toLocaleString(), details)
   if (total.write) add("Cache writes", total.write.toLocaleString(), details)

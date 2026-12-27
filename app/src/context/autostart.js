@@ -9,20 +9,20 @@ import { findBinary, isMac, isWindows } from "./platform"
 import { stateDir } from "./paths"
 
 // ---------------------------------------------------------------------------
-// Start Agent Code in the background (`acode --background <folder>`) with the user's session:
-//   Linux    a systemd --user service  (agent-code-remote.service)
-//   macOS    a launch agent            (~/Library/LaunchAgents/com.agentcode.remote.plist)
+// Start Clanker-Code in the background (`ccode --background <folder>`) with the user's session:
+//   Linux    a systemd --user service  (clanker-code-remote.service)
+//   macOS    a launch agent            (~/Library/LaunchAgents/com.clanker-code.remote.plist)
 //   Windows  a .cmd in the Startup folder
-// An acode-box gets its own name (a short hash of the box folder is added), so a box and the main acode both run.
+// An ccode-box gets its own name (a short hash of the box folder is added), so a box and the main ccode both run.
 // Only the one named service / agent / file is ever started, stopped or removed: never a pattern.
 // ---------------------------------------------------------------------------
 
 const boxDir = process.env.ACODE_BOX_DIR ? path.resolve(process.env.ACODE_BOX_DIR) : undefined
 const suffix = boxDir ? createHash("sha1").update(boxDir).digest("hex").slice(0, 8) : ""
 
-export const serviceName = `agent-code-remote${suffix ? "-" + suffix : ""}`
+export const serviceName = `clanker-code-remote${suffix ? "-" + suffix : ""}`
 export const unitName = `${serviceName}.service`
-export const agentLabel = `com.agentcode.remote${suffix ? "." + suffix : ""}`
+export const agentLabel = `com.clanker-code.remote${suffix ? "." + suffix : ""}`
 
 const home = os.homedir()
 const configHome = () => process.env.XDG_CONFIG_HOME || path.join(home, ".config")
@@ -31,25 +31,26 @@ export const plistFile = () => path.join(home, "Library", "LaunchAgents", `${age
 export const startupFile = () =>
   path.join(process.env.APPDATA || path.join(home, "AppData", "Roaming"), "Microsoft", "Windows", "Start Menu", "Programs", "Startup", `${serviceName}.cmd`)
 
-/** The Agent Code folder (the one with bin/acode): the build sits in dist/, this file in src/context/ when not built. */
+/** The Clanker-Code folder (the one with bin/ccode): the build sits in dist/, this file in src/context/ when not built. */
 function appRoot() {
   let dir = path.dirname(fileURLToPath(import.meta.url))
   for (let i = 0; i < 4; i++) {
-    if (existsSync(path.join(dir, "bin", "acode")) || existsSync(path.join(dir, "bin", "acode.exe"))) return dir
+    if (existsSync(path.join(dir, "bin", "ccode")) || existsSync(path.join(dir, "bin", "ccode.exe"))) return dir
     dir = path.dirname(dir)
   }
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 }
 
-/** The command that starts the background Agent Code for this folder: [program, ...arguments] and extra environment. */
+/** The command that starts the background Clanker-Code for this folder: [program, ...arguments] and extra environment. */
 function command(folder) {
   const root = appRoot()
   const env = {}
-  // A box has its own launcher (it sets the box's settings, sessions and paths up, then runs acode on the box folder).
-  const boxScript = boxDir ? path.join(boxDir, "box", "scripts", "acode-box.sh") : undefined
+  // A box has its own launcher (it sets the box's settings, sessions and paths up, then runs ccode on the box folder).
+  let boxScript = boxDir ? path.join(boxDir, "box", "scripts", "ccode-box.sh") : undefined
+  if (boxScript && !existsSync(boxScript)) boxScript = path.join(boxDir, "box", "scripts", "acode-box.sh")
   if (boxScript && existsSync(boxScript) && !isWindows) return { argv: [findBinary("bash") || "/bin/bash", boxScript, "run", "--", "--background"], env }
   if (boxDir) env.ACODE_BOX_DIR = boxDir
-  const bin = path.join(root, "bin", isWindows ? (existsSync(path.join(root, "bin", "acode.exe")) ? "acode.exe" : "acode.cmd") : "acode")
+  const bin = path.join(root, "bin", isWindows ? (existsSync(path.join(root, "bin", "ccode.exe")) ? "ccode.exe" : "ccode.cmd") : "ccode")
   return { argv: [bin, "--background", folder], env }
 }
 
@@ -68,7 +69,7 @@ export function unitText(folder) {
   for (const key of ["PATH", "ACODE_NODE"]) if (process.env[key]) environment[key] = process.env[key]
   const lines = [
     "[Unit]",
-    `Description=Agent Code in the background (Remote server) - ${oneLine(folder)}`,
+    `Description=Clanker-Code in the background (Remote server) - ${oneLine(folder)}`,
     "After=network-online.target",
     "Wants=network-online.target",
     "",
@@ -152,7 +153,7 @@ export function startupText(folder) {
   const [program, ...rest] = argv
   return [
     "@echo off",
-    "rem Agent Code in the background (Remote server). Made by Agent Code: remove it in the Remote settings.",
+    "rem Clanker-Code in the background (Remote server). Made by Clanker-Code: remove it in the Remote settings.",
     ...Object.entries(env).map(([key, value]) => `set "${key}=${String(value).replace(/%/g, "%%")}"`),
     `cd /d ${cmdQuote(folder)}`,
     `start "" /min ${cmdQuote(program)} ${rest.map(cmdQuote).join(" ")}`,
@@ -204,7 +205,7 @@ export function autostartState() {
 
 const fail = (message) => ({ ok: false, error: message, ...autostartState() })
 
-/** Start `acode --background <folder>` with the computer / login. Returns { ok, error?, ...autostartState() }. */
+/** Start `ccode --background <folder>` with the computer / login. Returns { ok, error?, ...autostartState() }. */
 export function installAutostart(folder = process.cwd()) {
   try {
     const where = path.resolve(String(folder || process.cwd()).replace(/^~(?=$|[\\/])/, home))

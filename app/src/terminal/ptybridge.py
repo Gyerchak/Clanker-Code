@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pseudo-terminal for Agent Code's built-in terminal view (Python: Node has no pseudo-terminal of its own).
+"""Pseudo-terminal for Clanker-Code's built-in terminal view (Python: Node has no pseudo-terminal of its own).
 
 Usage: ptybridge.py COLS ROWS -- COMMAND [ARGS...]
 stdin goes to the program's terminal, its output to stdout; fd 3 (optional) takes "resize COLS ROWS" lines.
@@ -66,7 +66,7 @@ def main():
         if 0 in ready:
             data = os.read(0, 65536)
             if not data:
-                # Agent Code went away: hang the program up like a closed terminal window.
+                # Clanker-Code went away: hang the program up like a closed terminal window.
                 os.kill(pid, signal.SIGHUP)
                 inputs.remove(0)
             else:

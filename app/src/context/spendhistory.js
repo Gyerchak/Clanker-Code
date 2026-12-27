@@ -2,7 +2,7 @@ import { transcriptList, transcriptUsage } from "./transcripts"
 // What every Claude Code session has cost so far, its subagents included, read from the transcripts Claude Code keeps
 // (<project>/<session>.jsonl and <project>/<session>/subagents/*.jsonl): each API reply once (by message id), priced
 // for its own model from the catalog. Transcripts only grow, so each file is read once and then only from where it
-// was left. The totals live in one file shared by every Agent Code window, acode-boxes included.
+// was left. The totals live in one file shared by every Clanker-Code window, acode-boxes included.
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -132,7 +132,7 @@ export function knownSessionSpend(cwd, sessionId) {
 }
 
 /**
- * Bring every session of every project up to date (main Agent Code and acode-boxes share ~/.claude/projects), once
+ * Bring every session of every project up to date (main Clanker-Code and acode-boxes share ~/.claude/projects), once
  * a day, in the background, a file at a time.
  */
 export async function scanAllSpend({ force = false } = {}) {

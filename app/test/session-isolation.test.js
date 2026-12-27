@@ -147,7 +147,8 @@ test("Codex groups ready prompts locally, without sending the switch or releasin
       if (method === "_session/steering") {
         const text = params.prompt[0].text
         appendFileSync("steered",text+"\\n")
-        respond(id,{outcome:text==="declined" ? "promptRequired" : text==="uncertain" ? undefined : "injected"})
+        const refused=text==="declined" || (text==="retry-admitted" && !existsSync("admit-retry"))
+        respond(id,{outcome:refused ? "promptRequired" : text==="uncertain" ? undefined : "injected"})
       }
       else if (method === "initialize") respond(id,{agentInfo:{name:"@agentclientprotocol/codex-acp",version:"2.16.1"},
         _meta:{steering:{supported:true}},agentCapabilities:{}})
@@ -219,6 +220,26 @@ test("Codex groups ready prompts locally, without sending the switch or releasin
       }
       assert.equal(readFileSync("steered","utf8"),"inserted\\nuncertain\\ndeclined\\n")
       assert.equal(tab.store.messages.find(m=>m.text==="uncertain").followup,"unknown")
+      const declined=tab.waitingItems().find(row=>row.text==="declined")
+      const priorOrder=tab.waitingItems().map(row=>row.id)
+      tab.setStore("pause",{reason:"user"})
+      assert.equal(tab.sendWaiting(declined.id,declined.queueRevision,true),false)
+      assert.equal(tab.store.pause.reason,"user")
+      tab.setStore("pause",undefined)
+      assert.equal(tab.sendWaiting(declined.id,declined.queueRevision,true),"steering")
+      assert.equal(tab.sendWaiting(declined.id,declined.queueRevision,true),false)
+      await waitFor(()=>tab.waitingItems().some(row=>row.id===declined.id))
+      assert.deepEqual(tab.waitingItems().map(row=>row.id),priorOrder)
+      assert.match(tab.waitingItems().find(row=>row.id===declined.id).queueReason,/did not admit/)
+      send("retry-admitted")
+      const retry=tab.waitingItems().at(-1)
+      assert.equal(tab.sendWaiting(retry.id),"steering")
+      await waitFor(()=>tab.waitingItems().some(row=>row.id===retry.id && row.solo))
+      writeFileSync("admit-retry","ok")
+      assert.equal(tab.sendWaiting(retry.id,tab.waitingItems().find(row=>row.id===retry.id).queueRevision,true),"steering")
+      await waitFor(()=>tab.store.messages.find(row=>row.id===retry.id)?.followup==="steered")
+      assert.equal(tab.waitingItems().some(row=>row.id===retry.id),false)
+      assert.equal(requests().length,1)
       tab.send("file",{manual:true,pastes:["file"],attachments:[{kind:"text",name:"note",text:"body"}]})
       const file = tab.waitingItems().at(-1)
       assert.ok(tab.lockWaiting(file.id))
@@ -269,6 +290,24 @@ test("Codex groups ready prompts locally, without sending the switch or releasin
         assert.deepEqual(requests().slice(start).map(p=>p.at(-1).text),expected)
         assert.ok(tab.waitingItems().every(item=>item.text==="held" || item.text==="future"))
       }
+      for (const row of tab.waitingItems()) assert.ok(tab.changeWaiting(row.id,"remove"))
+      const beforePause=requests().length
+      tab.pause()
+      tab.send("first file",{manual:true,attachments:[{path:"safe.txt",kind:"text"}]})
+      send("unrelated middle")
+      tab.send("voice note",{manual:true,voiceNotes:[{file:path.resolve("synthetic.wav"),duration:1,peaks:[.2]}]})
+      send("final")
+      const [a,b,c,d]=tab.waitingItems()
+      const revisions=rows=>rows.map(row=>({id:row.id,revision:row.queueRevision??0}))
+      assert.equal(tab.mergeWaiting(revisions([d,c,a]),true),false)
+      assert.ok(tab.mergeWaiting(revisions([d,c,a])))
+      assert.deepEqual(tab.waitingItems().map(row=>row.id),[a.id,b.id])
+      assert.deepEqual(tab.waitingItems()[0].attachments.map(item=>item.path),["safe.txt"])
+      assert.deepEqual(tab.waitingItems()[0].voiceNotes.map(note=>note.file),[path.resolve("synthetic.wav")])
+      assert.ok(tab.mergeWaiting(revisions(tab.waitingItems()),true))
+      assert.equal(tab.waitingItems().length,1)
+      assert.equal(tab.store.pause.reason,"user")
+      assert.equal(requests().length,beforePause)
     } finally { tab.dispose() }
   `)
 })
@@ -444,7 +483,7 @@ const acodeFixture = `
   const replies=()=>tab.store.messages.filter(m=>m.type==="assistant")
 `
 
-test("Acode runs a connected model without a CLI, changes models, records usage and reopens locally", t => {
+test("Clanker-Code runs a connected model without a CLI, changes models, records usage and reopens locally", t => {
   const isolated = fixture(t, directWindow)
   isolated.check(acodeFixture + `
     try {
@@ -484,7 +523,7 @@ test("Acode runs a connected model without a CLI, changes models, records usage 
   `)
 })
 
-test("Acode preserves tool results and enforces mode restrictions and shell approval", t => {
+test("Clanker-Code preserves tool results and enforces mode restrictions and shell approval", t => {
   const isolated = fixture(t, directWindow)
   isolated.check(acodeFixture + `
     try {
@@ -515,7 +554,7 @@ test("Acode preserves tool results and enforces mode restrictions and shell appr
   `)
 })
 
-test("Acode never prompts again on refresh, HTTP failure, cancellation or pause resume", t => {
+test("Clanker-Code never prompts again on refresh, HTTP failure, cancellation or pause resume", t => {
   const isolated = fixture(t, directWindow)
   isolated.check(acodeFixture + `
     try {

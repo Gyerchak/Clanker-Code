@@ -1,18 +1,19 @@
-// Agent Code Remote client ("acode connect"): mirrors another Agent Code window in this terminal.
+// Clanker-Code Remote client ("ccode connect"): mirrors another Clanker-Code window in this terminal.
 //
 // Talks to the Remote server's HTTP API (see the shared contract): /api/remote/info, login, screen, events (SSE),
 // input, resize, logout. Plain modern JavaScript, Node >= 22, built-in modules only.
 //
-//   acode-connect <address>            connect (ip, ip:port, host, or https://… URL; default port 7787)
-//   acode-connect --list               remembered servers
-//   acode-connect --forget <address>   forget a remembered server (token + pinned certificate)
+//   ccode-connect <address>            connect (ip, ip:port, host, or https://… URL; default port 7787)
+//   ccode-connect --list               remembered servers
+//   ccode-connect --forget <address>   forget a remembered server (token + pinned certificate)
 //
 // Inside the mirror: ctrl+] detaches (like telnet). Everything else goes to the remote window.
 //
-// The Agent Code app can also call runRemoteClient(address, { stdin, stdout, onExit }) from its own terminal (after
+// The Clanker-Code app can also call runRemoteClient(address, { stdin, stdout, onExit }) from its own terminal (after
 // suspending its renderer); the function leaves stdin/stdout as it found them when it returns.
 
 import fs from "node:fs"
+import { storageDirectory } from "../context/storage.js"
 import os from "node:os"
 import path from "node:path"
 import http from "node:http"
@@ -42,7 +43,7 @@ const ATTR_SGR = [
   [128, "9"],
 ]
 
-// Agent Code's peach on near black (the badge colours).
+// Clanker-Code's peach on near black (the badge colours).
 const BADGE_FG = "fab283"
 const BADGE_BG = "0a0a0a"
 const BADGE_LOST_BG = "4a1a1a"
@@ -50,13 +51,13 @@ const BADGE_LOST_BG = "4a1a1a"
 // ---------------------------------------------------------------------------------------------------------------------
 // Remembered servers
 
-/** Agent Code's data folder: Linux $XDG_DATA_HOME/agent-code (else ~/.local/share), macOS ~/Library/Application Support, Windows %APPDATA%. */
+/** Clanker-Code's data folder: Linux $XDG_DATA_HOME/clanker-code (else ~/.local/share), macOS ~/Library/Application Support, Windows %APPDATA%. */
 export function dataFolder() {
   let base
   if (process.platform === "win32") base = process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming")
   else if (process.platform === "darwin") base = path.join(os.homedir(), "Library", "Application Support")
   else base = process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share")
-  return path.join(base, "agent-code")
+  return storageDirectory(base)
 }
 
 export function hostsFile() {
@@ -95,7 +96,7 @@ function updateHost(key, patch) {
 // Addresses and fingerprints
 
 /**
- * "192.168.1.5", "host:7790", "[::1]:7787", "https://acode.example.com" → { scheme|null, host, port, key }.
+ * "192.168.1.5", "host:7790", "[::1]:7787", "https://ccode.example.com" → { scheme|null, host, port, key }.
  * Without a scheme the default port is 7787; a full URL without a port uses the scheme's (443 / 80).
  */
 export function parseAddress(input) {
@@ -346,7 +347,7 @@ function describeError(err, ep) {
   const where = ep ? `${ep.host}:${ep.port}` : "the server"
   switch (err?.code) {
     case "ECONNREFUSED":
-      return `nothing is listening on ${where} (is Remote switched on in that Agent Code window, and is the port right?)`
+      return `nothing is listening on ${where} (is Remote switched on in that Clanker-Code window, and is the port right?)`
     case "ENOTFOUND":
     case "EAI_AGAIN":
       return `cannot find the host ${ep?.host ?? ""}`
@@ -551,8 +552,8 @@ async function openServer(target, ui) {
         ui.say(`  Server:            ${bareName}`)
         ui.say(`  Pinned (earlier):  ${showFp(pinned)}`)
         ui.say(`  Presented now:     ${showFp(err.fingerprint)}`)
-        ui.say("Someone may be intercepting the connection (or Agent Code's Remote certificate was regenerated).")
-        ui.say(`If you know it was regenerated, run: acode-connect --forget ${bareName}   and connect again.`)
+        ui.say("Someone may be intercepting the connection (or Clanker-Code's Remote certificate was regenerated).")
+        ui.say(`If you know it was regenerated, run: ccode-connect --forget ${bareName}   and connect again.`)
         throw new Abort("refusing to connect")
       }
       if (err.code === "ACODE_NOT_TRUSTED") throw new Abort("the server's certificate is not trusted any more; forget it (--forget) and connect again")
@@ -563,9 +564,9 @@ async function openServer(target, ui) {
       throw new Abort(describeError(err, ep))
     }
     const info = res.json
-    if (res.status !== 200 || !info || info.app !== "agent-code") {
+    if (res.status !== 200 || !info || !["clanker-code","agent-code"].includes(info.app)) {
       destroyEndpoint(ep)
-      lastErr = { err: new Error(`${bareName} is not an Agent Code Remote server (HTTP ${res.status})`), ep }
+      lastErr = { err: new Error(`${bareName} is not an Clanker-Code Remote server (HTTP ${res.status})`), ep }
       if (i + 1 < schemes.length) continue
       throw new Abort(lastErr.err.message)
     }
@@ -587,7 +588,7 @@ async function openServer(target, ui) {
           destroyEndpoint(ep)
           throw new Abort("fingerprint mismatch")
         }
-        ui.say("Compare it with the fingerprint shown in that Agent Code window (Remote settings).")
+        ui.say("Compare it with the fingerprint shown in that Clanker-Code window (Remote settings).")
         const ok = await ui.confirm("Trust this server and remember its certificate?", false)
         if (!ok) {
           destroyEndpoint(ep)
@@ -603,7 +604,7 @@ async function openServer(target, ui) {
       } else if (pinned && info.tls && normFp(info.tls) !== pinned) {
         ui.say(`WARNING: ${bareName} announces a different certificate fingerprint than the one pinned (${showFp(info.tls)}).`)
         destroyEndpoint(ep)
-        throw new Abort(`refusing to connect; run acode-connect --forget ${bareName} if the server's certificate was regenerated`)
+        throw new Abort(`refusing to connect; run ccode-connect --forget ${bareName} if the server's certificate was regenerated`)
       }
     } else {
       if (!entry) {
@@ -653,7 +654,7 @@ async function authenticate(ep, info, target, entry, ui) {
     let body
     let remember = true
     if (auth === "code") {
-      const raw = await ui.ask("Pairing code (6 digits, shown in that Agent Code window): ")
+      const raw = await ui.ask("Pairing code (6 digits, shown in that Clanker-Code window): ")
       if (raw === null) throw new Abort("cancelled")
       const code = raw.replace(/\D/g, "")
       if (!/^\d{6}$/.test(code)) {
@@ -872,7 +873,7 @@ function mirror({ ep, token, name, stdin, stdout }) {
             const why = data?.reason ? `: ${data.reason}` : ""
             end(1, `Disconnected by the server${why}.`, { forgetToken: true })
           } else if (event === "bye") {
-            end(0, "The server is shutting down (Agent Code was closed or Remote was switched off).")
+            end(0, "The server is shutting down (Clanker-Code was closed or Remote was switched off).")
           }
         },
         (err, statusCode) => {
@@ -1021,7 +1022,7 @@ function mirror({ ep, token, name, stdin, stdout }) {
     try {
       if (stdin.isTTY) stdin.setRawMode(true)
       stdin.resume()
-      write(`${CSI}22;0t${ENTER_TERM}\x1b]0;Agent Code · remote: ${name.replace(CONTROL_CHARS, " ")}\x07`)
+      write(`${CSI}22;0t${ENTER_TERM}\x1b]0;Clanker-Code · remote: ${name.replace(CONTROL_CHARS, " ")}\x07`)
       stdin.on("data", onData)
       stdout.on("resize", onResize)
       for (const [sig, fn] of handlers) process.on(sig, fn)
@@ -1041,7 +1042,7 @@ function mirror({ ep, token, name, stdin, stdout }) {
 // Public entry
 
 /**
- * Connects to the Agent Code Remote server at `address` and mirrors it in `stdout` until detach (ctrl+]) or the end of
+ * Connects to the Clanker-Code Remote server at `address` and mirrors it in `stdout` until detach (ctrl+]) or the end of
  * the session. Resolves with the exit code (0: detached or server stopped; 1: error / kicked / connection lost) and
  * calls onExit(code, reason) as well. Never calls process.exit; leaves stdin/stdout as found.
  */
@@ -1053,7 +1054,7 @@ export async function runRemoteClient(address, { stdin = process.stdin, stdout =
   let key = null
   let session = null
   try {
-    if (!stdin.isTTY || !stdout.isTTY) throw new Abort("acode connect needs an interactive terminal")
+    if (!stdin.isTTY || !stdout.isTTY) throw new Abort("ccode connect needs an interactive terminal")
     const target = parseAddress(address)
     if (pairOnly) {
       if (target.scheme === "http") throw new Abort("Pairing for sync requires HTTPS.")
@@ -1090,7 +1091,7 @@ export async function runRemoteClient(address, { stdin = process.stdin, stdout =
     else if (code === 0) ui.say(`Detached from ${name}.`)
   } catch (err) {
     reason = err instanceof Abort ? err.message : `Unexpected error: ${err?.stack || err}`
-    ui.say(`acode connect: ${reason}`)
+    ui.say(`ccode connect: ${reason}`)
     code = 1
   } finally {
     if (ep) destroyEndpoint(ep)
@@ -1106,12 +1107,12 @@ export async function runRemoteClient(address, { stdin = process.stdin, stdout =
 
 function usage() {
   return [
-    "acode-connect: use another Agent Code window from this terminal",
+    "ccode-connect: use another Clanker-Code window from this terminal",
     "",
-    "  acode-connect <address>            ip, ip:port, host or https://… URL (default port 7787)",
-    "  acode-connect --pair <address>     pair over HTTPS without opening the mirror",
-    "  acode-connect --list               remembered servers",
-    "  acode-connect --forget <address>   forget a server (login token and pinned certificate)",
+    "  ccode-connect <address>            ip, ip:port, host or https://… URL (default port 7787)",
+    "  ccode-connect --pair <address>     pair over HTTPS without opening the mirror",
+    "  ccode-connect --list               remembered servers",
+    "  ccode-connect --forget <address>   forget a server (login token and pinned certificate)",
     "",
     "In the mirror, ctrl+] detaches.",
   ].join("\n")
@@ -1150,24 +1151,24 @@ async function main(argv) {
     return 0
   }
   if (args[0] === "--pair") {
-    if (args.length !== 2) { console.error("acode-connect --pair needs an address"); return 2 }
+    if (args.length !== 2) { console.error("ccode-connect --pair needs an address"); return 2 }
     return runRemoteClient(args[1], {pairOnly:true})
   }
   if (args[0] === "--forget") {
     if (!args[1]) {
-      console.error("acode-connect: --forget needs an address")
+      console.error("ccode-connect: --forget needs an address")
       return 2
     }
     let key
     try {
       key = parseAddress(args[1]).key
     } catch (err) {
-      console.error(`acode-connect: ${err.message}`)
+      console.error(`ccode-connect: ${err.message}`)
       return 2
     }
     const data = loadHosts()
     if (!data.servers[key]) {
-      console.error(`acode-connect: ${key} is not a remembered server`)
+      console.error(`ccode-connect: ${key} is not a remembered server`)
       return 1
     }
     delete data.servers[key]
@@ -1176,7 +1177,7 @@ async function main(argv) {
     return 0
   }
   if (args[0].startsWith("-")) {
-    console.error(`acode-connect: unknown option ${args[0]}\n\n${usage()}`)
+    console.error(`ccode-connect: unknown option ${args[0]}\n\n${usage()}`)
     return 2
   }
   return runRemoteClient(args[0])
@@ -1194,7 +1195,7 @@ if (isMain) {
   main(process.argv).then(
     (code) => process.exit(code),
     (err) => {
-      console.error(`acode-connect: ${err?.stack || err}`)
+      console.error(`ccode-connect: ${err?.stack || err}`)
       process.exit(1)
     },
   )

@@ -34,8 +34,8 @@ test("REA remembers explicit checks until a workspace edit and skips ambiguous J
   assert.match(await read("api/openapi.json"), /api/)
 })
 
-// Use real workspace reads and Acode permission handling without loading any provider.
-test("Acode checks REA permission separately after a successful supported read", async t => {
+// Use real workspace reads and Clanker-Code permission handling without loading any provider.
+test("Clanker-Code checks REA permission separately after a successful supported read", async t => {
   const cwd = await mkdtemp(join(tmpdir(), "rea-read-"))
   t.after(() => rm(cwd, {force:true, recursive:true}))
   await writeFile(join(cwd,"example.js"), "const value = 2")

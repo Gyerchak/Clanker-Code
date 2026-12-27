@@ -9,7 +9,7 @@ Open **Agents → Skills** with `/mix` and choose either method or both. **Ctrl+
 
 For a ready-made combination, use **Research and sources** in `/setups`. It includes Web Research alongside the existing local document workflows. Choose **Live** to restore your prior mix.
 
-In a Codex tab, use `/skills` if the skill folders are installed in your Codex skills directory. A native mention applies the method to an individual request. To install on a separate machine, copy the complete `skills/web-research` and `skills/topquality` folders from the application into your Codex skills folder, preserving the subdirectories. Keep any existing custom versions. Agent Code's built-in picker works without this copy.
+In a Codex tab, use `/skills` if the skill folders are installed in your Codex skills directory. A native mention applies the method to an individual request. To install on a separate machine, copy the complete `skills/web-research` and `skills/topquality` folders from the application into your Codex skills folder, preserving the subdirectories. Keep any existing custom versions. Clanker-Code's built-in picker works without this copy.
 
 ## Prompts to try
 
@@ -39,7 +39,7 @@ This reports candidate `AGENTS.md` and `AGENTS.override.md` files on those paths
 
 Open **Prepare references** in Creative mode or Video Creator, or type `/references`. Select supplied chat attachments, add a local file or a named `own-NAME` group, and list items still needed. To use unsent draft attachments, open the panel through Creative mode while the draft is visible. Confirm to make a local copy. No files are sent to a provider. You can copy the missing list in one action.
 
-The set lives in the Agent Code data directory under `references/`, or in the box under `work/references/`. **Last reference set** shows its location. The files remain after the tab closes. Keep the whole directory together, including the checksum. Remove a set by deleting its folder once nothing needs it. A manifest contains local source paths, so keep it private.
+The set lives in the Clanker-Code data directory under `references/`, or in the box under `work/references/`. **Last reference set** shows its location. The files remain after the tab closes. Keep the whole directory together, including the checksum. Remove a set by deleting its folder once nothing needs it. A manifest contains local source paths, so keep it private.
 
 Use local inputs you trust. Preparing an input separately preserves the original permissions and intended use. Keep the source, license and allowed use in an accompanying note when relevant. The local tool accepts files and named groups. It does not retrieve URLs. For permitted public data or documentation, the research skill can obtain the requested material from its official source before preparation. If production requires user-supplied artwork, add the files you have supplied and collect missing items together.
 

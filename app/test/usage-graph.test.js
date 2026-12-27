@@ -3,7 +3,7 @@ import {test} from "node:test"
 import {usageBins, usagePeak, usageSources, usageSourceValue, visibleUsageSources} from "../phone/usagebins.js"
 
 const sources = [
-  {id: "local", kind: "acode", name: "Acode", machineId: "workstation", machine: "Workstation", local: true},
+  {id: "local", kind: "acode", name: "Clanker-Code", machineId: "workstation", machine: "Workstation", local: true},
   {id: "first", kind: "box", name: "Studio", machineId: "workstation", machine: "Workstation", local: true},
   {id: "second", kind: "box", name: "Studio", machineId: "laptop", machine: "Laptop", local: false},
 ]
@@ -19,7 +19,7 @@ const bins = [
 test("usage charts name same-named boxes by machine and keep colors across scope and ordering", () => {
   const series = usageSources({sources})
   const reversed = usageSources({sources: [...sources].reverse()})
-  assert.deepEqual(series.map(source => source.label), ["Acode · Workstation", "Studio · Workstation", "Studio · Laptop"])
+  assert.deepEqual(series.map(source => source.label), ["Clanker-Code · Workstation", "Studio · Workstation", "Studio · Laptop"])
   assert.equal(new Set(series.map(source => source.color)).size, 3)
   assert.deepEqual(series.map(source => source.color), reversed.reverse().map(source => source.color))
   assert.deepEqual(visibleUsageSources(series, "box").map(source => source.id), ["first", "second"])

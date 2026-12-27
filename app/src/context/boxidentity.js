@@ -1,3 +1,4 @@
+import { storageDirectory } from "./storage.js"
 import { randomUUID } from "node:crypto"
 import {
   constants, lstatSync, mkdirSync, mkdtempSync, opendirSync, readFileSync, readdirSync, realpathSync, renameSync,
@@ -17,7 +18,7 @@ const privateDirectory = (info) => info?.isDirectory() && (user === undefined ||
 const regular = (info) => info?.isFile() && info.nlink === 1 && (user === undefined || info.uid === user)
 
 export function boxRegistryDir() {
-  const state = process.env.ACODE_SHARED_STATE || path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state"), "agent-code")
+  const state = process.env.ACODE_SHARED_STATE || storageDirectory(process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state"))
   return path.resolve(state, "boxes")
 }
 
@@ -25,8 +26,8 @@ function boxFolder(candidate) {
   const dir = realpathSync(candidate)
   if (!privateDirectory(stat(dir)) || !privateDirectory(stat(path.join(dir, "box"))) ||
       !privateDirectory(stat(path.join(dir, "box", "scripts"))) ||
-      !regular(stat(path.join(dir, "box", "scripts", "acode-box.sh")))) {
-    throw new Error(`Expected an Agent Code box at ${dir}`)
+      !["ccode-box.sh","acode-box.sh"].some(file=>regular(stat(path.join(dir, "box", "scripts", file))))) {
+    throw new Error(`Expected an Clanker-Box at ${dir}`)
   }
   return dir
 }
@@ -227,7 +228,7 @@ export function boxHistoryScope(cwd) {
     const root = boxFolder(process.env.ACODE_BOX_DIR)
     if (path.resolve(process.env.XDG_STATE_HOME) !== path.join(root, "sessions", "state")) return undefined
     // Historical matches are only useful when this box owns its state files.
-    for (const dir of ["sessions", "sessions/state", "sessions/state/agent-code"]) {
+    for (const dir of ["sessions", "sessions/state", "sessions/state/clanker-code"]) {
       const info = stat(path.join(root, dir))
       if (info && !privateDirectory(info)) return undefined
     }
@@ -240,7 +241,7 @@ export function boxHistoryScope(cwd) {
     if (relative === undefined) return undefined
     // A nested box has its own identity and must not inherit these aliases.
     for (let dir = current; dir !== root; dir = path.dirname(dir)) {
-      if (stat(path.join(dir, "box", "scripts", "acode-box.sh"))) return undefined
+      if (["ccode-box.sh","acode-box.sh"].some(file=>stat(path.join(dir, "box", "scripts", file)))) return undefined
     }
     const aliases = box.aliases.filter((previous) => {
       try { return !stat(previous) || realpathSync(previous) === root } catch { return false }
@@ -283,7 +284,7 @@ if (path.basename(process.argv[1] ?? "") === "boxidentity.js" &&
     if (!box) throw new Error("Box folder is unavailable. Open its launcher in the moved folder to register the new location.")
     process.stdout.write(verb === "register" ? box.id : box.dir)
   } catch (error) {
-    console.error(`acode-box: ${error.message}`)
+    console.error(`ccode-box: ${error.message}`)
     process.exitCode = 1
   }
 }

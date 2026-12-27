@@ -1,9 +1,9 @@
 import { renderRecord, renderProviderAlert } from "./transcript.js"
-import { sendNowButton, patchTranscript, sameSnapshot, originalButton, showOriginal } from "./transcript.js"
+import { sendNowButton, mergeChoice, queueMergeToolbar, patchTranscript, sameSnapshot, originalButton, showOriginal } from "./transcript.js"
 import { agentIdentity } from "./tree.js"
 import { activityNote, createWorkflow, createQueue, identityLine, quotaWindows, quotaValue, workerTitleParts } from "./workflow.js"
-// Agent Code on a phone: shows the tabs and chats of Agent Code running on a computer, sends prompts and files, stops, pauses
-// and answers permission prompts. The computer does the work; this page only talks to Agent Code's phone server.
+// Clanker-Code on a phone: shows the tabs and chats of Clanker-Code running on a computer, sends prompts and files, stops, pauses
+// and answers permission prompts. The computer does the work; this page only talks to Clanker-Code's phone server.
 
 import { openDesktop } from "./desktop.js"
 
@@ -158,7 +158,7 @@ function renderMessage(message) {
     const tag = message.followup || (message.unsent ? "Not sent" : message.queued ? "Queued" : "")
     box.innerHTML = escape(message.text) + (tag ? '<div class="queue-state">' + escape(tag) + '</div>' : "") +
       (message.attachments ?? []).map(item => fileLink(item.path, item.name)).join("")
-    if (message.sendRevision !== undefined) {
+    if (message.sendRevision !== undefined || message.retryRevision !== undefined) {
       const key = state.current
       box.append(sendNowButton(message, state.detail.sessionId, async body => {
         try {
@@ -167,6 +167,13 @@ function renderMessage(message) {
         } catch (error) { showError(error) }
       }))
     }
+    if (message.queueReason) {
+      const reason = document.createElement("small")
+      reason.className = "queue-reason"
+      reason.textContent = message.queueReason
+      box.append(reason)
+    }
+    if (message.mergeRevision !== undefined) box.append(mergeChoice(message))
     if (prefs.showFiles && state.serverFiles) {
       for (const [index,file] of (message.attachments ?? []).entries()) if (file.image) {
         const button=originalButton(file,state.current,message.id,index,state.token)
@@ -193,10 +200,19 @@ function renderChat() {
   const detail = state.detail
   renderActivity()
   const messages = detail ? detail.messages.filter(m => m.type === "user" || m.type === "assistant" || m.text) :
-    [{ type: "empty", text: state.newChat ? "Write the first message" : state.current ? "Loading…" : state.tabs.length ? "Pick a tab" : "No tabs open in Agent Code" }]
+    [{ type: "empty", text: state.newChat ? "Write the first message" : state.current ? "Loading…" : state.tabs.length ? "Pick a tab" : "No tabs open in Clanker-Code" }]
   const owner = JSON.stringify([state.current, !!detail, detail?.sessionId])
   const mode = JSON.stringify([detail?.transcriptDetail, prefs, state.serverFiles])
   patchTranscript(chat, chat, owner, mode, messages, renderMessage, 120)
+  const key = state.current
+  queueMergeToolbar(chat, detail?.sessionId, async body => {
+    if (!key || state.current !== key) return false
+    try {
+      await api("tabs/" + encodeURIComponent(key) + "/queue", body)
+      if (state.current === key) await refreshTab()
+      return true
+    } catch (error) { showError(error); return false }
+  })
   // Permission prompts should keep focus through unrelated chat updates.
   const box = $("permissions")
   const requests = detail?.permissions ?? []
@@ -438,7 +454,7 @@ function connect(alreadyLoaded = false) {
   events.addEventListener("tab", event => {
     const { key, attention } = JSON.parse(event.data)
     if (key === state.current) void changed()
-    if (attention && document.hidden && "Notification" in window && Notification.permission === "granted") new Notification("Agent Code needs you", { body: "A tab is asking for permission" })
+    if (attention && document.hidden && "Notification" in window && Notification.permission === "granted") new Notification("Clanker-Code needs you", { body: "A tab is asking for permission" })
   })
 }
 document.addEventListener("visibilitychange", () => {
@@ -623,7 +639,7 @@ async function pairing() {
   let info
   try { info = await api("remote/info") }
   catch {
-    $("login-error").textContent = "Connect to the Agent Code server to sign in."
+    $("login-error").textContent = "Connect to the Clanker-Code server to sign in."
     $("submit").textContent = "Retry"
     $("signin").onsubmit = event => { event.preventDefault(); location.reload() }
     return
@@ -644,7 +660,7 @@ async function pairing() {
       { mode, user: $("user").value.trim(), password: $("password").value, remember }
     $("submit").disabled = true
     try {
-      const result = await api("remote/login", { ...body, device: "Agent Code · Phone" })
+      const result = await api("remote/login", { ...body, device: "Clanker-Code · Phone" })
       state.token = result.token
       ;(remember ? localStorage : sessionStorage).setItem(REMOTE_KEY, result.token)
       $("password").value = $("code").value = ""

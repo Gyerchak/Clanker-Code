@@ -1,5 +1,5 @@
 {
-  "name": "agent-code-bots",
+  "name": "clanker-code-bots",
   "type": "module",
   "private": true,
   "dependencies": {

@@ -11,7 +11,7 @@ import {existsSync,mkdirSync,readFileSync,statSync,writeFileSync} from "node:fs"
 import {toolRoot, readWorkflows, workflowRoots, readiness, previewWorkflow} from "./catalog.mjs"
 import {plan, styles, resolveDirection, selectedQuality} from "./studio/direction.mjs"
 
-const help = `Agent Code Studio · all file arguments are relative to your working directory
+const help = `Clanker-Code Studio · all file arguments are relative to your working directory
   instructions [--root DIR] [TARGET …]   list relevant project guidance for TopQuality
   assets prepare --out NEW_FOLDER [--subject LABEL] FILE|own-NAME … [--needs LABEL]
   assets init | list | find own-NAME | add FAMILY NAME FILE …
@@ -51,10 +51,10 @@ const help = `Agent Code Studio · all file arguments are relative to your worki
   rea-animation status | list | run breakdown|timing|probe VIDEO
   audio | vst | voice | replace | utility | film  …     pass --help for tool options
   No installs, account changes or uploads occur when browsing. See tools/README.md.`
-const config=join(process.env.XDG_CONFIG_HOME || join(homedir(),".config"),"agent-code")
+const config=join(process.env.XDG_CONFIG_HOME || join(homedir(),".config"),"clanker-code")
 function launch(cmd,file,args) {
   const env={...process.env,PYTHONDONTWRITEBYTECODE:"1"}
-  const tessdata=join(homedir(),".local/share/agent-code/tools/tessdata")
+  const tessdata=join(homedir(),".local/share/clanker-code/tools/tessdata")
   if(file.endsWith("utility/run.mjs") && !env.TESSDATA_PREFIX && existsSync(join(tessdata,"pol.traineddata")))env.TESSDATA_PREFIX=tessdata
   if(env.ACODE_BOX_SCRATCH) {
     mkdirSync(env.ACODE_BOX_SCRATCH,{recursive:true})
@@ -96,7 +96,7 @@ async function run([command,...args]) {
   }
   if(["edit","retarget","detail"].includes(command))return console.log(media(command,args))
   const js=process.execPath, py=process.env.ACODE_PYTHON||"python3"
-  const local=process.env.ACODE_AUDIO_HOME||join(homedir(),".local/share/agent-code/tools/audio")
+  const local=process.env.ACODE_AUDIO_HOME||join(homedir(),".local/share/clanker-code/tools/audio")
   if(command==="setup-tools") {
     const {setupCommand}=await import("./setup/index.mjs")
     return setupCommand(args)

@@ -149,7 +149,7 @@ export function openUsageHistory(get, meter = "") {
     <div class="wf-scroll">
       <div class="uh-filters">
         <select aria-label="Provider"><option value="">All providers</option></select>
-        <select aria-label="Activity source"><option value="all">All sources</option><option value="acode">Acode</option><option value="box">All boxes</option></select>
+        <select aria-label="Activity source"><option value="all">All sources</option><option value="acode">Clanker-Code</option><option value="box">All boxes</option></select>
         <select aria-label="Harness"><option value="">All harnesses</option></select>
         <select aria-label="Model"><option value="">All models</option></select>
         <select aria-label="Quota window"><option value="">All plans</option></select>

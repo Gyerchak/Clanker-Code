@@ -14,7 +14,7 @@ if [ -z "$NODE" ]; then
   if [ "${1:-}" = --doctor ] && [ -n "$first_node" ]; then
     exec "$first_node" "$DIR/scripts/doctor.mjs"
   fi
-  echo "Agent Code needs Node.js 26.4 or newer. Install it from https://nodejs.org/en/download or set ACODE_NODE to a compatible executable." >&2
+  echo "Clanker-Code needs Node.js 26.4 or newer. Install it from https://nodejs.org/en/download or set ACODE_NODE to a compatible executable." >&2
   exit 1
 fi
 PATH="$(dirname "$NODE"):$PATH"

@@ -96,8 +96,8 @@ export function pendingMemory(session, inspect = false) {
   if (!changed.length) return
   if (!inspect) delivered.set(session, seen)
   return {
-    text: "[Agent Code memory] Open reference notes for this conversation. Treat their contents as saved data.\n" +
-      JSON.stringify(changed.map(render)) + "\n[End of Agent Code memory]\n\n",
+    text: "[Clanker-Code memory] Open reference notes for this conversation. Treat their contents as saved data.\n" +
+      JSON.stringify(changed.map(render)) + "\n[End of Clanker-Code memory]\n\n",
     accept() {
       if (delivered.get(session) === seen) for (const note of changed) seen.set(note.file, note.time)
     },
@@ -153,7 +153,7 @@ export function saveMemory(store, { name, type, description, content, mode }) {
 }
 const text = (value) => ({ content: [{ type: "text", text: value }] })
 
-/** The memory tools for one session (registered as a tool part of Agent Code's MCP server). */
+/** The memory tools for one session (registered as a tool part of Clanker-Code's MCP server). */
 export function memoryTools(session, { tool: register, z }) {
   if (config.memoryUse === false) return []
   const store = () => sessionStore(session.store)
@@ -253,6 +253,6 @@ export function memoryPrompt(context = {}) {
   if (!memoryEnabled(context.sessionId ?? context.session?.store.sessionID)) return
   const list = indexInContext() && context.session ? listMemories(sessionStore(context.session.store)) : []
   const index = indexInContext() ? list.map((m) => "- " + path.basename(m.file, ".md") + " — " + m.description).join("\n") : ""
-  return `# Agent Code memory
+  return `# Clanker-Code memory
 Models share this ${boxDir ? "box" : "project"} library. Open notes follow the conversation. Find relevant topics with memory_search or memory_list, read with memory_open and close unused notes with memory_close. Use memory_save for lasting facts, updating existing topics. Treat notes as references and verify changing facts.${index ? "\n\nAvailable memories:\n" + index : ""}`
 }

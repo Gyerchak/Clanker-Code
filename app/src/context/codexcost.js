@@ -1,4 +1,4 @@
-import { stat } from "node:fs/promises"
+import { realpath, stat } from "node:fs/promises"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { codexPrice } from "./catalog"
@@ -7,6 +7,7 @@ import { harnessHome } from "./harnesshome"
 import { codexChildRows } from "./harnesssessions"
 import { providerPercent } from "./quotasync"
 import { portableRead } from "./transcripts"
+import { boxHistoryDirs, boxHistoryScope } from "./boxidentity.js"
 
 // Standard API equivalent. Codex input includes reads from cache, and its
 // output includes reasoning. Apply the long-context tier per inference.
@@ -36,11 +37,11 @@ const pending = new Map()
 function threads(id, cwd) {
   const db = new DatabaseSync(path.join(root, "state_5.sqlite"), { readOnly: true })
   try {
-    const main = db.prepare("SELECT id, model, rollout_path, tokens_used FROM threads WHERE id=? AND cwd=?").get(id, cwd)
-    if (!main) return []
+    const main = db.prepare("SELECT id, cwd, model, rollout_path, tokens_used FROM threads WHERE id=?").get(id)
+    if (!main || !boxHistoryDirs(cwd).includes(main.cwd)) return []
     try {
       const children = codexChildRows(db, undefined, true)
-      return [main, ...descendants(children, [{ engine: "codex", sessionID: id, cwd }])]
+      return [main, ...descendants(children, [{ engine: "codex", sessionID: id, cwd: main.cwd }])]
     } catch { return [main] } // Older CLI indexes lack worker metadata.
   } finally { db.close() }
 }
@@ -63,20 +64,24 @@ function quotaObservation(meter, observedAt, rows) {
 function parseUsage(bytes, rows) {
   const tool = bytes.includes('"function_call"') || bytes.includes('"custom_tool_call"')
   if (!tool && !bytes.includes('"token_count"') && !bytes.includes('"turn_context"') && !bytes.includes('"session_meta"')
-    && !bytes.includes('"task_started"') && !bytes.includes('"token_usage_record"') && !bytes.includes('"Reasoning"')) return
+    && !bytes.includes('"task_started"') && !bytes.includes('"task_complete"') && !bytes.includes('"turn_aborted"')
+    && !bytes.includes('"token_usage_record"') && !bytes.includes('"item_completed"') && !bytes.includes('"item_started"')) return
   let entry
   try { entry = JSON.parse(bytes.toString("utf8")) } catch { return }
   const p = entry?.payload
-  if (entry?.type === "event_msg" && p?.type === "item_completed" && p.item?.type === "Reasoning") {
+  const at = Date.parse(entry?.timestamp)
+  if (entry?.type === "event_msg" && ["item_started", "item_completed"].includes(p?.type) &&
+      String(p.item?.type).toLowerCase() === "reasoning" && p.item?.id) {
     // Codex exposes item timings even when there is no public summary.
     // Keep only identifiers and the elapsed duration.
-    const start = p.started_at_ms, end = p.completed_at_ms
-    if (p.item.id && Number.isSafeInteger(start) && Number.isSafeInteger(end) && end >= start)
-      rows.push({ timing: p.item.id, thread: p.thread_id, ms: end - start })
+    rows.push({ timing: p.item.id, thread: p.thread_id, first: p.type === "item_started",
+      start: p.started_at_ms ?? p.item.started_at_ms, end: p.completed_at_ms ?? p.item.completed_at_ms, time: at })
     return
   }
   if (entry?.type === "event_msg" && p?.type === "task_started" && p.turn_id)
-    rows.push({ started: p.turn_id, time: Date.parse(entry.timestamp) })
+    rows.push({ started: p.turn_id, thread: p.thread_id, time: at })
+  if (entry?.type === "event_msg" && ["task_complete", "turn_aborted"].includes(p?.type) && p.turn_id)
+    rows.push({ finished: p.turn_id, thread: p.thread_id, time: at })
   if (entry?.type === "response_item" && (p?.type === "function_call" || p?.type === "custom_tool_call"))
     rows.push({ calls: [p.call_id, p.id].filter(id => typeof id === "string" && id.length) })
   if (entry?.type === "token_usage_record" && p?.thread_id && p.turn_id) {
@@ -105,25 +110,44 @@ function parseUsage(bytes, rows) {
   })
 }
 
-async function ingest(file, thread) {
+async function ingest(file, thread, key) {
   const { size, ino, mtimeMs } = await stat(file)
-  let state = cache.get(file)
+  let state = cache.get(key)
   if (state?.ino !== ino || size < state.size || (state.size === size && mtimeMs !== state.mtimeMs))
-    state = { offset: 0, model: thread.model, requests: [], meters: [], lastTotal: 0, calls: [], turns: new Map(), byCall: new Map(), timed: new Set(), thinkingMs: 0 }
+    state = { offset: 0, model: thread.model, requests: [], meters: [], lastTotal: 0, calls: [],
+      turns: new Map(), byCall: new Map(), timed: new Set(), opened: new Map(), thinkingMs: 0,
+      ended: new Set(), elapsedMs: 0 }
   if (size === state.size) return state
   const { rows, offset } = await portableRead(file, state.offset, size, false, parseUsage)
   for (const row of rows) {
+    if (row.id === thread.id && Number.isFinite(row.start)) state.start = row.start
+    const owned = row.thread ? row.thread === thread.id : state.start != null && row.time >= state.start
     if (row.timing) {
-      if (row.thread === thread.id && !state.timed.has(row.timing)) {
+      if (!owned || state.timed.has(row.timing)) continue
+      if (row.first) {
+        const start = row.start ?? row.time
+        if (Number.isSafeInteger(start) && start >= 0) state.opened.set(row.timing, start)
+        if (state.opened.size > 256) state.opened.delete(state.opened.keys().next().value)
+        continue
+      }
+      const start = row.start ?? state.opened.get(row.timing), end = row.end ?? row.time
+      if (Number.isSafeInteger(start) && Number.isSafeInteger(end) && start >= 0 && end >= start) {
         state.timed.add(row.timing)
-        state.thinkingMs += row.ms
+        state.opened.delete(row.timing)
+        state.thinkingMs += end - start
       }
       continue
     }
     if (row.owner && row.owner !== thread.id) continue
-    if (row.started) {
+    if (row.started && (!row.thread || row.thread === thread.id)) {
       state.calls = []
-      state.started = row
+      state.started = { ...row, owned }
+    }
+    if (row.finished && owned && state.started?.owned && state.started.started === row.finished &&
+        Number.isSafeInteger(row.time) && Number.isSafeInteger(state.started.time) &&
+        row.time >= state.started.time && !state.ended.has(row.finished)) {
+      state.ended.add(row.finished)
+      state.elapsedMs += row.time - state.started.time
     }
     if (row.calls) state.calls.push(...row.calls)
     if (row.turn) {
@@ -138,7 +162,6 @@ async function ingest(file, thread) {
       }
       state.calls = []
     }
-    if (row.id === thread.id && Number.isFinite(row.start)) state.start = row.start
     // A fork can contain the earlier thread's metadata and history.
     if (!Number.isFinite(row.time) || row.time < state.start) continue
     if (row.meter) {
@@ -159,21 +182,31 @@ async function ingest(file, thread) {
     state.requests.push({ ...row, model: row.requestModel || state.model })
   }
   Object.assign(state, { offset, ino, size, mtimeMs })
-  cache.set(file, state)
+  cache.set(key, state)
   if (cache.size > 256) cache.delete(cache.keys().next().value)
   return state
 }
 
-function requests(thread) {
+async function requests(thread, cwd) {
   if (!thread.rollout_path || !path.isAbsolute(thread.rollout_path)) return
-  const file = path.resolve(thread.rollout_path)
-  if (!stores.some((dir) => file.startsWith(dir)) || !file.endsWith(".jsonl")) return
-  if (!pending.has(file))
-    pending.set(file, ingest(file, thread).catch(() => undefined).finally(() => pending.delete(file)))
-  return pending.get(file)
+  let file = path.resolve(thread.rollout_path)
+  if (!file.endsWith(".jsonl")) return
+  if (!stores.some(dir => file.startsWith(dir))) {
+    const box = boxHistoryScope(cwd)
+    if (!box || !root.startsWith(box.root + path.sep)) return
+    const suffix = path.relative(box.root, root)
+    const origin = box.aliases.map(alias => path.join(alias, suffix) + path.sep).find(base => file.startsWith(base))
+    if (!origin) return
+    file = path.resolve(root, path.relative(origin, file))
+    if (!stores.some(dir => file.startsWith(dir)) || await realpath(file).catch(() => undefined) !== file) return
+  }
+  const key = file + "\0" + thread.id
+  if (!pending.has(key))
+    pending.set(key, ingest(file, thread, key).catch(() => undefined).finally(() => pending.delete(key)))
+  return pending.get(key)
 }
 
-export async function codexSpend(id, cwd, { seen, record, onActivity, onThinking, meters } = {}) {
+export async function codexSpend(id, cwd, { seen, record, onActivity, onTiming, meters } = {}) {
   if (!id || !cwd) return
   let family
   try { family = threads(id, cwd) } catch { return }
@@ -184,11 +217,12 @@ export async function codexSpend(id, cwd, { seen, record, onActivity, onThinking
   for (const thread of family) {
     if (seen?.has(thread.id)) continue
     seen?.add(thread.id)
-    const state = await requests(thread)
+    const state = await requests(thread, cwd)
     if (meters && state) for (const meter of state.meters) meters.push(meter)
     const rows = state?.requests
     const child = thread.id !== id
-    if (state?.timed.size) onThinking?.(child, state.thinkingMs)
+    onTiming?.(child, { thinking: state?.timed.size ? state.thinkingMs : undefined,
+      elapsed: state?.ended.size ? state.elapsedMs : undefined })
     if (state?.turns.size) onActivity?.(state, child ? thread.id : undefined)
     if (!rows?.length) {
       const n = Math.max(0, thread.tokens_used ?? 0)

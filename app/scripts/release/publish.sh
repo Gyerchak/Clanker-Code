@@ -10,8 +10,8 @@ test "$(git rev-parse "$tag^{commit}")" = "$(git rev-parse HEAD)"
 
 assets=()
 for arch in x64 arm64; do
-  assets+=("agent-code-windows-$arch.zip" "agent-code-macos-$arch.tar.gz"
-    "agent-code-container-$arch.tar.gz" "agent-code-linux-$arch".{tar.gz,deb,rpm,pkg.tar.zst})
+  assets+=("clanker-code-windows-$arch.zip" "clanker-code-macos-$arch.tar.gz"
+    "clanker-code-container-$arch.tar.gz" "clanker-code-linux-$arch".{tar.gz,deb,rpm,pkg.tar.zst})
 done
 (
   cd "$out"
@@ -25,7 +25,7 @@ assets+=(SHA256SUMS)
 notes=$(mktemp)
 trap 'rm -f -- "$notes"' EXIT
 {
-  echo '[Installation commands for Linux, macOS and Windows](https://github.com/Gyerchak/agent-code#install) · [Container guide](https://github.com/Gyerchak/agent-code/blob/main/app/docs/container.md)'
+  echo '[Installation commands for Linux, macOS and Windows](https://github.com/Gyerchak/Clanker-Code#install) · [Container guide](https://github.com/Gyerchak/Clanker-Code/blob/main/app/docs/container.md)'
   echo
   echo 'Choose x64 for Intel or AMD and arm64 for Apple silicon or ARM64. Portable downloads include the runtime. Extract the entire folder. Linux container archives include OpenCode. SHA256SUMS covers all 14 files.'
   echo
@@ -34,7 +34,7 @@ trap 'rm -f -- "$notes"' EXIT
 if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
   [[ $draft == true ]] || { echo "Release already published" >&2; exit 1; }
 else
-  gh release create "$tag" --draft --verify-tag --title "Agent Code $tag" --notes-file "$notes"
+  gh release create "$tag" --draft --verify-tag --title "Clanker-Code $tag" --notes-file "$notes"
 fi
 gh release upload "$tag" "${assets[@]/#/$out/}" --clobber
 test "$(gh release view "$tag" --json assets --jq '.assets | length')" -eq "${#assets[@]}"

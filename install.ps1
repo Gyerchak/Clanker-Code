@@ -1,16 +1,21 @@
-# Agent Code for Windows PowerShell 5.1 and PowerShell 7+.
+# Clanker-Code for Windows PowerShell 5.1 and PowerShell 7+.
 # Run install.cmd from the extracted ZIP or paste into PowerShell:
-# Invoke-RestMethod https://raw.githubusercontent.com/Gyerchak/agent-code/main/install.ps1 | Invoke-Expression
+# Invoke-RestMethod https://raw.githubusercontent.com/Gyerchak/Clanker-Code/main/install.ps1 | Invoke-Expression
 # Optional environment: ACODE_HOME, ACODE_REPO, ACODE_BROWSER, ACODE_HARNESS.
 # Keep functions and preferences local when run via Invoke-Expression.
 & {
   param($SourceRoot)
   $ErrorActionPreference = 'Stop'
   $ProgressPreference = 'SilentlyContinue'
-  $Repo = if ($env:ACODE_REPO) { $env:ACODE_REPO } else { 'Gyerchak/agent-code' }
-  $HomeDir = if ($env:ACODE_HOME) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($env:ACODE_HOME) } else { Join-Path $env:LOCALAPPDATA 'acode' }
-  $Browser = if ($env:ACODE_BROWSER) { $env:ACODE_BROWSER.Trim().ToLowerInvariant() } else { 'auto' }
-  $Harness = if ($env:ACODE_HARNESS) { $env:ACODE_HARNESS.Trim().ToLowerInvariant() } else { 'none' }
+  foreach ($setting in @('HOME','REPO','HARNESS','BROWSER','NODE')) {
+    if (-not [Environment]::GetEnvironmentVariable("CCODE_$setting")) {
+      [Environment]::SetEnvironmentVariable("CCODE_$setting", [Environment]::GetEnvironmentVariable("ACODE_$setting"), 'Process')
+    }
+  }
+  $Repo = if ($env:CCODE_REPO) { $env:CCODE_REPO } else { 'Gyerchak/Clanker-Code' }
+  $HomeDir = if ($env:CCODE_HOME) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($env:CCODE_HOME) } else { Join-Path $env:LOCALAPPDATA 'ccode' }
+  $Browser = if ($env:CCODE_BROWSER) { $env:CCODE_BROWSER.Trim().ToLowerInvariant() } else { 'auto' }
+  $Harness = if ($env:CCODE_HARNESS) { $env:CCODE_HARNESS.Trim().ToLowerInvariant() } else { 'none' }
   $AppDir = Join-Path $HomeDir 'app'
   $BinDir = Join-Path $HomeDir 'bin'
 
@@ -39,7 +44,7 @@
     if (($env:Path -split ';') -notcontains $Folder) { $env:Path = "$Folder;$env:Path" }
   }
 
-  Show-Step "Agent Code installer for Windows"
+  Show-Step "Clanker-Code installer for Windows"
   if ($Browser -notin @('auto','chromium','firefox','none')) { throw 'Set ACODE_BROWSER to auto, chromium, firefox or none.' }
   if ($Harness -notin @('none','codex','claude','opencode','dsh')) { throw 'Set ACODE_HARNESS to none, codex, claude, opencode or dsh.' }
   if ($Repo -notmatch '^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$') { throw 'ACODE_REPO must be a GitHub owner/repository.' }
@@ -61,11 +66,11 @@
   Write-Host "Node.js $nodeVersion and npm $npmVersion. Destination $HomeDir"
   if (Test-Path -LiteralPath $AppDir) {
     $oldApp = Get-Item -LiteralPath $AppDir -Force
-    if (($oldApp.Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Read-Manifest $AppDir).name -ne 'agent-code') {
+    if (($oldApp.Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Read-Manifest $AppDir).name -ne 'clanker-code') {
       throw "Refusing to replace an unrelated folder or link at $AppDir. Choose a different ACODE_HOME."
     }
   }
-  $launchers = @('acode','acode-connect','acode-web')
+  $launchers = @('ccode','ccode-connect','ccode-web')
   foreach ($name in $launchers) {
     $shim = Join-Path $BinDir "$name.cmd"
     if (Test-Path -LiteralPath $shim) {
@@ -75,7 +80,7 @@
       # Versions through v5.53 launched the browser entry directly.
       $oldWeb = 'node "' + $AppDir + '\web\launch.mjs" %*'
       $owned = $old.Trim() -eq $relative -or $old.TrimEnd().EndsWith($legacy) -or
-        ($name -eq 'acode-web' -and $old.TrimEnd().EndsWith($oldWeb))
+        ($name -eq 'ccode-web' -and $old.TrimEnd().EndsWith($oldWeb))
       if (-not $owned) {
         throw "$shim belongs to another installation. Choose a different ACODE_HOME."
       }
@@ -94,8 +99,8 @@
       $source = Join-Path $SourceRoot 'app'
       Show-Step "Using the extracted copy at $source"
     } else {
-      Show-Step "Downloading Agent Code from github.com/$Repo"
-      $zip = Join-Path $work 'agent-code.zip'
+      Show-Step "Downloading Clanker-Code from github.com/$Repo"
+      $zip = Join-Path $work 'clanker-code.zip'
       Invoke-WebRequest -UseBasicParsing -Uri "https://codeload.github.com/$Repo/zip/refs/heads/main" -OutFile $zip
       $unpack = Join-Path $work 'source'
       Expand-Archive -LiteralPath $zip -DestinationPath $unpack
@@ -104,7 +109,7 @@
       $source = Join-Path $root.FullName 'app'
     }
     $manifest = Read-Manifest $source
-    if ($manifest.name -ne 'agent-code' -or -not $manifest.version) { throw "Cannot find the Agent Code application in $source." }
+    if ($manifest.name -ne 'clanker-code' -or -not $manifest.version) { throw "Cannot find the Clanker-Code application in $source." }
     $version = $manifest.version
     # Copy runtime inputs only, even when installing from a working checkout.
     $inputs = @('bin','scripts','src','web','phone','native','agents','voice','box-template','test','docs',
@@ -118,20 +123,20 @@
     }
     if (-not (Test-Path -LiteralPath (Join-Path $staging 'package-lock.json') -PathType Leaf)) { throw 'Missing app/package-lock.json.' }
 
-    Show-Step "Building Agent Code $version"
+    Show-Step "Building Clanker-Code $version"
     Push-Location -LiteralPath $staging
     try {
       & $NpmCmd ci '--include=dev' '--include=optional' --no-audit --no-fund '--loglevel=error'
       if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed. Check the npm output above.' }
       & $NpmCmd run build --silent
       if ($LASTEXITCODE -ne 0) { throw 'The build failed. Check the output above.' }
-      foreach ($file in @('dist/index.js','dist/web/app.js','dist/web/index.html','dist/live.json','bin/acode.cmd','bin/acode.ps1','bin/acode-web.cmd','bin/acode-connect.cmd')) {
+      foreach ($file in @('dist/index.js','dist/web/app.js','dist/web/index.html','dist/live.json','bin/ccode.cmd','bin/ccode.ps1','bin/ccode-web.cmd','bin/ccode-connect.cmd')) {
         if (-not (Get-Item -LiteralPath $file -ErrorAction SilentlyContinue).Length) { throw "Missing or empty build file $file." }
       }
       $built = Get-Content -LiteralPath 'dist/live.json' -Raw -Encoding UTF8 | ConvertFrom-Json
       $check = & $NodeExe --experimental-ffi --no-warnings scripts/start.mjs --version
-      if ($LASTEXITCODE -ne 0 -or $check -ne $version -or $built.version -ne $version) { throw "Could not verify Agent Code $version." }
-      Show-Step "Verified Agent Code $version"
+      if ($LASTEXITCODE -ne 0 -or $check -ne $version -or $built.version -ne $version) { throw "Could not verify Clanker-Code $version." }
+      Show-Step "Verified Clanker-Code $version"
 
       # Only a requested harness can add global packages. Codex needs both commands.
       $commands = @{
@@ -168,7 +173,7 @@
     [IO.Directory]::CreateDirectory($BinDir) | Out-Null
     foreach ($name in $launchers) {
       $shim = Join-Path $BinDir "$name.cmd"
-      if (-not (Test-Path -LiteralPath $shim) -or $name -eq 'acode-web') {
+      if (-not (Test-Path -LiteralPath $shim) -or $name -eq 'ccode-web') {
         $line = '@"%~dp0..\app\bin\' + $name + '.cmd" %*'
         Set-Content -LiteralPath $shim -Value $line -Encoding Ascii
       }
@@ -182,7 +187,7 @@
     }
     if (Test-Path -LiteralPath $previous) {
       try { Remove-Item -LiteralPath $previous -Recurse -Force }
-      catch { Write-Warning "Close old Agent Code windows before removing $previous." }
+      catch { Write-Warning "Close old Clanker-Code windows before removing $previous." }
     }
   } finally {
     if (Test-Path -LiteralPath $work) {
@@ -193,7 +198,7 @@
 
   Add-CommandPath $BinDir
   if ($npmBin) { Add-CommandPath $npmBin }
-  Show-Step "Installed Agent Code $version at $BinDir\acode.cmd"
+  Show-Step "Installed Clanker-Code $version at $BinDir\ccode.cmd"
 
   # Never install a browser or overwrite existing web preferences.
   if ($Browser -ne 'none') {
@@ -207,7 +212,7 @@
         $Browser = if ($chrome) { 'chromium' } elseif ($firefox) { 'firefox' } else { 'none' }
       }
       if (($Browser -eq 'chromium' -and $chrome) -or ($Browser -eq 'firefox' -and $firefox)) {
-        $conf = Join-Path $env:APPDATA 'agent-code'
+        $conf = Join-Path $env:APPDATA 'clanker-code'
         [IO.Directory]::CreateDirectory($conf) | Out-Null
         $webJson = Join-Path $conf 'web.json'
         if (-not (Test-Path -LiteralPath $webJson)) {
@@ -215,14 +220,14 @@
         }
         $programs = [Environment]::GetFolderPath('Programs')
         $shell = New-Object -ComObject WScript.Shell
-        $lnk = $shell.CreateShortcut((Join-Path $programs 'Agent Code.lnk'))
-        $lnk.TargetPath = Join-Path $BinDir 'acode-web.cmd'
+        $lnk = $shell.CreateShortcut((Join-Path $programs 'Clanker-Code.lnk'))
+        $lnk.TargetPath = Join-Path $BinDir 'ccode-web.cmd'
         $lnk.WorkingDirectory = $env:USERPROFILE
         $lnk.WindowStyle = 7
         $lnk.Save()
-        Write-Host 'Web app ready. Launch acode-web or choose Agent Code in the Start menu.'
+        Write-Host 'Web app ready. Launch ccode-web or choose Clanker-Code in the Start menu.'
       } else {
-        Write-Warning 'No matching browser found. You can still use acode or acode-web --no-window.'
+        Write-Warning 'No matching browser found. You can still use ccode or ccode-web --no-window.'
       }
     } catch { Write-Warning "Optional browser setup skipped. $($_.Exception.Message)" }
   }
@@ -230,7 +235,7 @@
     Write-Host 'Use an existing harness or install one from the README. To add Codex, run:'
     Write-Host '  npm.cmd install -g @openai/codex @agentclientprotocol/codex-acp'
   }
-  Write-Host 'Check your setup with acode --doctor. From a project folder, run acode and use /models to choose a model.'
+  Write-Host 'Check your setup with ccode --doctor. From a project folder, run ccode and use /models to choose a model.'
   if ($Harness -ne 'dsh') { Write-Host 'Use /login to sign in or /connect for provider keys.' }
   if ($Harness -eq 'dsh') { Write-Host 'For DeepSeek, add your key with /connect.' }
 } $PSScriptRoot

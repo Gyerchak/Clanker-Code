@@ -9,7 +9,7 @@ const sourcePattern = /^(acode|box(?:\/[a-zA-Z0-9_-]{1,96})?)$/
 const valid = n => Number.isSafeInteger(n) && n >= 0
 const clean = (s, max=80) => typeof s === "string" ? s.replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, " ").trim().slice(0,max) : ""
 const digest = s => createHash("sha256").update(s).digest("hex").slice(0,32)
-const localLabel = code => code === "acode" ? "Acode" : code === "box" ? "Earlier boxes" : "Box"
+const localLabel = code => code === "acode" ? "Clanker-Code" : code === "box" ? "Earlier boxes" : "Box"
 const kind = code => code === "acode" ? "acode" : "box"
 const fail = () => { throw new RangeError("Invalid usage history page") }
 
@@ -44,7 +44,7 @@ export function usagePeers(db, transaction) {
     if (sourcePattern.test(code) && clean(name)) register.run(code,clean(name))
   }
   function localSources() {
-    const sources = new Map([["acode","Acode"]])
+    const sources = new Map([["acode","Clanker-Code"]])
     for (const {source} of db.prepare("SELECT DISTINCT coalesce(o.code,s.source) AS source FROM sessions s LEFT JOIN history_origin o ON o.session_id=s.id WHERE o.code IS NULL OR o.code NOT LIKE 'peer:%'").iterate())
       if (sourcePattern.test(source)) sources.set(source,localLabel(source))
     for (const {code,label} of db.prepare("SELECT * FROM history_boxes ORDER BY code").iterate()) sources.set(code,label)
@@ -86,7 +86,7 @@ export function usagePeers(db, transaction) {
   }
   const last = db.prepare("SELECT cursor FROM history_peers WHERE id=?")
   function cursor(id) {
-    if (!idPattern.test(id) || id === machine().id) throw new RangeError("Select a different Agent Code computer")
+    if (!idPattern.test(id) || id === machine().id) throw new RangeError("Select a different Clanker-Code computer")
     return last.get(id)?.cursor ?? 0
   }
   function page(after) {

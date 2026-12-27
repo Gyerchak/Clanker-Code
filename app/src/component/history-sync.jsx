@@ -42,7 +42,7 @@ export function HistorySync(props) {
         description:d.user+" · "+d.id.slice(0,6)+" · "+time(d.lastSeen),
       })),
       {title:"Pair with a computer…",value:"pair",category:"Join from this computer",
-        description:process.stdin.isTTY ? "Enter the other computer’s LAN address and pairing code" : "In a terminal use acode-connect --pair ADDRESS, then enable it here"},
+        description:process.stdin.isTTY ? "Enter the other computer’s LAN address and pairing code" : "In a terminal use ccode-connect --pair ADDRESS, then enable it here"},
       ...servers.flatMap(server => {
         const {address,status} = server
         const title=server.name || address
@@ -111,7 +111,7 @@ export function HistorySync(props) {
         try {historyPeers().rename(name);dialog.pop();update()} catch(error){report(error)}
       }}/>)
     if (key === "pair") {
-      if (!process.stdin.isTTY) return report(new Error("Run acode-connect --pair ADDRESS in a terminal on this computer."))
+      if (!process.stdin.isTTY) return report(new Error("Run ccode-connect --pair ADDRESS in a terminal on this computer."))
       return dialog.push(() => <DialogPrompt title="Other computer’s LAN address" placeholder="192.168.1.20:7787"
         onConfirm={async raw => {
           if (!local()) return

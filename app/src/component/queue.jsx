@@ -12,25 +12,35 @@ import { theme } from "../context/theme"
 const warn = message => toast.show({variant:"warning",message})
 const stale = () => warn("The prompt has changed or already left the queue.")
 const short = msg => msg.text.replace(/\s+/g," ").trim().slice(0,59) || "Attached files"
-const status = msg => msg.solo ? "Next · separate turn" : msg.scheduledAt ? queueDate(msg.scheduledAt) : msg.followup === "hold" ? "Held" : msg.queued ? "Waiting" : "Unsent"
+const status = (msg, tab) => tab.store.pause ? "Paused · waiting for Resume" : msg.solo ? "Next · separate turn" :
+  msg.scheduledAt ? queueDate(msg.scheduledAt) : msg.followup === "hold" ? "Held" : msg.queued ? "Waiting" : "Unsent"
 const here = (tab,thread) => active() === tab && thread === tab.store.sessionID && !tab.store.child
 const [mergeSelection, setMergeSelection] = createSignal()
-export function selectedPrompt(tab) {
+const revisions = rows => rows.map(row => ({id:row.id, revision:row.queueRevision ?? 0}))
+function selectedRows(tab) {
   const selected = mergeSelection()
-  return selected?.key === tab.key && selected?.thread === tab.store.sessionID ? selected?.id : undefined
+  return selected?.key === tab.key && selected?.thread === tab.store.sessionID ? selected.rows : []
 }
+export const selectedPrompt = (tab, id) => selectedRows(tab).some(row=>row.id === id)
 
 export function selectForMerge(tab, id) {
   if (active() !== tab || tab.store.child) return
-  const first = selectedPrompt(tab)
-  setMergeSelection(undefined)
-  if (first === id) return
-  if (!first || !tab.waitingItems().some(row => row.id === first)) {
-    setMergeSelection({ key:tab.key, thread:tab.store.sessionID, id })
-    return
+  const found = tab.waitingItems().find(row=>row.id === id)
+  if (!found) return
+  const current = selectedRows(tab)
+  const rows = selectedPrompt(tab,id) ? current.filter(row=>row.id !== id) : [...current, ...revisions([found])]
+  setMergeSelection({key:tab.key, thread:tab.store.sessionID, rows})
+}
+
+function mergePrompts(tab, all) {
+  const rows = all ? revisions(tab.waitingItems()) : selectedRows(tab)
+  if (rows.length < 2) return warn("Choose at least two waiting prompts.")
+  if (!tab.mergeWaiting(rows, all)) {
+    if (!all) setMergeSelection(undefined)
+    return warn("Queue changed or prompts use different delivery rules or cross a command. Choose matching prompts.")
   }
-  if (!tab.changeWaiting(first, "merge", id))
-    warn("Choose two waiting prompts with matching delivery times and no intervening command.")
+  setMergeSelection(undefined)
+  toast.show({variant:"success",message:"Merged " + rows.length + " waiting prompts"})
 }
 
 export function movePrompt(tab,id,delta) {
@@ -59,13 +69,14 @@ export function scheduleWaiting(tab, id) {
   }}/>,undefined,"xlarge")
 }
 
-export function sendPromptNow(tab, id, revision) {
-  const result = active() === tab && tab.sendWaiting(id, revision)
+export function sendPromptNow(tab, id, revision, currentOnly = false) {
+  const result = active() === tab && tab.sendWaiting(id, revision, currentOnly)
   if (!result) {
-    warn("Cannot send this prompt. Check the queue, connection and session permissions.")
+    const delivery = active() === tab ? tab.waitingDelivery(id) : undefined
+    warn((currentOnly ? delivery?.reason : delivery?.blocked) ?? "The prompt changed or already left the queue.")
     return false
   }
-  if (selectedPrompt(tab) === id) setMergeSelection(undefined)
+  if (selectedPrompt(tab,id)) setMergeSelection({key:tab.key,thread:tab.store.sessionID,rows:selectedRows(tab).filter(row=>row.id!==id)})
   if (result === "next") toast.show({variant:"info", message:"Sending separately after the current turn"})
   return true
 }
@@ -81,7 +92,10 @@ export function promptActions(tab, id) {
     options={[
       {title:"Edit prompt",value:"edit",description:"keeps position and attachments"},
       {title:"Copy prompt",value:"copy",description:"includes attachment paths"},
-      ...(!msg.solo ? [{title:"Send now",value:"send",description:"steer if available, otherwise next turn"}] : []),
+      ...(msg.solo ? [{title:"Retry current turn",value:"retry",
+        description:tab.waitingDelivery(id)?.reason ?? "Insert without changing its queue position if refused"}] :
+        [{title:"Send now",value:"send",description:"steer if available, otherwise next turn"}]),
+      {title:selectedPrompt(tab,id) ? "Unselect for merge" : "Select for merge",value:"selectMerge"},
       {title:"Move up",value:"up"},{title:"Move down",value:"down"},
       {title:"Move first",value:"first"},{title:"Move last",value:"last"},
       {title:"Schedule…",value:"time",description:"local time or date and time"},
@@ -92,6 +106,8 @@ export function promptActions(tab, id) {
       if(!here(tab,thread))return stale()
       switch(option.value){
         case "send": if(!sendPromptNow(tab,id,revision))return;break
+        case "retry": if(!sendPromptNow(tab,id,revision,true))return;break
+        case "selectMerge": selectForMerge(tab,id);break
         case "copy":
           if (!copyText(renderer, textWithPaths(msg.text, msg.attachments))) return warn("Cannot access the clipboard.")
           toast.show({variant:"success",message:"Prompt copied"})
@@ -129,7 +145,7 @@ export function batchDialog() {
 export function PromptQueue() {
   const tab=active(), thread=tab.store.sessionID
   const items=createMemo(()=>tab.waitingItems().map((msg,i)=>({
-    value:msg.id,revision:msg.queueRevision,side:!msg.solo,title:short(msg),footer:status(msg),gutter:<text fg={theme.primary}>{selectedPrompt(tab)===msg.id ? "Merge" : "≡"} {i+1}</text>
+    value:msg.id,revision:msg.queueRevision,solo:msg.solo,side:!msg.solo,title:short(msg),footer:status(msg,tab),gutter:<text fg={theme.primary}>{selectedPrompt(tab,msg.id) ? "✓" : "≡"} {i+1}</text>
   })))
   return <DialogSelect title={"Prompt queue · "+items().length+" · "+(queueOrganized(tab.store) ? "Organized" : queueTogether(tab.store) ? "All at once" : "One by one")}
     options={items()} flatten emptyText="Nothing waiting · Ctrl+N to schedule a prompt"
@@ -140,8 +156,12 @@ export function PromptQueue() {
     actions={[
       {keybind:"ctrl+n",label:"schedule",requiresSelection:false,run:()=>scheduleWaiting(tab)},
       {keybind:"ctrl+b",label:"delivery",requiresSelection:false,run:batchDialog},
+      {keybind:"alt+m",label:"Merge selected",requiresSelection:false,run:()=>here(tab,thread)&&mergePrompts(tab,false)},
+      {keybind:"alt+a",label:"Merge all",requiresSelection:false,run:()=>here(tab,thread)&&mergePrompts(tab,true)},
+      {keybind:"alt+r",label:"Retry current turn",run:o=>here(tab,thread) &&
+        (o.solo ? sendPromptNow(tab,o.value,o.revision,true) : warn("Choose a prompt waiting for a separate turn."))},
       {keybind:"ctrl+up",label:"up",run:o=>movePrompt(tab,o.value,-1)},
       {keybind:"ctrl+down",label:"down",run:o=>movePrompt(tab,o.value,1)},
     ]}
-    footer={<text fg={theme.textMuted}>Ctrl+click two to merge · Drag · Enter actions · Right-click time</text>}/>
+    footer={<text fg={theme.textMuted}>Ctrl+click to select</text>}/>
 }

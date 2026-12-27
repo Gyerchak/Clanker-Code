@@ -19,7 +19,7 @@ let captureActive = false
 
 /** Coordinate microphone capture with the existing /talk recorder. */
 export function reserveVoiceCapture() {
-  if (captureActive) throw new Error("The microphone is already recording in Agent Code")
+  if (captureActive) throw new Error("The microphone is already recording in Clanker-Code")
   captureActive = true
   let released = false
   return () => {
@@ -77,6 +77,9 @@ function readAll(fd, length, offset) {
 }
 
 function readNote(file, readAudio = false) {
+  // A v5 clip can carry its pre-migration path in the conversation.
+  if (typeof file === "string" && path.dirname(file) === path.join(path.dirname(dataDir),"agent-code","voice-notes"))
+    file = path.join(voiceNotesDir,path.basename(file))
   if (typeof file !== "string" || !voiceNoteNamePattern.test(path.basename(file)) ||
       file !== path.join(voiceNotesDir, path.basename(file))) {
     throw new Error("Invalid local voice note path")
@@ -107,8 +110,9 @@ export function validateVoiceNote(file) {
 }
 
 export function discardVoiceNote(file) {
-  if (!validateVoiceNote(file)) return false
-  try { unlinkSync(file); return true } catch { return false }
+  const note=validateVoiceNote(file)
+  if (!note) return false
+  try { unlinkSync(note.file); return true } catch { return false }
 }
 
 function storeNote(pcm) {

@@ -15,7 +15,7 @@ export function workflowRoots(configDir, env = process.env) {
 
 const words = s => (s || "").split(/\s+/).filter(Boolean)
 // Only the shipped library can opt into a same-name skill. Local cards stay inert.
-// Keep the full method in SKILL.md so native and Agent Code pickers agree.
+// Keep the full method in SKILL.md so native and Clanker-Code pickers agree.
 function portableMethod(slug) {
   const dir=join(toolRoot,"../skills",slug)
   const source=join(dir,"SKILL.md")
@@ -71,7 +71,7 @@ export function readWorkflows(roots, selected, report = () => {}) {
 
 export function locateTool(name,env=process.env) {
   const home=env.HOME||homedir()
-  const audio=env.ACODE_AUDIO_HOME||join(home,".local/share/agent-code/tools/audio")
+  const audio=env.ACODE_AUDIO_HOME||join(home,".local/share/clanker-code/tools/audio")
   const paths={
     "FL-Studio":join(env.FL_ROOT||join(home,"Wine/FlStudio"),"FL64.exe"),
     "FL-Cloud":join(env.FL_ROOT||join(home,"Wine/FlStudio"),"FL Cloud Plugins/FL Cloud Plugins.exe"),

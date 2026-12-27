@@ -43,7 +43,7 @@ function scanRender({home, env, arch, platform, system, which, executable, manag
   const blender = { ...optional, source: "https://www.blender.org/download/" }
   if (!which("blender") && blenderOutsidePath(home, env, platform, system, executable)) {
     add("blender", visual, ["creator"], "Blender command", "An installation was found outside PATH.",
-      ["Confirm Blender 4.2 or newer. Expose its trusted executable directory on the PATH used by Agent Code. Reuse this installation."],
+      ["Confirm Blender 4.2 or newer. Expose its trusted executable directory on the PATH used by Clanker-Code. Reuse this installation."],
       renderCheck, { ...blender, kind: "setup" })
   } else program("blender", visual, ["creator"], "Blender 4.2+", ["blender"], "3D scenes, figures, geometry and retargeting", renderCheck, blender)
   if (platform !== "linux") {
@@ -69,7 +69,7 @@ function scanRender({home, env, arch, platform, system, which, executable, manag
   if (!libs.some(dir => file(join(dir, "libvulkan.so.1")))) missing.push("Vulkan runtime loader")
   const driver = driverPresent(home, env, system, libs)
   if (!missing.length && driver) return
-  const steps = ["Check existing SDK include, linker, runtime and command paths in Agent Code. Reuse installed components."]
+  const steps = ["Check existing SDK include, linker, runtime and command paths in Clanker-Code. Reuse installed components."]
   if (missing.length) steps.push(packageStep(manager, "vulkan", platform, env) ?? "Check official distribution packages for the missing shader tools, Vulkan headers and loader.")
   if (!driver) {
     missing.push("Vulkan driver manifest with a readable library")
@@ -191,10 +191,10 @@ export function scanCreative({ home, env, manager, platform, arch, hardware, sys
       "Run node tools/audio/audio.js inventory and confirm the application path without opening a project.",
       { ...optional, kind: "setup", risk: "Commercial application. Wine compatibility varies.", source: "https://www.image-line.com/fl-studio-download/" })
   }
-  const host = env.ACODE_AUDIO_HOME || join(home, ".local/share/agent-code/tools/audio")
+  const host = env.ACODE_AUDIO_HOME || join(home, ".local/share/clanker-code/tools/audio")
   if (missing(join(host, "venv/bin/python"), ["pedalboard", "mido", "numpy"]).length) {
     add("pedalboard", "Audio production", audio, "Offline VST3 renderer", "Studio's Linux audio environment is incomplete.",
-      ["Use ACODE_AUDIO_HOME or ~/.local/share/agent-code/tools/audio. Create a venv named venv there if needed.",
+      ["Use ACODE_AUDIO_HOME or ~/.local/share/clanker-code/tools/audio. Create a venv named venv there if needed.",
         "Install missing Python packages from pedalboard, mido and numpy in that environment. Use the adjacent vst3 folder for trusted native bundles."],
       "Check import pedalboard, mido, numpy with venv/bin/python. Use node tools/studio.mjs vst --check only after reviewing the plug-ins.",
       { ...optional, depends: ["python"] })
@@ -202,7 +202,7 @@ export function scanCreative({ home, env, manager, platform, arch, hardware, sys
   if (arch === "x64" && !["JS80P", "Surge XT"].some(name => file(join(host, "vst3", name + ".vst3", "Contents/x86_64-linux", name + ".so")))) {
     add("vst", "Audio production", audio, "Native VST3 instrument", "No supported Linux synth bundle detected.",
       ["Check tools/fl/README.md for supported bundles. Reuse Surge XT or JS80P, otherwise obtain the official Linux x86_64 JS80P release.",
-        "Place the complete JS80P.vst3 bundle under ACODE_AUDIO_HOME/vst3 or ~/.local/share/agent-code/tools/audio/vst3."],
+        "Place the complete JS80P.vst3 bundle under ACODE_AUDIO_HOME/vst3 or ~/.local/share/clanker-code/tools/audio/vst3."],
       "Inspect bundle architecture and trust before using node tools/studio.mjs vst --check.",
       { ...optional, kind: "setup", depends: ["pedalboard"], source: "https://github.com/attilammagyar/js80p/releases" })
   }

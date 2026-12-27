@@ -24,7 +24,7 @@ export function usageBins(bins, metric, cumulative) {
 
 const emptyUsage = {tokens: 0, amount: 0, partial: false, input: 0, output: 0, cached: 0, write: 0, subTokens: 0}
 const ownRow = (rows, key) => rows && Object.hasOwn(rows, key) ? rows[key] : undefined
-export const usageScopes = {all: "All sources", acode: "Acode", box: "All boxes"}
+export const usageScopes = {all: "All sources", acode: "Clanker-Code", box: "All boxes"}
 const palette = ["#4c94e8", "#db784f", "#35a985", "#af78d4", "#c79b33", "#d3658a", "#28a2b5", "#839b44",
   "#dc683c", "#9e88ee", "#349784", "#c268b7", "#5a9ed2", "#b48735", "#477bb4", "#dd897c"]
 
@@ -36,8 +36,8 @@ function hash(text) {
 
 export function usageSources(data) {
   if (!data?.sources?.length) return [
-    {id: "acode", kind: "acode", name: "Acode", label: "Acode", color: palette[0], aggregate: true},
-    {id: "box", kind: "box", name: "Acode-box", label: "Acode-box", color: palette[3], aggregate: true},
+    {id: "acode", kind: "acode", name: "Clanker-Code", label: "Clanker-Code", color: palette[0], aggregate: true},
+    {id: "box", kind: "box", name: "Clanker-Box", label: "Clanker-Box", color: palette[3], aggregate: true},
   ]
   const used = new Set()
   const taken = new Set()

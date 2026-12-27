@@ -7,11 +7,11 @@ import { stateDir } from "./paths"
 
 // ---------------------------------------------------------------------------
 // Who may use the Remote server. Three ways in (config.remote.auth):
-//   "code"   a 6-digit pairing code shown in Agent Code (10 minutes, single use, renewable)
+//   "code"   a 6-digit pairing code shown in Clanker-Code (10 minutes, single use, renewable)
 //   "users"  a list of login names; a name's first sign-in sets its password
 //   "single" one login + password set on the server; a new sign-in logs every other device out
 // A signed-in device gets a random token; only its sha256 is kept. Passwords are scrypt hashes.
-// Devices and passwords live in their own file (not config.json): every Agent Code window runs its own server and
+// Devices and passwords live in their own file (not config.json): every Clanker-Code window runs its own server and
 // must see a sign-in, a new password or a revoked device made in another window at once, and config.json is merged
 // per key from each window's memory, which would bring revoked devices back or lose a password set elsewhere.
 // ---------------------------------------------------------------------------
@@ -319,9 +319,9 @@ export async function login(body, ip) {
     failed(ip, "login")
     return { status: 401, body: { error } }
   }
-  if (String(body?.mode ?? "") !== kind) return { status: 400, body: { error: `This Agent Code signs in with ${LABEL[kind]}`, auth: kind } }
+  if (String(body?.mode ?? "") !== kind) return { status: 400, body: { error: `This Clanker-Code signs in with ${LABEL[kind]}`, auth: kind } }
   if (kind === "code") {
-    if (!usePairingCode(String(body.code ?? "").trim())) return fail("Wrong or expired pairing code: get a new one in Agent Code (Remote server → Pair a device)")
+    if (!usePairingCode(String(body.code ?? "").trim())) return fail("Wrong or expired pairing code: get a new one in Clanker-Code (Remote server → Pair a device)")
     // A paired phone or computer is meant to stay paired.
     return issue({ name, user: "paired", remember: body.remember !== false }, ip)
   }

@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark light" />
-    <title>Agent Code</title>
+    <title>Clanker-Code</title>
     <link rel="icon" href="icon.svg" />
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="phone/workflow.css" />
@@ -12,7 +12,7 @@
   </head>
   <body>
     <div id="app" class="app">
-      <!-- Agent Code's panels -->
+      <!-- Clanker-Code's panels -->
       <aside id="left" class="left" aria-label="Session">
         <div class="inspector-head"><strong>Session</strong><button class="icon" data-icon="left" id="close-left" title="Hide session panel"></button></div>
         <div class="panel">
@@ -52,7 +52,7 @@
       <!-- Chat -->
       <main class="main">
         <header class="top">
-          <!-- Shown when this page controls Agent Code on another computer (sits in the header's top strip). -->
+          <!-- Shown when this page controls Clanker-Code on another computer (sits in the header's top strip). -->
           <div id="remote-badge" class="remote-badge hidden"></div>
           <button class="icon" id="sidebars" aria-controls="left" aria-label="Sidebars, toggle left session panel" title="Left-click for session controls (Ctrl+.) · Right-click for chats (Ctrl+B)">
             <span data-icon="left"></span><span class="caption">Sidebars</span>
@@ -79,7 +79,7 @@
             <div id="files" class="files"></div>
             <div id="voice-draft"></div>
             <div id="voice-status" class="voice-status" role="status" hidden></div>
-            <textarea id="input" rows="1" aria-label="Message Agent Code" placeholder="Ask anything, drop files or type / for commands"></textarea>
+            <textarea id="input" rows="1" aria-label="Message Clanker-Code" placeholder="Ask anything, drop files or type / for commands"></textarea>
             <div class="composer-row">
               <div class="chips">
                 <select id="mode" class="chip" title="Mode (Tab in the terminal app)"></select>
@@ -119,7 +119,7 @@
       <!-- Chats sidebar (collapsible, like chat.deepseek.com's) -->
       <aside id="right" class="right" aria-label="Chats">
         <div class="right-head">
-          <div class="brand"><img src="icon.svg" width="30" height="30" alt=""> Agent Code</div>
+          <div class="brand"><img src="icon.svg" width="30" height="30" alt=""> Clanker-Code</div>
           <button class="icon" id="close-right" data-icon="right" title="Hide chats (Ctrl+B)"></button>
         </div>
         <button class="new-chat" id="new-chat"><span data-icon="new"></span> New chat</button>
@@ -184,7 +184,7 @@
         <div id="settings-list" class="settings-list"></div>
         <div class="sheet-section">
           <div class="panel-title">Users</div>
-          <p class="muted">Each user is a setup of its own (settings, keys, tabs, chats). "main" is your usual Agent Code.</p>
+          <p class="muted">Each user is a setup of its own (settings, keys, tabs, chats). "main" is your usual Clanker-Code.</p>
           <div id="users" class="users"></div>
           <div class="row-buttons">
             <input id="new-user" placeholder="New user name" />
@@ -208,7 +208,7 @@
         </div>
         <div id="remote-section" class="sheet-section hidden">
           <div class="panel-title">This device</div>
-          <p class="muted">Signed in to Agent Code on <span id="remote-who"></span>.</p>
+          <p class="muted">Signed in to Clanker-Code on <span id="remote-who"></span>.</p>
           <div class="row-buttons">
             <button id="open-desktop">Remote desktop (phone app)</button>
             <button id="sign-out" class="danger">Sign out</button>
@@ -230,7 +230,7 @@
           </div>
         </div>
         <div class="sheet-section">
-          <div class="row-buttons"><button id="quit" class="danger">Quit Agent Code</button></div>
+          <div class="row-buttons"><button id="quit" class="danger">Quit Clanker-Code</button></div>
         </div>
       </div>
     </div>
@@ -238,13 +238,13 @@
     <!-- Sign-in (a device of a Remote server): a pairing code, or a login and password -->
     <div id="login" class="login hidden">
       <form id="login-form" class="login-card" autocomplete="on">
-        <div class="brand"><span class="brand-mark">&gt;_</span> Agent Code</div>
+        <div class="brand"><span class="brand-mark">&gt;_</span> Clanker-Code</div>
         <div id="login-server" class="login-server"></div>
         <div id="login-reason" class="login-reason hidden"></div>
         <div id="login-code" class="login-fields hidden">
           <label for="code-input">Pairing code</label>
           <input id="code-input" class="login-input code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000" />
-          <p class="muted small">Shown in Agent Code (Remote server → Pair a device). It works once, for 10 minutes.</p>
+          <p class="muted small">Shown in Clanker-Code (Remote server → Pair a device). It works once, for 10 minutes.</p>
         </div>
         <div id="login-user" class="login-fields hidden">
           <label for="user-input">Login</label>

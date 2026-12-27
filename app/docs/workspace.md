@@ -4,7 +4,7 @@
 
 Click **Build**, **Plan** or **Chat** beside the prompt, or open `/agents`. Use Tab to cycle included modes. Open a row's settings to copy it, edit a custom mode or change the cycle. Review, Teach, Diagnose and Design are available without adding them to the initial rotation.
 
-The second button is the setup. Open `/setups` or press Shift+Tab to cycle the selected profiles. Start with **Live**, **Agent Code** or **VideoCreator**. The folders also cover investigation, research, terrain, voice, source editing, retargeting and animation. **Live** returns to the working profile you had before choosing a saved setup. Use the system prompt target in `/mix` for independent tab profiles. A file target is shared.
+The second button is the setup. Open `/setups` or press Shift+Tab to cycle the selected profiles. Start with **Live**, **Clanker-Code** or **VideoCreator**. The folders also cover investigation, research, terrain, voice, source editing, retargeting and animation. **Live** returns to the working profile you had before choosing a saved setup. Use the system prompt target in `/mix` for independent tab profiles. A file target is shared.
 
 | Action | Result |
 | --- | --- |
@@ -16,7 +16,7 @@ The second button is the setup. Open `/setups` or press Shift+Tab to cycle the s
 | Right-click a custom profile | Edit, rename, move to a folder, remove or replace it with current settings |
 | Alt+R | Reload the saved profile and discard temporary changes |
 
-An asterisk means temporary edits. Change their lifetime to manual reload, leaving the tab or restarting Agent Code. Built-ins stay intact. While a setup is selected, editing covered sidebar controls changes this working copy. To update a custom template, use **Copy current settings to this setup**. Credentials, access grants, running services, schedules, model routing and pending prompts remain separate.
+An asterisk means temporary edits. Change their lifetime to manual reload, leaving the tab or restarting Clanker-Code. Built-ins stay intact. While a setup is selected, editing covered sidebar controls changes this working copy. To update a custom template, use **Copy current settings to this setup**. Credentials, access grants, running services, schedules, model routing and pending prompts remain separate.
 
 Each picker can expose **FULLAUTO**. It starts hidden. It matches words in ordinary prompts against the selected pool or all eligible entries locally. Choosing a mode supplies instructions within the existing access settings. For a strict planning session, select Plan yourself.
 
@@ -28,7 +28,7 @@ The same controls in `/agents` and `/setups` change the Tab and Shift+Tab cycles
 
 ## Customize language preferences
 
-In `/preferences`, choose **Language order** and press Enter to select it for the current scope. It is an optional Markdown card. Press Ctrl+E on it or another technical preference to edit your local copy and Ctrl+S to save. You can also edit `~/.config/agent-code/agents/8-preferences/00-language-order.md` directly. Removing the override restores the shipped card. These choices do not change the compiler, the build system or other people's settings.
+In `/preferences`, choose **Language order** and press Enter to select it for the current scope. It is an optional Markdown card. Press Ctrl+E on it or another technical preference to edit your local copy and Ctrl+S to save. You can also edit `~/.config/clanker-code/agents/8-preferences/00-language-order.md` directly. Removing the override restores the shipped card. These choices do not change the compiler, the build system or other people's settings.
 
 ## Understand context
 
@@ -46,7 +46,7 @@ In Orchestrator, **Selective** delegates independent work when parallel executio
 
 ## Subagent profiles
 
-Open **Profiles** on the map, the Orchestrator settings or `/worker-profiles`. The default is **Off**. **Same as orchestrator** follows the current session. **Live** uses the mix saved before selecting a preset. **Automatic** matches role and task keywords locally. Choose Agent Code, VideoCreator or a saved setup for a consistent personality. **Set by role** assigns individual exceptions. Changes apply to future assignments.
+Open **Profiles** on the map, the Orchestrator settings or `/worker-profiles`. The default is **Off**. **Same as orchestrator** follows the current session. **Live** uses the mix saved before selecting a preset. **Automatic** matches role and task keywords locally. Choose Clanker-Code, VideoCreator or a saved setup for a consistent personality. **Set by role** assigns individual exceptions. Changes apply to future assignments.
 
 The map displays reported mode, personality, harness, model and variant where available. Opening it and matching a preset are local. Instructions actually sent to a worker use context. Claude workers receive them at dispatch. Native ACP workers require the adapter to expose and use the worker profile tool. Configuring a profile cannot add native delegation to an engine without that capability.
 
@@ -54,7 +54,7 @@ The map displays reported mode, personality, harness, model and variant where av
 
 Press **F** to fill the terminal or browser viewport. Use **Show all** to include completed work, **0** to fit the graph, **+** and **−** to zoom. **Esc** leaves full screen first. On very dense terminal maps a single cell can represent several nodes. Use the arrow keys to visit each node or switch to Details.
 
-The **Plan** button below the map opens the latest plan from the main conversation. It follows native plan events, todo tools, explicit plan lists and Markdown checkboxes. Updates replace previous versions. A queued prompt does not retire the plan until delivery. A plan can reappear when reopening a conversation if the harness saved it in the transcript. Acode makes no extra request to generate checkboxes. The existing opt-in planning instructions are independent of this display.
+The **Plan** button below the map opens the latest plan from the main conversation. It follows native plan events, todo tools, explicit plan lists and Markdown checkboxes. Updates replace previous versions. A queued prompt does not retire the plan until delivery. A plan can reappear when reopening a conversation if the harness saved it in the transcript. Clanker-Code makes no extra request to generate checkboxes. The existing opt-in planning instructions are independent of this display.
 
 ## Editing text
 
@@ -62,11 +62,11 @@ Use Ctrl+A in an editor, Ctrl+C to copy and Ctrl+X to cut a selection. Pasting o
 
 ## Manage delivery
 
-Closing a working tab asks for confirmation. **Enter** cancels by default. **Close tabs to the right** skips tabs with pending work or drafts. Use **Ctrl+Shift+T** or `/reopen` to restore the most recently closed chat. Agent Code remembers up to 20 closed chats per folder across live updates and restarts. Use `/sessions` for older conversations.
+Closing a working tab asks for confirmation. **Enter** cancels by default. **Close tabs to the right** skips tabs with pending work or drafts. Use **Ctrl+Shift+T** or `/reopen` to restore the most recently closed chat. Clanker-Code remembers up to 20 closed chats per folder across live updates and restarts. Use `/sessions` for older conversations.
 
-Agent Code saves the queue as it changes, including while a new chat connects. Reopening can send ready prompts when the engine connects. Check the last reply before asking to continue interrupted work. The queue skips the request that was already in flight because it might have run tools. If an attachment was available only in memory, copy the saved text and attach the file again.
+Clanker-Code saves the queue as it changes, including while a new chat connects. Reopening can send ready prompts when the engine connects. Check the last reply before asking to continue interrupted work. The queue skips the request that was already in flight because it might have run tools. If an attachment was available only in memory, copy the saved text and attach the file again.
 
-If the provider is temporarily unavailable or Codex returns empty history, the tab keeps its original session ID and waiting prompts. Use `/restart` in that tab to reconnect. If the provider reports a missing thread and Agent Code has a local conversation, it can open a linked replacement. It transfers waiting prompts after startup succeeds and includes recent history with the next ordinary prompt. Without recoverable context, waiting prompts stay on the original tab for review.
+If the provider is temporarily unavailable or Codex returns empty history, the tab keeps its original session ID and waiting prompts. Use `/restart` in that tab to reconnect. If the provider reports a missing thread and Clanker-Code has a local conversation, it can open a linked replacement. It transfers waiting prompts after startup succeeds and includes recent history with the next ordinary prompt. Without recoverable context, waiting prompts stay on the original tab for review.
 
 Open **Prompt queue** or `/prompts`. Drag a waiting row by its handle, or open it to edit, move, remove or schedule it. Chat also offers drag handles and actions. Ctrl+S saves a multiline edit. In-flight requests and uncertain deliveries cannot be edited or silently resent.
 
@@ -83,4 +83,4 @@ Open **Prompt queue** or `/prompts`. Drag a waiting row by its handle, or open i
 
 In `/access`, **Native permissions** uses the connected Codex adapter's available presets. Confirming a change while busy queues it before subsequent work. Choose the active value to cancel the queued request. After a refused change, confirm the permissions again before sending. **New chat permissions** affects future Codex chats only. Full access can allow commands outside the project. See [Codex permissions](https://developers.openai.com/codex/agent-approvals-security/).
 
-In **Session controls** on the left, **Thinking** shows or hides summaries supplied by the harness. **Collapsed / Expanded** sets their default display. These controls leave reasoning effort and context usage unchanged. Click a picture to open its original. On web and phone, file access and previews must both be enabled. An image copied from the clipboard can be cached in `$XDG_CACHE_HOME/agent-code/image-originals` (normally under `~/.cache`). Clearing this folder removes those cached originals.
+In **Session controls** on the left, **Thinking** shows or hides summaries supplied by the harness. **Collapsed / Expanded** sets their default display. These controls leave reasoning effort and context usage unchanged. Click a picture to open its original. On web and phone, file access and previews must both be enabled. An image copied from the clipboard can be cached in `$XDG_CACHE_HOME/clanker-code/image-originals` (normally under `~/.cache`). Clearing this folder removes those cached originals.

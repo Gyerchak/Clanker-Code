@@ -1,0 +1,4 @@
+interface:
+  display_name: "Clanker-Code Discord Bot"
+  short_description: "Configure Discord, voice and companion app roles"
+  default_prompt: "Use $ccode-discord-bot to set up a local rehearsal of my Discord and companion roles."

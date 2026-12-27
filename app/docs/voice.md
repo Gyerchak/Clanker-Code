@@ -17,7 +17,7 @@ Open `/voice` to choose an engine and enable **Voice**. Preparing the workers do
 3. Edit the text before sending. If local transcription is unavailable, type what the agent should receive. Choose **×** to discard the clip.
 4. Send the prompt as usual. A paused session waits for **Resume**. The player stays on your message and can be used after you reopen the session.
 
-The model receives the submitted text and any ordinary attachments. Agent Code keeps the recording in its local data directory under `voice-notes/`. The local browser sends samples to the desktop process for transcription and discards the temporary copy afterward. Agent Code does not offer these recordings through the paired web or phone API. The text follows ordinary chat history and sharing settings. Deleting a session in Agent Code removes its linked recordings. Treat local recordings and backups as private.
+The model receives the submitted text and any ordinary attachments. Clanker-Code keeps the recording in its local data directory under `voice-notes/`. The local browser sends samples to the desktop process for transcription and discards the temporary copy afterward. Clanker-Code does not offer these recordings through the paired web or phone API. The text follows ordinary chat history and sharing settings. Deleting a session in Clanker-Code removes its linked recordings. Treat local recordings and backups as private.
 
 Terminal recording uses PipeWire, PulseAudio or ALSA on Linux and FFmpeg on macOS. Terminal playback can also use FFplay. On Windows, use the local web app to record. Allow microphone access in that browser. Switching away during capture cancels the recording. The older **Talk** shortcut still provides dictation with its own destination setting.
 
@@ -39,6 +39,6 @@ Loudness controls final gain with peak protection. Speed controls base pace. Use
 
 ## Local setup and verification
 
-**Check & set up** lists detected tools. Choose missing tools to open [the setup picker](local-tools.md). Select only the required local components, then copy or explicitly send the reviewed prompt. Prepare the required weights before enabling a model. Workers use the local Hugging Face cache in offline mode. If needed, set `voice.paths` in Agent Code settings with `kokoroPython`, `whisperPython`, `applio`, `applioPython`, `wOkadaSlots` and an array of singer roots in `singers`. The default w-okada slot directory is `~/voice-changer/server/model_dir`.
+**Check & set up** lists detected tools. Choose missing tools to open [the setup picker](local-tools.md). Select only the required local components, then copy or explicitly send the reviewed prompt. Prepare the required weights before enabling a model. Workers use the local Hugging Face cache in offline mode. If needed, set `voice.paths` in Clanker-Code settings with `kokoroPython`, `whisperPython`, `applio`, `applioPython`, `wOkadaSlots` and an array of singer roots in `singers`. The default w-okada slot directory is `~/voice-changer/server/model_dir`.
 
 Run offline checks from the checkout with `node --test test/voice-delivery.test.js` and `python3 -B voice/test_delivery.py`. Python checks need NumPy. Rubber Band enables an additional temporary synthetic bank test. The RVC check uses a local test double and synthetic audio.

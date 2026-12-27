@@ -1,7 +1,7 @@
 <div align="center">
   <img src="app/web/icon.svg" width="72" alt="">
-  <h1>Agent Code</h1>
-  <p>One workspace for built-in Acode, eight external coding agents, creative tools and optional Discord bots.</p>
+  <h1>Clanker-Code</h1>
+  <p>One workspace for local models, eight external coding agents, creative tools and optional Discord bots.</p>
   <p><a href="#install">Install</a> · <a href="#first-session">First session</a> · <a href="#first-prompt">First prompt</a> · <a href="#troubleshooting">Troubleshooting</a> · <a href="GUIDE.md">Guide</a> · <a href="CHANGELOG.md">Changelog</a></p>
 </div>
 
@@ -24,6 +24,9 @@ Run different coding agents in separate tabs. Follow their work in the terminal,
 - [Creative mode](app/docs/creator.md) · open `/animation` for Blender models, stills, turntables and video or C++23 animation with Vulkan. Test your renderer with `/render-check`.
 - [REA](app/docs/rea.md) · optional local file inspection from `/rea`.
 - [REA-Animation](app/docs/rea-animation.md) · shot timing, storyboards and local video breakdowns from `/rea-animation`.
+- [Commands and shortcuts](GUIDE.md#find-commands-and-shortcuts) · browse `/features`, open `/shortcuts` or switch key labels with `/hints`.
+- [Worker teams](GUIDE.md#configure-a-worker-team) · plan roles and defaults with `/worker-profiles`.
+- [Prompt queue](GUIDE.md#manage-waiting-prompts) · select, merge and retry waiting prompts with `/prompts`.
 - [Named boxes](GUIDE.md#boxes-that-move-with-their-folders) · create or register a folder with `/box`.
 - [LAN sync](GUIDE.md#sync-usage-on-a-local-network) · use `/sync` to compare usage across trusted computers, then `/usage` to change graph views.
 - Open `/map` → **Timeline** to scrub main-agent and subagent history by time.
@@ -31,7 +34,7 @@ Run different coding agents in separate tabs. Follow their work in the terminal,
 - [Voice messages](app/docs/voice.md#voice-messages) · click **Record** beside the model variant, stop to listen and edit, then send. Reopen the session to replay the clip.
 - **Ctrl+X H** searches submitted text in the active terminal chat and adds the selection to your draft.
 
-- [Usage history](GUIDE.md#working-across-harnesses) · click a usage bar or open `/usage` to compare Acode and Acode-box activity by time and session.
+- [Usage history](GUIDE.md#working-across-harnesses) · click a usage bar or open `/usage` to compare Clanker-Code and Clanker-Box activity by time and session.
 - [Discord Bot and Companion](app/docs/bots.md) · local practice, four independent model roles, optional speech and two-way app sync. Both services start off.
 - [Modes and saved setups](app/docs/workspace.md) · Tab and Shift+Tab, custom profiles, local context estimates and scheduled prompts.
 - [Additional agents](app/docs/harnesses.md) · Mistral Vibe, Oh My Pi, Hermes and Antigravity. Install an agent separately and use `/login` to configure it.
@@ -41,9 +44,9 @@ Run different coding agents in separate tabs. Follow their work in the terminal,
 
 ## Install
 
-[**Download a ready-to-run build**](https://github.com/Gyerchak/agent-code/releases/latest) · [Container images](#containers) · [Build from source](#source-install)
+[**Download a ready-to-run build**](https://github.com/Gyerchak/Clanker-Code/releases/latest) · [Container images](#containers) · [Build from source](#source-install)
 
-Native builds include Node.js and the OpenTUI renderer. Choose a model in the built-in Acode harness or [connect an external agent](#first-session). The Linux container includes OpenCode. Choose **x64** for Intel or AMD and **arm64** for Apple silicon or ARM64. Each release includes SHA-256 checksums. The packages are unsigned.
+Native builds include Node.js and the OpenTUI renderer. Choose a model in the built-in Clanker-Code harness or [connect an external agent](#first-session). The Linux container includes OpenCode. Choose **x64** for Intel or AMD and **arm64** for Apple silicon or ARM64. Each release includes SHA-256 checksums. The packages are unsigned.
 
 | Platform | Native installation | Container |
 | --- | --- | --- |
@@ -65,8 +68,8 @@ Choose your distribution and paste its block. Each block detects the CPU and che
 (
   set -eu
   case "$(uname -m)" in x86_64) arch=x64 ;; arm64|aarch64) arch=arm64 ;; *) exit 1 ;; esac
-  url=https://github.com/Gyerchak/agent-code/releases/latest/download
-  file=agent-code-linux-$arch.pkg.tar.zst
+  url=https://github.com/Gyerchak/Clanker-Code/releases/latest/download
+  file=clanker-code-linux-$arch.pkg.tar.zst
   dir=$(mktemp -d)
   trap 'rm -rf -- "$dir"' EXIT
   cd "$dir"
@@ -82,8 +85,8 @@ Choose your distribution and paste its block. Each block detects the CPU and che
 (
   set -eu
   case "$(uname -m)" in x86_64) arch=x64 ;; arm64|aarch64) arch=arm64 ;; *) exit 1 ;; esac
-  url=https://github.com/Gyerchak/agent-code/releases/latest/download
-  file=agent-code-linux-$arch.deb
+  url=https://github.com/Gyerchak/Clanker-Code/releases/latest/download
+  file=clanker-code-linux-$arch.deb
   dir=$(mktemp -d)
   trap 'rm -rf -- "$dir"' EXIT
   cd "$dir"
@@ -99,8 +102,8 @@ Choose your distribution and paste its block. Each block detects the CPU and che
 (
   set -eu
   case "$(uname -m)" in x86_64) arch=x64 ;; arm64|aarch64) arch=arm64 ;; *) exit 1 ;; esac
-  url=https://github.com/Gyerchak/agent-code/releases/latest/download
-  file=agent-code-linux-$arch.rpm
+  url=https://github.com/Gyerchak/Clanker-Code/releases/latest/download
+  file=clanker-code-linux-$arch.rpm
   dir=$(mktemp -d)
   trap 'rm -rf -- "$dir"' EXIT
   cd "$dir"
@@ -110,7 +113,7 @@ Choose your distribution and paste its block. Each block detects the CPU and che
 )
 ```
 
-The commands install to `/opt/agent-code` and link the programs into `/usr/bin`. Use `acode` for the terminal or `acode-web` for a browser window. The optional `acode-app` desktop window needs GTK 3 and VTE 2.91. [Package removal and updates](GUIDE.md#binary-releases).
+The commands install to `/opt/clanker-code` and link the programs into `/usr/bin`. Use `ccode` for the terminal or `ccode-web` for a browser window. The optional `ccode-app` desktop window needs GTK 3 and VTE 2.91. [Package removal and updates](GUIDE.md#binary-releases).
 
 ### Portable Linux and macOS
 
@@ -121,8 +124,8 @@ acode_portable() (
   set -eu
   case "$(uname -s)" in Darwin) os=macos ;; Linux) os=linux ;; *) exit 1 ;; esac
   case "$(uname -m)" in x86_64) arch=x64 ;; arm64|aarch64) arch=arm64 ;; *) exit 1 ;; esac
-  base=https://github.com/Gyerchak/agent-code/releases/latest/download
-  file=agent-code-$os-$arch.tar.gz
+  base=https://github.com/Gyerchak/Clanker-Code/releases/latest/download
+  file=clanker-code-$os-$arch.tar.gz
   dir=$(mktemp -d)
   trap 'rm -rf -- "$dir"' EXIT
   cd "$dir"
@@ -132,12 +135,12 @@ acode_portable() (
   if [ "$os" = macos ]; then sum=$(shasum -a 256 "$file"); else sum=$(sha256sum "$file"); fi
   test "${sum%% *}" = "$expected"
   mkdir -p "$HOME/.local/opt"
-  dest="$HOME/.local/opt/agent-code-$(printf %.12s "$expected")"
+  dest="$HOME/.local/opt/clanker-code-$(printf %.12s "$expected")"
   mkdir "$dest"
   tar -xzf "$file" --strip-components=1 -C "$dest"
-  ln -sfn "$dest" "$HOME/.local/opt/agent-code-current"
+  ln -sfn "$dest" "$HOME/.local/opt/clanker-code-current"
 )
-acode_portable && export PATH="$HOME/.local/opt/agent-code-current/bin:$PATH"
+acode_portable && export PATH="$HOME/.local/opt/clanker-code-current/bin:$PATH"
 ```
 
 Save the `export PATH` line in your shell profile for future terminals.
@@ -150,29 +153,29 @@ Use PowerShell. This extracts the matching ZIP into your user account and adds i
 $ErrorActionPreference = 'Stop'
 $cpu = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
 if ($cpu -notin 'x64','arm64') { throw 'Unsupported CPU' }
-$base = 'https://github.com/Gyerchak/agent-code/releases/latest/download'
-$file = "agent-code-windows-$cpu.zip"
+$base = 'https://github.com/Gyerchak/Clanker-Code/releases/latest/download'
+$file = "clanker-code-windows-$cpu.zip"
 $zip = Join-Path $env:TEMP $file
 Invoke-WebRequest "$base/$file" -OutFile $zip
 $sums = (Invoke-RestMethod "$base/SHA256SUMS").ToString() -split "`n"
 $expected = (($sums | Where-Object { $_.Trim().EndsWith("  $file") }) -split ' ')[0]
 if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected) { throw 'Checksum mismatch' }
-$root = Join-Path $env:LOCALAPPDATA ("acode-" + $expected.Substring(0,12))
+$root = Join-Path $env:LOCALAPPDATA ("ccode-" + $expected.Substring(0,12))
 Expand-Archive -LiteralPath $zip -DestinationPath $root
-$bin = Join-Path $root 'agent-code\bin'
+$bin = Join-Path $root 'clanker-code\bin'
 $old = [Environment]::GetEnvironmentVariable('Path','User')
 [Environment]::SetEnvironmentVariable('Path', "$bin;$old", 'User')
 $env:Path = "$bin;$env:Path"
-acode --version
+ccode --version
 ```
 
 ### Containers
 
-Download [the x64 image](https://github.com/Gyerchak/agent-code/releases/latest/download/agent-code-container-x64.tar.gz) or [the ARM64 image](https://github.com/Gyerchak/agent-code/releases/latest/download/agent-code-container-arm64.tar.gz). Docker Desktop must be in Linux container mode. Load the matching archive in your downloads folder, changing `x64` to `arm64` when needed.
+Download [the x64 image](https://github.com/Gyerchak/Clanker-Code/releases/latest/download/clanker-code-container-x64.tar.gz) or [the ARM64 image](https://github.com/Gyerchak/Clanker-Code/releases/latest/download/clanker-code-container-arm64.tar.gz). Docker Desktop must be in Linux container mode. Load the matching archive in your downloads folder, changing `x64` to `arm64` when needed.
 
 ```sh
-docker load -i agent-code-container-x64.tar.gz
-docker run --rm --pull=never agent-code:latest --doctor
+docker load -i clanker-code-container-x64.tar.gz
+docker run --rm --pull=never clanker-code:latest --doctor
 ```
 
 Run the following command **from your project directory**. The container can edit that directory. Use separate private settings storage for unrelated projects.
@@ -180,37 +183,37 @@ Run the following command **from your project directory**. The container can edi
 **Arch, Ubuntu, Debian and Fedora**
 
 ```sh
-state="$HOME/.local/share/agent-code-container"
+state="$HOME/.local/share/clanker-code-container"
 mkdir -p -m 700 "$state"
-docker run --rm -it --init --pull=never --user "$(id -u):$(id -g)" -v "$state:/home/agent" -v "$PWD:/workspace" agent-code:latest
+docker run --rm -it --init --pull=never --user "$(id -u):$(id -g)" -v "$state:/home/agent" -v "$PWD:/workspace" clanker-code:latest
 ```
 
 **macOS**
 
 ```sh
-docker run --rm -it --init --pull=never -v agent-code-home:/home/agent -v "$PWD:/workspace" agent-code:latest
+docker run --rm -it --init --pull=never -v clanker-code-home:/home/agent -v "$PWD:/workspace" clanker-code:latest
 ```
 
 **Windows PowerShell**
 
 ```powershell
-docker run --rm -it --init --pull=never -v agent-code-home:/home/agent -v "${PWD}:/workspace" agent-code:latest
+docker run --rm -it --init --pull=never -v clanker-code-home:/home/agent -v "${PWD}:/workspace" clanker-code:latest
 ```
 
 [Container details, Podman and SELinux](app/docs/container.md)
 
 ### Source install
 
-For a source checkout, install [Node.js 26.4 or newer](https://nodejs.org/en/download) with npm. [Download the repository ZIP](https://github.com/Gyerchak/agent-code/archive/refs/heads/main.zip), extract it and run `sh install.sh` on Linux/macOS or double-click `install.cmd` on Windows. The source installers also support `ACODE_HARNESS` for Codex, Claude Code, OpenCode or DeepSeek. [Installer options](GUIDE.md#installation-options).
+For a source checkout, install [Node.js 26.4 or newer](https://nodejs.org/en/download) with npm. [Download the repository ZIP](https://github.com/Gyerchak/Clanker-Code/archive/refs/heads/main.zip), extract it and run `sh install.sh` on Linux/macOS or double-click `install.cmd` on Windows. The source installers also support `CCODE_HARNESS` for Codex, Claude Code, OpenCode or DeepSeek. [Installer options](GUIDE.md#installation-options).
 
 ## First session
 
-1. Open a terminal in your project folder. Run `acode --doctor` to check the installation and available agents. One usable agent is enough.
-2. Run `acode`. Open **`/acode`** for local Ollama or choose **Connect** for API keys and compatible servers. To use a separate agent, open `/models` → **Other harnesses** and sign in with `/login` if needed.
+1. Open a terminal in your project folder. Run `ccode --doctor` to check the installation and available agents. One usable agent is enough.
+2. Run `ccode`. Open **`/ccode`** for local Ollama or choose **Connect** for API keys and compatible servers. To use a separate agent, open `/models` → **Other harnesses** and sign in with `/login` if needed.
 3. Press **Tab** to choose a mode. Try **Plan** and ask “Where does this project start, and which tests cover it?” Choose **Build** when you want changes.
 4. [Pick a first prompt](#first-prompt) to set up tools or refresh the local inventory without downloads.
 
-Use **Refresh** in `/models` or press **Ctrl+R** to check model lists without using inference tokens. Favorites follow matching updates on the same provider. Active chats keep their selected model. [Acode setup and modes](GUIDE.md#working-across-harnesses)
+Use **Refresh** in `/models` or press **Ctrl+R** to check model lists without using inference tokens. Favorites follow matching updates on the same provider. Active chats keep their selected model. [Clanker-Code setup and modes](GUIDE.md#working-across-harnesses)
 
 <details>
 <summary>Install or sign in to a specific agent manually</summary>
@@ -220,9 +223,9 @@ Use **Refresh** in `/models` or press **Ctrl+R** to check model lists without us
 | Codex | `npm install -g @openai/codex @agentclientprotocol/codex-acp` | `codex login` |
 | Claude Code | [Install the CLI and optional SDK](GUIDE.md#optional-claude-sdk) | `claude auth login` |
 | OpenCode | `npm install -g opencode-ai` | `opencode auth login` |
-| DeepSeek Harness | `npm install -g @deepseek-ai/dsh` | `/connect` in Agent Code |
+| DeepSeek Harness | `npm install -g @deepseek-ai/dsh` | `/connect` in Clanker-Code |
 
-Codex needs both `codex` and `codex-acp`. The ACP adapter connects the CLI to Agent Code. Codex, OpenCode and DeepSeek work independently of Claude Code. Each provider sets its own account requirements, rates and usage limits.
+Codex needs both `codex` and `codex-acp`. The ACP adapter connects the CLI to Clanker-Code. Codex, OpenCode and DeepSeek work independently of Claude Code. Each provider sets its own account requirements, rates and usage limits.
 
 </details>
 
@@ -241,18 +244,18 @@ See [the setup guide](app/docs/local-tools.md) for local voice, video, GPU check
 Use this on an existing setup. You can leave **Install software**, **Download files** and **Web access** off. A cloud model still needs its usual connection for the chat.
 
 ```text
-Refresh only Agent Code's machine inventory. Do not browse, download, install,
+Refresh only Clanker-Code's machine inventory. Do not browse, download, install,
 upgrade or remove anything. Skip network checks, package refreshes, npx,
 uvx, model pulls and commands that might fetch missing components. Leave
 settings, profiles, voices, styles, accounts and project files untouched.
 
-Run acode --doctor. From the installed app directory, run node tools/studio.mjs
+Run ccode --doctor. From the installed app directory, run node tools/studio.mjs
 doctor if present. Use local metadata to check the OS, architecture, CPU,
 RAM, GPU and VRAM, free space, runtimes, build tools, graphics, video, audio,
 speech, document tools, plug-ins and cached models. Distinguish files found,
 working tools, missing requirements and anything you could not verify.
 
-Write only summary.md and index.md in <config>/agent-code/agents/tools-inventory/
+Write only summary.md and index.md in <config>/clanker-code/agents/tools-inventory/
 outside the repository. Use XDG_CONFIG_HOME for <config> when set, otherwise
 use ~/.config. Create the directory if needed. Preserve manual entries and
 notes.md. Start summary.md with a dated paragraph under 420 characters.
@@ -274,8 +277,8 @@ Open **/toolkit** to check the updated report. **/studio** shows workflow requir
 
 | Goal | Command or control |
 | --- | --- |
-| Open a project or resume a chat | `acode ./my-project` or `/sessions` |
-| Use the browser or a Linux desktop window | `acode-web` or [`acode-app`](GUIDE.md#linux-desktop-and-native-processing) |
+| Open a project or resume a chat | `ccode ./my-project` or `/sessions` |
+| Use the browser or a Linux desktop window | `ccode-web` or [`ccode-app`](GUIDE.md#linux-desktop-and-native-processing) |
 | Follow the **same running session** on your phone | [`/remote` → enable server → pair](GUIDE.md#on-your-phone) |
 | Watch agents and tools, then inspect output | `/map` for live work and history, `/tasks` for the list |
 | Queue messages or steer a running Codex turn | `/queue` or **Follow-ups** |
@@ -294,12 +297,12 @@ The map uses activity already reported by the harness. Opening it makes no addit
 
 | Symptom | What to try |
 | --- | --- |
-| `acode` is missing on Linux or macOS | Run `"$HOME/.local/bin/acode" --doctor`. Add the printed command directory to your shell’s PATH. |
-| Windows cannot find `acode` | Reopen PowerShell and run `& "$env:LOCALAPPDATA\acode\bin\acode.cmd" --doctor`. |
+| `ccode` is missing on Linux or macOS | Run `"$HOME/.local/bin/ccode" --doctor`. Add the printed command directory to your shell’s PATH. |
+| Windows cannot find `ccode` | Reopen PowerShell and run `& "$env:LOCALAPPDATA\ccode\bin\ccode.cmd" --doctor`. |
 | Node is too old | Install Node.js 26.4+ with npm. Reopen the terminal and check `node -v`. |
-| A model is missing | Check `acode --doctor`, then use `/login` or `/connect`. The check does not validate account access. |
+| A model is missing | Check `ccode --doctor`, then use `/login` or `/connect`. The check does not validate account access. |
 | You want to update | Rerun the same installer. Your settings and conversations are stored separately. |
 
-[Installation options and recovery](GUIDE.md#installation-options) · [Build from source](GUIDE.md#build-from-source) · [Report an issue](https://github.com/Gyerchak/agent-code/issues)
+[Installation options and recovery](GUIDE.md#installation-options) · [Build from source](GUIDE.md#build-from-source) · [Report an issue](https://github.com/Gyerchak/Clanker-Code/issues)
 
-Agent Code is an independent MIT-licensed project. Its terminal design is adapted from [OpenCode](https://github.com/anomalyco/opencode). See [license](LICENSE) and [credits](GUIDE.md#licence-and-credits).
+Clanker-Code is an independent MIT-licensed project. Its terminal design is adapted from [OpenCode](https://github.com/anomalyco/opencode). See [license](LICENSE) and [credits](GUIDE.md#licence-and-credits).

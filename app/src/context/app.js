@@ -148,7 +148,7 @@ let exitHandler
 export function setExitHandler(fn                         ) {
   exitHandler = fn
 }
-/** Quit Agent Code (`code` 75 inside an acode-box: the launcher starts it again). */
+/** Quit Clanker-Code (`code` 75 inside an ccode-box: the launcher starts it again). */
 export function exit(code         ) {
   exitHandler?.(code)
 }

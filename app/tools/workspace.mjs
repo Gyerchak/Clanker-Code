@@ -3,7 +3,7 @@ import {join,resolve} from "node:path"
 import {homedir} from "node:os"
 import {fileURLToPath} from "node:url"
 
-export function workspace(root=resolve(fileURLToPath(new URL("..",import.meta.url))), data=join(process.env.XDG_DATA_HOME || join(homedir(),".local/share"),"agent-code")) {
+export function workspace(root=resolve(fileURLToPath(new URL("..",import.meta.url))), data=join(process.env.XDG_DATA_HOME || join(homedir(),".local/share"),"clanker-code")) {
   for (const dir of ["Projekt","work","memory","knowladge","sessions","assets"]) {
     const target=join(data,dir), link=join(root,dir)
     mkdirSync(target,{recursive:true,mode:0o700})

@@ -49,7 +49,7 @@ export const ENGINES                                                            
 export const STT_MODELS = ["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"]
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const SCRIPT = [path.join(HERE, "..", "voice", "acode_voice.py"), path.join(HERE, "..", "..", "voice", "acode_voice.py")].find(existsSync)
+const SCRIPT = [path.join(HERE, "..", "voice", "ccode_voice.py"), path.join(HERE, "..", "..", "voice", "ccode_voice.py")].find(existsSync)
 const STYLES_FILE = SCRIPT ? path.join(path.dirname(SCRIPT), "styles.json") : undefined
 const STATE = path.join(stateDir, "voice")
 const HOME = os.homedir()
@@ -475,7 +475,7 @@ function kokoroLang(voiceId        ) {
 
 /** Render `text` with the active engine; returns the wav path. */
 export async function synthesize(text        , style         )                  {
-  if (!SCRIPT) throw new Error("voice/acode_voice.py is missing from the Agent Code install")
+  if (!SCRIPT) throw new Error("voice/ccode_voice.py is missing from the Clanker-Code install")
   const settings = vc()
   const engine = settings.engine ?? "kokoro"
   const params = outputParameters(settings)
@@ -639,7 +639,7 @@ async function haiku(prompt        , system        ) {
         persistSession: false,
         abortController: abort,
         systemPrompt: system,
-        env: { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: "agent-code" },
+        env: { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: "clanker-code" },
       }       ,
     })
     let text = ""
@@ -667,7 +667,7 @@ const SPEECH_RULES = `Rules for speech: at most 3 short sentences, plain spoken 
 export async function talk(userText        , context        ) {
   setVoice("thinking", true)
   try {
-    const system = `You are the voice of Agent Code, a multi-harness terminal UI. You chat with the user out loud while the main Claude session works. You can't run tools; if the user asks for real work, tell them to say "send to the tab" or type it in the prompt. Speak ${spokenLanguage()}.${stylesPrompt()}\n${SPEECH_RULES}`
+    const system = `You are the voice of Clanker-Code, a multi-harness terminal UI. You chat with the user out loud while the main Claude session works. You can't run tools; if the user asks for real work, tell them to say "send to the tab" or type it in the prompt. Speak ${spokenLanguage()}.${stylesPrompt()}\n${SPEECH_RULES}`
     const transcript = history.map((item) => `${item.role === "user" ? "User" : "You"}: ${item.text}`).join("\n")
     const prompt = `${context ? `What the main session is doing:\n${context.slice(0, 2500)}\n\n` : ""}${transcript ? `Conversation so far:\n${transcript}\n\n` : ""}User says: ${userText}`
     const reply = parseReply(await haiku(prompt, system))

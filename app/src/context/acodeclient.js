@@ -1,4 +1,4 @@
-// Acode owns the turn loop. Its in-process adapter uses the same session
+// Clanker-Code owns the turn loop. Its in-process adapter uses the same session
 // events as external harnesses without spawning a CLI or a local API server.
 import { randomUUID } from "node:crypto"
 import { realpath } from "node:fs/promises"
@@ -63,7 +63,7 @@ export class AcodeClient {
   async request(method, params) {
     switch (method) {
       case "initialize":
-        return { agentInfo: { name: "Acode", version: appVersion() },
+        return { agentInfo: { name: "Clanker-Code", version: appVersion() },
           agentCapabilities: { sessionCapabilities: { resume: {} }, promptCapabilities: { image: true } } }
       case "session/new":
       case "session/resume":
@@ -72,13 +72,13 @@ export class AcodeClient {
         return { sessionId: this.id }
       case "session/set_config_option":
         if (this.active) throw new Error("Wait for this reply to finish before changing models.")
-        if (params.configId !== "model") throw new Error("Unknown Acode setting")
+        if (params.configId !== "model") throw new Error("Unknown Clanker-Code setting")
         this.model = params.value
         return {}
       case "session/prompt":
-        if (this.active || this.closed || params.sessionId !== this.id) throw new Error("Acode session is unavailable.")
+        if (this.active || this.closed || params.sessionId !== this.id) throw new Error("Clanker-Code session is unavailable.")
         return this.reply(params.prompt)
-      default: throw new Error("Unsupported Acode operation")
+      default: throw new Error("Unsupported Clanker-Code operation")
     }
   }
 
@@ -189,7 +189,7 @@ export class AcodeClient {
         for (const call of calls) results.push(await this.execute(call, tools, signal, afterRead))
         messages.push({ role: "user", content: results })
       }
-      throw new Error("Acode stopped after 20 tool rounds. Review the steps before continuing.")
+      throw new Error("Clanker-Code stopped after 20 tool rounds. Review the steps before continuing.")
     } catch (error) {
       if (signal.aborted) return { stopReason: "cancelled" }
       throw error

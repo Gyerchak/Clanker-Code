@@ -1,4 +1,4 @@
-# Blood and Bloodshot in Agent Code
+# Blood and Bloodshot in Clanker-Code
 
 Use `/blood` for a development project, `/bloodshot` for film and media tools, or `/continuity` to check a take against its own timing or a reference. These menus run local jobs with a confirmation before processing inputs. Each new job uses a fresh folder under the active workspace. A result row shows the report and opens the file or folder. The same menus are available under Creative mode. Choosing a setup changes guidance, without installing a compiler or sending a prompt.
 
@@ -46,6 +46,6 @@ For a matched pair of local images use `node tools/studio.mjs blood compare refe
 
 ## Availability
 
-Use `/setup-tools` to check missing dependencies. Install from [Blood releases](https://github.com/anomalyco/blood/releases) and [Bloodshot releases](https://github.com/anomalyco/bloodshot/releases). Agent Code uses PATH or the user's local bin directory. Absolute paths can be set with `ACODE_BLOOD` and `ACODE_BLOODSHOT`. The external executables are separate from Agent Code releases.
+Use `/setup-tools` to check missing dependencies. Install from [Blood releases](https://github.com/anomalyco/blood/releases) and [Bloodshot releases](https://github.com/anomalyco/bloodshot/releases). Clanker-Code uses PATH or the user's local bin directory. Absolute paths can be set with `ACODE_BLOOD` and `ACODE_BLOODSHOT`. The external executables are separate from Clanker-Code releases.
 
 The tested Linux configuration uses Blood 0.0.25 for ordinary applications and Bloodshot 0.1.1. The Linux Bloodshot CLI requires compatible FFmpeg libraries. JSON rendering additionally needs the matching project renderer host. Use a configured launcher for it. Building a native film from source requires the matching toolchain and native dependencies from the [upstream setup guide](https://github.com/anomalyco/bloodshot/blob/v0.1.1/docs/setup.md). A successful CLI version check alone cannot verify the graphics driver or renderer.

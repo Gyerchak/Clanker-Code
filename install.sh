@@ -1,23 +1,23 @@
 #!/bin/sh
-# Agent Code for Linux and macOS. Run sh install.sh from a downloaded copy,
+# Clanker-Code for Linux and macOS. Run sh install.sh from a downloaded copy,
 # or pipe the published script to sh. See README.md for optional settings.
 set -eu
 
-REPO="${ACODE_REPO:-Gyerchak/agent-code}"
-HOME_DIR="${ACODE_HOME:-$HOME/.local/share/acode}"
-BIN_DIR="${ACODE_BIN:-$HOME/.local/bin}"
-HARNESS="${ACODE_HARNESS:-none}"
-ENGINE="${ACODE_BROWSER:-auto}"
+REPO="${CCODE_REPO:-${ACODE_REPO:-Gyerchak/Clanker-Code}}"
+HOME_DIR="${CCODE_HOME:-${ACODE_HOME:-$HOME/.local/share/ccode}}"
+BIN_DIR="${CCODE_BIN:-${ACODE_BIN:-$HOME/.local/bin}}"
+HARNESS="${CCODE_HARNESS:-${ACODE_HARNESS:-none}}"
+ENGINE="${CCODE_BROWSER:-${ACODE_BROWSER:-auto}}"
 
 bold() { printf '%s\n' "$*"; }
 warn() { printf '%s\n' "$*" >&2; }
-fail() { warn "Agent Code setup failed. $*"; exit 1; }
-case "$HARNESS" in none|codex|claude|opencode|dsh) ;; *) fail "ACODE_HARNESS must be none, codex, claude, opencode or dsh." ;; esac
-case "$ENGINE" in auto|none|chromium|firefox) ;; *) fail "ACODE_BROWSER must be auto, none, chromium or firefox." ;; esac
+fail() { warn "Clanker-Code setup failed. $*"; exit 1; }
+case "$HARNESS" in none|codex|claude|opencode|dsh) ;; *) fail "CCODE_HARNESS must be none, codex, claude, opencode or dsh." ;; esac
+case "$ENGINE" in auto|none|chromium|firefox) ;; *) fail "CCODE_BROWSER must be auto, none, chromium or firefox." ;; esac
 
 bold "1/4  Checking Node.js and npm"
 NODE=""
-for candidate in "${ACODE_NODE:-}" "$(command -v node || true)" "${NVM_DIR:-$HOME/.nvm}"/versions/node/v*/bin/node /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node; do
+for candidate in "${CCODE_NODE:-${ACODE_NODE:-}}" "$(command -v node || true)" "${NVM_DIR:-$HOME/.nvm}"/versions/node/v*/bin/node /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node; do
   [ -f "$candidate" ] && [ -x "$candidate" ] || continue
   if "$candidate" -e 'const [m,n]=process.versions.node.split(".").map(Number);process.exit(m>26||m===26&&n>=4?0:1)' 2>/dev/null; then
     NODE="$candidate"
@@ -35,16 +35,16 @@ mkdir -p "$HOME_DIR" "$BIN_DIR"
 HOME_DIR="$(cd "$HOME_DIR" && pwd -P)"
 BIN_DIR="$(cd "$BIN_DIR" && pwd -P)"
 app="$HOME_DIR/app"
-if [ -L "$app" ] || { [ -e "$app" ] && ! "$NODE" -e 'process.exit(require(process.argv[1]).name==="agent-code"?0:1)' "$app/package.json" 2>/dev/null; }; then
-  fail "Another app occupies $app. Choose an empty ACODE_HOME."
+if [ -L "$app" ] || { [ -e "$app" ] && ! "$NODE" -e 'process.exit(require(process.argv[1]).name==="clanker-code"?0:1)' "$app/package.json" 2>/dev/null; }; then
+  fail "Another app occupies $app. Choose an empty CCODE_HOME."
 fi
-commands="acode acode-connect acode-web"
-if [ "$(uname -s)" = Linux ]; then commands="$commands acode-app acode-window acode-box"; fi
+commands="ccode ccode-connect ccode-web"
+if [ "$(uname -s)" = Linux ]; then commands="$commands ccode-app ccode-window ccode-box"; fi
 for cmd in $commands; do
   target="$BIN_DIR/$cmd"
   if [ -e "$target" ] || [ -L "$target" ]; then
     [ -L "$target" ] && [ "$(readlink "$target")" = "$app/bin/$cmd" ] ||
-      fail "$target belongs to another installation. Choose a separate ACODE_BIN or move that command first."
+      fail "$target belongs to another installation. Choose a separate CCODE_BIN or move that command first."
   fi
 done
 
@@ -62,7 +62,7 @@ case "$0" in
   sh|bash|dash|zsh|-sh|-bash|*/sh|*/bash|*/dash|*/zsh) here="" ;;
   *) here="$(cd "$(dirname "$0")" 2>/dev/null && pwd -P || true)" ;;
 esac
-bold "2/4  Preparing Agent Code"
+bold "2/4  Preparing Clanker-Code"
 if [ -n "$here" ] && [ -f "$here/app/package.json" ]; then
   source_dir="$here/app"
 else
@@ -77,11 +77,11 @@ fi
 [ -f "$source_dir/package-lock.json" ] || fail "The download is missing app/package-lock.json."
 mkdir "$stage/new"
 # Avoid copying another machine's node_modules or stale builds from a checkout.
-for item in bin scripts src web phone native agents voice box-template test docs package.json package-lock.json LICENSE NOTICE OPENCODE-LICENSE README.md jsconfig.json; do
+for item in bin scripts src web phone native agents voice box-template test docs tools skills package.json package-lock.json LICENSE NOTICE OPENCODE-LICENSE README.md jsconfig.json; do
   if [ -e "$source_dir/$item" ]; then cp -R "$source_dir/$item" "$stage/new/"; fi
 done
 for cmd in $commands; do chmod +x "$stage/new/bin/$cmd"; done
-chmod +x "$stage/new/box-template/box/scripts/acode-box.sh" "$stage/new/box-template/box/scripts/tools/"*.sh
+chmod +x "$stage/new/box-template/box/scripts/ccode-box.sh" "$stage/new/box-template/box/scripts/tools/"*.sh
 bold "3/4  Installing dependencies and verifying the build"
 (
   cd "$stage/new"
@@ -97,10 +97,10 @@ for cmd in $commands; do
   [ -L "$BIN_DIR/$cmd" ] || ln -s "$app/bin/$cmd" "$BIN_DIR/$cmd"
 done
 bold "4/4  Configuring commands"
-bold "     Installed $BIN_DIR/acode"
+bold "     Installed $BIN_DIR/ccode"
 case ":$PATH:" in
-  *":$BIN_DIR:"*) START=acode ;;
-  *) START="\"$BIN_DIR/acode\""; warn "For the short command, add this line to your shell profile and open a new terminal:"
+  *":$BIN_DIR:"*) START=ccode ;;
+  *) START="\"$BIN_DIR/ccode\""; warn "For the short command, add this line to your shell profile and open a new terminal:"
      printf 'export PATH="%s:$PATH"\n' "$BIN_DIR" >&2 ;;
 esac
 have_chromium() { for b in chromium chromium-browser google-chrome-stable google-chrome brave brave-browser microsoft-edge-stable microsoft-edge vivaldi-stable vivaldi ungoogled-chromium; do command -v "$b" >/dev/null 2>&1 && return 0; done; [ -d "/Applications/Google Chrome.app" ] || [ -d "/Applications/Chromium.app" ] || [ -d "/Applications/Brave Browser.app" ] || [ -d "/Applications/Microsoft Edge.app" ] || [ -d "/Applications/Vivaldi.app" ]; }
@@ -108,43 +108,43 @@ have_firefox() { for b in firefox firefox-esr librewolf firefox-developer-editio
 if [ "$ENGINE" = auto ]; then
   if have_chromium; then ENGINE=chromium
   elif have_firefox; then ENGINE=firefox
-  else ENGINE=none; warn "No supported browser found. You can still use acode in the terminal."; fi
+  else ENGINE=none; warn "No supported browser found. You can still use ccode in the terminal."; fi
 fi
 if { [ "$ENGINE" = chromium ] && ! have_chromium; } || { [ "$ENGINE" = firefox ] && ! have_firefox; }; then
-  warn "No matching browser found. Use acode-web --no-window or install your chosen browser."
+  warn "No matching browser found. Use ccode-web --no-window or install your chosen browser."
   ENGINE=none
 fi
 if [ "$ENGINE" != none ]; then
-  CONF="${XDG_CONFIG_HOME:-$HOME/.config}/agent-code"
+  CONF="${XDG_CONFIG_HOME:-$HOME/.config}/clanker-code"
   mkdir -p "$CONF"
   [ -f "$CONF/web.json" ] || printf '{ "engine": "%s" }\n' "$ENGINE" > "$CONF/web.json"
   if [ "$(uname)" = "Linux" ]; then
     # A launcher entry, so it starts like any app (menu, dock, search).
     APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
     mkdir -p "$APPS"
-    cp "$HOME_DIR/app/web/icon.svg" "${XDG_DATA_HOME:-$HOME/.local/share}/icons/agent-code.svg" 2>/dev/null || { mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/icons"; cp "$HOME_DIR/app/web/icon.svg" "${XDG_DATA_HOME:-$HOME/.local/share}/icons/agent-code.svg"; }
-    cat > "$APPS/agent-code-web.desktop" <<DESKTOP
+    cp "$HOME_DIR/app/web/icon.svg" "${XDG_DATA_HOME:-$HOME/.local/share}/icons/clanker-code.svg" 2>/dev/null || { mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/icons"; cp "$HOME_DIR/app/web/icon.svg" "${XDG_DATA_HOME:-$HOME/.local/share}/icons/clanker-code.svg"; }
+    cat > "$APPS/clanker-code-web.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=Agent Code
+Name=Clanker-Code
 Comment=Every coding agent in one app (Claude Code, opencode, DeepSeek Harness, Codex)
-Exec="$BIN_DIR/acode-web" %F
-Icon=${XDG_DATA_HOME:-$HOME/.local/share}/icons/agent-code.svg
+Exec="$BIN_DIR/ccode-web" %F
+Icon=${XDG_DATA_HOME:-$HOME/.local/share}/icons/clanker-code.svg
 Terminal=false
 Categories=Development;
-StartupWMClass=agent-code
+StartupWMClass=clanker-code
 DESKTOP
     command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS" >/dev/null 2>&1 || true
   elif [ "$(uname)" = "Darwin" ]; then
-    # A small app bundle in ~/Applications that runs acode-web.
-    APP="$HOME/Applications/Agent Code.app/Contents/MacOS"
+    # A small app bundle in ~/Applications that runs ccode-web.
+    APP="$HOME/Applications/Clanker-Code.app/Contents/MacOS"
     mkdir -p "$APP"
-    # Finder starts apps with a bare PATH: the app knows where node (e.g. Homebrew's) and acode-web are.
-    printf '#!/bin/sh\nexport ACODE_NODE="%s"\nexport PATH="%s:/opt/homebrew/bin:/usr/local/bin:$PATH"\nexec "%s/acode-web" "$HOME"\n' "$NODE" "$(dirname "$NODE")" "$BIN_DIR" > "$APP/Agent Code"
-    chmod +x "$APP/Agent Code"
-    printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Agent Code</string><key>CFBundleName</key><string>Agent Code</string><key>CFBundleIdentifier</key><string>dev.agentcode.web</string></dict></plist>\n' > "$HOME/Applications/Agent Code.app/Contents/Info.plist"
+    # Finder starts apps with a bare PATH: the app knows where node (e.g. Homebrew's) and ccode-web are.
+    printf '#!/bin/sh\nexport ACODE_NODE="%s"\nexport PATH="%s:/opt/homebrew/bin:/usr/local/bin:$PATH"\nexec "%s/ccode-web" "$HOME"\n' "$NODE" "$(dirname "$NODE")" "$BIN_DIR" > "$APP/Clanker-Code"
+    chmod +x "$APP/Clanker-Code"
+    printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Clanker-Code</string><key>CFBundleName</key><string>Clanker-Code</string><key>CFBundleIdentifier</key><string>dev.clanker-code.web</string></dict></plist>\n' > "$HOME/Applications/Clanker-Code.app/Contents/Info.plist"
   fi
-  bold "Web app: acode-web  (engine: $ENGINE; change it with acode-web --engine chromium|firefox)"
+  bold "Web app: ccode-web  (engine: $ENGINE; change it with ccode-web --engine chromium|firefox)"
 fi
 
 # Global npm installation is opt-in. Preserve working versions and never log in.
@@ -160,7 +160,7 @@ esac
 if [ "$#" -gt 0 ]; then
   bold "Installing the requested harness with npm ($*)"
   npm install -g --registry=https://registry.npmjs.org/ --no-audit --no-fund "$@" || {
-    warn "Agent Code is installed. The optional harness install failed. Retry with npm install -g $*"
+    warn "Clanker-Code is installed. The optional harness install failed. Retry with npm install -g $*"
     exit 1
   }
 fi

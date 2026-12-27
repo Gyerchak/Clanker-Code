@@ -235,6 +235,12 @@
 .wf-card > span:first-child { display: flex; justify-content: space-between; font-size: 12px; color: var(--signal); }
 .wf-card em { font-style: normal; color: var(--wf-muted); }
 .wf-card.wf-failed em { color: var(--wf-error); }
+.wf-tree .wf-card.wf-seat { border-style: dashed; --signal: var(--wf-muted); }
+.wf-worker-info { width: min(94vw, 480px); }
+.wf-worker-info .wf-scroll > p { color: var(--wf-muted); }
+.wf-worker-facts dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 12px; }
+.wf-worker-facts dt { color: var(--wf-muted); }
+.wf-worker-facts dd { margin: 0; overflow-wrap: anywhere; }
 .wf-card b, .wf-card small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 @media (max-width: 520px) {
   .wf-dialog:has(.wf-report:not([hidden]) .wf-world) { width: 100%; }
@@ -291,6 +297,13 @@ button.send-now {
 }
 button.send-now:hover, button.send-now:focus-visible { background: var(--primary, #fab283); color: #141414; }
 button.send-now:disabled { opacity: .6; cursor: wait; }
+.queue-reason { display: block; color: var(--muted); font-size: 12px; }
+.queue-merge-choice:not([hidden]) { display: flex; width: fit-content; align-items: center; gap: 5px; margin-top: 4px; font-size: 12px; color: var(--muted); }
+.queue-merge-choice input { accent-color: var(--primary); }
+.queue-merge-toolbar:not([hidden]) { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; padding: 5px 8px; }
+.queue-merge-toolbar button { min-height: 34px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--element); color: var(--text); font-size: 12px; }
+.queue-merge-toolbar button:disabled { opacity: .5; cursor: default; }
+.queue-merge-toolbar button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 @media (pointer: coarse) { button.send-now { min-height: 42px; } }
 
 .local-record { color: var(--text); overflow-wrap: anywhere; white-space: normal; }

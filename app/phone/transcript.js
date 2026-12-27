@@ -126,20 +126,78 @@ export function originalButton(file,tab,id,index,token) {
 }
 
 export function sendNowButton(message, sessionId, send) {
+  const retry = message.retryRevision !== undefined
+  const blocked = retry ? message.retryAvailable === false : !!message.queueReason
   const button = document.createElement("button")
   button.type = "button"
   button.className = "send-now"
-  button.textContent = "Send now"
-  button.title = "Steer if available, otherwise send separately next turn"
+  button.textContent = retry ? "Retry current turn" : "Send now"
+  button.title = message.queueReason ?? (retry ? "Keep its queue position if the current turn declines"
+    : "Steer if available, otherwise send separately next turn")
+  button.disabled = blocked
   button.onclick = async event => {
     event.stopPropagation()
     if (button.disabled) return
     button.disabled = true
     try {
-      await send({ action: "sendNow", id: message.id, revision: message.sendRevision, sessionId })
-    } finally { button.disabled = false }
+      await send({ action: retry ? "retryCurrent" : "sendNow", id: message.id,
+        revision: retry ? message.retryRevision : message.sendRevision, sessionId })
+    } finally { button.disabled = blocked }
   }
   return button
+}
+
+export function mergeChoice(message) {
+  const label = document.createElement("label")
+  label.className = "queue-merge-choice"
+  const check = document.createElement("input")
+  check.type = "checkbox"
+  check.dataset.prompt = message.id
+  check.dataset.revision = message.mergeRevision
+  label.append(check, "Select for merge")
+  return label
+}
+
+export function queueMergeToolbar(root, sessionId, send) {
+  let bar = root.queueMerge
+  if (!bar) {
+    bar = document.createElement("div")
+    bar.className = "queue-merge-toolbar"
+    bar.innerHTML = '<button type="button">Merge selected</button><button type="button">Merge all</button>'
+    root.queueMerge = bar
+    root.after(bar)
+    root.addEventListener("change", () => bar.updateMerge?.())
+  }
+  const [selected, all] = bar.querySelectorAll("button")
+  const choices = () => [...root.querySelectorAll(".queue-merge-choice input")]
+  const update = () => {
+    const available = choices()
+    bar.hidden = available.length < 2
+    for (const check of available) check.parentElement.hidden = bar.hidden
+    const count = available.filter(check => check.checked).length
+    selected.textContent = count ? "Merge selected (" + count + ")" : "Merge selected"
+    selected.disabled = !!bar.pendingMerge || count < 2
+    all.disabled = !!bar.pendingMerge || bar.hidden
+  }
+  const merge = async everything => {
+    if (bar.pendingMerge) return
+    const checked = choices().filter(check => everything || check.checked)
+    if (checked.length < 2) return
+    bar.pendingMerge = true
+    update()
+    try {
+      const applied = await send({action: everything ? "mergeAll" : "mergeSelected", sessionId,
+        items: checked.map(check => ({id: check.dataset.prompt, revision: Number(check.dataset.revision)}))})
+      if (applied !== false) checked.forEach(check => { check.checked = false })
+    } finally {
+      bar.pendingMerge = false
+      bar.updateMerge()
+    }
+  }
+  bar.updateMerge = update
+  selected.onclick = () => void merge(false)
+  all.onclick = () => void merge(true)
+  update()
 }
 
 // This notice contains local text, HTTPS sources and published excerpts.

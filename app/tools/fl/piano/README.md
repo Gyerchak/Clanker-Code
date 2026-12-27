@@ -1,6 +1,6 @@
-# Agent Code - Motif
+# Clanker-Code - Motif
 
-In FL Studio open a channel's Piano roll and choose **Scripts → Agent Code - Motif**. Preview the changes, then accept or cancel in the dialog. Try these original phrases with the indicated sounds.
+In FL Studio open a channel's Piano roll and choose **Scripts → Clanker-Code - Motif**. Preview the changes, then accept or cancel in the dialog. Try these original phrases with the indicated sounds.
 
 | Theme | Character | Starting sound |
 | --- | --- | --- |

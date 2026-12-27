@@ -468,8 +468,8 @@ export function UsageHistory(props) {
               <span style={{ fg: theme.accent }}>█ Shared account · % used</span>
               <Show when={width() >= 48}><span style={{ fg: theme.warning }}>  █ estimated</span>{"  ↻ reset"}</Show>
               <Show when={width() >= 102}>{"  ·  Activity "}
-                <span style={{ fg: theme.primary }}>    Acode {compact.format(d().acode.tokens)}</span>
-                <span style={{ fg: theme.secondary }}>  Acode-box {compact.format(d().box.tokens)}</span>{" tokens"}
+                <span style={{ fg: theme.primary }}>    Clanker-Code {compact.format(d().acode.tokens)}</span>
+                <span style={{ fg: theme.secondary }}>  Clanker-Box {compact.format(d().box.tokens)}</span>{" tokens"}
               </Show>
             </Show>
           </text>

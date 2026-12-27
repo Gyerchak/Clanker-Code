@@ -1,6 +1,6 @@
-# {{BOX_NAME}} — acode-box
+# {{BOX_NAME}} — ccode-box
 
-This is an **acode-box**, a workspace shared by the harnesses in **Agent Code**. Learn from the material in
+This is an **ccode-box**, a workspace shared by the harnesses in **Clanker-Code**. Learn from the material in
 `knowladge/`, build lasting work in `Projekt/`, do one-off tasks in `work/`, and remember what was
 learned in `memory/`.
 
@@ -12,7 +12,7 @@ learned in `memory/`.
 
 - Files elsewhere on the PC may be read as allowed by the active harness and user.
 - Keep all writes inside this box folder or its scratch folder `$ACODE_BOX_SCRATCH`
-  (`/tmp/acode-box/<box path>`). This applies to shell commands and tool calls on every harness.
+  (`/tmp/ccode-box/<box path>`). This applies to shell commands and tool calls on every harness.
 - Use the trash (`gio trash <path>`) for approved deletions. Never use `rm`.
 - Never print or commit API keys or passwords.
 - The box can be moved or renamed. Use paths relative to the box root.
@@ -37,10 +37,10 @@ If `TOOLS.md` exists, it is the inventory of what this machine can run. Read it 
   sessions/
     claude                  optional link to native Claude Code history
     harnesses/              sessions for DeepSeek Harness, OpenCode and Codex
-    state/                  Agent Code state (tabs, log)
-  cfg/agent-code/           the box's optional local Agent Code settings
+    state/                  Clanker-Code state (tabs, log)
+  cfg/clanker-code/           the box's optional local Clanker-Code settings
   box/
-    scripts/acode-box.sh      launcher (run | doctor)
+    scripts/ccode-box.sh      launcher (run | doctor)
     scripts/tools/index-knowledge.sh
 ```
 

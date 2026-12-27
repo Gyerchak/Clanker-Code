@@ -18,16 +18,16 @@ import { instantEffort, isSolInstant } from "./solinstant"
 
 // ---------------------------------------------------------------------------
 // Non-Anthropic providers. Claude Code talks to them through ANTHROPIC_BASE_URL: directly when the
-// model answers the Anthropic Messages API, otherwise through Agent Code's translating proxy (proxy.ts).
+// model answers the Anthropic Messages API, otherwise through Clanker-Code's translating proxy (proxy.ts).
 // A model from one is stored as "<provider>/<model>".
-// Agent Code keeps its own providers (config.json → providers) and keys (auth.ts: <data>/agent-code/auth.json, 0600).
+// Clanker-Code keeps its own providers (config.json → providers) and keys (auth.ts: <data>/clanker-code/auth.json, 0600).
 // On first start it imports what opencode has once (its config's providers, its auth.json keys); after that
-// opencode's files are never read again and /connect writes only Agent Code's own file.
+// opencode's files are never read again and /connect writes only Clanker-Code's own file.
 // ---------------------------------------------------------------------------
 
 
 
-/** appOnly: served only to the provider's own app (OpenCode Zen's free tier); Agent Code runs these through opencode. */
+/** appOnly: served only to the provider's own app (OpenCode Zen's free tier); Clanker-Code runs these through opencode. */
 
 
 
@@ -51,7 +51,7 @@ const BUILTIN = {
   "opencode-go": { name: "OpenCode Go", baseURL: GO, kind: "opencode", order: 3 },
   ollama: { name: "Ollama (local)", baseURL: "http://127.0.0.1:11434", kind: "ollama", order: 6 },
   "ollama-cloud": { name: "Ollama Cloud", baseURL: "https://ollama.com", kind: "ollama", order: 4 },
-  // Listed once a key is saved (/connect); their models also run inside Claude Code through Agent Code's proxy.
+  // Listed once a key is saved (/connect); their models also run inside Claude Code through Clanker-Code's proxy.
   deepseek: { name: "DeepSeek", baseURL: "https://api.deepseek.com", kind: "openai", order: 7 },
   anthropic: { name: "Anthropic API", baseURL: "https://api.anthropic.com", kind: "anthropic", order: 9 },
   openai: { name: "OpenAI", baseURL: "https://api.openai.com", kind: "openai", order: 8 },
@@ -90,19 +90,19 @@ function saveCache() {
 }
 
 // ---------------------------------------------------------------------------
-// Agent Code's key store
+// Clanker-Code's key store
 // ---------------------------------------------------------------------------
 
 export { authFile }
 
-/** Provider keys from Agent Code's secrets file (auth.ts). */
+/** Provider keys from Clanker-Code's secrets file (auth.ts). */
 function readAuth()                         {
   const out                         = {}
   for (const [id, value] of Object.entries     (readAuthFile())) if (value?.type === "api" && typeof value.key === "string" && value.key) out[id] = value.key
   return out
 }
 
-/** A provider's saved API key (Agent Code's auth.json), for harnesses that read it from their environment. */
+/** A provider's saved API key (Clanker-Code's auth.json), for harnesses that read it from their environment. */
 export function apiKeyFor(id        ) {
   return readAuth()[id]
 }
@@ -116,7 +116,7 @@ function writeAuth(keys                        ) {
   goReading = undefined
 }
 
-/** Save (or with no key, remove) a provider's API key in Agent Code's own store. */
+/** Save (or with no key, remove) a provider's API key in Clanker-Code's own store. */
 export function saveKey(id        , key                    ) {
   const keys = readAuth()
   if (key) keys[id] = key
@@ -172,8 +172,8 @@ function opencodeKey(auth                        , id        , baseURL        , 
 }
 
 /**
- * Copy opencode's providers and keys into Agent Code's own config and key store, once (or again on request,
- * filling in only what Agent Code doesn't have yet). Keys that were in Agent Code's config.json move to the key store.
+ * Copy opencode's providers and keys into Clanker-Code's own config and key store, once (or again on request,
+ * filling in only what Clanker-Code doesn't have yet). Keys that were in Clanker-Code's config.json move to the key store.
  */
 export function importFromOpencode(force = false) {
   if (config.providersImported && !force) return { providers: 0, keys: 0 }
@@ -274,7 +274,7 @@ function readAll()             {
       kind === "anthropic" || /^https:\/\/api\.anthropic\.com(?:\/|$)/.test(baseURL) ? "anthropic" : undefined
     list.push({ id, name, baseURL, apiKey, kind, protocol, local, configModels: eligibleModels(own?.models), order, sessionHeader: kind === "opencode" })
   }
-  // Built-in entries only when Agent Code's own providers don't already point at the same endpoint.
+  // Built-in entries only when Clanker-Code's own providers don't already point at the same endpoint.
   const configured = (item          ) => !!config.providers?.[item.id]
   return list
     .filter((item) => !BUILTIN[item.id] || configured(item) || !list.some((other) => other !== item && configured(other) && other.baseURL === item.baseURL))
@@ -318,7 +318,7 @@ async function getJSON(url, apiKey, timeout = 4000, anthropic = false)          
   if (!eligibleEndpoint(url)) throw new Error("Provider excluded")
   const response = await fetch(url, {
     redirect: "error",
-    headers: { "user-agent": "agent-code/1.0",
+    headers: { "user-agent": "clanker-code/1.0",
       ...(anthropic ? { "anthropic-version": "2023-06-01", ...(apiKey && { "x-api-key": apiKey }) } :
         apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
     signal: AbortSignal.timeout(timeout),
@@ -367,7 +367,7 @@ async function modelsDev(force = false) {
   }
 }
 
-/** The main Agent Code's provider cache, for a box (its launcher names the main state folder). */
+/** The main Clanker-Code's provider cache, for a box (its launcher names the main state folder). */
 function sharedModels(key        )                       {
   const dir = process.env.ACODE_SHARED_STATE
   if (!dir) return undefined
@@ -442,7 +442,7 @@ async function listModels(provider, data)                           {
 }
 
 /**
- * OpenCode Zen's free models answer only the opencode app ("FreeTierError" elsewhere): Agent Code runs them
+ * OpenCode Zen's free models answer only the opencode app ("FreeTierError" elsewhere): Clanker-Code runs them
  * through opencode itself. Returns opencode's own id ("opencode/<model>") for such models.
  */
 export function opencodeModel(value                    )                     {
@@ -650,7 +650,7 @@ async function protocolOf(provider, model) {
 // Only a user turn may create a context variant. Metadata discovery never
 // generates a token, starts a model or creates a new local tag.
 export async function directProvider(value, sessionId, effort, signal) {
-  if (routeExcluded(value, config.providers)) throw new Error("This model is excluded from Agent Code.")
+  if (routeExcluded(value, config.providers)) throw new Error("This model is excluded from Clanker-Code.")
   const slash = value.indexOf("/")
   const id = value.slice(0, slash)
   const model = value.slice(slash + 1)
@@ -673,7 +673,7 @@ export async function directProvider(value, sessionId, effort, signal) {
 
 /** Environment for a Claude Code process that should talk to a third-party provider. */
 export async function providerEnv(value                    , sessionId                    )                                              {
-  if (routeExcluded(value, config.providers)) throw new Error("This model is excluded from Agent Code.")
+  if (routeExcluded(value, config.providers)) throw new Error("This model is excluded from Clanker-Code.")
   const split = splitModel(value)
   if (!split) return undefined
   const provider = resolve(split.provider.id)
@@ -683,7 +683,7 @@ export async function providerEnv(value                    , sessionId          
   }
   const protocol = await protocolOf(provider, split.model)
   const session = provider.sessionHeader && sessionId ? { "x-opencode-session": sessionId } : undefined
-  // Always through Agent Code's proxy: it translates protocols and writes the model's variant into each request.
+  // Always through Clanker-Code's proxy: it translates protocols and writes the model's variant into each request.
   const baseURL = await proxyURL({ baseURL: upstreamBase(provider, protocol), apiKey: provider.apiKey, protocol, headers: session, model: value })
   // Local Ollama: a variant whose context fits the GPU (the default 4K would cut Claude Code's prompt).
   const model = provider.kind === "ollama" && provider.local ? await localModel(provider.baseURL, split.model) : split.model
@@ -706,11 +706,11 @@ export async function providerEnv(value                    , sessionId          
 }
 
 /**
- * Mixed providers in one Claude Code process: Claude Code keeps its Claude login and talks to Agent Code's router,
+ * Mixed providers in one Claude Code process: Claude Code keeps its Claude login and talks to Clanker-Code's router,
  * which sends "<provider>/<model>" requests to that provider and everything else to Anthropic.
  */
 export async function routerEnv(sessionId                    , main         )                                  {
-  if (routeExcluded(main, config.providers)) throw new Error("This model is excluded from Agent Code.")
+  if (routeExcluded(main, config.providers)) throw new Error("This model is excluded from Clanker-Code.")
   const url = await routerURL({
     async resolve(model) {
       if (routeExcluded(model, config.providers)) throw new Error("Model unavailable")
@@ -750,7 +750,7 @@ export function providerKind(value                    )               {
 
 export const KIND_ICON                               = { anthropic: "✻", local: "⌂", cloud: "☁", go: "◆", zen: "◇", harness: "◈", other: "○" }
 
-// A connected model has two distinct session routes. New choices use Acode.
+// A connected model has two distinct session routes. New choices use Clanker-Code.
 // Keep saved Claude Code routes addressable without changing existing tabs.
 export function modelRoutes(scope = "all", hosted = claudeAvailable()) {
   const saved = new Set([config.model, ...(config.favoriteModels ?? []), ...(config.recentModels ?? [])])
@@ -772,7 +772,7 @@ export function modelRoutes(scope = "all", hosted = claudeAvailable()) {
         const value = "acode/" + key
         const update = newer.get(key)
         const version = update ? "Newer · " + update : current.has(key) ? "Latest installed" : undefined
-        rows.push({ ...row, value, group: "Acode · " + provider.name, version, upgraded: latest.get(value) })
+        rows.push({ ...row, value, group: "Clanker-Code · " + provider.name, version, upgraded: latest.get(value) })
       }
       if (scope === "local" || scope === "acode") continue
       if (external || (hosted && (scope === "other" || saved.has(key)))) {

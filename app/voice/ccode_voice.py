@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Agent Code voice worker — one persistent process per role, JSON lines on stdin/stdout.
+"""Clanker-Code voice worker — one persistent process per role, JSON lines on stdin/stdout.
 
-    acode_voice.py kokoro    (run with a Python that has `kokoro`)            text -> wav
-    acode_voice.py rvc       (run with Applio's Python, --applio <dir>)       wav -> wav in an RVC voice
-    acode_voice.py whisper   (run with a Python that has `faster_whisper`)    wav -> text
-    acode_voice.py utau      (any Python 3 with numpy; needs rubberband)      text -> UTAU-sung/spoken wav
-    acode_voice.py probe     prints what this Python can do (JSON)
+    ccode_voice.py kokoro    (run with a Python that has `kokoro`)            text -> wav
+    ccode_voice.py rvc       (run with Applio's Python, --applio <dir>)       wav -> wav in an RVC voice
+    ccode_voice.py whisper   (run with a Python that has `faster_whisper`)    wav -> text
+    ccode_voice.py utau      (any Python 3 with numpy; needs rubberband)      text -> UTAU-sung/spoken wav
+    ccode_voice.py probe     prints what this Python can do (JSON)
 
 Request:  {"id": 1, ...}            Response: {"id": 1, "ok": true, ...} or {"id": 1, "ok": false, "error": "..."}
 Everything the libraries print goes to stderr; stdout carries only responses.

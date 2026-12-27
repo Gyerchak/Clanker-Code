@@ -23,11 +23,11 @@ function reaPackage(path) {
 
 export async function scanCatalog({ home = homedir(), env = process.env, hardware = {},
   platform = hardware.platform || process.platform, arch = hardware.arch || process.arch,
-  root = dirname(toolRoot), configDir = join(env.XDG_CONFIG_HOME || join(home, ".config"), "agent-code"),
+  root = dirname(toolRoot), configDir = join(env.XDG_CONFIG_HOME || join(home, ".config"), "clanker-code"),
   config = json(join(configDir, "config.json")),
   system = home === homedir() && platform === process.platform } = {}) {
   const linux = platform === "linux", windows = platform === "win32", linuxSystem = linux && system
-  const data = join(env.XDG_DATA_HOME || join(home, ".local/share"), "agent-code")
+  const data = join(env.XDG_DATA_HOME || join(home, ".local/share"), "clanker-code")
   const local = probes({ home, env, platform, system })
   const { which, executable } = local
   const nvidia = (hardware.gpus || []).filter(g => /nvidia|geforce|quadro|\brtx\b/i.test(g.name))
@@ -43,20 +43,20 @@ export async function scanCatalog({ home = homedir(), env = process.env, hardwar
     const absent = bins.filter(bin => !which(bin))
     if (!absent.length) return
     add(id, group, features, title, purpose + " · missing from PATH · " + absent.join(", "),
-      ["First locate " + absent.join(", ") + " in existing installations. If present, expose the containing bin folder to Agent Code.",
+      ["First locate " + absent.join(", ") + " in existing installations. If present, expose the containing bin folder to Clanker-Code.",
         packageStep(manager,id,platform,env) ?? ("For missing commands use " + manager + " to install " + title + " for " + arch + ". Reopen the terminal and check command resolution.")],
       verify, { ...options, kind: absent.length === bins.length ? "install" : "setup" })
   }
   const dev = ["development"]
   if (!localInventory(inventoryRoot(configDir, env))) {
     add("inventory", "Local tools", ["local", "development"], "Local /toolkit inventory", "The active profile lacks a readable inventory and short summary.",
-      ["Use the active Agent Code config directory under XDG_CONFIG_HOME or ~/.config, in agent-code/agents/tools-inventory. For a box use its own config directory, preserving any shared inventory.",
+      ["Use the active Clanker-Code config directory under XDG_CONFIG_HOME or ~/.config, in clanker-code/agents/tools-inventory. For a box use its own config directory, preserving any shared inventory.",
         "Check installed tools and resources locally without executing untrusted programs. Preserve existing notes. Update summary.md (under 8 KiB, first paragraph at most 420 characters) and index.md (under 512 KiB) with dated, non-sensitive observations.",
         "Keep personal paths, credentials, private project files and account information out of the report. Keep these files outside source control."],
       "Open /toolkit and find one known installed command.", { kind: "setup" })
   }
   const portable = executable(join(root, "runtime", windows ? "node.exe" : "node"))
-  if (!which("node") && !portable) program("node", "Development", dev, "Node.js 26.4+ with npm", ["node"], "Agent Code scripts", "Run node -v and npm -v. Confirm Node 26.4 or newer.", { source: "https://nodejs.org/en/download" })
+  if (!which("node") && !portable) program("node", "Development", dev, "Node.js 26.4+ with npm", ["node"], "Clanker-Code scripts", "Run node -v and npm -v. Confirm Node 26.4 or newer.", { source: "https://nodejs.org/en/download" })
   else program("npm", "Development", dev, "npm", ["npm"], "Dependency installation", "npm -v", { recommended: !portable })
   if (!which("python3") && !(windows && which("python"))) {
     program("python", "Development", ["development", "voice", "creator", "analysis"], "Python 3.11+ with venv and pip", [windows ? "python" : "python3"], "Studio and voice workers", "Check " + (windows ? "python" : "python3") + " --version and create a disposable venv. Verify pip inside it.", { source: "https://www.python.org/downloads/" })
@@ -109,11 +109,11 @@ export async function scanCatalog({ home = homedir(), env = process.env, hardwar
       } else program("clipboard", "Desktop", ["desktop"], "xclip", ["xclip"], "X11 clipboard images", "xclip -version")
     }
     program("binutils", "Development", dev, "GNU binutils", ["readelf", "size"], "Native binary inspection", "Check readelf --version and size --version.", { recommended: false })
-    if (!which("acode-app") && !executable(join(root, "dist/acode-app")) && file(join(root, "native/Makefile"))) {
-      add("desktop", "Desktop", ["desktop", "development"], "Native Agent Code window", "The optional Linux launcher is missing.",
+    if (!which("ccode-app") && !executable(join(root, "dist/ccode-app")) && file(join(root, "native/Makefile"))) {
+      add("desktop", "Desktop", ["desktop", "development"], "Native Clanker-Code window", "The optional Linux launcher is missing.",
         ["Check make, pkg-config, GTK 3 and VTE 2.91 development files. Install only missing packages with " + manager + ".",
           "In a writable source checkout build the window with make -f native/Makefile desktop. Keep the existing terminal launcher intact."],
-        "Check dist/acode-app exists and resolves GTK and VTE libraries.", { kind: "setup", depends: ["cpp"], recommended: false })
+        "Check dist/ccode-app exists and resolves GTK and VTE libraries.", { kind: "setup", depends: ["cpp"], recommended: false })
     }
   }
   if (!windows && !which("zellij") && !which("tmux")) {
@@ -148,7 +148,7 @@ export async function scanCatalog({ home = homedir(), env = process.env, hardwar
   }
   program("poppler", "Documents", docs, "Poppler utilities", ["pdfinfo", "pdftotext", "pdftoppm"], "PDF text and page proofs", "Use pdfinfo and pdftotext on a sample PDF. Render page one with pdftoppm.", { recommended: false })
   program("tesseract", "Documents", docs, "Tesseract OCR", ["tesseract"], "Scanned document text", "tesseract --list-langs", { recommended: false })
-  const tess = join(home, ".local/share/agent-code/tools/tessdata")
+  const tess = join(home, ".local/share/clanker-code/tools/tessdata")
   const roots = env.TESSDATA_PREFIX ? [env.TESSDATA_PREFIX] : file(join(tess, "pol.traineddata")) ? [tess] :
     [tess, ...(system ? ["/usr/share/tessdata", "/usr/share/tesseract-ocr/5/tessdata", "/opt/homebrew/share/tessdata", "/usr/local/share/tessdata"] : []),
       ...(which("tesseract") ? [join(dirname(which("tesseract")), "tessdata")] : [])]
@@ -168,7 +168,7 @@ export async function scanCatalog({ home = homedir(), env = process.env, hardwar
     const reuse = installed || reaPackage(env.ACODE_REA_CLI) || reaPackage(defaultCli)
     add("rea", "Analysis", ["rea", "analysis"], "REA 7.2.0 runtime", "The expected REA package, entry point or configured Node executable is missing or incompatible.",
       ["Use docs/rea.md to locate the dedicated data folder. Reuse an existing rea-agents@7.2.0 if present.",
-        ...(reuse ? [] : ["Only if missing, run npm install --prefix TOOL_DIR --ignore-scripts --omit=optional --no-audit --no-fund rea-agents@7.2.0 with TOOL_DIR set to the agent-code/tools/rea data folder."]),
+        ...(reuse ? [] : ["Only if missing, run npm install --prefix TOOL_DIR --ignore-scripts --omit=optional --no-audit --no-fund rea-agents@7.2.0 with TOOL_DIR set to the clanker-code/tools/rea data folder."]),
         "Point /rea at the absolute node_modules/rea-agents/scripts/rea.mjs path and compatible Node (^22.23.4, ^24.22.1 or >=26.12.1). Leave the activation choice to the user."],
       "Use node tools/studio.mjs rea status with ACODE_REA_CLI and ACODE_REA_NODE set to the chosen paths. Expect 7.2.0.",
       { recommended: false, kind: reuse || file(cli) ? "setup" : "install", depends: reuse ? ["node"] : ["node", "npm"], source: "https://www.npmjs.com/package/rea-agents/v/7.2.0" })
@@ -180,7 +180,7 @@ export async function scanCatalog({ home = homedir(), env = process.env, hardwar
     add("rea-animation", "Analysis", ["rea-animation", "analysis"], "REA-Animation 0.1.0 runtime",
       "The selected Python environment lacks the expected JuneYaooo/rea-video package or its dependencies.",
       ["Follow docs/rea-animation.md. Check for an existing compatible isolated environment first.",
-        ...(reuse ? [] : ["If missing, create the dedicated agent-code/tools/rea-animation/.venv and install the official source at commit ca688a72c921df6c8f0a9bcf2b6016641b468df3 there. The PyPI project named rea-video is unrelated. Skip optional models."]),
+        ...(reuse ? [] : ["If missing, create the dedicated clanker-code/tools/rea-animation/.venv and install the official source at commit ca688a72c921df6c8f0a9bcf2b6016641b468df3 there. The PyPI project named rea-video is unrelated. Skip optional models."]),
         "Use the absolute interpreter path in reaAnimation.pythonPath or ACODE_REA_ANIMATION_PYTHON. Leave activation to the user."],
       "Run node tools/studio.mjs rea-animation status with ACODE_REA_ANIMATION_PYTHON set to the chosen path. Check FFmpeg and ffprobe.",
       { recommended: false, kind: reuse || file(animationPython) ? "setup" : "install", depends: reuse ? ["node", "ffmpeg"] : ["node", "python", "ffmpeg"], source: "https://github.com/JuneYaooo/rea-video" })
@@ -215,7 +215,7 @@ export async function scanCatalog({ home = homedir(), env = process.env, hardwar
     !(env.CLAUDE_CODE_PATH ? executable(env.CLAUDE_CODE_PATH) || which(env.CLAUDE_CODE_PATH) : which("claude") ||
       modules.some(dir => ["", "-musl"].some(tag => executable(join(dir, sdk + "-" + platform + "-" + arch + tag, binary)))))) {
     adapter("claude", "Claude Code SDK and CLI", ["Follow the optional Claude SDK section of the distribution guide. Check the user-local SDK and bundled binary first.",
-      "Install only missing parts using the official SDK package in the agent-code/claude-sdk data folder. Point CLAUDE_CODE_PATH at the compatible executable if needed."],
+      "Install only missing parts using the official SDK package in the clanker-code/claude-sdk data folder. Point CLAUDE_CODE_PATH at the compatible executable if needed."],
     "Confirm SDK and executable detection in npm run doctor.", ["node", "npm"])
   }
   const ids = new Set(records.map(item => item.id))

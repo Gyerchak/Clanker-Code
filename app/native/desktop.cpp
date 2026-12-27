@@ -1,4 +1,4 @@
-// A native PTY per window. acode and the box launcher retain ownership of tabs,
+// A native PTY per window. ccode and the box launcher retain ownership of tabs,
 // environment, providers, permissions and shutdown. No web server is required.
 #include <algorithm>
 #include <array>
@@ -32,7 +32,7 @@ struct Window {
   GtkWidget *profiles = gtk_combo_box_text_new();
   GKeyFile *prefs = g_key_file_new();
   fs::path file =
-      fs::path(g_get_user_config_dir()) / "agent-code" / "desktop.ini";
+      fs::path(g_get_user_config_dir()) / "clanker-code" / "desktop.ini";
   std::string profile = "terminal";
   int row = 0;
   bool fullscreen = false, loading = true;
@@ -259,13 +259,13 @@ struct Window {
           }
         }),
         this);
-    gtk_window_set_title(GTK_WINDOW(window), "Agent Code");
+    gtk_window_set_title(GTK_WINDOW(window), "Clanker-Code");
     gtk_window_set_icon_from_file(GTK_WINDOW(window),
                                   (root / "web/icon.svg").c_str(), nullptr);
     gtk_window_set_titlebar(GTK_WINDOW(window), bar);
     gtk_header_bar_set_show_close_button(GTK_HEADER_BAR(bar), true);
     gtk_header_bar_set_title(GTK_HEADER_BAR(bar),
-                             box ? "Agent Code · Box" : "Agent Code");
+                             box ? "Clanker-Box" : "Clanker-Code");
     gtk_header_bar_set_subtitle(GTK_HEADER_BAR(bar), folder.filename().c_str());
     auto *settings =
         button("preferences-system-symbolic", "Appearance  Ctrl+Shift+,",
@@ -400,10 +400,10 @@ struct Window {
 } // namespace
 
 int main(int argc, char **argv) {
-  g_set_application_name("Agent Code");
-  g_set_prgname("acode-app");
+  g_set_application_name("Clanker-Code");
+  g_set_prgname("ccode-app");
   if (!gtk_init_check(nullptr, nullptr)) {
-    g_printerr("Agent Code needs a graphical desktop.\n");
+    g_printerr("Clanker-Code needs a graphical desktop.\n");
     return 1;
   }
   const auto root = fs::canonical("/proc/self/exe").parent_path().parent_path();
@@ -411,7 +411,7 @@ int main(int argc, char **argv) {
   int first = box ? 3 : 1;
   fs::path folder = fs::current_path();
   if (box && argc < 3) {
-    g_printerr("Use acode-app --box PATH\n");
+    g_printerr("Use ccode-app --box PATH\n");
     return 2;
   }
   if (box)
@@ -426,9 +426,10 @@ int main(int argc, char **argv) {
   }
   folder = fs::canonical(folder);
   auto launcher =
-      box ? folder / "box/scripts/acode-box.sh" : root / "bin/acode";
+      box ? folder / "box/scripts/ccode-box.sh" : root / "bin/ccode";
+  if (box && !fs::is_regular_file(launcher)) launcher = folder / "box/scripts/acode-box.sh";
   if (!fs::is_regular_file(launcher)) {
-    g_printerr("Agent Code launcher is missing.\n");
+    g_printerr("Clanker-Code launcher is missing.\n");
     return 2;
   }
   std::vector<std::string> args{launcher.string()};
@@ -440,6 +441,7 @@ int main(int argc, char **argv) {
     args.emplace_back(argv[i]);
   g_setenv("COLORTERM", "truecolor", true);
   g_setenv("PWD", folder.c_str(), true);
+  gtk_window_set_default_icon_from_file((root / "web/icon.svg").c_str(), nullptr);
   Window app;
   app.setup(root, folder, box);
   app.spawn(folder, args);

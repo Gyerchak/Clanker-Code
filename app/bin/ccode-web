@@ -1,0 +1,22 @@
+#!/bin/sh
+if [ -n "${CCODE_NODE:-}" ]; then export ACODE_NODE="$CCODE_NODE"; fi
+if [ -n "${CCODE_NATIVE:-}" ]; then export ACODE_NATIVE="$CCODE_NATIVE"; fi
+# ccode-web — Clanker-Code as a desktop app in a browser window (Chromium-based or Firefox). See web/launch.mjs.
+# Follow relative links too, including on macOS without GNU readlink.
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self") || exit 1
+  case "$link" in /*) self=$link ;; *) self="$(dirname "$self")/$link" ;; esac
+done
+DIR="$(cd -P "$(dirname "$self")/.." && pwd)" || exit 1
+if [ "${1:-}" != --doctor ] && [ -z "${ACODE_RECOVER_LAUNCH:-}" ] && [ "${ACODE_NATIVE:-1}" != 0 ] && [ -x "$DIR/dist/ccode" ]; then
+  exec "$DIR/dist/ccode" "ccode-web" "${ACODE_NODE:-$(command -v node 2>/dev/null)}" "$@"
+fi
+unset ACODE_RECOVER_LAUNCH
+. "$DIR/scripts/node.sh"
+if [ ! -f "$DIR/dist/index.js" ] || [ ! -f "$DIR/dist/web/app.js" ] || [ ! -f "$DIR/dist/live.json" ] ||
+   [ -n "$(find "$DIR/src" "$DIR/web" "$DIR/phone" "$DIR/native" "$DIR/scripts" "$DIR/package.json" -type f -newer "$DIR/dist/index.js" 2>/dev/null | head -n 1)" ]; then
+  echo "ccode-web: building…" >&2
+  ( cd "$DIR" && PATH="$(dirname "$NODE"):$PATH" && { [ -d node_modules ] || npm ci --include=dev --include=optional >&2; } && npm run build >&2 ) || echo "ccode-web: the build failed (run npm ci && npm run build in $DIR)." >&2
+fi
+exec "$NODE" "$DIR/web/launch.mjs" "$@"

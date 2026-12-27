@@ -16,7 +16,7 @@ function temp(t){
   return dir
 }
 
-test("Agent Code and the portable skills use one method and resolve their own resources",()=>{
+test("Clanker-Code and the portable skills use one method and resolve their own resources",()=>{
   for(const name of ["topquality","web-research"]){
     const [card]=readWorkflows([join(toolRoot,"workflows")],[name])
     const source=join(toolRoot,"../skills",name,"SKILL.md")

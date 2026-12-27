@@ -46,7 +46,7 @@ function parseArgs(argv          ) {
         args.resume = next
         i++
       } else args.resume = true
-    } else if (arg === "-m" || arg === "--model") args.model = argv[++i]
+    } else if (arg === "-m" || arg === "--model") args.model = argv[++i]?.replace(/^ccode\//,"acode/")
     else if (arg === "-p" || arg === "--prompt") args.prompt = argv[++i]
     else if (arg === "--background") args.background = true
     else if (arg === "--pair") args.pair = true
@@ -72,11 +72,11 @@ function parseArgs(argv          ) {
 
 const args = parseArgs(process.argv.slice(2))
 const handoff = takeHandoff()
-// `acode --pair`: the pairing codes of the Remote servers running now (a background one has no window to show it).
+// `ccode --pair`: the pairing codes of the Remote servers running now (a background one has no window to show it).
 if (args.pair) {
   const { runningPairings } = await import("./context/remote")
   const list = runningPairings()
-  if (!list.length) console.log("No Remote server with a pairing code is running (turn it on, or start acode --background).")
+  if (!list.length) console.log("No Remote server with a pairing code is running (turn it on, or start ccode --background).")
   for (const item of list)
     console.log(`\n${item.folder}\n  ${(item.urls ?? []).join("  ")}\n  pairing code: ${item.code.replace(/(\d{3})(\d{3})/, "$1 $2")} (until ${new Date(item.expires).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })})\n${item.qr ?? ""}`)
   process.exit(0)
@@ -91,17 +91,17 @@ setApp("cwd", process.cwd())
 if (args.model) setApp("defaultModel", args.model)
 if (handoff?.defaultModel) setApp("defaultModel", handoff.defaultModel)
 initTabs()
-// Plugins import these and must get Agent Code's instances (one Solid runtime, one renderer).
+// Plugins import these and must get Clanker-Code's instances (one Solid runtime, one renderer).
 provideHostModules({ "solid-js": solid, "solid-js/store": solidStore, "@opentui/solid": opentuiSolid, "@opentui/core": opentuiCore })
 
-// The web app (acode-web) runs this same program without a terminal: it draws into memory, and the browser gets
+// The web app (ccode-web) runs this same program without a terminal: it draws into memory, and the browser gets
 // the chats through the web server (and, for everything else, this screen as a live "terminal view").
-// Background mode (acode --background, or ACODE_BACKGROUND=1) runs headless too, but without the launcher: no browser,
+// Background mode (ccode --background, or ACODE_BACKGROUND=1) runs headless too, but without the launcher: no browser,
 // no ACODE_WEB_* settings, and the Remote server is what reaches it.
 const background = !!args.background || process.env.ACODE_BACKGROUND === "1"
 delete process.env.ACODE_BACKGROUND
 const headless = background || process.env.ACODE_HEADLESS === "1"
-// What acode-web passed in, read once: then gone from the environment, so programs started from here (a new terminal
+// What ccode-web passed in, read once: then gone from the environment, so programs started from here (a new terminal
 // window, a harness) don't start headless on the same port too.
 const webEnv = {}
 for (const key of ["ACODE_HEADLESS", "ACODE_WEB_COLS", "ACODE_WEB_ROWS", "ACODE_WEB_PORT", "ACODE_WEB_TOKEN", "ACODE_WEB_CODE", "ACODE_WEB_CONTROL", "ACODE_WEB_USERS", "ACODE_WEB_USER"]) {
@@ -240,7 +240,7 @@ process.on("exit", () => {
 
 // Alacritty keeps a strip around the cell grid (the window is rarely a whole number of cells) and draws it with the
 // window's own opacity, so with a translucent terminal it showed as see-through bands above and below the app.
-// While Agent Code runs, this window is made opaque and unpadded; it gets its own settings back on exit.
+// While Clanker-Code runs, this window is made opaque and unpadded; it gets its own settings back on exit.
 const alacrittyWindow = process.env.ALACRITTY_WINDOW_ID && process.env.ALACRITTY_SOCKET ? process.env.ALACRITTY_WINDOW_ID : undefined
 if (alacrittyWindow) {
   try {
@@ -315,7 +315,7 @@ if (background) {
   else if (remoteFn("remoteSettings")) {
     if (remoteFn("remoteSettings")()?.enabled && !remoteFn("remoteState")?.()?.running) remoteFn("startRemoteServer")?.()
   } else remoteFn("autostartPhoneServer")?.()
-  // The web app's own server (acode-web starts Agent Code with these).
+  // The web app's own server (ccode-web starts Clanker-Code with these).
   if (headless && !handoff) serveWebWindow()
 }
 
@@ -340,7 +340,7 @@ createRoot(async () => {
     await restoreHandoff(handoff)
     // Reconnecting pages must see their existing tab keys on the first fetch.
     if (headless && !background) serveWebWindow()
-    toast.show({ variant: "success", message: "Agent Code updated in this window", duration: 3000 })
+    toast.show({ variant: "success", message: "Clanker-Code updated in this window", duration: 3000 })
   } else if (others.length) {
     if (typeof args.resume === "string") destination = await openSession(args.resume, undefined, args.model)
     else destination = await startFresh()

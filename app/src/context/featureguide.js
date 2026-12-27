@@ -1,0 +1,60 @@
+// The command registry supplies names, shortcuts and plugin commands. These
+// notes add the decisions, scope and consequences that short labels omit.
+const topics = [
+  ["features help shortcuts hints", "Search by name, command or shortcut. Select a row to read it. Expand all opens every explanation and Collapse all restores the compact list. /hints changes the labels on screen without disabling the keys."],
+  ["tab new sessions close reopen rename", "Each tab has a conversation, a draft and an active model. The colored tab is where you type. Ctrl+Shift+1 through 9 focuses a numbered tab. Closing a tab leaves its conversation in the session list."],
+  ["prompts queue", "Use the prompt queue to review waiting messages and merge compatible ones. Send now asks the adapter to steer an active turn. A separate turn is still waiting. If the adapter cannot confirm delivery, check the chat before resending."],
+  ["pause breaknow resume resumeat schedules stopat send-at autoresume", "A manual break holds new prompts until you resume. A timed break ends at its scheduled time. Open /schedules to review this tab’s planned actions before adding a new one."],
+  ["workflow tasks workers background-tasks", "Open Timeline for the selected session. Choose a window in minutes and scrub the bottom slider. Expand a worker to see its calls, then select a task for its details. Missing timestamps are kept separate."],
+  ["worker-profiles agents", "Choose a role or working mode and inspect the instructions it supplies. Worker availability, supported models and effort levels depend on the active harness. Check the workflow map for reported assignments."],
+  ["usage spend extra context-cost context-limit", "Use /spend for this conversation, /context-cost for the next prompt and its instructions, or /usage for history. Filter by machine, box or model. API equivalents are estimates. A quota reading belongs to the account."],
+  ["sync remote connect", "Enable the Remote server on a trusted host. Pair over HTTPS and allow that device in /sync. Linked computers exchange usage history. Remote connect controls the original session, including permission to run commands."],
+  ["box worktree", "A box keeps local sessions and memory with its folder. A worktree checks out a separate Git branch. Use /box to name a box and choose its parent folder, or register an existing one after a move."],
+  ["models variants fast fable-fallback fable-return", "Choose a model and an effort level supported by its harness. The choice follows the session. Model changes can affect context limits, available tools and cost."],
+  ["login logout access permissions harness harness-settings", "Check the selected harness and its permissions before sending work. Each harness handles its own login. Review /access when switching between local tools and a remote provider."],
+  ["preferences mix setups styles direction", "A setup groups instructions for a session or future sessions. Preview the current direction, choose optional styles, or edit a technical preference with Ctrl+E. Local overrides live separately from bundled files."],
+  ["studio creative video-creator animation render-check continuity", "Select the output and workflow. /render-check verifies available renderers. For video, review the shot plan and inspect continuity before committing to a full render."],
+  ["rea rea-animation references testing", "Choose which authorized files to inspect and what checks should run. Review findings against the actual source. A report can be incomplete, especially for formats the inspector cannot parse."],
+  ["blood bloodshot", "Create a project in a new directory. Check compiler or renderer availability first. Review any source before allowing it to run, then verify the resulting build or handoff."],
+  ["talk voice hush read-replies vocal-expressions", "Record creates a playable draft with editable text. /talk uses the dictation destination in /voice. Choose whether replies are read aloud. /hush stops playback."],
+  ["prompt-history editor stash", "Recall text from this session or edit the current draft. Recalled text is added without sending. The draft stays with its tab while you move between conversations."],
+  ["copy export export-json", "Copy the latest answer or save the loaded conversation to its working folder. Existing exports get numbered filenames. Check transcripts for private text and shell output before sharing."],
+  ["fork undo redo compact", "Fork to experiment in another conversation. Undo and redo change the active branch on supported adapters. Compaction summarizes context and does not reset accumulated usage."],
+  ["find timeline files", "Search this conversation, jump to a message, or browse project files. For a local file link, left click opens the folder and right click opens the file. Drag to select text."],
+  ["sidebar-layout sidebars themes scrollbar details thinking thinking-expand", "Choose a layout, expand task details or adjust the information visible in chat. Sidebars become overlays when there is too little space for the editor."],
+  ["mcps plugins skills toolkit setup-tools mods", "Review the installed tools and the access each integration needs. Check settings before enabling a server or plugin. Installing optional dependencies may require a separate step."],
+  ["settings auto-learn anti-slop memories", "Check whether you are changing the current conversation or the default for new chats. Open /memories to review or close saved reference notes."],
+  ["live update reload restart exit", "Use /live to check pending builds. Running tools, active turns or unsaved drafts can delay a reload. Save your work before restarting or closing a session."],
+]
+const notes = new Map(topics.flatMap(([names,text])=>names.split(" ").map(name=>[name,text])))
+
+export function commandGuide(commands, keys, shortcutsOnly = false) {
+  const pages = []
+  const seen = new Set()
+  const leader = keys("leader")[0]
+  if (leader) pages.push({
+    category:"Start here",value:"guide:leader",title:leader+" · command prefix",
+    summary:"Press it, release it, then choose the next key.",
+    body:"Wait for the shortcut strip. Press one more key within three seconds or Esc to cancel. With text selected in an editor, the cut command takes priority. Open /shortcuts for the full list.",
+  })
+  for (const command of commands) {
+    if (!command.id || !command.title || seen.has(command.id)) continue
+    const bindings = command.keybind === false ? [] : keys(command.keybind || command.id)
+    if (shortcutsOnly ? !bindings.length : !command.slash && command.palette === false && !bindings.length) continue
+    seen.add(command.id)
+    const paths = command.slash ? [command.slash,...(command.slashAliases ?? [])].map(name=>"/"+name) : []
+    const label = String(command.title)
+    const category = command.category || "Commands"
+    const entry = paths[0] ?? label
+    const how = paths.length ? "Type "+paths[0]+" in the prompt." : command.palette === false ?
+      "Use the shortcut while its view has focus." : "Search for “"+label+"” in the command palette."
+    const body = command.description || notes.get(command.slash) || how + " Find it under "+category+" when this action is available."
+    pages.push({category,value:"command:"+command.id,
+      title:shortcutsOnly ? bindings.join("  ·  ") : entry,
+      summary:shortcutsOnly ? label : paths.length ? label : bindings.join("  ·  "),
+      body:[body,paths.length>1 ? "Also "+paths.slice(1).join(", "):"",shortcutsOnly ? paths[0] :
+        bindings.length ? "Keys · "+bindings.join("  ·  ") : ""].filter(Boolean).join("  "),
+      keywords:[...paths,...bindings,label].join(" ")})
+  }
+  return pages
+}

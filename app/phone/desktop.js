@@ -77,7 +77,7 @@ export function openDesktop(token) {
   showBar(true)
   if (!window.isSecureContext) {
     return status(
-      "The remote desktop needs HTTPS (phones only decode live video and use the microphone on secure pages). On the PC: Agent Code → /phone → turn on HTTPS, then open the new link or scan the new QR code here and accept the certificate once.",
+      "The remote desktop needs HTTPS (phones only decode live video and use the microphone on secure pages). On the PC: Clanker-Code → /phone → turn on HTTPS, then open the new link or scan the new QR code here and accept the certificate once.",
       "error",
     )
   }

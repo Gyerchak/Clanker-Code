@@ -15,8 +15,8 @@ if [[ $out/ == "$stage/"* ]]; then
   exit 2
 fi
 
-commands=(acode acode-web acode-connect acode-window acode-box)
-if [[ -e $stage/bin/acode-app ]]; then commands+=(acode-app); fi
+commands=(ccode ccode-web ccode-connect ccode-window ccode-box)
+if [[ -e $stage/bin/ccode-app ]]; then commands+=(ccode-app); fi
 for file in runtime/node "${commands[@]/#/bin/}"; do
   if [[ ! -f $stage/$file || ! -x $stage/$file ]]; then
     echo "Missing staged executable: $file" >&2
@@ -47,14 +47,14 @@ tar -xzf tool.tar.gz nfpm
 cp -a --reflink=auto -- "$stage" payload
 chmod -R u=rwX,go=rX payload
 cat > nfpm.yaml <<YAML
-name: agent-code
+name: clanker-code
 version: "$version"
 release: "1"
 arch: ${arch/x64/amd64}
 platform: linux
-description: Agent Code terminal for coding agents and Studio workflows
+description: Clanker-Code terminal for coding agents and Studio workflows
 maintainer: Gyerchak <Gyerchak@users.noreply.github.com>
-homepage: https://github.com/Gyerchak/agent-code
+homepage: https://github.com/Gyerchak/Clanker-Code
 license: MIT
 section: devel
 archlinux:
@@ -73,18 +73,18 @@ overrides:
     suggests: [gtk3, vte3]
 contents:
   - src: payload/
-    dst: /opt/agent-code
+    dst: /opt/clanker-code
     type: tree
 YAML
 for command in "${commands[@]}"; do
   cat >> nfpm.yaml <<YAML
-  - src: /opt/agent-code/bin/$command
+  - src: /opt/clanker-code/bin/$command
     dst: /usr/bin/$command
     type: symlink
 YAML
 done
 
-base=agent-code-linux-$arch
+base=clanker-code-linux-$arch
 ./nfpm package -p deb -t "$base.deb"
 ./nfpm package -p rpm -t "$base.rpm"
 ./nfpm package -p archlinux -t "$base.pkg.tar.zst"

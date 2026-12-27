@@ -18,7 +18,7 @@ THEMES = [
 
 
 def createDialog():
-    form = flp.ScriptDialog("Agent Code - Motif",
+    form = flp.ScriptDialog("Clanker-Code - Motif",
         "Write into a timeline range or append at the next bar. "
         "Humanize affects selected notes only. Transpose from D5.")
     form.addInputCombo("Action", ["Add phrase", "Humanize selected"], 0)

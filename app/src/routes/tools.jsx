@@ -305,7 +305,7 @@ function primitiveSummary(input                         ) {
     .join(" ")
 }
 
-// Agent Code's memory tools read as what they do: "Memory · open chart-colours".
+// Clanker-Code's memory tools read as what they do: "Memory · open chart-colours".
 const MEMORY_VERBS = { memory_list: "list", memory_search: "search", memory_open: "open", memory_close: "close", memory_save: "save" }
 
 function toolName(name        ) {

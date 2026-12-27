@@ -1,3 +1,4 @@
+import { assignmentFile, projectInstructions } from "./workerfiles.js"
 import { videoInspection } from "./rea-animation-policy.js"
 import { inspectionReminders } from "./rea-policy.js"
 import { antiPolicy } from "./anti-slop"
@@ -5,7 +6,7 @@ import { activeBrand, alertProvider, configuredBrand } from "./provideralerts.js
 import { localRecordCommand, recordNotice } from "./localrecord.js"
 import { recordPlan, removePlan } from "./current-plan.js"
 import { extraModes, enabledRows, localChoice, availableSetups, useSetup } from "./setupchoices.js"
-import { waitingPrompt, moveWaiting, editWaiting } from "./promptqueue.js"
+import { waitingPrompt, moveWaiting, editWaiting, mergeRows } from "./promptqueue.js"
 import { TranscriptReplay } from "./replay.js"
 import { appendCompaction, compactionNotice, hasCompaction, insertCompaction } from "./compaction.js"
 import { breakEnd, nextWeekly, weeklyLabel } from "./weekly"
@@ -33,7 +34,9 @@ import { createStore, produce, reconcile, unwrap } from "solid-js/store"
 import { randomUUID } from "node:crypto"
 import { z } from "zod"
 import { execFile } from "node:child_process"
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs"
+import { readdir as readdirAsync, stat as statAsync } from "node:fs/promises"
+import { portableRead } from "./transcripts.js"
 import { diffLines, structuredPatch } from "diff"
 import path from "node:path"
 import { AcpClient, acpToolProgress, acpToolInput, acpToolName, opencodeApi } from "./acp"
@@ -56,7 +59,7 @@ import { codexStats, harnessSessionEngine, nativeHistory } from "./harnesssessio
 import { chosenVariant, modelVariants } from "./variants"
 import { effortChoices, instantEffort, isSolInstant } from "./solinstant"
 import { acpWorkerSettings, mergeWorkerSettings, routedSettings, workerSettings } from "./workeridentity.js"
-import { workerContext, workerInstructions, workerProfilesEnabled, workerProfileTool } from "./workerprofiles.js"
+import { configuredRole, currentMix, mainProfile, nativeRoleGuidance, workerContext, workerInstructions, workerOptions, workerProfilesEnabled, workerProfileTool, workerRoleLimits } from "./workerprofiles.js"
 import { sessionSpend, spendSnapshot } from "./spendhistory"
 import { accessEngine, accessFor } from "./access"
 import { sdkLaunchOptions } from "./sdkdefaults.js"
@@ -65,8 +68,8 @@ import { sharedStateDir, claimResetOffer, fetchPlanUsage, fetchResetOffer, isLim
 import { liveWindow, startSpendLedger } from "./planspend"
 import { displayQuota, indexedChildren, observeCodexHits, savedCodexTokens, startCodexLedger, workerStream } from "./codexusage"
 import { codexChildKey, workerTranscript } from "./codexworkers"
-import { isSubagentTool } from "./tasklist"
-import { combineQueued, nextPromptBatch, queuedText, sdkCommand, steerText, supportsSteering } from "./followups"
+import { isWorker, isSubagentTool } from "./tasklist"
+import { combineQueued, nextPromptBatch, queuedText, sdkCommand, steerText, supportsSteering, waitingSteerReason } from "./followups"
 import { currentFollowupMode, queuePolicy } from "./queueconfig"
 export { isSubagentTool } from "./tasklist"
 import { codexDollars } from "./codexcost"
@@ -119,7 +122,7 @@ function rememberSessionEffort(sessionID, effort) {
 }
 
 /**
- * The level a conversation was on: Agent Code's own record, else the level its transcript last ran at (Claude Code
+ * The level a conversation was on: Clanker-Code's own record, else the level its transcript last ran at (Claude Code
  * saves it with every request), else the one last chosen for its model. Found in the transcript, it is recorded,
  * so it is the session's own from then on.
  */
@@ -147,7 +150,7 @@ function rememberSessionModel(sessionID                    , model        ) {
 }
 
 /**
- * The model a saved conversation used: Agent Code's own record, else the last model in its transcript.
+ * The model a saved conversation used: Clanker-Code's own record, else the last model in its transcript.
  * The transcript only has the bare id, so a provider model is matched against the user's recent ones.
  */
 function savedModel(sessionID        , history       )                     {
@@ -619,7 +622,7 @@ export function prettyModel(id        ) {
     } catch {}
   }
   const match = id.match(/^claude-([a-z]+)-(\d+)(?:-(\d+))?/)
-  // Agent Code's GPU-sized local variants ("qwen3:4b-acode88k") read as the model itself.
+  // Clanker-Code's GPU-sized local variants ("qwen3:4b-ccode88k") read as the model itself.
   if (!match) return id.replace(/-(?:acode|occ)\d+k$/, "")
   const family = match[1][0].toUpperCase() + match[1].slice(1)
   return `Claude ${family} ${match[2]}${match[3] && match[3].length < 3 ? "." + match[3] : ""}`
@@ -834,7 +837,7 @@ export function limitWasReset() {
   // The whole window object goes: a merge would keep `hit` from the refused one.
   setLimits("fiveHour", reconcile({ utilization: 0 }))
   setLimits("offer", undefined)
-  // Published with the numbers: the other Agent Code windows wake their own tabs too (applySharedUsage).
+  // Published with the numbers: the other Clanker-Code windows wake their own tabs too (applySharedUsage).
   lastReset = Date.now()
   shareLimits()
   void pollPlanUsage(true)
@@ -879,7 +882,7 @@ export async function useLimitReset(auto = false) {
   }
 }
 
-/** Hand what this window knows to every other Agent Code window (they pick it up on the next local file tick). */
+/** Hand what this window knows to every other Clanker-Code window (they pick it up on the next local file tick). */
 function shareLimits() {
   observePlan(limits)
   // `offer` as null when there is none: JSON drops undefined, and the other windows would keep a used offer.
@@ -891,7 +894,7 @@ export { liveWindow }
 
 function applyUsage(usage) {
   // Only an Ultra plan has no rolling limit. A reading without the 5-hour window (the API leaves it out now and then,
-  // and an older Agent Code may share such a reading as "no rolling limit") doesn't hide the 5-hour meter any more:
+  // and an older Clanker-Code may share such a reading as "no rolling limit") doesn't hide the 5-hour meter any more:
   // the last known window stays, or 0% once it has reset.
   const rolling = catalog.plan === "ultra" ? false : usage.rolling === true || catalog.plan ? true : limits.rolling
   const lastFive = limits.fiveHour?.resetsAt > Date.now() ? limits.fiveHour : { utilization: 0, resetsAt: undefined }
@@ -1238,7 +1241,7 @@ function checkFableReturn() {
 }
 
 function applySharedUsage(usage                             ) {
-  // A window from before a reset (an older Agent Code still running publishes what it last saw) doesn't replace a newer one.
+  // A window from before a reset (an older Clanker-Code still running publishes what it last saw) doesn't replace a newer one.
   const stale = (theirs, mine) =>
     !!theirs?.resetsAt && !!mine?.resetsAt && mine.resetsAt > Date.now() && (theirs.resetsAt <= Date.now() || theirs.resetsAt < mine.resetsAt - 60_000)
   if (stale(usage.week, limits.week) || stale(usage.fiveHour, limits.fiveHour))
@@ -1302,10 +1305,10 @@ function waitsForFiveHour(session, fiveHourReset) {
   return !!fiveHourReset && !!until && Math.abs(until - fiveHourReset) <= 120_000
 }
 
-// Waits survive a restart of Agent Code (crash, reboot, update): session id → resume time, or { at, network: true }
+// Waits survive a restart of Clanker-Code (crash, reboot, update): session id → resume time, or { at, network: true }
 // for a retry after a network error (so it continues with the network prompt).
 const resumeFile = path.join(stateDir, "auto-resume.json")
-/** A wait this long overdue when Agent Code starts again is stale: leave that session alone. */
+/** A wait this long overdue when Clanker-Code starts again is stale: leave that session alone. */
 const RESUME_KEEP = 12 * 3_600_000
 
 function readPendingResumes() {
@@ -1387,8 +1390,8 @@ const networkWait = new WeakSet()
 const networkTries = new WeakMap()
 
 /**
- * A turn ended on a network error: Agent Code tries again by itself — every 30 minutes for 3 tries, then every hour
- * for 3, then every 3 hours for as long as Agent Code is open. A turn that goes through starts the count again.
+ * A turn ended on a network error: Clanker-Code tries again by itself — every 30 minutes for 3 tries, then every hour
+ * for 3, then every 3 hours for as long as Clanker-Code is open. A turn that goes through starts the count again.
  * It rides on auto-resume (same switch; the footer shows when; pauses and planned resumes are respected).
  */
 function armNetworkRetry(session) {
@@ -1556,7 +1559,7 @@ export function cancelAutoResume(session         ) {
   if (session.store.resumeAt !== undefined) setResumeAt(session, undefined)
 }
 
-/** A tab came back after Agent Code restarted: pick up the wait it was in (the time may already have passed). */
+/** A tab came back after Clanker-Code restarted: pick up the wait it was in (the time may already have passed). */
 function restoreAutoResume(session         , id        ) {
   const pending = readPendingResumes()
   const entry = pending[id]
@@ -1603,7 +1606,7 @@ const NO_QUESTIONS_PROMPT =
 const PLANNING_PROMPT =
   "For any task with three or more steps, keep a checklist with the mcp__acode__todowrite tool: write the plan before starting, mark exactly one item in_progress while working on it, and mark items completed as soon as they are done. The user sees it as a checklist."
 
-/** Agent Code's own checklist tool (this Claude Code build ships no TodoWrite); lives in the in-process "acode" MCP server. */
+/** Clanker-Code's own checklist tool (this Claude Code build ships no TodoWrite); lives in the in-process "acode" MCP server. */
 export const ACODE_MCP = "acode"
 export const TODO_TOOL = "mcp__acode__todowrite"
 export const isTodoTool = (name        ) => name === "TodoWrite" || name === TODO_TOOL
@@ -1632,7 +1635,7 @@ function planningTools(make = tool) {
   ]
 }
 
-// Built-in plugins add tools to Agent Code's own MCP server ("acode"). A part is called once per Claude Code start with
+// Built-in plugins add tools to Clanker-Code's own MCP server ("acode"). A part is called once per Claude Code start with
 // that session and { tool, z }, and returns the tools to offer (or nothing); they are allowed without asking.
 const toolParts = new Map()
 export function registerToolPart(id, part) {
@@ -1640,7 +1643,7 @@ export function registerToolPart(id, part) {
   return () => void toolParts.delete(id)
 }
 
-/** Agent Code's own MCP server for one session: the checklist (when planning is on) and the plugins' tools. */
+/** Clanker-Code's own MCP server for one session: the checklist (when planning is on) and the plugins' tools. */
 function sessionTools(session, make = tool) {
   const own = []
   for (const part of toolParts.values()) {
@@ -1662,6 +1665,7 @@ function acodeServer(session) {
 // Built-in plugins (acode-agents, acode-memory) add to Claude's system prompt and pre-approve their own tool calls.
 const promptParts = new Map                                  ()
 const composeWorker = workerMix => promptParts.get("acode-agents")?.({ workerMix })
+const workerMode = id => agentList().find(mode => mode.id === id && id !== "fullauto")
 const autoAllows = new Map                                                                   ()
 
 /** Add a system-prompt section; returns the unregister function. Applies from the next Claude Code start. */
@@ -1698,7 +1702,7 @@ function contextEnv(value        , sent         )                         {
 }
 
 /**
- * Agent Code's instructions for one session, each with an id (so a resumed conversation can be told what changed):
+ * Clanker-Code's instructions for one session, each with an id (so a resumed conversation can be told what changed):
  * the registered parts, the planning checklist, the access switches, then `extra` ({ id, text } or plain text).
  * `context`: the session the prompt is for ({ sessionId, session }), so a part can differ per session.
  */
@@ -1733,7 +1737,7 @@ export function behaviourPrompt(extra           = [], context = {}, skip = new S
 
 // ---------------------------------------------------------------------------
 // Subagent policy (Settings → Subagents). Enforced by rewriting each Agent call's model/effort in a
-// PreToolUse hook; other providers need Agent Code's router so one Claude Code process can reach several APIs.
+// PreToolUse hook; other providers need Clanker-Code's router so one Claude Code process can reach several APIs.
 // ---------------------------------------------------------------------------
 
 const CLAUDE_ALIASES = ["opus", "sonnet", "haiku", "fable"]
@@ -1850,7 +1854,7 @@ function routeSlots(rule = subagentRouting()) {
   ]
 }
 
-/** Whether routing needs Agent Code's router: a slot on another provider, or a Claude slot under a provider tab. */
+/** Whether routing needs Clanker-Code's router: a slot on another provider, or a Claude slot under a provider tab. */
 function routingNeedsRouter(main) {
   const rule = subagentRouting()
   if (!rule.enabled || config.subagents === false) return false
@@ -2031,8 +2035,11 @@ function makeAgentLimits() {
       running.delete(agentId)
       wake()
     },
-    finished(toolUseId) {
-      if (pending.delete(toolUseId)) wake()
+    finished(toolUseId, refused = false) {
+      if (pending.delete(toolUseId)) {
+        if (refused) sinceMessage = Math.max(0, sinceMessage - 1)
+        wake()
+      }
     },
     turnEnded() {
       pending.clear()
@@ -2050,14 +2057,17 @@ function makeAgentLimits() {
 }
 
 /** The hooks that keep the limits' count (only while orchestrator mode is on in this tab's process). */
-function agentLimitHooks(limits) {
+function agentLimitHooks(limits, roles) {
   const done = async (input) => {
-    if (/^(Agent|Task)$/.test(input.tool_name ?? "")) limits.finished(input.tool_use_id)
+    if (/^(Agent|Task)$/.test(input.tool_name ?? "")) {
+      limits?.finished(input.tool_use_id)
+      roles.finished(input.tool_use_id)
+    }
     return {}
   }
   return {
-    SubagentStart: [{ hooks: [async (input) => (limits.started(input.agent_id), {})] }],
-    SubagentStop: [{ hooks: [async (input) => (limits.stopped(input.agent_id), {})] }],
+    SubagentStart: [{ hooks: [async (input) => (limits?.started(input.agent_id), roles.started(input.agent_id, input.agent_type), {})] }],
+    SubagentStop: [{ hooks: [async (input) => (limits?.stopped(input.agent_id), roles.stopped(input.agent_id), {})] }],
     PostToolUse: [{ matcher: "Agent|Task", hooks: [done] }],
     PostToolUseFailure: [{ matcher: "Agent|Task", hooks: [done] }],
   }
@@ -2207,7 +2217,7 @@ function orchestrateCall(orch, next, currentLevel) {
 // What each session started with, so switching something off can tell the conversation once that it's gone.
 // Claude Code records a conversation's system prompt on its first request and sends that record again on every later
 // request and resume (until a compaction), whatever a later start passes: a setting changed afterwards would never
-// reach the conversation. So Agent Code remembers which of its instruction parts each conversation's record holds,
+// reach the conversation. So Clanker-Code remembers which of its instruction parts each conversation's record holds,
 // and when a resumed conversation's differ, it adds one note to the conversation with what changed.
 // Parts whose text moves on its own count only as there or not.
 const PROMPT_VOLATILE = new Set(["providers"])
@@ -2234,7 +2244,7 @@ function rememberPromptParts(sessionId, parts) {
 }
 
 /**
- * The note for a resumed conversation whose recorded instructions differ from Agent Code's current ones (undefined
+ * The note for a resumed conversation whose recorded instructions differ from Clanker-Code's current ones (undefined
  * when they match, or when nothing is known about the conversation yet); remembers the current ones as told.
  */
 function promptChange(sessionId, parts, from, baseline) {
@@ -2245,7 +2255,7 @@ function promptChange(sessionId, parts, from, baseline) {
   const changed = parts.filter((part) => !before[part.id] || before[part.id].h !== now[part.id].h)
   const removed = Object.keys(before).filter((id) => !now[id])
   if (!changed.length && !removed.length) return undefined
-  const lines = ["[Agent Code] The following updates replace the corresponding earlier Agent Code settings or context."]
+  const lines = ["[Clanker-Code] The following updates replace the corresponding earlier Clanker-Code settings or context."]
   if (changed.some((part) => part.id === "acode-agents")) lines.push("The working profile below replaces the entire previous profile. Omitted preferences no longer apply.")
   if (changed.length) lines.push("", ...changed.map((part) => part.text))
   if (removed.length) lines.push("", `No longer applies (ignore these parts of your system prompt): ${removed.map((id) => `"${before[id].title || id}"`).join(", ")}.`)
@@ -2277,7 +2287,7 @@ const PICK_PROMPT =
 const providerPrompt = (lines          ) =>
   `Subagents on other models are available as subagent_type values, by kind:\n${lines.join("\n")}\nUse them for routine delegated work (searches, reading, summaries, mechanical edits), the ones marked preferred first; keep Claude models for anything that needs careful judgment. They don't count against the user's Claude limits.`
 
-function subagentHooks(main              , effort                               , routes, orch, limits, onRoute)                        {
+function subagentHooks(main              , effort                               , routes, orch, limits, onRoute, roles, claudeModelsAvailable, agentModel)                        {
   return [
     {
       matcher: "Agent|Task",
@@ -2287,17 +2297,42 @@ function subagentHooks(main              , effort                               
         async (input     , toolUseId, options) => {
           if (routeExcluded(input.tool_input?.model, config.providers))
             return { hookSpecificOutput: { hookEventName:"PreToolUse", permissionDecision:"deny", permissionDecisionReason:"This worker model is excluded." } }
-          // Orchestrator mode's limits: per message (refused, with the reason) and at once (waits).
-          if (orch && limits && orchestrator().enabled) {
-            const refused = await limits.admit(input.tool_use_id ?? toolUseId, options?.signal)
-            if (refused) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: refused } }
-          }
           const policy = subagentPolicy()
           const next = { ...(input.tool_input ?? {}) }
-          const finish = () => {
+          const finish = async () => {
             const rerouted = JSON.stringify(next) !== JSON.stringify(input.tool_input ?? {})
-            onRoute(input.tool_use_id ?? toolUseId, next, input.tool_input?.subagent_type || "general-purpose")
-            if (!rerouted && next.prompt === input.tool_input?.prompt) return {}
+            const id = input.tool_use_id ?? toolUseId
+            const type = next.subagent_type || "general-purpose"
+            const role = configuredRole(config, input.tool_input?.subagent_type || "general-purpose", type)
+            const worker = workerOptions(config, role)
+            if (orch && limits && orchestrator().enabled) {
+              const refused = await limits.admit(id, options?.signal)
+              if (refused || options?.signal?.aborted) {
+                limits.finished(id, true)
+                return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny",
+                  permissionDecisionReason: refused || "Worker launch was cancelled." } }
+              }
+            }
+            if (options?.signal?.aborted || !roles.admit(id, role, type, worker.max)) {
+              limits?.finished(id, true)
+              const reason = options?.signal?.aborted ? "Worker launch was cancelled." :
+                `The ${role} role is at its limit of ${worker.max} concurrent workers. Use an existing worker, wait for a result, or do this work yourself.`
+              return { hookSpecificOutput: { hookEventName:"PreToolUse", permissionDecision:"deny", permissionDecisionReason:reason } }
+            }
+            const explicit = worker.model === "same" ? main() : worker.model
+            if (claudeModelsAvailable && policy.pick && policy.models && CLAUDE_ALIASES.includes(explicit) &&
+                !orch?.rule.excluded.includes(explicit) && (!orch || orch.rule.strongerModels || !strongerModel(explicit, main())) &&
+                (!orch || orch.rule.strategy !== "effort" || explicit === main()) &&
+                !routeExcluded(explicit, config.providers)) next.model = explicit
+            const selectedModel = next.model ?? agentModel(type)
+            const model = selectedModel === "inherit" || !selectedModel ? main() : selectedModel
+            const level = LEVELS.indexOf(effort())
+            const justified = !orch || (orch.rule.strategy !== "model" &&
+              (orch.rule.higherEffort || level < 0 || LEVELS.indexOf(worker.effort) <= level))
+            if (policy.pick && policy.effort && LEVELS.includes(worker.effort) && !splitModel(model) &&
+                justified && modelLevels(model).includes(worker.effort)) next.effort = worker.effort
+            onRoute(id, next, role, worker)
+            if (JSON.stringify(next) === JSON.stringify(input.tool_input ?? {})) return {}
             return { hookSpecificOutput: { hookEventName: "PreToolUse", ...(rerouted && { permissionDecision: "allow" }), updatedInput: next } }
           }
           // Routing: every delegation goes to one of the user's routed types, with exactly its model and variant.
@@ -2398,19 +2433,19 @@ function harnessLoginHint(harness) {
 const LOGIN_ERROR = /authenticat|not logged in|log ?in again|login (has )?expired|time limit and cannot be renewed|oauth token has expired|\b401\b/i
 
 // One tab is one conversation, whatever engine runs it. Switching engine (Claude Code ↔ opencode, DeepSeek Harness,
-// Codex) starts a session of that engine; Agent Code keeps the earlier part (a copy of its messages) and the chain of
+// Codex) starts a session of that engine; Clanker-Code keeps the earlier part (a copy of its messages) and the chain of
 // sessions (config.sessionChains[latest] = earlier ones, oldest first), shows them all in the tab, and gives the
 // new engine the conversation so far with the first message. Copies also serve harnesses that can't replay.
 
-/** What the user typed, without Agent Code's notes in front of it (the earlier conversation, a mode's rule). */
-const HARNESS_INSTRUCTIONS_START = "[Agent Code instructions — from the app this chat runs in; follow them like system instructions]"
-const HARNESS_INSTRUCTIONS_END = "[End of Agent Code instructions]"
+/** What the user typed, without Clanker-Code's notes in front of it (the earlier conversation, a mode's rule). */
+const HARNESS_INSTRUCTIONS_START = "[Clanker-Code instructions — from the app this chat runs in; follow them like system instructions]"
+const HARNESS_INSTRUCTIONS_END = "[End of Clanker-Code instructions]"
 
 export function cleanUserText(text) {
   let value = String(text ?? "")
-  value = value.replace(/^\[Agent Code instructions[^\]]*\][\s\S]*?\[End of Agent Code instructions\]\s*/, "")
-  value = value.replace(/^\[Agent Code memory\][^\n]*\n[^\n]*\n\[End of Agent Code memory\]\s*/, "")
-  value = value.replace(/^\[Agent Code\] This conversation went on with [\s\S]*?\[End of the earlier conversation\.\]\s*/, "")
+  value = value.replace(/^\[(?:Clanker-Code|Agent Code) instructions[^\]]*\][\s\S]*?\[End of (?:Clanker-Code|Agent Code) instructions\]\s*/, "")
+  value = value.replace(/^\[(?:Clanker-Code|Agent Code) memory\][^\n]*\n[^\n]*\n\[End of (?:Clanker-Code|Agent Code) memory\]\s*/, "")
+  value = value.replace(/^\[(?:Clanker-Code|Agent Code)\] This conversation went on with [\s\S]*?\[End of the earlier conversation\.\]\s*/, "")
   // A mode's note can run over several lines; it ends at "]" before the message's blank line.
   value = value.replace(/^(\[Mode "[^"]*": [\s\S]*?\](?:\n\n|\s*$))+/, "")
   return value
@@ -2436,7 +2471,8 @@ function linkSessions(previous, next) {
     delete moved[previous]
     config.stopAfter = { ...config.stopAfter, tabs: moved }
   }
-  for (const key of ["sessionUnsent", "sessionPauses", "sessionDrafts", "sessionAgentMode", "sessionAutoPause", "sessionSchedules", "sessionAgentMix", "sessionThinking"]) {
+  for (const key of ["sessionUnsent", "sessionPauses", "sessionDrafts", "sessionAgentMode", "sessionAutoPause", "sessionSchedules", "sessionAgentMix",
+    ...(pendingNativeID(previous) ? ["sessionThinking"] : [])]) {
     const record = config[key]
     if (!record || !(previous in record)) continue
     const moved = { ...record, [next]: record[previous] }
@@ -2470,7 +2506,7 @@ function conversationText(messages, limit = 60_000) {
 }
 
 /**
- * A harness's own instructions home: AGENTS.md with Agent Code's prompt, plus the user's ~/.agents/AGENTS.md (the
+ * A harness's own instructions home: AGENTS.md with Clanker-Code's prompt, plus the user's ~/.agents/AGENTS.md (the
  * folder this replaces) when there is one. Returns the folder.
  */
 function writeHarnessInstructions(id, text, sessionId) {
@@ -2491,12 +2527,12 @@ function writeHarnessInstructions(id, text, sessionId) {
   try {
     own = readFileSync(path.join(os.homedir(), ".agents", "AGENTS.md"), "utf8").trim()
   } catch {}
-  const body = [own, text ? `# From Agent Code\n\n${text}` : ""].filter(Boolean).join("\n\n")
+  const body = [own, text ? `# From Clanker-Code\n\n${text}` : ""].filter(Boolean).join("\n\n")
   writeFileSync(path.join(dir, "AGENTS.md"), body ? `${body}\n` : "")
   return dir
 }
 
-/** Agent Code's MCP servers in ACP's form (stdio with an absolute command, or http); others are left out. */
+/** Clanker-Code's MCP servers in ACP's form (stdio with an absolute command, or http); others are left out. */
 function acpMcpServers() {
   const out = []
   for (const [name, server] of Object.entries(acodeMcpServers())) {
@@ -2535,8 +2571,9 @@ function withoutKey                                   (value   , key        )   
 export function createSession(seed             ) {
   // Orchestrator mode's limits on subagents (at once, per message) for this tab.
   const agentLimits = makeAgentLimits()
+  const roleLimits = workerRoleLimits()
   const pendingWorkerRoutes = new Map()
-  // Agent Code's instructions this tab's Claude Code process started with (recorded again at a compaction).
+  // Clanker-Code's instructions this tab's Claude Code process started with (recorded again at a compaction).
   let startedParts = []
   let liveParts = []
   let profileDirty = false
@@ -2598,8 +2635,14 @@ export function createSession(seed             ) {
     thinkingMs: 0,
     thinkingSince: undefined,
     thinkingByProvider: {},
+    timingHistory: [],
+    timingLegacy: false,
+    thinkingEstimated: true,
     thinkingProvider: undefined,
     subThinkingProviders: [],
+    elapsedByProvider: {},
+    elapsedOpen: undefined,
+    workerElapsedOpen: [],
     logParts: {},
     codeMode: false,
     subThinkingMs: 0,
@@ -2735,7 +2778,7 @@ export function createSession(seed             ) {
     if (store.messages.filter((m) => m.type === "user" && !m.fromChain && !m.unsent).length > sending) return undefined
     const text = conversationText(store.messages.filter((m) => m.fromChain === true))
     const name = store.engine ? (harnessById(store.engine)?.name ?? store.engine) : "Claude Code"
-    return text ? `[Agent Code] This conversation went on with ${name} from here. Agent Code (the app this chat runs in) switched the model mid-conversation; this is the real earlier part of the same conversation with the same user, from Agent Code's own record. Treat it as what was said before, and answer the user's message that follows.\n\n${text}\n\n[End of the earlier conversation.]` : undefined
+    return text ? `[Clanker-Code] This conversation went on with ${name} from here. Clanker-Code (the app this chat runs in) switched the model mid-conversation; this is the real earlier part of the same conversation with the same user, from Clanker-Code's own record. Treat it as what was said before, and answer the user's message that follows.\n\n${text}\n\n[End of the earlier conversation.]` : undefined
   }
   /** The tab moves to another engine: keep this part, remember what to tell the next one. */
   function handOver(toName) {
@@ -2762,7 +2805,7 @@ export function createSession(seed             ) {
     handedFrom = previous
     const text = conversationText(store.messages)
     carryNote = text
-      ? `[Agent Code] This conversation went on with ${toName} from here. Agent Code (the app this chat runs in) switched the model mid-conversation; this is the real earlier part of the same conversation with the same user, from Agent Code's own record. Treat it as what was said before, and answer the user's message that follows.\n\n${text}\n\n[End of the earlier conversation.]`
+      ? `[Clanker-Code] This conversation went on with ${toName} from here. Clanker-Code (the app this chat runs in) switched the model mid-conversation; this is the real earlier part of the same conversation with the same user, from Clanker-Code's own record. Treat it as what was said before, and answer the user's message that follows.\n\n${text}\n\n[End of the earlier conversation.]`
       : undefined
     return previous
   }
@@ -2792,7 +2835,7 @@ export function createSession(seed             ) {
     if (before.length && store.sessionID === id) {
       setStore("messages", (list) => [...before, ...list])
       const first = before.find((m) => m.type === "user")
-      if (first && (!store.title || /^\[Agent Code\]|^\[Mode /.test(store.title))) setStore("title", first.text.split("\n")[0].slice(0, 80))
+      if (first && (!store.title || /^\[(?:Clanker-Code|Agent Code)\]|^\[Mode /.test(store.title))) setStore("title", first.text.split("\n")[0].slice(0, 80))
     }
   }
   // Whether a mode's instruction is in the conversation (or about to be): leaving that mode then says so.
@@ -2956,7 +2999,7 @@ export function createSession(seed             ) {
     const policy = subagentPolicy()
     const external = splitModel(store.model)
     const sessionKey = options.sessionId ?? options.resume ?? store.sessionID
-    // Mixing providers: Claude Code keeps its Claude login and every request goes through Agent Code's router.
+    // Mixing providers: Claude Code keeps its Claude login and every request goes through Clanker-Code's router.
     const routing = policy.enabled && subagentRouting().enabled
     const orchOn = policy.enabled && orchestrator().enabled && !routing
     const routed = routing
@@ -2977,6 +3020,7 @@ export function createSession(seed             ) {
     // Routing replaces Claude's own pick and the provider tiers: the user's slots decide every subagent's model.
     const routes = routing ? routingAgents(store.model, splitModel(store.model) ? undefined : store.effort) : undefined
     agentLimits.reset()
+    roleLimits.reset()
     pendingWorkerRoutes.clear()
     const orch = policy.enabled && orchestrator().enabled ? orchestratorAgents(store.model, splitModel(store.model) ? undefined : store.effort, !!routes) : undefined
     const { agents, lines } = routes
@@ -2986,18 +3030,19 @@ export function createSession(seed             ) {
         : routed && policy.pick
           ? providerAgents(store.model)
           : { agents: {}, lines: []             }
-    function rememberRoute(id, input, requestedType) {
+    function rememberRoute(id, input, role, worker) {
       if (gen !== generation) return
       const type = input.subagent_type
       const definition = Object.hasOwn(agents, type) ? agents[type] : undefined
       const route = routedSettings(input, definition, { model: store.model, variant: store.effort }, chosenVariant)
-      // Model routing can rewrite Explore or Plan to another agent type.
-      // Honour explicit profiles for the requested role before its route.
-      route.role = Object.hasOwn(config.workerProfiles?.roles ?? {}, requestedType) ? requestedType : type || requestedType
+      route.role = role
+      if (worker.name) route.name = worker.name
+      const mode = workerMode(worker.mode)
+      if (mode) route.mode = mode.name
       if (typeof input.prompt === "string" && workerProfilesEnabled(config)) {
         try {
           const task = [input.description, input.prompt.slice(0, 1024)].join(" ")
-          const selected = workerInstructions(config, store.sessionID, route.role, task, composeWorker)
+          const selected = workerInstructions(config, store.sessionID, route.role, task, composeWorker, workerMode)
           if (selected) {
             input.prompt = selected.text + "\n\n" + input.prompt
             route.profile = selected.profile
@@ -3037,7 +3082,7 @@ export function createSession(seed             ) {
         cwd: store.cwd,
         // The router reads the provider from "<provider>/<model>"; direct provider sessions want the bare id.
         model: external ? (routed ? store.model : (providerVars?.ANTHROPIC_MODEL ?? external.model)) : store.model === "default" ? undefined : store.model,
-        // A provider model's variant is written into its requests by Agent Code's proxy (variants.ts).
+        // A provider model's variant is written into its requests by Clanker-Code's proxy (variants.ts).
         effort: external ? undefined : store.effort,
         permissionMode: store.mode,
         includePartialMessages: true,
@@ -3048,10 +3093,12 @@ export function createSession(seed             ) {
         agents: Object.keys(agents).length ? agents : undefined,
         settings: extraSettings(store.model)       ,
         hooks: {
-          PreToolUse: [...(policy.enabled ? subagentHooks(() => store.model, () => (splitModel(store.model) ? undefined : store.effort), routes?.names, orch, agentLimits, rememberRoute) : []), pauseHook()],
-          ...(orch ? agentLimitHooks(agentLimits) : {}),
+          PreToolUse: [...(policy.enabled ? subagentHooks(() => store.model, () => (splitModel(store.model) ? undefined : store.effort),
+            routes?.names, orch, agentLimits, rememberRoute, roleLimits, !external || routed,
+            type => Object.hasOwn(agents, type) ? agents[type].model : undefined) : []), pauseHook()],
+          ...(policy.enabled ? agentLimitHooks(orch ? agentLimits : undefined, roleLimits) : {}),
         },
-        // Agent Code's own MCP servers (mcp.ts) win over same-named ones in ~/.claude.json.
+        // Clanker-Code's own MCP servers (mcp.ts) win over same-named ones in ~/.claude.json.
         mcpServers: { ...acodeMcpServers(), ...(own ? { [ACODE_MCP]: own.server } : {}) },
         plugins: modPlugins(),
         allowedTools: own?.allowed.length ? own.allowed : undefined,
@@ -3065,16 +3112,19 @@ export function createSession(seed             ) {
         canUseTool: (toolName, toolInput, opts) =>
           requestPermission(toolName, toolInput, opts).then((answer) => {
             // A subagent refused here never starts: its place under orchestrator mode's limit is free again.
-            if (answer?.behavior === "deny" && /^(Agent|Task)$/.test(toolName)) agentLimits.finished(opts.toolUseID)
+            if (answer?.behavior === "deny" && /^(Agent|Task)$/.test(toolName)) {
+              agentLimits.finished(opts.toolUseID)
+              roleLimits.finished(opts.toolUseID)
+            }
             return answer
           }),
         onElicitation: (request, { signal }) => requestElicitation(request, signal),
         stderr: (data) => log("stderr", data),
         env: {
-          // Agent Code passes CLAUDE_CODE_PLUGIN_DIRS mods itself (as `plugins`), so each can be switched off.
+          // Clanker-Code passes CLAUDE_CODE_PLUGIN_DIRS mods itself (as `plugins`), so each can be switched off.
           ...withoutKey(process.env, "CLAUDE_CODE_PLUGIN_DIRS"),
-          CLAUDE_AGENT_SDK_CLIENT_APP: "agent-code",
-          // Claude Code 2.1.323: its "resume this session" hints name Agent Code's own command.
+          CLAUDE_AGENT_SDK_CLIENT_APP: "clanker-code",
+          // Claude Code 2.1.323: its "resume this session" hints name Clanker-Code's own command.
           CLAUDE_CODE_RESUME_HINT_COMMAND: "acode -r",
           ...providerVars,
           // Claude Code assumes 200K for models it doesn't know: give it the real window so it compacts in time.
@@ -3171,9 +3221,7 @@ export function createSession(seed             ) {
 
   function disconnectChildren(session) {
     workerStream(store)
-    thinkingEnds()
-    for (const key of subThinking.keys()) if (key.startsWith("acp:")) endWorkerThinking(key)
-    saveThinking()
+    closeTiming()
     for (const key of session?.agents?.values() ?? []) {
       if (!store.tasks[key]) continue
       finishChild(key)
@@ -3216,6 +3264,7 @@ export function createSession(seed             ) {
       return
     }
     if (!current) return
+    closeTiming()
     generation++
     for (const [id, resolve] of pending) resolve({ behavior: "deny", message: "Session closed", toolUseID: id })
     pending.clear()
@@ -3237,7 +3286,7 @@ export function createSession(seed             ) {
 
   /**
    * The tab leaves this window: closed by the user, or `moved` to another window (its wait goes with it). Quitting
-   * Agent Code doesn't come here (disposeAll only stops the tabs), so waits still survive a restart.
+   * Clanker-Code doesn't come here (disposeAll only stops the tabs), so waits still survive a restart.
    */
   function dispose(options = {}) {
     // A closed tab's wait ends with it: reopened later, it must not continue by itself. Not when another tab here
@@ -3335,7 +3384,7 @@ export function createSession(seed             ) {
       })
       return
     }
-    // The conversation lives in Agent Code's own store for this harness now (harnesshome.js): one made in the
+    // The conversation lives in Clanker-Code's own store for this harness now (harnesshome.js): one made in the
     // harness's global store before is copied over first.
     if (resume) {
       try {
@@ -3363,7 +3412,7 @@ export function createSession(seed             ) {
     })
     const tools = sessionTools(api, makeTool)
     if (!harness.builtin) {
-      const workerTool = workerProfileTool(config, api, makeTool, z, composeWorker)
+      const workerTool = workerProfileTool(config, api, makeTool, z, composeWorker, workerMode)
       if (workerTool) tools.push(workerTool)
     }
     const toolEnabled = name => {
@@ -3486,7 +3535,7 @@ export function createSession(seed             ) {
         instructions: () => {
           const chat = currentAgent().id === "chat"
           const parts = harnessParts(store.sessionID, tools, !chat)
-          return ["You are Acode, the built-in Agent Code assistant. Use only the tools supplied for this turn.",
+          return ["You are Clanker-Code, the built-in Clanker-Code assistant. Use only the tools supplied for this turn.",
             currentAgent().prompt, ...parts.map(p => p.text)].filter(Boolean).join("\n\n").replaceAll(TODO_TOOL, "todowrite")
         },
         recordUsage: (value, usage) => {
@@ -3591,7 +3640,7 @@ export function createSession(seed             ) {
         id = undefined
       }
       // DeepSeek Harness can't replay a conversation (no session/load) but can take it up again (session/resume):
-      // its context comes back on its side, and the chat shown is the copy Agent Code kept.
+      // its context comes back on its side, and the chat shown is the copy Clanker-Code kept.
       if (resume && !caps.loadSession && caps.sessionCapabilities?.resume) {
         try {
           learn(await authed(() => within(client.request("session/resume", { sessionId: resume, ...setup }), 90, "session/resume")))
@@ -3620,7 +3669,7 @@ export function createSession(seed             ) {
           batch(() => {
             setStore("children", reconcile(replay.childMessages(), { key: null }))
             setStore("messages", messages)
-            if (/^\[(Agent Code|Mode )/.test(store.title ?? ""))
+            if (/^\[(Clanker-Code|Agent Code|Mode )/.test(store.title ?? ""))
               setStore("title", messages.find(m => m.type === "user")?.text.split("\n")[0].slice(0, 80))
           })
         } catch (error) {
@@ -4115,6 +4164,7 @@ export function createSession(seed             ) {
       }
     })
     const part = findToolPart(key)
+    if (!replaying && state === "running") startWorkerElapsed(key, part?.input?.model)
     if (state === "idle" || state === "unknown") setStore("tasks", produce((tasks) => { delete tasks[key] }))
     else if (part?.background && (!replaying || state === "running" || state === "requires_action")) {
       setStore("tasks", key, {
@@ -4192,10 +4242,11 @@ export function createSession(seed             ) {
       if (!text) return
       const type = kind === "agent_message_chunk" ? "text" : "reasoning"
       if (!replaying) {
+        startWorkerElapsed(key, findToolPart(key)?.input?.model)
         workerStream(store, key, text.length)
         if (type === "text") endWorkerThinking(key)
         else if (!subThinking.has(key)) {
-          subThinking.set(key, { at: Date.now(), provider: timingProvider(findToolPart(key)?.input?.model) })
+          subThinking.set(key, { at: Date.now(), provider: timingProvider(findToolPart(key)?.input?.model, true) })
           showSubThinking()
         }
       }
@@ -4229,8 +4280,12 @@ export function createSession(seed             ) {
           // Some ACP adapters preserve MCP metadata. Without it, leave the
           // profile unknown instead of guessing from current preferences.
           const meta = update.rawOutput?._meta
-          if (part.status === "completed" && /worker_profile$/i.test(part.name) && typeof meta?.workerProfile === "string")
-            parent.workerContext = { ...parent.workerContext, profile:meta.workerProfile.slice(0, 256), role:meta.workerRole }
+          if (part.status === "completed" && /worker_profile$/i.test(part.name) && typeof meta?.workerRole === "string")
+            parent.workerContext = { ...parent.workerContext, role:meta.workerRole.slice(0, 128),
+              ...(typeof meta.workerProfile === "string" && { profile:meta.workerProfile.slice(0, 256) }),
+              ...(typeof meta.workerName === "string" && { name:meta.workerName.slice(0, 80) }),
+              ...(typeof meta.workerMode === "string" && { mode:meta.workerMode.slice(0, 80) }),
+            }
           if (fresh) {
             parent.children = (parent.children ?? 0) + 1
             parent.childTitle = title
@@ -4481,16 +4536,24 @@ export function createSession(seed             ) {
     const index = unsent.findIndex((item) => item.id === id && item.followup === "steering")
     if (index < 0) return
     const accepted = state === "steered"
-    const { text, extra, solo } = unsent[index]
+    const { text, extra, solo, retry } = unsent[index]
     const queue = state === "queue"
     if (accepted || queue) unsent.splice(index, 1)
     else unsent[index].followup = state
-    if (queue) {
+    if (queue && retry) {
+      const source = retry.queued ? ocQueue : unsent
+      const next = source.findIndex(item => item.id === retry.next)
+      source.splice(next >= 0 ? next : Math.min(retry.index, source.length), 0, retry.item)
+    } else if (queue) {
       // The adapter explicitly declined insertion. This message preceded
       // any prompts that arrived while its acknowledgement was pending.
       ocQueue.unshift({ id, text, solo, pastes: extra.pastes, voiceNotes: extra.voiceNotes, images: [], attachments: [] })
     }
-    setStore("messages", (m) => m.id === id, { followup: queue ? undefined : state, unsent: !accepted && !queue, queued: queue, solo: queue && solo })
+    const refusedReason = "Codex did not admit this prompt to the current turn."
+    setStore("messages", (m) => m.id === id, queue && retry
+      ? { ...retry.status, queueReason: refusedReason }
+      : { followup: queue ? undefined : state, unsent: !accepted && !queue, queued: queue, solo: queue && solo,
+        queueReason: queue && solo ? refusedReason : undefined })
     saveUnsent()
     if (accepted && extra.voiceNotes?.length) saveVoiceLinks(store.sessionID, store.cwd, unwrap(store.messages))
     if (accepted && ocPrompting) liveTokens(text.length, true)
@@ -4606,11 +4669,12 @@ export function createSession(seed             ) {
   function holdRefused(items, auth) {
     const hold = oc?.harness === "acode" ? "hold" : undefined
     const ids = new Set(items.map((item) => item.id))
+    const solo = new Set(items.filter(item => item.solo).map(item => item.id))
     batch(() => {
       setStore("messages", (m) => m.type === "user" && ids.has(m.id), produce((m     ) => {
         m.unsent = true
         m.queued = false
-        m.solo = false
+        m.solo = solo.has(m.id)
         if (hold) m.followup = hold
         m.unsentNote = auth || hold ? undefined : "NOT SENT · goes out with your next message"
       }))
@@ -4714,6 +4778,13 @@ export function createSession(seed             ) {
         if (options.length) routes.push("- " + slot.use + ": " + options.join(", "))
       }
       if (routes.length) lines.push("For delegated work, apply these choices where supported by the native tool. Match task type first, then complexity.\n" + routes.join("\n"))
+    }
+    if (policy.enabled) {
+      const offered = nativeWorkerPool(store, rule)
+      const advanced = nativeRoleGuidance(config, store.engine, option =>
+        nativeWorkerRoute(store, { model: option.model || "same", effort: option.effort }, offered), workerMode)
+      if (advanced.length) lines.push("Respect the user's worker settings when selecting a native role. Use the role name when invoking worker_profile. The harness owns spawning; never claim it applied a field it does not support.\n" +
+        advanced.join("\n"))
     }
     const extra = lines.length ? [{ id: "native-agents", text: "# Subagents\n" + lines.join(" ") }] : []
     if (store.ready && store.mode === "plan" && !oc?.caps.modes?.values.some((v) => /plan|read.?only/i.test(v))) {
@@ -4919,7 +4990,7 @@ export function createSession(seed             ) {
     if (ocQueue.length) void promptOpencode()
   }
 
-  /** Give prompts sent from Agent Code the ids opencode stored them under (revert and fork need those). */
+  /** Give prompts sent from Clanker-Code the ids opencode stored them under (revert and fork need those). */
   async function syncOpencodeIds() {
     const session = oc
     if (!session?.id) return
@@ -5006,25 +5077,44 @@ export function createSession(seed             ) {
   }
   // Claim exactly one local row. Bypass batching and hold mode, never the
   // engine's single-turn constraint or an outstanding steering acknowledgement.
-  function sendWaiting(id, revision = 0) {
+  function waitingDelivery(id) {
     const item = queuedItem(id)
     const row = store.messages.find(m => m.id === id && waitingPrompt(m))
-    if (!item || !row || item.solo || editingPrompt === id || (row.queueRevision ?? 0) !== revision ||
-        disposed || store.child || store.permissionBlocked || store.pause || store.authRequired || store.fatal ||
-        store.revert || store.resumeAt !== undefined || store.routing || store.booting || !store.ready ||
-        (!oc && !current) || dispatchBlocked(oc)) return false
+    if (!item || !row) return
+    let blocked
+    if (store.pause) blocked = "Resume this session before sending."
+    else if (editingPrompt === id) blocked = "Finish editing this prompt first."
+    else if (store.permissionBlocked || store.revert || dispatchBlocked(oc)) blocked = "Check this session’s permissions and current mode."
+    else if (disposed || store.child || store.authRequired || store.fatal ||
+        store.resumeAt !== undefined || store.routing || store.booting || !store.ready || (!oc && !current))
+      blocked = "Wait for the session to reconnect and become ready."
+    const {images, attachments} = item.extra ?? item
+    const reason = blocked ?? waitingSteerReason({engine: oc?.harness, supported: oc?.steering,
+      active: ocPrompting, admitting: !!oc?.busyWait, pending: unsent.some(entry => entry.followup === "steering"),
+      busy: changes.pending() || oc?.command || store.compacting || lastTurn()?.interrupted,
+      text: item.text, images, attachments})
+    return {item, row, blocked, reason, retry: !!item.solo && !reason}
+  }
+
+  function sendWaiting(id, revision = 0, currentOnly = false) {
+    const delivery = waitingDelivery(id)
+    if (!delivery || delivery.blocked || (delivery.row.queueRevision ?? 0) !== revision ||
+        (currentOnly ? !delivery.retry : delivery.item.solo)) return false
+    const {item, row, reason} = delivery
     const { text } = item
     const { images = [], attachments = [], pastes, voiceNotes } = item.extra ?? item
     if (text.trim() === "/compact" && (images.length || attachments.length || pastes?.length || store.compacting ||
         oc?.manualCompact || ocQueue.some(other => other !== item && other.text === "/compact") ||
         (oc && oc.harness !== "codex" && !store.commands.some(cmd => cmd.name === "compact")))) return false
     const steering = unsent.some(entry => entry.followup === "steering")
-    const steer = oc?.steering && ocPrompting && !steering && !changes.pending() && !oc.command &&
-      !store.compacting && !lastTurn()?.interrupted && !images.length && !attachments.length &&
-      !!text.trim() && !text.trimStart().startsWith("/")
+    const steer = !reason
     const source = ocQueue.includes(item) ? ocQueue : unsent
-    source.splice(source.indexOf(item), 1)
-    if (steer) unsent.push({ id, text, solo: true, extra: { pastes, voiceNotes }, followup: "steering" })
+    const index = source.indexOf(item)
+    const retry = currentOnly ? {item, index, next: source[index + 1]?.id, queued: source === ocQueue,
+      status: {queued:row.queued, unsent:row.unsent, solo:row.solo, followup:row.followup, scheduledAt:row.scheduledAt,
+        unsentNote:row.unsentNote}} : undefined
+    source.splice(index, 1)
+    if (steer) unsent.push({ id, text, solo: true, extra: { pastes, voiceNotes }, followup: "steering", retry })
     else {
       const next = ocQueue.findIndex(entry => !entry.solo)
       ocQueue.splice(next < 0 ? ocQueue.length : next, 0, { id, text, images, attachments, pastes, voiceNotes, solo: true })
@@ -5034,10 +5124,13 @@ export function createSession(seed             ) {
     // An old scheduled row can precede many completed turns. Keep the
     // selected prompt next to its actual reply, in dispatch order.
     setStore("messages", list => {
+      const nextRow = { ...row, queued: !steer, unsent: !!steer, queueRevision: revision + 1,
+        solo: !steer, followup: steer ? "steering" : undefined, scheduledAt: undefined, unsentNote: undefined,
+        queueReason: steer ? undefined : reason }
+      if (currentOnly) return list.map(m => m.id === id ? nextRow : m)
       const rows = list.filter(m => m.id !== id)
       const next = rows.findIndex(m => m.queued && (steer || !m.solo))
-      rows.splice(next < 0 ? rows.length : next, 0, { ...row, queued: !steer, unsent: !!steer,
-        queueRevision: revision + 1, solo: !steer, followup: steer ? "steering" : undefined, scheduledAt: undefined, unsentNote: undefined })
+      rows.splice(next < 0 ? rows.length : next, 0, nextRow)
       return rows
     })
     if (steer) {
@@ -5052,35 +5145,45 @@ export function createSession(seed             ) {
     return "sending"
   }
 
+  function mergeWaiting(choices, all = false) {
+    if (disposed || store.child) return false
+    const rows = mergeRows(waitingItems(), choices, all, sdkCommand)
+    if (!rows || rows.some(row => row.id === editingPrompt)) return false
+    const items = rows.map(row => queuedItem(row.id))
+    const [first, ...others] = items
+    if (!first) return false
+    const queued = ocQueue.includes(first)
+    const source = queued ? ocQueue : unsent
+    if (others.some(item => !item || !source.includes(item) || item.followup !== first.followup ||
+        item.at !== first.at || !!item.merged !== !!first.merged)) return false
+    const { text, ...payload } = combineQueued(items.map(item => ({ ...(item.extra ?? item), text: item.text })))
+    const solo = items.some(item => item.solo)
+    const removed = new Set(others.map(item => item.id))
+    const files = rows.flatMap(row => row.files ?? [])
+    const attachments = rows.flatMap(row => row.attachments ?? [])
+    Object.assign(first, {text, solo})
+    if (queued) Object.assign(first, payload)
+    else first.extra = {...first.extra, ...payload}
+    for (let i = source.length - 1; i >= 0; i--) if (removed.has(source[i].id)) source.splice(i, 1)
+    setStore("messages", list => list.filter(row => !removed.has(row.id)).map(row =>
+      row.id === first.id ? { ...row, text, solo, files, attachments, pastes: payload.pastes,
+        voiceNotes: payload.voiceNotes, queueRevision: (row.queueRevision ?? 0) + 1 } : row))
+    saveUnsent()
+    armScheduled()
+    return true
+  }
+
   function changeWaiting(id, action, arg, before) {
     const item = queuedItem(id) ?? (action === "remove" && unsent.find(row => row.id === id && row.followup === "incomplete"))
     if (!item || disposed || store.child || (before !== undefined && before !== item.text)) return false
+    if (action === "merge") {
+      return mergeWaiting(waitingItems().filter(row => row.id === id || row.id === arg)
+        .map(row => ({id: row.id, revision: row.queueRevision ?? 0})))
+    }
     const index = ocQueue.indexOf(item)
     const source = index >= 0 ? ocQueue : unsent
     const extra = index >= 0 ? {images:item.images, attachments:item.attachments, pastes:item.pastes, voiceNotes:item.voiceNotes} : item.extra
-    if (action === "merge") {
-      const target = queuedItem(arg)
-      if (!target || target === item || !source.includes(target) || [id,arg].includes(editingPrompt) ||
-          item.followup !== target.followup || item.at !== target.at || item.merged || target.merged || item.solo || target.solo) return false
-      // Keep the earlier row's identity, position and delivery rules even on reverse clicks.
-      const rows = waitingItems()
-      const a = rows.findIndex(row => row.id === id), b = rows.findIndex(row => row.id === arg)
-      if (a < 0 || b < 0) return false
-      const range = rows.slice(Math.min(a,b), Math.max(a,b)+1)
-      if (range.some(row => sdkCommand(row.text.trim()))) return false
-      const [first, second] = a < b ? [item, target] : [target, item]
-      const { text, ...payload } = combineQueued([first, second].map(entry =>
-        ({ ...(entry.extra ?? entry), text: entry.text })))
-      first.text = text
-      if (index >= 0) Object.assign(first, payload)
-      else first.extra = { ...first.extra, ...payload }
-      source.splice(source.indexOf(second), 1)
-      const pair = [range[0], range.at(-1)]
-      const files = pair.flatMap(row => row.files ?? [])
-      const attachments = pair.flatMap(row => row.attachments ?? [])
-      setStore("messages", list => list.filter(row => row.id !== second.id).map(row =>
-        row.id === first.id ? { ...row, queueRevision: (row.queueRevision ?? 0) + 1, text, files, attachments, pastes: payload.pastes, voiceNotes:payload.voiceNotes } : row))
-    } else if (action === "move") {
+    if (action === "move") {
       const target = queuedItem(arg)
       if (!target || target === item) return false
       const rows = [...waitingItems()]
@@ -5195,7 +5298,7 @@ export function createSession(seed             ) {
       if (!unsent.some((m) => m.id === item.id))
         unsent.push({ id: item.id, text: item.text, followup: item.followup, at: item.at, restored:true, solo:item.solo, extra: { pastes: item.pastes, voiceNotes: item.voiceNotes, attachments: item.attachments ?? [] } })
       if (!listed.has(item.id)) setStore("messages", (list) => [...list, {
-        type: "user", id: item.id, text: item.text, files: [], unsent: true, followup: item.followup, scheduledAt: item.at,
+        type: "user", id: item.id, text: item.text, files: [], unsent: true, solo: item.solo, followup: item.followup, scheduledAt: item.at,
         pastes: item.pastes, voiceNotes: item.voiceNotes, attachments: item.attachments?.map(attachmentMeta), time: Date.now(),
       }])
     }
@@ -5253,7 +5356,7 @@ export function createSession(seed             ) {
     saveUnsent()
     emit("sent", { id })
     if (harness) return id
-    // Logged in again outside Agent Code (claude auth login in a terminal): the credentials changed, so go on.
+    // Logged in again outside Clanker-Code (claude auth login in a terminal): the credentials changed, so go on.
     if (store.authRequired && credentialsChangedSince(loginNeededAt)) return void loggedIn()
     // Bring the process back (unless the login has to be renewed first).
     if (!store.authRequired && !store.booting) void revive()
@@ -5384,12 +5487,12 @@ export function createSession(seed             ) {
         else void revive()
       } else flushUnsent()
     } else if (was.interrupted && oc && !ocQueue.length) {
-      if (oc.harness === "acode") pushNotice("Acode is ready. Send a message to continue the interrupted task.", "info")
+      if (oc.harness === "acode") pushNotice("Clanker-Code is ready. Send a message to continue the interrupted task.", "info")
       else send("Continue where you stopped.")
     }
   }
 
-  // A pause outlives Agent Code: kept per session in the config, put back when the session opens again.
+  // A pause outlives Clanker-Code: kept per session in the config, put back when the session opens again.
   function rememberPause() {
     const id = store.sessionID
     if (!id) return
@@ -5405,7 +5508,7 @@ export function createSession(seed             ) {
     const id = store.sessionID
     const saved = id ? config.sessionPauses?.[id] : undefined
     if (!saved || store.pause) return
-    // Its time ran out while Agent Code was closed: the pause is over.
+    // Its time ran out while Clanker-Code was closed: the pause is over.
     if (saved.until && saved.until <= Date.now()) {
       const all = { ...(config.sessionPauses ?? {}) }
       delete all[id]
@@ -5863,7 +5966,7 @@ export function createSession(seed             ) {
     setStore("effort", value)
     rememberSessionEffort(store.sessionID, value)
     if (oc) return true
-    // Provider models: Agent Code's proxy reads the stored variant on every request.
+    // Provider models: Clanker-Code's proxy reads the stored variant on every request.
     if (splitModel(store.model)) return
     try {
       await current?.q.applyFlagSettings({ effortLevel: value ?? null }       )
@@ -5920,7 +6023,7 @@ export function createSession(seed             ) {
   function modelLabel(value = store.model) {
     if (value === "acode/@current") return "Select model"
     const external = splitModel(value)
-    // Agent Code's own providers read as their model id; a harness as the name it lists for that id.
+    // Clanker-Code's own providers read as their model id; a harness as the name it lists for that id.
     if (external) return harnessModelName(external.model, external.provider.id) ?? external.model
     const info = store.models.find((model) => model.value === value)
     if (value === store.model && store.modelId && (value === "default" || !info)) return prettyModel(store.modelId)
@@ -5932,7 +6035,7 @@ export function createSession(seed             ) {
   async function refreshMcp() {
     try {
       const list = await current?.q.mcpServerStatus()
-      // Agent Code's own in-process server is an implementation detail, not a user MCP.
+      // Clanker-Code's own in-process server is an implementation detail, not a user MCP.
       if (list) setStore("mcp", reconcile(list.filter((server) => server.name !== ACODE_MCP)))
       // Servers connect asynchronously; keep polling while any is still pending.
       clearTimeout(mcpPoll)
@@ -5977,7 +6080,7 @@ export function createSession(seed             ) {
   }
 
   // -------------------------------------------------------------------------
-  // Mods: Agent Code is a remote surface of the engine (as Claude Code Desktop is)
+  // Mods: Clanker-Code is a remote surface of the engine (as Claude Code Desktop is)
   // -------------------------------------------------------------------------
 
   const SURFACE = { surface: "desktop", client_id: "acode" }
@@ -5994,7 +6097,7 @@ export function createSession(seed             ) {
     }
   }
 
-  /** Join the engine's roster of surfaces once the mods have loaded, so their UI pushes reach Agent Code. */
+  /** Join the engine's roster of surfaces once the mods have loaded, so their UI pushes reach Clanker-Code. */
   async function attachSurface(gen        ) {
     if (!modPlugins().length) return
     const attached = await modRequest({ subtype: "ui_attach", ...SURFACE, viewport: viewport() })
@@ -6111,6 +6214,8 @@ export function createSession(seed             ) {
       if (!withModel || target === engine) restoreUnsent(id)
       // A tab restored in the background starts its harness (and replays its history) when it is opened.
       if (!boot) {
+        loadThinking()
+        void readSessionSpend(true)
         setStore("dormant", true)
         return !disposed
       }
@@ -6144,6 +6249,7 @@ export function createSession(seed             ) {
     })
     modeNote = undefined
     instructed = !!config.sessionAgentMode?.[id]
+    loadThinking()
     restorePause()
     // What the session cost before this window opened it (its subagents too): counted from its transcripts as they
     // are now; whatever it spends from here on is counted live.
@@ -6188,7 +6294,10 @@ export function createSession(seed             ) {
       if (!target) rememberSessionModel(id, withModel)
     }
     if (boot) await start({ resume: id })
-    else setStore("dormant", true)
+    else {
+      setStore("dormant", true)
+      void readSessionSpend(true)
+    }
     restoreAutoResume(api, id)
     return true
   }
@@ -6219,7 +6328,7 @@ export function createSession(seed             ) {
     }
   }
 
-  /** A Claude Code tab reverted before Agent Code quit comes back reverted. */
+  /** A Claude Code tab reverted before Clanker-Code quit comes back reverted. */
   function loadRevert() {
     const file = revertFile()
     if (!file || !existsSync(file)) return
@@ -6567,6 +6676,7 @@ export function createSession(seed             ) {
       // Measure from the prompt being sent (or dequeued), like opencode's turn duration.
       start: user?.time && !user.queued ? Math.min(user.time, Date.now()) : Date.now(),
     }
+    if (!store.elapsedOpen) setStore("elapsedOpen", { at: turn.start, provider: timingProvider(turn.model) })
     batch(() => {
       // Unsolicited ACP updates cannot acknowledge queued user messages.
       setStore("messages", (m) => m.type === "user" && !!m.queued && (delivered ? delivered.has(m.id) : !store.engine && !ocQueue.some(item=>item.id===m.id)), produce((m     ) => {
@@ -6716,8 +6826,7 @@ export function createSession(seed             ) {
       }
     }, 0)
     thinkingEnds()
-    // A worker can still be active when its parent returns.
-    for (const key of subThinking.keys()) if (!oc || !key.startsWith("acp:")) endWorkerThinking(key)
+    endMainElapsed(info.elapsedMs)
     saveThinking()
     const turn = lastTurn()
     batch(() => {
@@ -6910,7 +7019,7 @@ export function createSession(seed             ) {
           setStore("mode", message.permissionMode)
           setStore("version", message.claude_code_version)
           if (message.output_style) setStore("outputStyle", message.output_style)
-          // Provider models' variants are Agent Code's own (applied by its proxy), not Claude Code's effort.
+          // Provider models' variants are Clanker-Code's own (applied by its proxy), not Claude Code's effort.
           // A session with its own level keeps it (Claude Code would report its global setting for "default").
           const ownLevel = store.sessionID ? config.sessionEffort?.[store.sessionID] : undefined
           if (message.effort !== undefined && message.effort !== null && !splitModel(store.model) && ownLevel === undefined) setStore("effort", message.effort)
@@ -6984,6 +7093,8 @@ export function createSession(seed             ) {
         return
       }
       case "task_started":
+        if (message.tool_use_id && (message.subagent_type || /agent/i.test(message.task_type ?? "")))
+          startWorkerElapsed(message.tool_use_id, workerSettings(message).model)
         setStore("tasks", message.task_id, {
           description: message.description,
           type: message.subagent_type ?? message.task_type,
@@ -7012,6 +7123,10 @@ export function createSession(seed             ) {
           })
         return
       case "task_notification":
+        if (message.reason !== "unfinished_at_resume") {
+          const worker = message.tool_use_id ?? store.tasks[message.task_id]?.toolUseId
+          if (worker) endWorkerTiming(worker)
+        }
         setStore(
           "tasks",
           produce((tasks     ) => {
@@ -7196,6 +7311,7 @@ export function createSession(seed             ) {
       const id = event.message?.id
       if (!id) return
       observeWorker(parent, event.message)
+      startWorkerElapsed(parent, event.message.model)
       childStreams.set(parent, { id, model: event.message.model, chars: 0 })
       streamedMessages.add(id)
       noteSpend(id, event.message.model, event.message.usage, true)
@@ -7204,7 +7320,7 @@ export function createSession(seed             ) {
     const now = childStreams.get(parent)
     if (!now) return
     if (event.type === "content_block_start" && /thinking/.test(event.content_block?.type ?? "")) {
-      subThinking.set(`${parent}:${event.index}`, { at: Date.now(), provider: timingProvider(now.model) })
+      subThinking.set(`${parent}:${event.index}`, { at: Date.now(), provider: timingProvider(now.model, true) })
       showSubThinking()
       return
     }
@@ -7227,21 +7343,55 @@ export function createSession(seed             ) {
   // Thinking time, live (sidebar → Context): the main agent's blocks and, apart, the subagents' (those that stream;
   // background subagents don't). Kept per session in the config, so it survives restarts.
   const subThinking = new Map()
-  function timingProvider(model) {
+  const workerElapsed = new Map()
+  function timingProvider(model, worker = false) {
     if (store.engine === "codex") return ":codex"
-    if (!model || model === store.modelId) return providerKey(store.engine, store.model)
-    if (store.engine === "opencode" && !model.includes("/")) return providerKey(store.engine, store.model)
-    return providerKey(store.engine, model)
+    if (model && (model === store.modelId || model === store.model) || !model && !worker)
+      return providerKey(store.engine, store.model)
+    if (typeof model === "string" && (model.includes("/") || model.startsWith("["))) return providerKey(store.engine, model)
+    if (!store.engine && !splitModel(store.model)) return "anthropic"
+    return worker ? "unattributed" : providerKey(store.engine, store.model)
   }
-  function noteThinking(provider, role, ms, estimated = false) {
-    if (!(ms > 0)) return
+  function noteTimed(field, provider, role, ms, estimated) {
+    if (!Number.isFinite(ms) || ms < 0) return
     const key = provider ?? "unattributed"
     batch(() => {
-      setStore(role === "main" ? "thinkingMs" : "subThinkingMs", value => value + ms)
-      setStore("thinkingByProvider", key, prior => ({
+      if (field === "thinkingByProvider") setStore(role === "main" ? "thinkingMs" : "subThinkingMs", value => value + ms)
+      setStore(field, key, prior => ({
         ...prior, [role]: (prior?.[role] ?? 0) + ms, ...(estimated ? { [role + "Estimated"]: true } : {}),
       }))
     })
+  }
+  function noteThinking(provider, role, ms, estimated = true) {
+    noteTimed("thinkingByProvider", provider, role, ms, estimated)
+  }
+  function startWorkerElapsed(key, model) {
+    if (!key || workerElapsed.has(key)) return
+    workerElapsed.set(key, { at: Date.now(), provider: timingProvider(model, true) })
+    setStore("workerElapsedOpen", [...workerElapsed.values()])
+  }
+  function endWorkerTiming(key) {
+    for (const id of subThinking.keys()) if (id === key || id.startsWith(`${key}:`)) endWorkerThinking(id)
+    const active = workerElapsed.get(key)
+    if (!active) return
+    workerElapsed.delete(key)
+    noteTimed("elapsedByProvider", active.provider, "sub", Math.max(0, Date.now() - active.at), true)
+    setStore("workerElapsedOpen", [...workerElapsed.values()])
+    if (store.status === "idle") saveThinking()
+  }
+  function endMainElapsed(duration) {
+    const active = store.elapsedOpen
+    if (!active) return
+    const reported = Number.isFinite(duration) && duration >= 0
+    noteTimed("elapsedByProvider", active.provider, "main", reported ? duration : Math.max(0, Date.now() - active.at), !reported)
+    setStore("elapsedOpen", undefined)
+  }
+  function closeTiming() {
+    thinkingEnds()
+    endMainElapsed()
+    for (const key of workerElapsed.keys()) endWorkerTiming(key)
+    for (const key of subThinking.keys()) endWorkerThinking(key)
+    saveThinking()
   }
   function showSubThinking() {
     const entries = [...subThinking.values()]
@@ -7250,9 +7400,9 @@ export function createSession(seed             ) {
       setStore("subThinkingProviders", entries.map(item => item.provider))
     })
   }
-  function thinkingStarts() {
+  function thinkingStarts(model) {
     if (store.thinkingSince === undefined) batch(() => {
-      setStore("thinkingProvider", timingProvider())
+      setStore("thinkingProvider", timingProvider(model))
       setStore("thinkingSince", Date.now())
     })
   }
@@ -7268,8 +7418,9 @@ export function createSession(seed             ) {
   let thinkingSaved = ""
   function saveThinking() {
     const id = store.sessionID
-    if (!id || (!store.thinkingMs && !store.subThinkingMs)) return
-    const value = { main: Math.round(store.thinkingMs), sub: Math.round(store.subThinkingMs), providers: store.thinkingByProvider }
+    if (!id || (!Object.keys(store.thinkingByProvider).length && !Object.keys(store.elapsedByProvider).length)) return
+    const value = { version: 2, main: Math.round(store.thinkingMs), sub: Math.round(store.subThinkingMs),
+      providers: store.thinkingByProvider, elapsed: store.elapsedByProvider, legacy: store.timingLegacy }
     const text = JSON.stringify(value)
     if (text === thinkingSaved) return
     thinkingSaved = text
@@ -7285,6 +7436,16 @@ export function createSession(seed             ) {
     batch(() => {
       subThinking.clear()
       showSubThinking()
+      workerElapsed.clear()
+      setStore("workerElapsedOpen", [])
+      setStore("elapsedOpen", undefined)
+      setStore("elapsedByProvider", reconcile(structuredClone(saved?.elapsed ?? {})))
+      setStore("timingLegacy", !!saved && (saved.version !== 2 || !!saved.legacy))
+      const history = store.sessionID ? [...new Set(sessionChain(store.sessionID))] : []
+      setStore("timingHistory", history.filter(id => id !== store.sessionID && config.sessionThinking?.[id]).map(id => {
+        const row = structuredClone(config.sessionThinking[id])
+        return { ...row, id, legacy: row.version !== 2 || !!row.legacy }
+      }))
       setStore("thinkingProvider", undefined)
       setStore("thinkingByProvider", reconcile(structuredClone(saved?.providers ?? {})))
       setStore("thinkingMs", saved?.main ?? 0)
@@ -7295,48 +7456,60 @@ export function createSession(seed             ) {
   // Subagents' own transcripts (<project>/<session>/subagents/*.jsonl): read as they grow, while anything runs.
   const subagentRead = new Map()
   const subagentLastAt = new Map()
-  function readSubagentSpend() {
-    if (!store.sessionID || splitModel(store.model)) return
-    const dir = path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), ".claude"), "projects", store.cwd.replace(/[^a-zA-Z0-9]/g, "-"), store.sessionID, "subagents")
-    let files
+  let readingSubagents = false
+  async function readSubagentSpend(liveUsage = true) {
+    const id = store.sessionID
+    const gen = generation
+    const resultCost = store.lastResultCost
+    const turn = lastTurn()?.id
+    if (!id || splitModel(store.model) || readingSubagents) return
+    readingSubagents = true
+    const dir = path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), ".claude"), "projects", store.cwd.replace(/[^a-zA-Z0-9]/g, "-"), id, "subagents")
+    const valid = () => gen === generation && store.sessionID === id && !disposed
     try {
-      files = readdirSync(dir).filter((name) => name.endsWith(".jsonl"))
-    } catch {
-      return
-    }
-    for (const name of files) {
-      const file = path.join(dir, name)
-      try {
-        const size = statSync(file).size
-        const from = subagentRead.get(file) ?? 0
-        if (size <= from) continue
-        const fd = openSync(file, "r")
-        const buffer = Buffer.alloc(size - from)
-        readSync(fd, buffer, 0, buffer.length, from)
-        closeSync(fd)
-        const text = buffer.toString("utf8")
-        const end = text.lastIndexOf("\n") + 1
-        subagentRead.set(file, from + Buffer.byteLength(text.slice(0, end)))
-        for (const line of text.slice(0, end).split("\n")) {
-          if (!line.trim()) continue
-          try {
-            const entry = JSON.parse(line)
-            const message = entry.message
-            if (entry.type === "assistant" && message?.id && message.usage) noteSpend(message.id, message.model, message.usage, true)
-            // Subagents' thinking time: Claude Code writes each block when it is complete, so a thinking block took
-            // about the time since the entry before it (the prompt or a tool result).
-            const at = Date.parse(entry.timestamp ?? "")
-            if (!Number.isFinite(at)) continue
-            const before = subagentLastAt.get(file)
-            subagentLastAt.set(file, at)
-            const thought = entry.type === "assistant" && !streamedMessages.has(message?.id) && Array.isArray(message?.content) && message.content.some((block) => /thinking/.test(block?.type ?? ""))
-            if (thought && before && at > before)
-              noteThinking(timingProvider(message?.model), "sub", Math.min(at - before, 15 * 60_000), true)
-          } catch {}
-        }
-      } catch {}
-    }
-    saveThinking()
+      const files = await readdirAsync(dir).catch(() => [])
+      for (const name of files) {
+        if (!valid()) return
+        if (!name.endsWith(".jsonl")) continue
+        const file = path.join(dir, name)
+        try {
+          const { size } = await statAsync(file)
+          const from = subagentRead.get(file) ?? 0
+          if (size <= from) continue
+          // The shared transcript reader yields between chunks and retains
+          // only timing and usage fields, never worker messages or tool data.
+          const { offset, rows } = await portableRead(file, from, size, false, (bytes, out) => {
+            if (bytes.length > 256 * 1024) return // Durable usage has its own reader.
+            try {
+              const entry = JSON.parse(bytes.toString("utf8"))
+              const assistant = entry.type === "assistant" ? entry.message : undefined
+              const time = Date.parse(entry.timestamp)
+              if (!Number.isFinite(time) && !assistant?.usage) return
+              out.push({ time, uuid: entry.uuid, parent: entry.parentUuid, id: assistant?.id,
+                model: assistant?.model, usage: assistant?.usage,
+                thinking: assistant?.content?.some?.(block => /thinking/.test(block?.type ?? "")) })
+            } catch {}
+          })
+          if (!valid()) return
+          subagentRead.set(file, offset)
+          let before = subagentLastAt.get(file)
+          const creditUsage = liveUsage && store.status === "running" && store.lastResultCost === resultCost && lastTurn()?.id === turn
+          for (const entry of rows) {
+            if (creditUsage && entry.id && entry.usage)
+              noteSpend(entry.id, entry.model, entry.usage, true)
+            // A linked neighboring event bounds the observed gap. Long gaps
+            // may include scheduling or idle time and are left unavailable.
+            const gap = entry.time - before?.time
+            if (entry.thinking && entry.id && !streamedMessages.has(entry.id) && entry.parent &&
+                entry.parent === before?.uuid && gap > 0 && gap <= 60_000)
+              noteThinking(timingProvider(entry.model, true), "sub", gap, true)
+            if (Number.isFinite(entry.time)) before = entry
+          }
+          subagentLastAt.set(file, before)
+        } catch {}
+      }
+      if (valid()) saveThinking()
+    } finally { readingSubagents = false }
   }
   /** Start reading subagent transcripts from their current ends (what is there was counted before). */
   function primeSubagentRead() {
@@ -7355,7 +7528,7 @@ export function createSession(seed             ) {
     // the main chat is mid-turn (their requests don't send the main chat's live rate-limit events).
     const tasks = Object.keys(store.tasks).length
     if (tasks && releasePlan) lastWork = Date.now()
-    if (!store.engine && (store.status === "running" || tasks)) readSubagentSpend()
+    if (!store.engine && (store.status === "running" || tasks)) void readSubagentSpend()
   }, 2000)
   spendPoll.unref?.()
 
@@ -7363,10 +7536,10 @@ export function createSession(seed             ) {
   // sends several usage updates together. Give late transcript writes time.
   let readingCost = false
   let nextCostRead = 0
-  async function readSessionSpend() {
+  async function readSessionSpend(historical = false) {
     const id = store.sessionID
     const gen = generation
-    if (!id || disposed || !store.ready) return
+    if (!id || disposed || (!historical && !store.ready)) return
     if (readingCost) {
       nextCostRead = 0
       return
@@ -7380,7 +7553,7 @@ export function createSession(seed             ) {
       const sample = await cumulativeSpend(id, store.cwd, engine, model, harnessSession, [...spend.keys()], (state, worker) => {
         const key = worker && codexChildKey(worker)
         if (!key || (store.children[key]?.length && !indexedViews.has(key))) activity.set(key, state)
-      }, segment => recordUsage(segment, config.harnessTitles?.[segment.id] ??
+      }, historical ? undefined : segment => recordUsage(segment, config.harnessTitles?.[segment.id] ??
         (segment.id === id ? store.sessionID === id ? store.title : title : undefined)))
       if (sample && !disposed && gen === generation && store.sessionID === id && store.engine === engine && store.model === model) {
         setStore("ledger", reconcile(sample, { key: null }))
@@ -7455,12 +7628,20 @@ export function createSession(seed             ) {
   }
 
   let streamFirst = 0
+  let streamModel
   function handleStream(event     ) {
     switch (event.type) {
       case "message_start": {
         currentStreamMessage = event.message?.id ?? randomUUID()
+        streamModel = event.message?.model
         streamFirst = 0
         ensureTurn()
+        if (streamModel && store.elapsedOpen) {
+          const current = store.elapsedOpen
+          const provider = timingProvider(streamModel)
+          setStore("elapsedOpen", { ...current, observed: true,
+            provider: !current.observed || current.provider === provider ? provider : "unattributed" })
+        }
         const usage = event.message?.usage
         noteSpend(currentStreamMessage, event.message?.model, usage)
         const input = (usage?.input_tokens ?? 0) + (usage?.cache_read_input_tokens ?? 0) + (usage?.cache_creation_input_tokens ?? 0)
@@ -7500,7 +7681,7 @@ export function createSession(seed             ) {
           updateTurn((turn) => {
             turn.retry = undefined
             turn.parts.push({ type: "reasoning", id, text: block.thinking ?? "", start: Date.now() })
-            thinkingStarts()
+            thinkingStarts(streamModel)
           })
         } else if (block.type === "tool_use" || block.type === "server_tool_use" || block.type === "mcp_tool_use") {
           streamParts.set(key, block.id)
@@ -7689,6 +7870,7 @@ export function createSession(seed             ) {
       child.closeTurn()
       return
     }
+    endWorkerTiming(parent)
     const list = store.children[parent]
     if (!list?.length) return
     setStore(
@@ -7839,6 +8021,7 @@ export function createSession(seed             ) {
 
   function handleResult(message     ) {
     agentLimits.turnEnded()
+    roleLimits.turnEnded()
     const error =
       message.subtype !== "success"
         ? (message.errors?.join("\n") ?? message.subtype)
@@ -7861,11 +8044,11 @@ export function createSession(seed             ) {
           message.total_cost_usd >= store.lastResultCost ? message.total_cost_usd - store.lastResultCost : message.total_cost_usd
         setStore("cost", (cost) => cost + delta)
         setStore("lastResultCost", message.total_cost_usd)
-        // Read what subagents wrote last, then let Claude Code's exact total stand for all of it.
-        readSubagentSpend()
+        // Refresh the workers independently. The provider total settles the active turn.
+        void readSubagentSpend(false)
         settleSpend()
       }
-      finishTurn({ error: error && !interrupted ? error : undefined })
+      finishTurn({ error: error && !interrupted ? error : undefined, elapsedMs: message.duration_ms })
       setStore("compacting", false)
     })
     // The Fable limit: with Fable fallback on, the work goes on at once on the fallback model; otherwise it waits.
@@ -7917,6 +8100,39 @@ export function createSession(seed             ) {
 
   const api = Object.assign(self, {
     selectedBrand,
+    workerPreview(entry) {
+      if (!entry) {
+        const mode = currentAgent()
+        const configured = api.previewContext().map(part => part.text)
+        const profile = composeWorker(currentMix(config, store.sessionID))
+        return [
+          `Mode: ${mode.name} · Profile: ${mainProfile(config, store.sessionID)}`,
+          ...new Set([mode.prompt, ...configured, profile, projectInstructions(store.cwd)].filter(Boolean)),
+        ].join("\n\n")
+      }
+      const childParts = entry.childId && store.children?.[entry.childId]
+      const local = entry.toolId && childParts?.flatMap(message => message.parts ?? []).find(part => part.id === entry.toolId)
+      const id = entry.part ?? entry.toolId
+      const part = local || id && findToolPart(id)
+      const worker = isWorker(entry) || entry.seat
+      const role = entry.role || part?.workerRoute?.role || part?.input?.subagent_type || "general-purpose"
+      const options = worker ? workerOptions(config, role, store.engine) : {}
+      const configured = worker && workerInstructions(config, store.sessionID, role, part?.input?.description ?? entry.title, composeWorker, workerMode)
+      const input = part?.input
+      const paths = [input?.file_path, input?.filePath, input?.path, input?.cwd]
+        .filter(value => typeof value === "string" && value.trim())
+      return [
+        worker && `Role: ${role}${entry.seat ? " · Idle seat" : ""}`,
+        worker && [options.name, options.model && "Model preference: " + options.model,
+          options.effort && "Reasoning: " + options.effort, options.max && "Concurrent limit: " + options.max,
+          configured?.mode && "Mode: " + configured.mode, configured?.profile && "Setup: " + configured.profile].filter(Boolean).join(" · "),
+        worker && store.engine && "Native adapter: these are configured preferences. Actual launch settings depend on the adapter.",
+        configured?.text && "Configured instructions for future assignments\n\n" + configured.text,
+        worker && typeof input?.prompt === "string" && input.prompt.trim() && "Recorded assignment\n\n" + input.prompt,
+        paths.length && "File or working directory\n\n" + [...new Set(paths)].map(name => assignmentFile(store.cwd,name)).join("\n\n"),
+        !worker && (entry.detail || entry.title),
+      ].filter(Boolean).join("\n\n") || "No instructions or file information recorded."
+    },
     costInventory() {
       const tools = oc?.harness === "acode" ? oc.client.availableTools() :
         oc ? (oc.bridge ? oc.tools : []) : sessionTools(api, (name, description, schema) => ({name,description,schema}))
@@ -7959,7 +8175,7 @@ export function createSession(seed             ) {
     },
     notice: pushNotice,
     discardFollowups: () => takeFollowups(true),
-    queueHeld, waitingItems, sendWaiting, changeWaiting, schedulePrompt, lockWaiting, unlockWaiting,
+    queueHeld, waitingItems, waitingDelivery, sendWaiting, mergeWaiting, changeWaiting, schedulePrompt, lockWaiting, unlockWaiting,
     start,
     stop,
     ensureStarted,
@@ -8240,11 +8456,11 @@ function convertHistory(history                                                )
       }
       const attachments = Array.isArray(content) ? attachmentsFromHistory(content) : []
       const text = userText(Array.isArray(content) ? content.filter((block) =>
-        !(block?.type === "text" && (String(block.text).startsWith("<attachment ") || String(block.text).startsWith("[Agent Code memory]")))) : content)
+        !(block?.type === "text" && (String(block.text).startsWith("<attachment ") || /^\[(?:Clanker-Code|Agent Code) memory\]/.test(String(block.text))))) : content)
       if (text === undefined || (!text.trim() && !attachments.length)) continue
       if (entry.isMeta) continue
-      // Agent Code's own note about changed settings (sent into the conversation for the model): not the user's.
-      if (/^\[Agent Code\] The user changed /.test(text)) continue
+      // Clanker-Code's own note about changed settings (sent into the conversation for the model): not the user's.
+      if (/^\[(?:Clanker-Code|Agent Code)\] The user changed /.test(text)) continue
       // Claude Code's own notes about background tasks are not the user's messages: not shown, except a failure as
       // one short line. The reply that follows is a turn of its own.
       if (entry.origin?.kind === "task-notification" || text.startsWith("<task-notification>")) {

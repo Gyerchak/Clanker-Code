@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url"
 
 const sdk = "@anthropic-ai/claude-agent-sdk"
 async function fixture(t, platform = "linux") {
-  const root = mkdtempSync(path.join(tmpdir(), "acode doctor "))
+  const root = mkdtempSync(path.join(tmpdir(), "ccode doctor "))
   t.after(() => rmSync(root, { recursive:true, force:true }))
   const file = name => path.join(root, name)
   const put = (name, value = "throw Error('Do not execute the fixture')", mode = 0o644) => {
@@ -27,7 +27,7 @@ async function fixture(t, platform = "linux") {
     put("node_modules/" + name + "/index.js")
   }
   const install = () => {
-    for (const name of ["npm","acode"]) command(name)
+    for (const name of ["npm","ccode"]) command(name)
     const native = "@opentui/core-" + platform + "-x64"
     for (const name of ["@opentui/core","@opentui/solid","diff","solid-js","zod",native]) pkg(name)
     put("node_modules/" + native + "/" + (platform === "win32" ? "opentui.dll" : "libopentui.so"))
@@ -43,12 +43,12 @@ async function fixture(t, platform = "linux") {
   return { file, env, check, install, put, command, pkg }
 }
 
-test("doctor detects optional ACP executables alongside built-in Acode", async t => {
+test("doctor detects optional ACP executables alongside built-in Clanker-Code", async t => {
   for (const bin of ["vibe-acp", "hermes", "omp", "agy"]) {
     const { install, command, check } = await fixture(t)
     install()
     assert.equal(check().ok, true)
-    assert.match(check().lines.join("\n"), /Acode · built in/)
+    assert.match(check().lines.join("\n"), /Clanker-Code · built in/)
     command(bin)
     const report = check()
     assert.equal(report.ok, true)
@@ -68,7 +68,7 @@ test("fresh --doctor and direct entry work without dependencies, startup, creden
       assert.equal(result.status,1)
     } finally { closeSync(fd) }
     const report = readFileSync(file("output"),"utf8")
-    assert.match(report,/Agent Code 1\.2\.3/)
+    assert.match(report,/Clanker-Code 1\.2\.3/)
     assert.match(report,/npm run setup/)
     assert.match(report,/dist\/live.json/)
     assert.doesNotMatch(report,/PRIVATE_FIXTURE|Do not execute/)
@@ -113,7 +113,7 @@ test("Windows PATH accepts quoted directories and .cmd shims, checking both rema
   assert.equal(report.ok,true)
   assert.match(report.lines.join("\n"),/opencode found/)
   assert.match(report.lines.join("\n"),/dsh found/)
-  assert.match(report.lines.join("\n"),/acode on PATH/)
+  assert.match(report.lines.join("\n"),/ccode on PATH/)
 })
 
 test("prebuilt installs work without host npm and can load a separate per-user SDK", async t => {
@@ -121,7 +121,7 @@ test("prebuilt installs work without host npm and can load a separate per-user S
   install()
   rmSync(file("fake bin/npm"))
   put("runtime/node","fixture",0o755)
-  const data = file("empty home/.local/share/agent-code/claude-sdk/node_modules/")
+  const data = file("empty home/.local/share/clanker-code/claude-sdk/node_modules/")
   put(path.relative(file("."), path.join(data,sdk,"package.json")), JSON.stringify({name:sdk,main:"index.js"}))
   put(path.relative(file("."), path.join(data,sdk,"index.js")))
   put("fake bin/claude","exit 97",0o755)

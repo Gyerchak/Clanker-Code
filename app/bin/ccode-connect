@@ -1,0 +1,22 @@
+#!/bin/sh
+if [ -n "${CCODE_NODE:-}" ]; then export ACODE_NODE="$CCODE_NODE"; fi
+# ccode-connect — use another Clanker-Code window (its Remote server) from this terminal. See src/remote/client.js.
+# Follow relative links too, including on macOS without GNU readlink.
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self") || exit 1
+  case "$link" in /*) self=$link ;; *) self="$(dirname "$self")/$link" ;; esac
+done
+DIR="$(cd -P "$(dirname "$self")/.." && pwd)" || exit 1
+major() { "$1" -p 'process.versions.node.split(".")[0]' 2>/dev/null; }
+NODE=""
+for candidate in "${ACODE_NODE:-}" "$(command -v node 2>/dev/null)" "${NVM_DIR:-$HOME/.nvm}"/versions/node/v*/bin/node /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node; do
+  [ -n "$candidate" ] && [ -x "$candidate" ] || continue
+  v="$(major "$candidate")"
+  if [ -n "$v" ] && [ "$v" -ge 22 ] 2>/dev/null; then NODE="$candidate"; break; fi
+done
+if [ -z "$NODE" ]; then
+  echo "ccode-connect needs Node.js 22 or newer (found: $(node --version 2>/dev/null || echo none)), or point ACODE_NODE at a node binary." >&2
+  exit 1
+fi
+exec "$NODE" "$DIR/src/remote/client.js" "$@"

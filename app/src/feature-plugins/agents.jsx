@@ -12,9 +12,9 @@ import { openTesting, testingSummary } from "./testing"
 import { vc, voice } from "../context/voice"
 import { onTabEvent } from "../context/tabs"
 // acode-agents: a layered "working profile" for Claude, after OpenCodeBox's AgentMixer.
-// Pick options per layer (who you are, Claude's role, character, how to think, how to work, …); Agent Code composes
+// Pick options per layer (who you are, Claude's role, character, how to think, how to work, …); Clanker-Code composes
 // them into one organised section of Claude's system prompt. Only prompt layers are kept: everything here
-// genuinely reaches the model. Library: <Agent Code>/agents/<layer>/<NN-name>.md; your own: ~/.config/agent-code/agents.
+// genuinely reaches the model. Library: <Clanker-Code>/agents/<layer>/<NN-name>.md; your own: ~/.config/clanker-code/agents.
 import { TextAttributes } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { sidebarLayout } from "../context/app"
@@ -88,7 +88,7 @@ function parse(file        )         {
   return { slug, filename:path.basename(file), production: meta.production, category: meta.category, title: meta.title || slug.replace(/-/g, " "), summary: summary.length > 64 ? summary.slice(0, 63).trimEnd() + "…" : summary, body }
 }
 
-/** Options of a layer; files in ~/.config/agent-code/agents override the bundled ones by name. */
+/** Options of a layer; files in ~/.config/clanker-code/agents override the bundled ones by name. */
 function options(layer, selected) {
   if (selected && !selected.length) return []
   if (layer.key === "instruments") {
@@ -320,12 +320,12 @@ export function compose(mix = scopeMix(), sessionId) {
 
 // ---------------------------------------------------------------------------
 // Where the mix goes. The two .md files are read differently:
-//  - System prompt: appended to Claude Code's system prompt in Agent Code's Claude Code tabs (only there).
+//  - System prompt: appended to Claude Code's system prompt in Clanker-Code's Claude Code tabs (only there).
 //  - CLAUDE.md: a marked block in ~/.claude/CLAUDE.md. Claude Code loads it as user memory in every
-//    project (also outside Agent Code), as a context message rather than the system prompt. opencode reads that
+//    project (also outside Clanker-Code), as a context message rather than the system prompt. opencode reads that
 //    file only when it has no global AGENTS.md.
 //  - AGENTS.md: a marked block in opencode's global AGENTS.md (~/.config/opencode/AGENTS.md), which
-//    opencode (and Agent Code's opencode tabs) load. Claude Code has no global AGENTS.md, so ~/.claude/CLAUDE.md
+//    opencode (and Clanker-Code's opencode tabs) load. Claude Code has no global AGENTS.md, so ~/.claude/CLAUDE.md
 //    gets an `@` import of that file instead (the whole file, your own text in it included).
 // ---------------------------------------------------------------------------
 
@@ -335,7 +335,7 @@ const CLAUDE_MD = path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(home, ".c
 const AGENTS_MD = path.join(process.env.XDG_CONFIG_HOME ?? path.join(home, ".config"), "opencode", "AGENTS.md")
 const tilde = (file        ) => (file.startsWith(home + path.sep) ? "~" + file.slice(home.length) : file)
 const TARGETS                                                = [
-  { id: "prompt", title: "System prompt", hint: "per conversation across Agent Code harnesses" },
+  { id: "prompt", title: "System prompt", hint: "per conversation across Clanker-Code harnesses" },
   { id: "claude", title: "CLAUDE.md", hint: `${tilde(CLAUDE_MD)} · Claude Code everywhere` },
   { id: "agents", title: "AGENTS.md", hint: `${tilde(AGENTS_MD)} · opencode, imported by CLAUDE.md` },
 ]
@@ -343,7 +343,7 @@ const target = ()         => (version(), config.agentMixFile ?? "prompt")
 
 // Blocks written before the rename (occ-agents) are recognised too, so they are replaced, not doubled.
 const BLOCK = /\n*<!-- (?:acode|occ)-agents:start[^>]*-->[\s\S]*?<!-- (?:acode|occ)-agents:end -->\n*/
-/** Put `text` in Agent Code's marked block at the end of `file` (or take the block out); the rest is left alone. */
+/** Put `text` in Clanker-Code's marked block at the end of `file` (or take the block out); the rest is left alone. */
 function writeBlock(file        , text                    ) {
   let current = ""
   try {
@@ -351,7 +351,7 @@ function writeBlock(file        , text                    ) {
   } catch {}
   const rest = current.replace(BLOCK, "\n").trim()
   const next = text
-    ? `${rest ? rest + "\n\n" : ""}<!-- acode-agents:start · written by Agent Code (/mix); edit it there -->\n${text}\n<!-- acode-agents:end -->\n`
+    ? `${rest ? rest + "\n\n" : ""}<!-- acode-agents:start · written by Clanker-Code (/mix); edit it there -->\n${text}\n<!-- acode-agents:end -->\n`
     : rest
       ? rest + "\n"
       : ""

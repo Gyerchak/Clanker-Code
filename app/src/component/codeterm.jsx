@@ -1,6 +1,6 @@
-// Code Mode in a tab: the real, interactive Claude Code (`claude`) running in a terminal inside Agent Code.
+// Code Mode in a tab: the real, interactive Claude Code (`claude`) running in a terminal inside Clanker-Code.
 // Claude Code allows Code Mode (Claude writes JavaScript that calls its tools) only in its own interactive terminal,
-// never under the Agent SDK that Agent Code's chat tabs use — so a Code Mode tab hosts that terminal itself, through
+// never under the Agent SDK that Clanker-Code's chat tabs use — so a Code Mode tab hosts that terminal itself, through
 // OpenTUI's embedded terminal and a small pseudo-terminal helper (src/terminal/pty.py).
 import { EmbeddedTerminalRenderable, RGBA } from "@opentui/core"
 import { extend } from "@opentui/solid"
@@ -114,7 +114,7 @@ export function stopCodeMode(session) {
 
 /**
  * The terminal of a Code Mode tab. All keys go to Claude Code while it has the focus (Ctrl+O shows the code it
- * runs); Ctrl+] gives the keys back to Agent Code (a click on the terminal takes them again); Ctrl+Tab still
+ * runs); Ctrl+] gives the keys back to Clanker-Code (a click on the terminal takes them again); Ctrl+Tab still
  * switches tabs.
  */
 export function CodeModeView(props) {
@@ -160,7 +160,7 @@ export function CodeModeView(props) {
     state?.onExit.delete(done)
     setKeyCapture(undefined)
   })
-  // While the terminal has the focus, Agent Code's own keys stand aside (except the way out and tab switching).
+  // While the terminal has the focus, Clanker-Code's own keys stand aside (except the way out and tab switching).
   setKeyCapture((event) => {
     if (!focused()) return false
     if (event.ctrl && (event.name === "]" || event.sequence === "\x1d")) {
@@ -178,7 +178,7 @@ export function CodeModeView(props) {
           Code Mode
         </text>
         <text fg={theme.textMuted} wrapMode="none" truncate flexShrink={1}>
-          {focused() ? "ctrl+o shows the code · ctrl+] gives keys back to Agent Code · /exit leaves Code Mode" : "click the terminal to type in it"}
+          {focused() ? "ctrl+o shows the code · ctrl+] gives keys back to Clanker-Code · /exit leaves Code Mode" : "click the terminal to type in it"}
         </text>
       </box>
       <Show when={!error()} fallback={<text fg={theme.error}>{error()}</text>}>

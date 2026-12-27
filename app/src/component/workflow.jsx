@@ -5,7 +5,9 @@ import { TextAttributes } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { actions } from "../context/app"
-import { config } from "../context/config"
+import { config, configRevision } from "../context/config"
+import { idleWorkerSeats } from "../context/workerprofiles.js"
+import { isRemoteLinkInput } from "../context/filelinks.js"
 import { runCommand, useLayer } from "../context/keymap"
 import { theme } from "../context/theme"
 import { active } from "../context/tabs"
@@ -20,7 +22,7 @@ function duration(ms) {
   return minutes < 60 ? minutes + "m " + seconds % 60 + "s" : Math.floor(minutes / 60) + "h " + minutes % 60 + "m"
 }
 
-const state = node => node.running ? "Running" : node.failed ? "Failed" : node.saved ? "Saved" : "Done"
+const state = node => node.seat ? "Idle seat" : node.running ? "Running" : node.failed ? "Failed" : node.saved ? "Saved" : "Done"
 const color = node => node.kind === "history" ? theme.primary : node.running ? theme.secondary : node.failed ? theme.error : node.saved ? theme.textMuted : theme.success
 
 function Timeline(props) {
@@ -175,7 +177,7 @@ function History(props) {
           <For each={rows().slice(start(), start() + capacity())}>
             {node => (
               <box flexDirection="row" gap={2} backgroundColor={current()?.key === node.key ? theme.backgroundElement : undefined}
-                onMouseUp={e => { if (e.button === 0) inspect(node) }}>
+                onMouseUp={e => { if (e.button === 0) inspect(node); else if (e.button === 2) props.preview?.(node) }}>
                 <text fg={current()?.key === node.key ? theme.text : theme.textMuted} flexGrow={1} flexShrink={1} truncate wrapMode="none">
                   <span style={{ fg: theme.primary }}>{current()?.key === node.key ? "› " : "  "}</span>
                   <span style={{ fg: theme.textMuted }}>{node.branch ?? "  ".repeat(Math.min(node.depth, 5)) + (node.last ? "└─" : "├─")} </span>
@@ -353,7 +355,7 @@ function WorkflowTimeline(props) {
       <Show when={rows().length} fallback={<text fg={theme.textMuted}>{window() ? "No matching work in this interval." : "No recorded work yet."}</text>}>
         <For each={rows().slice(offset(), offset() + capacity())}>{row => (
           <box flexDirection="row" gap={1} backgroundColor={row.key === current()?.key ? theme.backgroundElement : undefined}
-            onMouseUp={event => { if (!event.button) inspect(row) }}>
+            onMouseUp={event => { if (!event.button) inspect(row); else if (event.button === 2) props.preview?.(row) }}>
             <text fg={theme.accent} flexShrink={0} onMouseUp={event => {
               if (!event.button && row.hasChildren) { event.stopPropagation(); toggleBranch(row) }
             }}>{row.hasChildren ? row.collapsed ? "▸" : "▾" : " "}</text>
@@ -388,6 +390,27 @@ function WorkflowTimeline(props) {
 }
 
 const workflowPanels = new WeakMap()
+
+function WorkflowInstructions(props) {
+  const screen = useTerminalDimensions()
+  const key = dialog.top
+  createEffect(() => { if (!props.allowed() && dialog.top === key) dialog.pop() })
+  return <box paddingLeft={3} paddingRight={3} paddingBottom={1} gap={1}>
+    <box flexDirection="row" gap={2}>
+      <text fg={theme.primary} attributes={TextAttributes.BOLD} wrapMode="none" truncate flexGrow={1}>{props.title}</text>
+      <Show when={props.role}><text fg={theme.secondary} onMouseUp={event => {
+        if (!event.button && !isRemoteLinkInput()) props.profiles(props.role)
+      }}>Worker settings</text></Show>
+      <text fg={theme.textMuted} onMouseUp={() => dialog.pop()}>esc</text>
+    </box>
+    <Show when={props.allowed()}>
+      <scrollbox height={Math.max(3, Math.floor(screen().height * .73) - 5)} scrollbarOptions={{ visible: true }} focused>
+        <text fg={theme.text} wrapMode="word">{props.text}</text>
+      </scrollbox>
+    </Show>
+  </box>
+}
+
 export function Workflow(props) {
   const owner = active()
   const dialogKey = dialog.top
@@ -402,15 +425,26 @@ export function Workflow(props) {
   const sameSession = () => active() === saved.owner && saved.owner?.store.sessionID === saved.sessionId
   createEffect(() => { if (!sameSession() && dialog.top === dialogKey) dialog.pop() })
   const main = createMemo(() => agentIdentity({ level: 0 }, props.main))
+  const preview = node => {
+    if (node?.kind === "history" || isRemoteLinkInput() || !props.privateAllowed?.()) return
+    const entry = node?.seat ? node : props.entries.find(item => item.key === node?.key)
+    if (node?.key && !entry) return
+    const text = props.preview?.(entry)
+    if (!text) return
+    const role = entry && (entry.seat || isWorker(entry)) ? entry.role : undefined
+    dialog.push(() => <WorkflowInstructions title={entry?.title ?? "Main agent · instructions"}
+      text={text} allowed={() => sameSession() && props.privateAllowed()} role={role} profiles={props.profiles} />, undefined, "xlarge")
+  }
   return <Show when={sameSession()}>
     <Show when={view() === "map"} fallback={
       <Show when={view() === "timeline"} fallback={
-        <History all={all()} entries={props.entries} identity={main()} workers={view() === "workers"} map={() => show("map")} timeline={() => show("timeline")} />
+        <History all={all()} entries={props.entries} identity={main()} workers={view() === "workers"} map={() => show("map")} timeline={() => show("timeline")} preview={preview} />
       }>
-        <WorkflowTimeline entries={props.entries} identity={main()} saved={saved.timeline} map={() => show("map")} history={() => show("history")} />
+        <WorkflowTimeline entries={props.entries} identity={main()} saved={saved.timeline} map={() => show("map")} history={() => show("history")} preview={preview} />
       </Show>
     }>
-      <LiveMap entries={props.entries} identity={main()} profiles={props.profiles} view={show} all={all()} toggle={toggle} />
+      <LiveMap entries={props.entries} identity={main()} profiles={props.profiles} view={show} all={all()} toggle={toggle}
+        engine={props.engine} preview={preview} />
     </Show>
   </Show>
 }
@@ -433,12 +467,13 @@ function LiveMap(props) {
   const [hover, setHover] = createSignal()
   const [frame, tick] = createSignal(0)
   const tree = createMemo(() => {
+    configRevision()
     const workers = [], tasks = []
     for (const entry of props.entries) {
       if (isWorker(entry)) workers.push(entry)
       else tasks.push(entry)
     }
-    return liveTree(workflowSnapshot(workers).nodes, tasks, { all: props.all })
+    return liveTree([...workflowSnapshot(workers).nodes, ...idleWorkerSeats(config, workers, props.engine)], tasks, { all: props.all })
   })
   const nodes = () => tree().nodes
   const active = createMemo(() => nodes().filter(n => n.running))
@@ -458,6 +493,7 @@ function LiveMap(props) {
   }
   const inspect = node => {
     if (!node.level) return view("history")
+    if (node.seat) return props.profiles(node.role)
     const entry = props.entries.find(e => e.key === node.key)
     if (entry) actions.task(entry)
   }
@@ -473,6 +509,7 @@ function LiveMap(props) {
       else if (["+", "=", "plus", "equal"].includes(event.name)) zoomTo(level() + 1)
       else if (["-", "minus"].includes(event.name)) zoomTo(level() - 1)
       else if (event.name === "p") props.profiles(current().role)
+      else if (event.name === "i") props.preview(current())
       else if (event.name === "home") select(null)
       else if (event.name === "end") select(nodes().at(-1).key)
       else if (event.name === "pageup") move(-Math.max(1, Math.floor(height() / 4)))
@@ -536,21 +573,21 @@ function LiveMap(props) {
   const subtitle = n => {
     if (n.running) seconds()
     const elapsed = n.start && (n.running || n.end) ? duration((n.running ? Date.now() : n.end) - n.start) : undefined
-    const text = identity(n)?.context || (!n.level ? "View history" : !props.all && !n.running ? "Idle parent" :
+    const text = n.seat ? "Idle seat" : identity(n)?.context || (!n.level ? "View history" : !props.all && !n.running ? "Idle parent" :
       [n.running ? type(n) : state(n), !n.running && type(n), elapsed].filter(Boolean).join(" · "))
     return "╰ " + (truncate(text, geometry().card - 4) + " ").padEnd(geometry().card - 3, "─") + "╯"
   }
   const seconds = createMemo(() => Math.floor(frame() / 5))
   const phase = () => config.animations === false ? 0 : frame() % 6
   const counts = createMemo(() => {
-    const visible = props.all ? nodes().slice(1) : active()
+    const visible = props.all ? nodes().slice(1).filter(node => !node.seat) : active()
     const workers = visible.filter(node => node.worker).length
     const tasks = visible.length - workers
     const label = workers + " agent" + (workers === 1 ? "" : "s") + " · " + tasks + " task" + (tasks === 1 ? "" : "s")
     return props.all ? label + " · " + active().length + " running" : label
   })
   const hints = () => [
-    "↑↓ select   enter open   right-click role profile   tab history",
+    "↑↓ select   enter open   right-click instructions   tab history",
     "↑↓ select   ←→ branch   enter open   tab history",
     "↑↓ select  ←→ branch  enter open",
     "↑↓ move  enter open", "↑↓ move", "↑↓",
@@ -605,7 +642,7 @@ function LiveMap(props) {
           return <box position="absolute" top={geometry().y(node)} left={geometry().x(node)} width={geometry().card} height={cardHeight(node)}
             backgroundColor={focus() ? theme.backgroundElement : theme.backgroundPanel}
             onMouseOver={() => setHover(node.key)} onMouseOut={() => setHover(undefined)}
-            onMouseUp={e => { if (!e.button) inspect(node); else if (e.button === 2) props.profiles(node.role) }}>
+            onMouseUp={e => { if (!e.button) inspect(node); else if (e.button === 2) props.preview(node) }}>
             <text fg={color()} wrapMode="none">
               ╭{"─".repeat(geometry().card - 2 - (info() ? variant().length + 3 : 0))}
               <Show when={info()}><span style={{ fg: theme.accent, attributes: TextAttributes.BOLD }}>{" " + variant() + " "}</span>─</Show>╮
@@ -638,14 +675,14 @@ function LiveMap(props) {
                 fg={focus() ? theme.primary : node.failed ? theme.error : node.running ? theme.secondary : node.worker ? theme.accent : theme.textMuted}
                 backgroundColor={focus() ? theme.backgroundElement : theme.backgroundPanel}
                 onMouseOver={() => setHover(node.key)} onMouseOut={() => setHover(undefined)}
-                onMouseUp={e => { if (!e.button) inspect(node); else if (e.button === 2) props.profiles(node.role) }}>
+                onMouseUp={e => { if (!e.button) inspect(node); else if (e.button === 2) props.preview(node) }}>
                 {layout().card < 4 ? symbol : symbol + " " + (cell.count > 1 ? cell.count + " items" : label(node))}
               </text>
             }}</For>
           </>}
         </Show>
       </box>
-      <box onMouseUp={() => inspect(current())}>
+      <box onMouseUp={e => { if (!e.button) inspect(current()); else if (e.button === 2) props.preview(shown()) }}>
         <text fg={theme.text} wrapMode="none" truncate><span style={{ fg: theme.primary }}>{nodes().indexOf(shown()) + 1}/{nodes().length}  </span>{shown().title}</text>
         <text fg={theme.textMuted} wrapMode="none" truncate>
           <Show when={identity(shown())}>{agent => <span style={{ fg: theme.accent }}>{agent().label}{"  "}</span>}</Show>

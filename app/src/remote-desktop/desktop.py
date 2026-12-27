@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Agent Code remote desktop: streams this PC's screen and sound to the phone app and plays back the phone's input.
+"""Clanker-Code remote desktop: streams this PC's screen and sound to the phone app and plays back the phone's input.
 
 Python with PyGObject because the xdg-desktop-portal handshake needs D-Bus file-descriptor passing and the capture
 and encoding are GStreamer; neither is reachable from plain Node without installing a library.
 
-Started on demand by Agent Code's phone server (src/context/remote.js) and stopped when the last phone leaves.
+Started on demand by Clanker-Code's phone server (src/context/remote.js) and stopped when the last phone leaves.
 
   stdin   one JSON command per line: {"cmd": "...", "id": n?, ...} (see Desktop.on_command)
   stdout  frames [type u8][length u32 BE][payload]
@@ -35,7 +35,7 @@ gi.require_version("GstVideo", "1.0")
 from gi.repository import Gio, GLib, Gst, GstVideo  # noqa: E402
 
 TEST = os.environ.get("ACODE_DESKTOP_TEST") == "1" or "--test" in sys.argv
-STATE = os.path.expanduser("~/.local/state/agent-code")
+STATE = os.path.expanduser("~/.local/state/clanker-code")
 for i, arg in enumerate(sys.argv):
     if arg == "--state" and i + 1 < len(sys.argv):
         STATE = sys.argv[i + 1]
@@ -59,7 +59,7 @@ def log(*parts):
 
 _out_lock = threading.Lock()
 _out_broken = False
-# The framed output to Agent Code uses a private copy of stdout. fd 1 itself points at /dev/null, so programs this
+# The framed output to Clanker-Code uses a private copy of stdout. fd 1 itself points at /dev/null, so programs this
 # helper starts (apps, files, wl-copy) can't write stray bytes into the frames.
 _FRAMES = os.fdopen(os.dup(1), "wb", buffering=0)
 os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
@@ -73,7 +73,7 @@ def emit(kind, payload):
         with _out_lock:
             _FRAMES.write(struct.pack(">BI", kind, len(payload)) + payload)
     except (BrokenPipeError, ValueError, OSError):
-        # Agent Code went away: stop on the main loop (that also puts the screens back).
+        # Clanker-Code went away: stop on the main loop (that also puts the screens back).
         _out_broken = True
         if DESKTOP:
             GLib.idle_add(lambda: (DESKTOP.stop(), False)[1])
@@ -363,7 +363,7 @@ class Desktop:
         self.stop_video()
         self.video_variant += 1
         if self.video_variant > 2:
-            event({"type": "status", "state": "error", "text": "The screen could not be encoded (see Agent Code's log)"})
+            event({"type": "status", "state": "error", "text": "The screen could not be encoded (see Clanker-Code's log)"})
             return
         GLib.timeout_add(200, lambda: (self.start_video(), False)[1])
 
@@ -453,7 +453,7 @@ class Desktop:
         caps = "audio/x-opus,rate=48000,channels=1,channel-mapping-family=0" if fmt == "opus" else "audio/x-raw,format=S16LE,rate=48000,channels=1,layout=interleaved"
         decode = "opusdec plc=true ! " if fmt == "opus" else ""
         # A PipeWire source node that exists only while this runs: nothing to unload, gone if this process dies.
-        sink = "fakesink sync=false" if TEST else 'pipewiresink mode=provide client-name="Agent Code" stream-properties="props,media.class=(string)Audio/Source/Virtual,node.name=(string)acode_phone_mic,node.description=(string)\\"Phone microphone\\""'
+        sink = "fakesink sync=false" if TEST else 'pipewiresink mode=provide client-name="Clanker-Code" stream-properties="props,media.class=(string)Audio/Source/Virtual,node.name=(string)acode_phone_mic,node.description=(string)\\"Phone microphone\\""'
         text = f"appsrc name=micsrc is-live=true format=time do-timestamp=true caps={caps} ! {decode}audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=1 ! queue max-size-time=200000000 leaky=downstream ! {sink}"
         try:
             self.mic = Gst.parse_launch(text)
@@ -655,7 +655,7 @@ class Desktop:
             GLib.timeout_add(1500, lambda: (self.connect_portal(), False)[1])
         return {"oneScreen": False}
 
-    # -- commands from Agent Code (one JSON line each) ----------------------
+    # -- commands from Clanker-Code (one JSON line each) ----------------------
 
     def on_command(self, msg):
         cmd = msg.get("cmd")

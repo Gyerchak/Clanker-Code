@@ -19,7 +19,7 @@ export function reaCapabilities() {
 function settings(options) {
   const data = isAbsolute(process.env.XDG_DATA_HOME || "") ? process.env.XDG_DATA_HOME : join(homedir(), ".local/share")
   const cliPath = options.cliPath || process.env.ACODE_REA_CLI ||
-    join(data, "agent-code/tools/rea/node_modules/rea-agents/scripts/rea.mjs")
+    join(data, "clanker-code/tools/rea/node_modules/rea-agents/scripts/rea.mjs")
   const nodePath = options.nodePath || process.env.ACODE_REA_NODE
   return { cliPath, nodePath }
 }

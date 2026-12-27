@@ -278,7 +278,7 @@ export function Prompt(props                                         ) {
     if (trimmed.startsWith("/")) {
       const [name, ...rest] = trimmed.slice(1).split(/\s+/)
       const command = localCommand(name)
-      // An Agent Code command that has nothing to act on right now (/undo with no prompt, /timeline with no messages…)
+      // An Clanker-Code command that has nothing to act on right now (/undo with no prompt, /timeline with no messages…)
       // must not go to the model as text.
       const idle = command
         ? undefined
@@ -451,7 +451,7 @@ export function Prompt(props                                         ) {
   }
 
   /**
-   * The Agent Code command a typed name means: one whose own name it is comes first, then one with it as an alias
+   * The Clanker-Code command a typed name means: one whose own name it is comes first, then one with it as an alias
    * ("/resume" resumes a paused tab; with nothing paused it is "Switch session"'s alias).
    */
   function localCommand(name) {

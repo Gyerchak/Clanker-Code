@@ -1,38 +1,45 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# acode-box.sh — runs this acode-box: Agent Code in this folder, with its own session state.
+# ccode-box.sh — runs this ccode-box: Clanker-Code in this folder, with its own session state.
 #
-#   acode-box.sh [run]        start acode here, in this terminal (what the .desktop launcher runs)
-#   acode-box.sh run continue  take over from a running instance of this box
-#   acode-box.sh run [continue] -- <acode args>   pass arguments to acode (e.g. -- -r <session> -p "prompt")
-#   acode-box.sh doctor       check the setup
-#   acode-box.sh app          open this box in the native desktop client
+#   ccode-box.sh [run]        start ccode here, in this terminal (what the .desktop launcher runs)
+#   ccode-box.sh run continue  take over from a running instance of this box
+#   ccode-box.sh run [continue] -- <ccode args>   pass arguments to ccode (e.g. -- -r <session> -p "prompt")
+#   ccode-box.sh doctor       check the setup
+#   ccode-box.sh app          open this box in the native desktop client
 #
 # Everything the box needs lives in this folder; every path is recomputed on start, so the folder can
-# be moved or renamed. Created by `acode-box` (see ~/agent-code/bin/acode-box).
+# be moved or renamed. Created by `ccode-box` (see ~/Clanker-Code/bin/ccode-box).
 
 BOX_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 BOX_NAME="$(basename "$BOX_DIR")"
 ESCAPED="$(printf '%s' "$BOX_DIR" | sed 's/[^a-zA-Z0-9]/-/g')"
-SESSIONS_DIR="$BOX_DIR/sessions"      # Agent Code state and per-harness sessions
-CFG_DIR="$BOX_DIR/cfg"                # the box's own acode settings, used only when cfg/own-settings exists
-OWN_MARKER="$CFG_DIR/own-settings"    # created/removed by acode: Settings → "Box: own settings"
-SCRATCH_DIR="/tmp/acode-box/$ESCAPED"   # the box's scratch space (writes allowed here too)
-LOCKFILE="${TMPDIR:-/tmp}/acode-box$ESCAPED.lock"
+SESSIONS_DIR="$BOX_DIR/sessions"      # Clanker-Code state and per-harness sessions
+CFG_DIR="$BOX_DIR/cfg"                # the box's own ccode settings, used only when cfg/own-settings exists
+OWN_MARKER="$CFG_DIR/own-settings"    # created/removed by ccode: Settings → "Box: own settings"
+SCRATCH_DIR="/tmp/ccode-box/$ESCAPED"   # the box's scratch space (writes allowed here too)
+LOCKFILE="${TMPDIR:-/tmp}/ccode-box$ESCAPED.lock"
 ORIG_XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-}"
 if [ -n "${ACODE_MAIN_CONFIG:-}" ]; then
   ORIG_XDG_CONFIG_HOME="$(dirname "$(dirname "$ACODE_MAIN_CONFIG")")"
 fi
-# Folders from before the rename to Agent Code ("open-claude-code") move over once; a link keeps the old name working.
+# Retain a working path for already-open windows after the v6 rename.
 moved_over() {
-  [ -e "$1/agent-code" ] && return 0
-  [ -d "$1/open-claude-code" ] && [ ! -L "$1/open-claude-code" ] || return 0
-  mv "$1/open-claude-code" "$1/agent-code" && ln -s "$1/agent-code" "$1/open-claude-code"
+  local root=$1 previous
+  [ -e "$root/clanker-code" ] && return 0
+  for previous in agent-code open-claude-code opencode-claude; do
+    [ -d "$root/$previous" ] && [ ! -L "$root/$previous" ] || continue
+    mv -T -- "$root/$previous" "$root/clanker-code" || return 1
+    ln -s clanker-code "$root/$previous"
+    return 0
+  done
+  return 0
 }
 moved_over "${XDG_CONFIG_HOME:-$HOME/.config}"
 moved_over "${XDG_STATE_HOME:-$HOME/.local/state}"
 moved_over "$CFG_DIR"
-ACODE_CONFIG="${ACODE_MAIN_CONFIG:-${ORIG_XDG_CONFIG_HOME:-$HOME/.config}/agent-code/config.json}"
+moved_over "$SESSIONS_DIR/state"
+ACODE_CONFIG="${ACODE_MAIN_CONFIG:-${ORIG_XDG_CONFIG_HOME:-$HOME/.config}/clanker-code/config.json}"
 LAUNCH_LOG="$SESSIONS_DIR/state/launcher.log"
 
 log() { mkdir -p "$(dirname "$LAUNCH_LOG")"; printf '[%s] %s\n' "$(date '+%F %T')" "$*" >> "$LAUNCH_LOG" 2>/dev/null || true; }
@@ -44,7 +51,7 @@ on_exit() {
   log "exit $status"
   if [ "$status" -ne 0 ] && { : </dev/tty; } 2>/dev/null; then
     echo
-    echo "acode-box stopped (exit $status). Details: $LAUNCH_LOG"
+    echo "ccode-box stopped (exit $status). Details: $LAUNCH_LOG"
     read -r -p "Press Enter to close…" _ </dev/tty || true
   fi
 }
@@ -52,7 +59,7 @@ trap on_exit EXIT
 trap 'log "error at line $LINENO: $BASH_COMMAND"' ERR
 
 ACODE_BIN=""
-for c in "$BOX_DIR/box/bin/acode" "$(command -v acode 2>/dev/null || true)" "$HOME/.local/bin/acode" "$HOME/agent-code/bin/acode"; do
+for c in "$BOX_DIR/box/bin/ccode" "$(command -v ccode 2>/dev/null || true)" "$HOME/.local/bin/ccode" "$HOME/Clanker-Code/bin/ccode"; do
   [ -n "$c" ] && [ -x "$c" ] && { ACODE_BIN="$c"; break; }
 done
 
@@ -62,9 +69,9 @@ prepare_env() {
 }
 
 doctor() {
-  echo "acode-box — $BOX_DIR"
-  [ -n "$ACODE_BIN" ] && echo "  ✓ acode: $ACODE_BIN" || { echo "  ✗ acode not found (~/agent-code/bin/acode)"; exit 1; }
-  command -v node >/dev/null 2>&1 && echo "  ✓ node $(node --version)" || echo "  ✗ node missing (acode needs Node ≥ 26)"
+  echo "ccode-box — $BOX_DIR"
+  [ -n "$ACODE_BIN" ] && echo "  ✓ ccode: $ACODE_BIN" || { echo "  ✗ ccode not found (~/Clanker-Code/bin/ccode)"; exit 1; }
+  command -v node >/dev/null 2>&1 && echo "  ✓ node $(node --version)" || echo "  ✗ node missing (ccode needs Node ≥ 26)"
   local instructions=AGENTS.md
   if [ ! -f "$BOX_DIR/AGENTS.md" ] && [ -f "$BOX_DIR/CLAUDE.md" ]; then instructions=CLAUDE.md; fi
   for f in "$instructions" memory/MEMORY.md; do
@@ -75,7 +82,7 @@ doctor() {
   done
   echo "  · harness sessions: $SESSIONS_DIR/harnesses (DeepSeek Harness, OpenCode, Codex)"
   if [ -e "$SESSIONS_DIR/claude" ]; then echo "  · Claude sessions: $SESSIONS_DIR/claude"; fi
-  if [ -f "$OWN_MARKER" ]; then echo "  · settings:        own ($CFG_DIR/agent-code/config.json)"; else echo "  · settings:        acode's ($ACODE_CONFIG)"; fi
+  if [ -f "$OWN_MARKER" ]; then echo "  · settings:        own ($CFG_DIR/clanker-code/config.json)"; else echo "  · settings:        ccode's ($ACODE_CONFIG)"; fi
   echo "  · scratch:         $SCRATCH_DIR"
   echo "Health check done."
 }
@@ -92,19 +99,19 @@ done
 case "$MODE" in
   doctor) doctor; exit 0 ;;
   run|launch|web|app) ;;
-  *) echo "usage: acode-box.sh [run [continue] | app | web | doctor]" >&2; exit 2 ;;
+  *) echo "usage: ccode-box.sh [run [continue] | app | web | doctor]" >&2; exit 2 ;;
 esac
 
 if [ -z "$ACODE_BIN" ]; then
-  echo "acode not found — expected ~/agent-code/bin/acode (or box/bin/acode)." >&2
+  echo "ccode not found — expected ~/Clanker-Code/bin/ccode (or box/bin/ccode)." >&2
   exit 1
 fi
 
 # Inherited launches (for example opening another box from /box) keep the
 # same machine-wide registry even when their parent has isolated XDG state.
-export ACODE_SHARED_STATE="${ACODE_SHARED_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/agent-code}"
+export ACODE_SHARED_STATE="${ACODE_SHARED_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/clanker-code}"
 ACODE_RESOLVED="$(python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$ACODE_BIN" 2>/dev/null || printf '%s' "$ACODE_BIN")"
-creator="$(dirname "$ACODE_RESOLVED")/acode-box"
+creator="$(dirname "$ACODE_RESOLVED")/ccode-box"
 if [ -x "$creator" ]; then
   "$creator" --desktop "$BOX_DIR" >/dev/null 2>&1 || log "could not refresh the box registry and desktop launcher"
 fi
@@ -113,7 +120,7 @@ if [ -f "$BOX_DIR/box/id" ] && [ ! -L "$BOX_DIR/box/id" ]; then
   read -r candidate < "$BOX_DIR/box/id" || true
   if [[ "${candidate:-}" =~ ^[0-9a-f]{32}$ ]]; then
     export ACODE_BOX_ID="$candidate"
-    SCRATCH_DIR="${TMPDIR:-/tmp}/acode-box/$ACODE_BOX_ID"
+    SCRATCH_DIR="${TMPDIR:-/tmp}/ccode-box/$ACODE_BOX_ID"
     mkdir -p "$SESSIONS_DIR/state"
     LOCKFILE="$SESSIONS_DIR/state/launcher-$ACODE_BOX_ID.lock"
   fi
@@ -121,11 +128,11 @@ fi
 
 # Let the PTY child run this script in regular mode and own the lock and restart loop.
 if [ "$MODE" = app ]; then
-  exec "$(dirname "$ACODE_BIN")/acode-app" --box "$BOX_DIR" "${ACODE_ARGS[@]}"
+  exec "$(dirname "$ACODE_BIN")/ccode-app" --box "$BOX_DIR" "${ACODE_ARGS[@]}"
 fi
 
-# Several windows per box work like a browser's: a second start opens a new window with a new tab (Agent Code
-# shares the tabs between them, apart from the main Agent Code's). `run continue` still takes over the first one.
+# Several windows per box work like a browser's: a second start opens a new window with a new tab (Clanker-Code
+# shares the tabs between them, apart from the main Clanker-Code's). `run continue` still takes over the first one.
 if [ -f "$LOCKFILE" ]; then
   LOCK_PID="$(cat "$LOCKFILE" 2>/dev/null || true)"
   if [ -n "$LOCK_PID" ] && kill -0 "$LOCK_PID" 2>/dev/null && [ "$LOCK_PID" != "$$" ]; then
@@ -141,16 +148,16 @@ if [ -f "$LOCKFILE" ]; then
   fi
 fi
 [ -f "$LOCKFILE" ] || { echo $$ > "$LOCKFILE"; LOCK_TAKEN=1; }
-log "start (acode: $ACODE_BIN)"
+log "start (ccode: $ACODE_BIN)"
 
 prepare_env
 
-# Settings: acode's own by default; the box's copy when "Box: own settings" is on (checked on every start).
+# Settings: ccode's own by default; the box's copy when "Box: own settings" is on (checked on every start).
 use_settings() {
   if [ -f "$OWN_MARKER" ]; then
-    mkdir -p "$CFG_DIR/agent-code"
-    local cfg="$CFG_DIR/agent-code/config.json"
-    # First time: the box's defaults (box/settings.json) plus acode's providers.
+    mkdir -p "$CFG_DIR/clanker-code"
+    local cfg="$CFG_DIR/clanker-code/config.json"
+    # First time: the box's defaults (box/settings.json) plus ccode's providers.
     [ -f "$cfg" ] || python3 -I - "$BOX_DIR/box/settings.json" "$ACODE_CONFIG" "$cfg" <<'PY' || log "could not create own settings"
 import json, sys
 defaults_file, main_file, out = sys.argv[1:]
@@ -174,7 +181,7 @@ PY
     log "settings: own ($cfg)"
   else
     if [ -n "$ORIG_XDG_CONFIG_HOME" ]; then export XDG_CONFIG_HOME="$ORIG_XDG_CONFIG_HOME"; else unset XDG_CONFIG_HOME; fi
-    log "settings: acode ($ACODE_CONFIG)"
+    log "settings: ccode ($ACODE_CONFIG)"
   fi
 }
 
@@ -185,19 +192,19 @@ export ACODE_BOX_SCRATCH="$SCRATCH_DIR"
 export ACODE_MAIN_CONFIG="$ACODE_CONFIG"
 
 cd "$BOX_DIR"
-# The box in the web app (acode-web): the same box settings, sessions and memory, in a browser window.
+# The box in the web app (ccode-web): the same box settings, sessions and memory, in a browser window.
 if [ "$MODE" = web ]; then
   use_settings
-  exec "$(dirname "$ACODE_BIN")/acode-web" "$BOX_DIR" --user main "${ACODE_ARGS[@]}"
+  exec "$(dirname "$ACODE_BIN")/ccode-web" "$BOX_DIR" --user main "${ACODE_ARGS[@]}"
 fi
 printf '\033]0;%s\007\033]2;%s\007' "$BOX_NAME" "$BOX_NAME"
 
-# plain acode reopens the box's last tabs (else the most recent session); exit code 75 = restart
-# (acode asks for it after switching the box's settings).
+# plain ccode reopens the box's last tabs (else the most recent session); exit code 75 = restart
+# (ccode asks for it after switching the box's settings).
 while :; do
   use_settings
   set +e
-  trap - ERR   # acode's own exit codes are not launcher errors
+  trap - ERR   # ccode's own exit codes are not launcher errors
   if { : </dev/tty; } 2>/dev/null; then
     "$ACODE_BIN" "${ACODE_ARGS[@]}" "$BOX_DIR" </dev/tty
   else

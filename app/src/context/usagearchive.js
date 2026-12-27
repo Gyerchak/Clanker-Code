@@ -14,7 +14,7 @@ const short = (value, size = 100) => String(value ?? "").replace(/[\x00-\x1f\x7f
 // the displayed line, skipping internal instructions and credential-like text.
 function label(value) {
   const name = short(String(value ?? "").split("\n")[0], 80)
-  if (/^\[(Agent Code|Mode )|bearer\s+|(?:api[_ -]?key|password|token)\s*[:=]|(?:sk-|gh[pousr]_|github_pat_)[a-zA-Z0-9_-]{10}/i.test(name)) return ""
+  if (/^\[(Clanker-Code|Agent Code|Mode )|bearer\s+|(?:api[_ -]?key|password|token)\s*[:=]|(?:sk-|gh[pousr]_|github_pat_)[a-zA-Z0-9_-]{10}/i.test(name)) return ""
   return name
 }
 const integer = n => Number.isSafeInteger(n) && n > 0 ? n : 0

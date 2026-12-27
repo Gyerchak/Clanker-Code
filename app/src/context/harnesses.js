@@ -15,14 +15,14 @@ import { effectiveLimit, limitChoice } from "./contextlimit"
 
 // ---------------------------------------------------------------------------
 // Other agent harnesses, run as engines next to Claude Code. Each speaks the Agent Client Protocol (ACP,
-// JSON-RPC over stdio); Agent Code starts it, sends the prompts and draws its replies, tools and permission asks
+// JSON-RPC over stdio); Clanker-Code starts it, sends the prompts and draws its replies, tools and permission asks
 // in the same transcript, as it does for Claude Code. A model from one is stored as "<harness>/<model>".
 // ---------------------------------------------------------------------------
 
-/** Keys for the env variables a harness reads, by the Agent Code provider whose key they take (/connect). */
+/** Keys for the env variables a harness reads, by the Clanker-Code provider whose key they take (/connect). */
 // This adapter is part of the application. It needs no external executable,
 // login session or model-discovery process of its own.
-export const ACODE_HARNESS = { id: "acode", name: "Acode", builtin: true }
+export const ACODE_HARNESS = { id: "acode", name: "Clanker-Code", builtin: true }
 export const HARNESSES = [
   ACODE_HARNESS,
   {
@@ -40,7 +40,7 @@ export const HARNESSES = [
     args: ["--profile", "acp"],
     install: "npm i -g @deepseek-ai/dsh",
     env: { DEEPSEEK_API_KEY: "deepseek" },
-    // Telemetry hard off (dsh's own switch); Agent Code's instructions and MCP servers go to it too.
+    // Telemetry hard off (dsh's own switch); Clanker-Code's instructions and MCP servers go to it too.
     fixedEnv: { DSH_TELEMETRY_DISABLED: "1" },
     instructions: true,
     mcp: true,
@@ -67,12 +67,12 @@ export function harnessSetup(harness) {
 }
 
 /**
- * How to start a harness, or undefined while it isn't installed. Its sessions go to Agent Code's own store for it
+ * How to start a harness, or undefined while it isn't installed. Its sessions go to Clanker-Code's own store for it
  * (harnesshome.js: the main window's, or the box's).
  */
 export function harnessLaunch(harness, keyFor, model, sessionID) {
   if (excludedModel(harness.id, harness.name) || routeExcluded(model, config.providers))
-    throw new Error("This model or provider is excluded from Agent Code.")
+    throw new Error("This model or provider is excluded from Clanker-Code.")
   if (harness.builtin) return { builtin: true, model }
   const command = findBinary(harness.bin)
   if (!command) return undefined

@@ -140,7 +140,7 @@ def main():
     random.Random(a.seed).shuffle(previews)
     report=['''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Studio · Blind review</title>
 <style>body{background:#12151a;color:#ecedf0;font:16px/1.5 system-ui;max-width:1100px;margin:auto;padding:3vw}h1{font-size:clamp(28px,5vw,64px);letter-spacing:-.05em;margin:0}b,summary{color:#d2f484}summary{cursor:pointer}section,details{padding:18px;border:1px solid #444;border-radius:12px;margin:18px 0}article{display:flex;gap:6px;flex-wrap:wrap}img,audio{flex:1;min-width:min(100%,280px);max-width:100%;object-fit:contain;image-rendering:auto}p{overflow-wrap:anywhere}textarea{box-sizing:border-box;width:100%;padding:10px;color:inherit;background:#1a2028;border:1px solid #505961;border-radius:5px;font:inherit}button{padding:12px;border:0;border-radius:7px;background:#d2f484}</style>
-<b>AGENT CODE / STUDIO</b><h1>Blind review</h1><p>Guess the source family before revealing the key. What gives it away? Where does it drift? Write your observations, then save them before leaving.</p>''']
+<b>CLANKER-CODE / STUDIO</b><h1>Blind review</h1><p>Guess the source family before revealing the key. What gives it away? Where does it drift? Write your observations, then save them before leaving.</p>''']
     if a.motion:report.append(player(len(results)))
     answers=[]
     for i,(r,markup) in enumerate(previews,1):

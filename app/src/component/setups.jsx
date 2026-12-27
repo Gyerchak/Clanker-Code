@@ -6,7 +6,7 @@ import { theme } from "../context/theme"
 import { availableSetups, cleanMix, captureMix, enabledRows, estimateText, useSetup, breakdown } from "../context/setupchoices.js"
 
 const lifetime = [
-  ["manual","Until I reload · Alt+R"],["tab","Until I leave this tab"],["restart","Until Agent Code restarts"]
+  ["manual","Until I reload · Alt+R"],["tab","Until I leave this tab"],["restart","Until Clanker-Code restarts"]
 ]
 const live = {id:"live", name:"Live",folder:"Current",mix:{}}
 const auto = {id:"fullauto",name:"FULLAUTO",folder:"Current",mix:{}}

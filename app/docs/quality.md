@@ -6,7 +6,7 @@ Click **Anti-slop** beside Creative mode to switch it on or off. Right-click for
 
 Open **Review pasted text**, enter a sample, then choose **Review** or press Ctrl+S. Open a finding to inspect its location and suggested fix. **Preview edits** shows the exact wording changes. **Optimized copy** opens a revised version that you can copy. The original, chat transcript and files stay unchanged.
 
-The dashboard can inspect the composer, the last completed answer or a separate pasted draft. These actions run locally with the switch off or on. Browser drafts go to the Agent Code instance hosting that browser session for review. They are never submitted to a model by the review action.
+The dashboard can inspect the composer, the last completed answer or a separate pasted draft. These actions run locally with the switch off or on. Browser drafts go to the Clanker-Code instance hosting that browser session for review. They are never submitted to a model by the review action.
 
 | Starting mix | Checks |
 | --- | --- |
@@ -47,4 +47,4 @@ Select individual workflows with **/studio**. Each skill can be read on its own 
 - [evidence-review](../tools/workflows/evidence-review.md) pairs each claim with a reproducible check or marks it unverified. Influences include [Reverify](https://github.com/2akouwu/reverify), [Agent Skills](https://github.com/addyosmani/agent-skills) and [Superpowers](https://github.com/obra/superpowers).
 - [interface-polish](../tools/workflows/interface-polish.md) tests hierarchy and access against a real user flow. See [DESIGN.md](https://github.com/google-labs-code/design.md) and [Web Interface Guidelines](https://github.com/vercel-labs/web-interface-guidelines).
 
-The log compactor follows the diagnostic-first approach of [Token-Saver](https://github.com/ppgranger/token-saver) and [RTK](https://github.com/rtk-ai/rtk). Agent Code uses original rules and local checks. It does not install those projects or run their code.
+The log compactor follows the diagnostic-first approach of [Token-Saver](https://github.com/ppgranger/token-saver) and [RTK](https://github.com/rtk-ai/rtk). Clanker-Code uses original rules and local checks. It does not install those projects or run their code.

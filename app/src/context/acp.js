@@ -6,7 +6,7 @@ import { log } from "./log"
 import { findBinary, spawnOptions } from "./platform"
 
 // ---------------------------------------------------------------------------
-// opencode as an engine. OpenCode Zen serves its free models only to opencode itself, so Agent Code runs
+// opencode as an engine. OpenCode Zen serves its free models only to opencode itself, so Clanker-Code runs
 // those tabs through the real opencode: `opencode acp` (Agent Client Protocol, JSON-RPC over stdio)
 // for the conversation, `opencode api` (its local server's HTTP API) for revert/fork.
 // ---------------------------------------------------------------------------
@@ -167,7 +167,7 @@ export class AcpClient {
 }
 
 /**
- * Call opencode (`opencode api METHOD PATH`), returning the parsed JSON body. A private server on Agent Code's own
+ * Call opencode (`opencode api METHOD PATH`), returning the parsed JSON body. A private server on Clanker-Code's own
  * opencode database (harnesshome.js): the shared background service runs on opencode's global one.
  */
 export function opencodeApi(cwd        , method        , route        , body          )               {
@@ -198,7 +198,7 @@ export function opencodeApi(cwd        , method        , route        , body    
 }
 
 // ---------------------------------------------------------------------------
-// opencode tools → the Claude Code tool shapes Agent Code's tool views render
+// opencode tools → the Claude Code tool shapes Clanker-Code's tool views render
 // ---------------------------------------------------------------------------
 
 const TOOL_NAMES                         = {

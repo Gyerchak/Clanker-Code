@@ -22,7 +22,7 @@ export function liveTree(workers, tasks, { all = false } = {}) {
     // to running work carry a pulse, even when every branch is visible.
     node.live = !!node.running || node.children.some(child => child.live)
     node.children = node.children.filter(child => child.lanes)
-    node.lanes = node.children.reduce((sum, child) => sum + child.lanes, 0) || Number(all || node.live || node === root)
+    node.lanes = node.children.reduce((sum, child) => sum + child.lanes, 0) || Number(all || node.live || node.seat || node === root)
   }
   const visible = [], stack = [[root, 0]]
   let levels = 1

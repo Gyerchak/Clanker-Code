@@ -57,7 +57,7 @@ test("voice checks distinguish complete interpreters from partially cached offli
   const whisperPython = venv("dictation", ["faster_whisper", "ctranslate2", "numpy"])
   env.ACODE_KOKORO_PYTHON = kokoroPython
   env.HF_HUB_CACHE = path("hf")
-  put(".config/agent-code/config.json", { voice: { paths: { kokoroPython, whisperPython }, kokoroVoice: "af_heart", sttModel: "base" } })
+  put(".config/clanker-code/config.json", { voice: { paths: { kokoroPython, whisperPython }, kokoroVoice: "af_heart", sttModel: "base" } })
   for (const [repo, files] of [["hexgrad--Kokoro-82M", ["config.json", "kokoro-v1_0.pth", "voices/jf_alpha.pt"]],
     ["Systran--faster-whisper-base", ["model.bin", "config.json", "tokenizer.json", "vocabulary.txt"]]]) {
     put("hf/models--" + repo + "/refs/main", "abc")
@@ -114,7 +114,7 @@ test("GPU size and platform filter unsupported engines and select an appropriate
 test("REA-Animation checks the isolated upstream package and media tools without running Python", async t => {
   const { env, scan, put, path } = fixture(t)
   env.XDG_DATA_HOME = path("data")
-  const dir = "data/agent-code/tools/rea-animation/.venv"
+  const dir = "data/clanker-code/tools/rea-animation/.venv"
   const site = dir + "/lib/python3.12/site-packages/"
   const scoped = async () => scopeRows([...(await scan()).values()], "rea-animation").map(row => row.id).sort()
   const row = (await scan()).get("rea-animation")
@@ -209,7 +209,7 @@ test("macOS reuses Homebrew-style binaries and filters out Linux audio and captu
 
 test("malformed settings and incomplete model metadata cannot break a scan", async t => {
   const { put, scan } = fixture(t)
-  put(".config/agent-code/config.json", "{")
+  put(".config/clanker-code/config.json", "{")
   put(".ollama/models/manifests/registry.ollama.ai/library/model/latest", { config: { digest: ["sha256:" + "a".repeat(64)] } })
   put(".cache/huggingface/hub/models--hexgrad--Kokoro-82M/refs/main", "../bad")
   const rows = await scan()
@@ -260,7 +260,7 @@ test("XDG speech cache and configured local Whisper models require complete snap
 
 test("a stale configured REA path reuses the installed fallback without an npm installation", async t => {
   const { path, put, scan } = fixture(t)
-  const installed = ".local/share/agent-code/tools/rea/node_modules/rea-agents/"
+  const installed = ".local/share/clanker-code/tools/rea/node_modules/rea-agents/"
   put(installed + "scripts/rea.mjs")
   put(installed + "package.json", { name: "rea-agents", version: "7.2.0" })
   const config = { rea: { cliPath: path("gone") } }

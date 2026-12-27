@@ -8,7 +8,7 @@ run_image() {
 run_image "$image" --version
 run_image "$image" --doctor
 # Doctor checks file presence. Load the renderer too, without opening a session.
-run_image -w /opt/agent-code --entrypoint node "$image" \
+run_image -w /opt/clanker-code --entrypoint node "$image" \
     --experimental-ffi --no-warnings --input-type=module -e '
     import { dlopen } from "node:ffi"
     const { default: library } = await import("@opentui/core-linux-" + process.arch)
@@ -19,7 +19,7 @@ run_image -w /opt/agent-code --entrypoint node "$image" \
 run_image --entrypoint sh "$image" -ec '
     test "$(id -u)" -ne 0
     test "$PWD" = /workspace
-    test -s /opt/agent-code/OPENCODE-LICENSE
+    test -s /opt/clanker-code/OPENCODE-LICENSE
     node --version
     opencode --version
     opencode acp --help >/dev/null 2>&1
@@ -36,12 +36,12 @@ test "$(cat "$scratch/home/check")" = settings
 
 # Exercise full app startup. Hide the harness and keep the one-time URL private.
 run_image --init --tmpfs /usr/local/bin:ro --entrypoint sh "$image" -ec '
-    acode-web --no-window --port 39876 > /tmp/launch.log &
+    ccode-web --no-window --port 39876 > /tmp/launch.log &
     pid=$!
     for attempt in $(seq 1 120); do
-        if grep -q "^Agent Code web:" /tmp/launch.log; then
+        if grep -q "^Clanker-Code web:" /tmp/launch.log; then
             curl -fsS http://127.0.0.1:39876/ -o /tmp/page.html
-            grep -q "Agent Code" /tmp/page.html
+            grep -q "Clanker-Code" /tmp/page.html
             kill -TERM "$pid"
             wait "$pid"
             exit 0

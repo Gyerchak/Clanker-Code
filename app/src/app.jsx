@@ -87,7 +87,9 @@ import {
   toggleScrollbar,
   toggleThinking, toggleExpandedThinking,
 } from "./context/app"
-import { allCommands, dispatchKey, leaderActive, onCommandError, runCommand, shortcut, useLayer } from "./context/keymap"
+import { openGuide } from "./component/featureguide"
+import { tabOffset } from "./context/windows"
+import { allCommands, dispatchKey, leaderActive, leaderHints, onCommandError, runCommand, shortcut, shortcutHints, useLayer } from "./context/keymap"
 import { AGENTS, agentIndex, agentList, autoResumeChanged, claudeModelList, refreshClaudeModels, FABLE_FAMILIES, fableFallback, fableUpgrade, limits, limitWasReset, onSessionEvent, ORCH_DELEGATION, ORCH_POOLS, ORCH_STRATEGIES, nativeWorkerLevels, nativeWorkerModels, nativeWorkerPool, nativeWorkerRoute, orchestrator, applicableSchedule, describeEntry, guardFor, hasFableWindow, newEntryId, scheduleOf, setSchedule, stopLevel, untilText, whenText, pollPlanUsage, ROUTE_KINDS, ROUTE_LEVELS, strongerModel, subagentPolicy, subagentRouting, useLimitReset } from "./context/session"
 import {
   active,
@@ -192,7 +194,7 @@ async function openEditor(renderer                                , initial     
     toast.show({ variant: "warning", message: "Set $EDITOR to use the external editor" })
     return undefined
   }
-  const dir = mkdtempSync(path.join(os.tmpdir(), "agent-code-"))
+  const dir = mkdtempSync(path.join(os.tmpdir(), "clanker-code-"))
   const file = path.join(dir, `prompt${ext}`)
   writeFileSync(file, initial)
   await renderer.suspend()
@@ -205,15 +207,15 @@ async function openEditor(renderer                                , initial     
 }
 
 /**
- * Run a harness's own interactive command (its login, exactly as the harness does it) in this terminal: Agent Code steps
- * aside, the command takes the screen, and Agent Code comes back after Enter.
+ * Run a harness's own interactive command (its login, exactly as the harness does it) in this terminal: Clanker-Code steps
+ * aside, the command takes the screen, and Clanker-Code comes back after Enter.
  */
 async function runInTerminal(renderer, file, args, title, env) {
   await renderer.suspend()
   try {
     process.stdout.write(`\n\x1b[1m${title}\x1b[0m  (${[file, ...args].join(" ")})\n\n`)
     const result = spawnSync(file, args, { stdio: "inherit", env: env && { ...process.env, ...env }, ...spawnOptions(file) })
-    process.stdout.write(`\n${result.status === 0 ? "Done." : `It ended with code ${result.status ?? "?"}.`} Press Enter to go back to Agent Code… `)
+    process.stdout.write(`\n${result.status === 0 ? "Done." : `It ended with code ${result.status ?? "?"}.`} Press Enter to go back to Clanker-Code… `)
     if (isWindows) spawnSync("cmd", ["/c", "pause >nul"], { stdio: "inherit" })
     else spawnSync("sh", ["-c", "read _"], { stdio: "inherit" })
     return result.status === 0
@@ -246,7 +248,7 @@ function DialogCommands() {
         title: command.title,
         value: command.id,
         category: command.category ?? "System",
-        footer: command.keybind === false ? undefined : shortcut(command.keybind ?? command.id) || undefined,
+        footer: !shortcutHints() || command.keybind === false ? undefined : shortcut(command.keybind ?? command.id) || undefined,
         description: undefined,
       }))
     // A pasted session id opens that session (opencode 2.4.4), as in the sessions list.
@@ -261,7 +263,7 @@ function DialogCommands() {
       options={options()}
       onFilter={setTyped}
       onSelect={(option) => {
-        if (option.session && option.session !== store.cwd) return toast.show({ variant: "info", message: `That session belongs to ${option.session}: open Agent Code in that folder to continue it`, duration: 6000 })
+        if (option.session && option.session !== store.cwd) return toast.show({ variant: "info", message: `That session belongs to ${option.session}: open Clanker-Code in that folder to continue it`, duration: 6000 })
         dialog.clear()
         if (option.session) {
           setRoute("session")
@@ -910,10 +912,10 @@ const gitOut = (cwd, ...args) => {
   return result.status === 0 ? String(result.stdout).trim() : undefined
 }
 
-/** A new terminal window running `command` in `cwd` (acode-window finds the terminal app). */
+/** A new terminal window running `command` in `cwd` (ccode-window finds the terminal app). */
 /** A new terminal window running `command`; false (with a note) where none can be opened from here. */
 function openWindow(cwd, command, title) {
-  const launcher = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "acode-window")
+  const launcher = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "ccode-window")
   if (isWindows || !existsSync(launcher)) {
     toast.show({ variant: "warning", message: `Open a terminal in ${cwd} and run: ${command.join(" ")}`, duration: 8000 })
     return false
@@ -938,9 +940,9 @@ function tabMovable() {
   return true
 }
 
-const openWorktree = (dir) => openWindow(dir, [path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "acode"), dir], APP_NAME)
+const openWorktree = (dir) => openWindow(dir, [path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "ccode"), dir], APP_NAME)
 
-/** Git worktrees of this project: pick one to open Agent Code there in a new window, or make a new one. */
+/** Git worktrees of this project: pick one to open Clanker-Code there in a new window, or make a new one. */
 function DialogWorktrees() {
   const list = () =>
     (gitOut(store.cwd, "worktree", "list", "--porcelain") ?? "")
@@ -999,10 +1001,10 @@ function newWorktree() {
 
 /**
  * The session's own terminal: a window in the tab's folder. With zellij or tmux installed it is a named session that
- * keeps running (and its scrollback) when the window or Agent Code closes; opening it again attaches to it.
+ * keeps running (and its scrollback) when the window or Clanker-Code closes; opening it again attaches to it.
  */
 function openTerminal() {
-  const name = `acode-${(store.sessionID ?? path.basename(store.cwd)).replace(/[^a-zA-Z0-9]/g, "").slice(0, 12)}`
+  const name = `ccode-${(store.sessionID ?? path.basename(store.cwd)).replace(/[^a-zA-Z0-9]/g, "").slice(0, 12)}`
   const zellij = findBinary("zellij")
   const tmux = findBinary("tmux")
   const command = zellij ? [zellij, "attach", "--create", name] : tmux ? [tmux, "new-session", "-A", "-s", name] : [process.env.SHELL || "sh"]
@@ -1088,9 +1090,9 @@ function DialogHarnessSettings() {
     if (engine === "codex") add("codex.queue", "Follow-ups", "queue, steer or hold", followupMode(currentFollowupMode()).title, name)
     if (!engine && claudeHosted()) add("mods.list", "Claude Code mods", "configure installed mods", undefined, name)
     if (!engine || store.mcp?.length) add("mcp.list", "MCP servers", "connections and status", undefined, name)
-    add("orchestrator.settings", "Subagents", "delegation and model selection", undefined, "Agent Code")
-    add("harness.status", "Session details", "engine, usage and local data", undefined, "Agent Code")
-    add("reload-engine", "Restart this engine", "apply saved settings when idle", undefined, "Agent Code")
+    add("orchestrator.settings", "Subagents", "delegation and model selection", undefined, "Clanker-Code")
+    add("harness.status", "Session details", "engine, usage and local data", undefined, "Clanker-Code")
+    add("reload-engine", "Restart this engine", "apply saved settings when idle", undefined, "Clanker-Code")
     return rows
   })
   function configure(row) {
@@ -1132,7 +1134,7 @@ function DialogHarnessSettings() {
     if (id.startsWith("default:")) {
       const setting = codexDefaults.find(item => item.key === id.slice(8))
       if (!setting) return
-      dialog.push(() => <DialogSelect title={setting.title + " · Agent Code Codex tabs"}
+      dialog.push(() => <DialogSelect title={setting.title + " · Clanker-Code Codex tabs"}
         current={config.codexDefaults?.[setting.key] ?? "inherit"}
         options={[{ title: "Use native default", value: "inherit" }, ...setting.options.map(item => ({ title: item.name, value: item.value }))]}
         onSelect={item => {
@@ -1195,7 +1197,7 @@ const CONNECTABLE = [
   { id: "ollama", name: "Ollama", hint: "server URL, e.g. http://127.0.0.1:11434" },
   { id: "ollama-cloud", name: "Ollama Cloud", hint: "API key from ollama.com" },
   { id: "deepseek", name: "DeepSeek", hint: "API key from platform.deepseek.com (DeepSeek models, and DeepSeek Harness)" },
-  { id: "anthropic", name: "Anthropic API", hint: "API key for Acode · separate from Claude Code login" },
+  { id: "anthropic", name: "Anthropic API", hint: "API key for Clanker-Code · separate from Claude Code login" },
   { id: "openai", name: "OpenAI", hint: "API key from platform.openai.com (OpenAI models, and Codex)" },
 ]
 
@@ -1233,8 +1235,8 @@ function DialogExtraUsage() {
       {
         title: e.enabled ? "Turn off on claude.ai" : "Turn on on claude.ai",
         value: "open",
-        // Anthropic exposes no public endpoint for switching it; Agent Code re-reads the state when you come back.
-        description: e.canToggle ? "opens the usage settings; Agent Code picks up the change" : "your account can't switch it here; opens the usage settings",
+        // Anthropic exposes no public endpoint for switching it; Clanker-Code re-reads the state when you come back.
+        description: e.canToggle ? "opens the usage settings; Clanker-Code picks up the change" : "your account can't switch it here; opens the usage settings",
       },
       { title: "Refresh", value: "refresh", description: "read the current state from Anthropic" },
     ]
@@ -1252,7 +1254,7 @@ function DialogExtraUsage() {
 }
 
 function DialogConnect() {
-  // The usual ones plus every provider in Agent Code's own list (e.g. several Ollama Cloud accounts).
+  // The usual ones plus every provider in Clanker-Code's own list (e.g. several Ollama Cloud accounts).
   const own = Object.entries(config.providers ?? {})
     .filter(([id,entry]) => allowedProvider(id,entry) && !CONNECTABLE.some((item) => item.id === id))
     .map(([id, entry]) => ({ id, name: entry.name ?? id, hint: entry.baseURL ?? "" }))
@@ -1269,7 +1271,7 @@ function DialogConnect() {
         })),
         { title: "Add API endpoint", value: ":add", category: "Providers", description: "Local or hosted · OpenAI Chat, Responses or Anthropic Messages" },
         { title: "Edit keys file", value: ":keys", description: authFile.replace(os.homedir(), "~"), category: "Keys" },
-        { title: "Import from opencode", value: ":import", description: "copy providers, keys and MCP servers Agent Code doesn't have yet", category: "Keys" },
+        { title: "Import from opencode", value: ":import", description: "copy providers, keys and MCP servers Clanker-Code doesn't have yet", category: "Keys" },
         { title: "Import Claude Code MCP servers", value: ":claude-mcp", description: "copy missing user servers from Claude Code", category: "Keys" },
       ]}
       onSelect={(option) => {
@@ -1299,7 +1301,7 @@ function DialogConnect() {
               if (option.value === "ollama" && warnIfExcluded(value.trim())) return
               if (option.value === "ollama") entry.baseURL = value.trim() || undefined
               else {
-                // Keys live in Agent Code's own key store, never in config.json.
+                // Keys live in Clanker-Code's own key store, never in config.json.
                 saveKey(option.value, value.trim() || undefined)
                 delete entry.apiKey
               }
@@ -1320,7 +1322,7 @@ function DialogConnect() {
 }
 
 const modelTabs = [
-  { key: "all", title: "All" }, { key: "acode", title: "Acode" },
+  { key: "all", title: "All" }, { key: "acode", title: "Clanker-Code" },
   { key: "local", title: "Local" }, { key: "other", title: "Other harnesses" },
 ]
 
@@ -1416,7 +1418,7 @@ function DialogModels(props) {
     }
     if (!hosted) missing.push({
       title: "Claude Code unavailable", value: "install:claude", category: "More harnesses",
-      description: hasClaudeSdk() ? "Install the Claude Code CLI to use Claude and proxy models" : "Install Agent Code's optional Claude SDK for Claude and proxy models",
+      description: hasClaudeSdk() ? "Install the Claude Code CLI to use Claude and proxy models" : "Install Clanker-Code's optional Claude SDK for Claude and proxy models",
     })
     return [...favorite, ...recents, ...rest, ...missing].map((item) => ({ ...item, description: item.description || undefined }))
   })
@@ -1520,14 +1522,11 @@ function DialogHarness(props) {
   const renderer = useRenderer()
   const [now, setNow] = createSignal(Date.now())
   const timer = setInterval(() => {
-    if (store.thinkingSince != null || store.subThinkingOpen?.length) setNow(Date.now())
+    if (store.thinkingSince != null || store.subThinkingOpen?.length || store.elapsedOpen || store.workerElapsedOpen?.length) setNow(Date.now())
   }, 1000)
   onCleanup(() => clearInterval(timer))
-  const snapshot = createMemo(() => store.engine === "codex" ? codexStats(store.sessionID, store.cwd) : undefined)
+  const snapshot = createMemo(() => !props.spend && store.engine === "codex" ? codexStats(store.sessionID, store.cwd) : undefined)
   const options = createMemo(() => {
-    const stats = snapshot()
-    const memory = sessionStore(store)
-    const tools = store.localTools ?? []
     const rows = []
     const add = (title, value, category = "Session") => {
       if (value == null || value === "") return
@@ -1539,6 +1538,9 @@ function DialogHarness(props) {
       if (!rows.length) add("Usage", "No recorded requests in this conversation yet.")
       return rows
     }
+    const stats = snapshot()
+    const memory = sessionStore(store)
+    const tools = store.localTools ?? []
     add("Engine", [accessEngineName(store), store.engineVersion].filter(Boolean).join(" · "))
     add("Session ID", store.sessionID)
     add("Working directory", store.cwd)
@@ -1737,7 +1739,7 @@ function DialogSessions() {
     if (SESSION_ID.test(id) && !list.some((item) => item.value === id)) {
       const where = sessionFolder(id)
       if (where === store.cwd) list.unshift({ title: `Open session ${id}`, value: id, category: "By id", footer: "open", keywords: id, byId: true })
-      else if (where) list.unshift({ title: `Session ${id}`, value: `elsewhere:${where}`, category: "By id", description: `in ${where}: open Agent Code there`, keywords: id })
+      else if (where) list.unshift({ title: `Session ${id}`, value: `elsewhere:${where}`, category: "By id", description: `in ${where}: open Clanker-Code there`, keywords: id })
     }
     return list
   })
@@ -1750,7 +1752,7 @@ function DialogSessions() {
       onFilter={setTyped}
       emptyText="No sessions yet in this directory"
       onSelect={(option) => {
-        if (option.value.startsWith("elsewhere:")) return toast.show({ variant: "info", message: `That session belongs to ${option.value.slice(10)}: open Agent Code in that folder to continue it`, duration: 6000 })
+        if (option.value.startsWith("elsewhere:")) return toast.show({ variant: "info", message: `That session belongs to ${option.value.slice(10)}: open Clanker-Code in that folder to continue it`, duration: 6000 })
         dialog.clear()
         setRoute("session")
         void openSession(option.value, option.byId ? undefined : option.title)
@@ -1760,7 +1762,7 @@ function DialogSessions() {
           keybind: "ctrl+o",
           label: "use current model",
           run: (option) => {
-            if (option.value.startsWith("elsewhere:")) return toast.show({ variant: "info", message: "Open Agent Code in that folder first" })
+            if (option.value.startsWith("elsewhere:")) return toast.show({ variant: "info", message: "Open Clanker-Code in that folder first" })
             const model = store.model
             dialog.clear()
             setRoute("session")
@@ -1780,7 +1782,7 @@ function DialogSessions() {
             void deleted.then((ok) => {
               if (ok !== false) forgetConversation(option.value)
               if (ok && harnessById(option.engine)?.setup)
-                toast.show({ variant: "info", message: "Removed from Agent Code. The harness keeps its own history." })
+                toast.show({ variant: "info", message: "Removed from Clanker-Code. The harness keeps its own history." })
               return refreshSessions()
             }).catch((error) => toast.show({ variant: "error", message: String(error) }))
           },
@@ -1852,7 +1854,7 @@ function DialogMcp() {
           </text>
         ),
       }))}
-      emptyText="No MCP servers yet — ctrl+e opens Agent Code's MCP file"
+      emptyText="No MCP servers yet — ctrl+e opens Clanker-Code's MCP file"
       onSelect={(option) => {
         const server = store.mcp.find((item) => item.name === option.value)
         if (!server) return
@@ -1860,8 +1862,8 @@ function DialogMcp() {
       }}
       actions={[
         { keybind: "ctrl+r", label: "reconnect", run: (option) => void reconnectMcp(option.value) },
-        // Agent Code's own servers live in its secrets file, auth.json (restart the tab after editing it).
-        { keybind: "ctrl+e", label: "edit Agent Code servers", run: () => (ensureMcpFile(), openURL(mcpFile)) },
+        // Clanker-Code's own servers live in its secrets file, auth.json (restart the tab after editing it).
+        { keybind: "ctrl+e", label: "edit Clanker-Code servers", run: () => (ensureMcpFile(), openURL(mcpFile)) },
       ]}
       footer={<text fg={theme.text}>enter <span style={{ fg: theme.textMuted }}>toggle</span></text>}
     />
@@ -2166,7 +2168,7 @@ function DialogTasks(props) {
 
 
 
-/** Claude Code mods: which load, and what of them Agent Code draws. */
+/** Claude Code mods: which load, and what of them Clanker-Code draws. */
 function DialogMods() {
   onMount(() => dialog.setSize("large"))
   const [tick, setTick] = createSignal(0)
@@ -2200,7 +2202,7 @@ function DialogMods() {
         value: `mod:${mod.name}`,
         description: mod.description ?? mod.path,
         category: "Installed mods",
-        footer: `${mod.source === "acode" ? "Agent Code" : mod.source === "env" ? "CLAUDE_CODE_PLUGIN_DIRS" : "Claude Code"}${mod.version ? ` · ${mod.version}` : ""}`,
+        footer: `${mod.source === "acode" ? "Clanker-Code" : mod.source === "env" ? "CLAUDE_CODE_PLUGIN_DIRS" : "Claude Code"}${mod.version ? ` · ${mod.version}` : ""}`,
         gutter: box(modsEnabled() && modEnabled(mod.name)),
       })),
       { title: "Reload", value: "reload", description: "look for new or changed mods and reload them", category: "Actions" },
@@ -2246,28 +2248,28 @@ function DialogMods() {
 async function updateAcode() {
   const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
   if (existsSync(path.join(dir, "runtime", isWindows ? "node.exe" : "node")))
-    return toast.show({ variant: "info", message: "Install the next release from github.com/Gyerchak/agent-code/releases or update your package." })
+    return toast.show({ variant: "info", message: "Install the next release from github.com/Gyerchak/Clanker-Code/releases or update your package." })
   const git = (...args) =>
     new Promise((resolve) =>
       execFile("git", ["-C", dir, ...args], { timeout: 60_000 }, (error, stdout, stderr) => resolve({ ok: !error, out: String(stdout).trim(), err: String(stderr || error?.message || "").trim() })),
     )
-  toast.show({ variant: "info", message: "Checking for Agent Code updates…", duration: 2000 })
+  toast.show({ variant: "info", message: "Checking for Clanker-Code updates…", duration: 2000 })
   if (!(await git("rev-parse", "--git-dir")).ok) return toast.show({ variant: "warning", message: `${dir} is not a git checkout: update it by hand`, duration: 6000 })
   const fetched = await git("fetch", "--quiet", "--tags")
-  if (!fetched.ok) return toast.show({ variant: "error", message: `Could not reach the Agent Code repository: ${fetched.err.split("\n").at(-1)}`, duration: 8000 })
+  if (!fetched.ok) return toast.show({ variant: "error", message: `Could not reach the Clanker-Code repository: ${fetched.err.split("\n").at(-1)}`, duration: 8000 })
   const behind = Number((await git("rev-list", "--count", "HEAD..@{u}")).out || 0)
-  if (!behind) return toast.show({ variant: "success", message: `acode is up to date (${(await git("describe", "--tags")).out})`, duration: 4000 })
+  if (!behind) return toast.show({ variant: "success", message: `ccode is up to date (${(await git("describe", "--tags")).out})`, duration: 4000 })
   if ((await git("status", "--porcelain", "--untracked-files=no")).out)
-    return toast.show({ variant: "warning", message: "Agent Code has local changes: commit them first, then /update", duration: 8000 })
+    return toast.show({ variant: "warning", message: "Clanker-Code has local changes: commit them first, then /update", duration: 8000 })
   const pulled = await git("pull", "--ff-only", "--quiet")
   if (!pulled.ok) return toast.show({ variant: "error", message: `Update failed: ${pulled.err.split("\n").at(-1)}`, duration: 8000 })
   const built = await new Promise((resolve) => execFile(process.execPath, ["scripts/build.mjs"], { cwd: dir, timeout: 120_000 }, (error) => resolve(!error)))
   if (!built) return toast.show({ variant: "error", message: "Build failed. The current version will keep running.", duration: 8000 })
   const auto = config.liveUpdates !== false && process.env.ACODE_LIVE_UPDATE !== "0" && typeof process.execve === "function"
-  toast.show({ variant: "success", title: "Agent Code updated", message: auto ? "This window will update when idle." : "Restart to use the new build.", duration: 6000 })
+  toast.show({ variant: "success", title: "Clanker-Code updated", message: auto ? "This window will update when idle." : "Restart to use the new build.", duration: 6000 })
 }
 
-/** After the settings changed under Agent Code (reload, restore, reset): apply what can change while running. */
+/** After the settings changed under Clanker-Code (reload, restore, reset): apply what can change while running. */
 function applyConfigChange() {
   setRecentTick((n) => n + 1)
   setTheme(config.theme ?? "opencode", false)
@@ -2279,7 +2281,7 @@ function applyConfigChange() {
 
 /** Saved sets of settings: pick one to put it back. */
 // ---------------------------------------------------------------------------
-// Remote server (this window, controlled from other devices) and Remote connect (another computer's Agent Code)
+// Remote server (this window, controlled from other devices) and Remote connect (another computer's Clanker-Code)
 // ---------------------------------------------------------------------------
 
 const HOST_TITLES = { lan: "Local network", all: "Every network (LAN + internet via port forwarding)", localhost: "This computer only" }
@@ -2326,7 +2328,7 @@ function DialogRemoteQr(props) {
       <text fg={theme.accent}>{item?.url ?? "(the server is off)"}</text>
       <text fg={theme.textMuted}>
         {pairing
-          ? `On another computer: acode-connect ${remoteState().urls?.[0]?.url?.replace(/^https?:\/\//, "").replace(/\/$/, "") ?? "<address>"} and type the code. It works once, until ${new Date(pairing.expires).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`
+          ? `On another computer: ccode-connect ${remoteState().urls?.[0]?.url?.replace(/^https?:\/\//, "").replace(/\/$/, "") ?? "<address>"} and type the code. It works once, until ${new Date(pairing.expires).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`
           : "The login is filled in; the password is typed on the device. A self-signed certificate: the browser asks once to trust it."}
       </text>
     </box>
@@ -2404,11 +2406,11 @@ function DialogRemote() {
         title: "Start with the computer (in the background)",
         value: "background",
         category: "Background",
-        description: bg.supported ? (bg.note ?? `${bg.how}; devices reach this folder's Agent Code even with no window open`) : bg.how,
+        description: bg.supported ? (bg.note ?? `${bg.how}; devices reach this folder's Clanker-Code even with no window open`) : bg.how,
         gutter: box(!!bg.installed),
       },
       { title: "Sync usage history…", value: "sync", category: "Another computer", description: "Allow a paired computer or join one over LAN" },
-      { title: "Remote connect…", value: "connect", category: "Another computer", description: "control Agent Code on another computer from here" },
+      { title: "Remote connect…", value: "connect", category: "Another computer", description: "control Clanker-Code on another computer from here" },
     ]
     return rows
   })
@@ -2502,7 +2504,7 @@ function DialogRemote() {
         }
         if (kind === "background") {
           const result = autostartState().installed ? removeAutostart() : installAutostart(store.cwd)
-          toast.show({ variant: result?.ok === false ? "warning" : "info", message: result?.ok === false ? String(result.error) : autostartState().installed ? "Agent Code starts in the background with the computer" : "No background start any more" })
+          toast.show({ variant: result?.ok === false ? "warning" : "info", message: result?.ok === false ? String(result.error) : autostartState().installed ? "Clanker-Code starts in the background with the computer" : "No background start any more" })
           return refresh()
         }
         if (kind === "sync") return openHistorySync(renderer)
@@ -2530,10 +2532,10 @@ function openHistorySync(renderer) {
     pair={address => connectRemote(renderer,address,true)} />,undefined,"large")
 }
 
-/** Control Agent Code on another computer: it runs here, in this terminal, until ctrl+] brings you back. */
+/** Control Clanker-Code on another computer: it runs here, in this terminal, until ctrl+] brings you back. */
 async function connectRemote(renderer, address, pairOnly = false) {
   const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin")
-  const bin = path.join(dir, isWindows ? (existsSync(path.join(dir, "acode-connect.exe")) ? "acode-connect.exe" : "acode-connect.cmd") : "acode-connect")
+  const bin = path.join(dir, isWindows ? (existsSync(path.join(dir, "ccode-connect.exe")) ? "ccode-connect.exe" : "ccode-connect.cmd") : "ccode-connect")
   if (pairOnly) return runInTerminal(renderer, bin, ["--pair", address], "Pair for usage sync")
   return runInTerminal(renderer, bin, [address], `Remote connect to ${address} — ctrl+] comes back here`)
 }
@@ -2543,7 +2545,7 @@ function DialogRemoteConnect() {
   const servers = rememberedServers()
   return (
     <DialogSelect
-      title="Remote connect · another computer's Agent Code"
+      title="Remote connect · another computer's Clanker-Code"
       options={[
         {title:"Sync usage history…",value:"sync",category:"Computers",description:"Compare this computer with paired devices and boxes"},
         ...servers.map(item => ({title:item.name || item.address, value:"go:"+item.address, category:"Remembered", description:item.address, footer:item.syncing ? "sync on" : item.user})),
@@ -2768,13 +2770,13 @@ async function claudeStatus() {
 }
 
 /**
- * Reset the 5-hour limit: an offer Agent Code can see is used directly; otherwise Claude Code's own /limit-reset runs in
- * this terminal (Anthropic may offer it only there), and Agent Code reads the usage again afterwards.
+ * Reset the 5-hour limit: an offer Clanker-Code can see is used directly; otherwise Claude Code's own /limit-reset runs in
+ * this terminal (Anthropic may offer it only there), and Clanker-Code reads the usage again afterwards.
  */
 let appRenderer
 /**
  * Code Mode (Claude Code 2.1.323+, experimental): Claude writes JavaScript that calls its tools, many calls per turn.
- * Claude Code allows it only in its own interactive terminal (not under the Agent SDK Agent Code drives), on Opus 5.5+
+ * Claude Code allows it only in its own interactive terminal (not under the Agent SDK Clanker-Code drives), on Opus 5.5+
  * or Fable 5.2+, with Anthropic's own switch on for the account. So this hands the conversation to an interactive
  * `claude --resume` with CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 in this terminal and takes it back when it exits.
  */
@@ -2824,7 +2826,7 @@ function afterClaudeLogin(login) {
 
 /**
  * After a harness's own login or logout (opencode, Codex): its tabs start again with it, and prompts that waited for
- * the login go out. The login lands where the harness reads it in Agent Code too (harnesshome.js links it).
+ * the login go out. The login lands where the harness reads it in Clanker-Code too (harnesshome.js links it).
  */
 function afterHarnessLogin(id, login = true) {
   for (const tab of tabs()) {
@@ -2892,16 +2894,16 @@ function DialogLogin() {
       {
         title: "DeepSeek Harness",
         value: "deepseek",
-        description: "Agent Code's DeepSeek key (/connect), or the keys saved in DeepSeek Harness itself",
+        description: "Clanker-Code's DeepSeek key (/connect), or the keys saved in DeepSeek Harness itself",
         footer: "set key",
         category: "Harnesses",
       },
       ...harnessStatus().filter(h => h.setup).map(h => ({
         title: h.name, value: h.id, category: "Harnesses",
-        description: h.installed ? "Configure this Agent Code profile" : h.install,
+        description: h.installed ? "Configure this Clanker-Code profile" : h.install,
         footer: h.installed ? [h.bin, ...h.setup].join(" ") : "install",
       })),
-      { title: "Provider keys…", value: "connect", description: "OpenAI, DeepSeek, OpenCode Zen/Go, Ollama keys for Agent Code (/connect)", category: "Agent Code" },
+      { title: "Provider keys…", value: "connect", description: "OpenAI, DeepSeek, OpenCode Zen/Go, Ollama keys for Clanker-Code (/connect)", category: "Clanker-Code" },
     ].sort((a, b) => providerOrder({ id: a.value.replace(/-logout$/, "") }, { id: b.value.replace(/-logout$/, "") }))
   })
   const run = async (file, args, title) => {
@@ -3069,17 +3071,17 @@ function DialogSettings() {
   }
   const settings            = [
     { key: "liveUpdates", title: "Live updates", description: "apply completed local builds in this window when idle", get: flag("liveUpdates", true), set: write("liveUpdates") },
-    // Only inside an acode-box: tied to Agent Code's settings by default, or its own copy.
+    // Only inside a Clanker-Box: tied to Clanker-Code's settings by default, or its own copy.
     ...(boxDir
       ? [
           {
             key: "box.own",
             title: "Box: own settings",
-            description: ownSettings() ? "this box keeps its own settings" : "uses Agent Code's settings (shared)",
+            description: ownSettings() ? "this box keeps its own settings" : "uses Clanker-Code's settings (shared)",
             get: () => ownSettings(),
             set: (value         ) => setOwnSettings(value),
           },
-          { key: "box.reset", title: "Box: reset to factory default", description: "back to Agent Code's settings (own copy kept as a backup)", get: () => !ownSettings(), set: () => {} },
+          { key: "box.reset", title: "Box: reset to factory default", description: "back to Clanker-Code's settings (own copy kept as a backup)", get: () => !ownSettings(), set: () => {} },
         ]
       : []),
     { key: "harness.settings", title: "Harness settings…", description: "native options and skills for this tab", get: () => true, set: () => {} },
@@ -3137,12 +3139,12 @@ function DialogSettings() {
     { key: "testing", title:"Testing preferences…", description:"choose how to check each kind of work", get:()=>false, set:()=>runCommand("testing.open") },
     { key: "thinking", title: "Thinking blocks", description: "show available summaries and reported thinking activity", get: () => config.thinking !== "hide", set: () => toggleThinking() },
     { key: "details", title: "Usage details", description: "token count in the footer", get: () => config.showDetails !== false, set: () => toggleDetails() },
-    { key: "promptHints", title: "Shortcut hints", description: "the agents and commands keys under the prompt", get: flag("promptHints", true), set: write("promptHints") },
+    { key: "promptHints", title: "Shortcut hints", description: "key labels under the prompt and inside pickers · /hints", get: flag("promptHints", true), set: write("promptHints") },
     {
       key: "dropFiles",
       title: "Attach dropped files",
       description: dropsBlocked()
-        ? "this Alacritty window can't receive drops on Wayland: open Agent Code with acode-window"
+        ? "this Alacritty window can't receive drops on Wayland: open Clanker-Code with ccode-window"
         : "files dragged or pasted into the prompt are attached",
       get: flag("dropFiles", true),
       set: write("dropFiles"),
@@ -3160,7 +3162,7 @@ function DialogSettings() {
     { key: "transcriptDetail", title: "Transcript detail", description: "low groups tools · medium lists steps · high opens details", get: () => true, set: () => {} },
     { key: "scrollOnSend", title: "Scroll on send", description: "jump to the end of the chat when you send a prompt", get: flag("scrollOnSend", true), set: write("scrollOnSend") },
     { key: "attachmentPreviews", title: "Attachment previews", description: "image thumbnails and file heads in the chat", get: flag("attachmentPreviews", true), set: write("attachmentPreviews") },
-    { key: "mods.dialog", title: "Mods…", description: "Claude Code mods: which load, what Agent Code draws", get: () => modsEnabled(), set: () => {} },
+    { key: "mods.dialog", title: "Mods…", description: "Claude Code mods: which load, what Clanker-Code draws", get: () => modsEnabled(), set: () => {} },
     { key: "settings.save", title: "Save settings…", description: "keep these settings under a name, to bring back later", get: () => false, set: () => {} },
     { key: "settings.restore", title: "Restore saved settings…", description: "put a saved set of settings back", get: () => false, set: () => {} },
     { key: "settings.reset", title: "Reset to defaults", description: "every setting back to default (saved first; tabs, history and keys stay)", get: () => false, set: () => {} },
@@ -3277,7 +3279,7 @@ function DialogSettings() {
         }
         if (option.value === "box.own") {
           setOwnSettings(!ownSettings())
-          toast.show({ variant: "info", message: ownSettings() ? "Box: own settings, restarting…" : "Box: Agent Code's settings, restarting…", duration: 2000 })
+          toast.show({ variant: "info", message: ownSettings() ? "Box: own settings, restarting…" : "Box: Clanker-Code's settings, restarting…", duration: 2000 })
           setTimeout(() => restartBox(), 600)
           return
         }
@@ -3285,7 +3287,7 @@ function DialogSettings() {
           dialog.replace(() => (
             <DialogConfirm
               title="Reset this box"
-              message="The box goes back to Agent Code's settings. Its own settings are kept as a dated backup in cfg/agent-code. Agent Code restarts."
+              message="The box goes back to Clanker-Code's settings. Its own settings are kept as a dated backup in cfg/clanker-code. Clanker-Code restarts."
               onConfirm={() => {
                 resetBox()
                 dialog.clear()
@@ -3359,12 +3361,12 @@ function openAccess(engine, how = "replace") {
 }
 
 const ACCESS_NOTES = {
-  acode: "Built-in Acode · workspace permissions apply in Build. Shell commands always ask.",
-  provider: "This provider's models run in Claude Code (through Agent Code's proxy): its own settings, Claude Code's until changed",
+  acode: "Built-in Clanker-Code · workspace permissions apply in Build. Shell commands always ask.",
+  provider: "This provider's models run in Claude Code (through Clanker-Code's proxy): its own settings, Claude Code's until changed",
   claude: "Claude Code: instructions, plus permission checks and its web tools",
   opencode: "opencode: the instructions go with each conversation's first message (later, what changed)",
-  dsh: "DeepSeek Harness: Agent Code's instructions in its AGENTS.md folder",
-  codex: "Agent Code · guidance and approval requests",
+  dsh: "DeepSeek Harness: Clanker-Code's instructions in its AGENTS.md folder",
+  codex: "Clanker-Code · guidance and approval requests",
 }
 
 /**
@@ -3567,9 +3569,18 @@ let routingChanged = false
  */
 let orchestratorTab = "usage"
 function workerProfiles(role) {
+  const nativeModels = store.engine ? nativeWorkerModels(store).map(({value,title,id}) => ({value,title,footer:id})) : undefined
+  const solFirst = row => /^codex\/gpt-[^/]+-sol$/i.test(row.value) ? 0 : 1
   openWorkerProfiles({
     roles: [...taskEntries().map(entry => entry.role), ...ROUTE_KINDS.map(kind => kind.agent), ...ROUTE_LEVELS.map(level => level.agent)],
     engine: store.engine,
+    modes: agentList(),
+    models: nativeModels ? nativeModels.sort((a,b) => solFirst(a) - solFirst(b)) :
+      claudeModelList().filter(model => ["haiku","sonnet","opus","fable"].includes(model.value))
+        .map(model => ({ value:model.value, title:model.displayName ?? model.value })),
+    levels: model => store.engine ? nativeWorkerLevels(store, !model || model === "same" ? store.model : model) :
+      ["low","medium","high","xhigh","max"],
+    privateAllowed: () => !remoteState().running,
     refresh() {
       for (const item of tabs()) if (item.live && item.store.engine && item.store.engine !== "acode") item.refreshProfile({ sharedFile:true })
     },
@@ -4087,7 +4098,10 @@ function DialogHelp() {
       .filter((command) => command.keybind !== false && shortcut((command.keybind || command.id)          ))
       .map((command) => ({ title: command.title, value: command.id, footer: shortcut((command.keybind || command.id)          ), category: command.category })),
   )
-  return <DialogSelect title="Keybinds" options={rows()} onSelect={(option) => { dialog.clear(); setTimeout(() => runCommand(option.value), 1) }} />
+  return <DialogSelect title="Quick commands" actions={[
+    {keybind:"ctrl+k",label:"Shortcuts",requiresSelection:false,run:()=>openGuide(true)},
+    {keybind:"ctrl+e",label:"Features",requiresSelection:false,run:()=>openGuide()},
+  ]} options={rows()} onSelect={(option) => { dialog.clear(); setTimeout(() => runCommand(option.value), 1) }} />
 }
 
 // ---------------------------------------------------------------------------
@@ -4155,7 +4169,7 @@ export function App() {
         toast.show({
           variant: "info",
           title: "Dropping files",
-          message: "Alacritty on Wayland can't receive dropped files. Start Agent Code with `acode-window` (or the Agent Code launcher) to drag files straight in.",
+          message: "Alacritty on Wayland can't receive dropped files. Start Clanker-Code with `ccode-window` (or the Clanker-Code launcher) to drag files straight in.",
           duration: 15000,
         }),
       1500,
@@ -4203,7 +4217,7 @@ export function App() {
       () => store.title,
       // The window is named after the harness, nothing else.
       () => {
-        // No terminal to name when Agent Code runs for the web app.
+        // No terminal to name when Clanker-Code runs for the web app.
         try {
           renderer.setTerminalTitle(APP_NAME)
         } catch {}
@@ -4491,7 +4505,9 @@ export function App() {
     { id: "session.child.prev", title: "Previous subagent", category: "Session", palette: false, enabled: () => !!store.child && !dialog.open, run: () => cycleChild(-1) },
     { id: "session.parent", title: "Go to parent session", category: "Session", palette: false, enabled: () => !!store.child && !dialog.open, run: () => openChild(undefined) },
     { id: "tasks.workflow", title: "Workflow map · processes and subagents", slash: "workflow", slashAliases: ["map", "workflows"], category: "Session",
-      run: () => dialog.replace(() => <Workflow entries={taskEntries()} profiles={workerProfiles} main={{ ...mapContext(), model: modelLabel(), modelValue: store.model, variant: (store.engine && store.nativeEffort) || store.effort }} />, undefined, "xlarge") },
+      run: () => dialog.replace(() => <Workflow entries={taskEntries()} profiles={workerProfiles} engine={store.engine}
+        preview={entry => active()?.workerPreview(entry)} privateAllowed={() => !remoteState().running}
+        main={{ ...mapContext(), model: modelLabel(), modelValue: store.model, variant: (store.engine && store.nativeEffort) || store.effort }} />, undefined, "xlarge") },
     { id:"workers.profiles", title:"Subagent profiles and personality", category:"Session", slash:"worker-profiles", run:() => workerProfiles() },
     { id: "tasks.all", title: "All session work", palette: false, category: "Session", run: () => dialog.replace(() => <DialogTasks section="all" />, undefined, "large") },
     { id: "tasks.workers", title: "Subagents", slash: "workers", category: "Session", run: () => dialog.replace(() => <DialogTasks section="workers" />, undefined, "large") },
@@ -4678,9 +4694,9 @@ export function App() {
     },
     { id: "boxes.manage", title: "Boxes · create, locate or open", category: "System", slash:"box", slashAliases:["boxes"], run:() => { if (!isRemoteLinkInput()) showBoxDialog(store.cwd || process.cwd()) } },
     { id: "history.sync", title:"Sync usage history with another computer", category:"System", slash:"sync", run:() => openHistorySync(renderer) },
-    { id: "remote.connect", title: "Remote connect (another computer's Agent Code)…", category: "System", slash: "connect", run: () => dialog.replace(() => <DialogRemoteConnect />) },
+    { id: "remote.connect", title: "Remote connect (another computer's Clanker-Code)…", category: "System", slash: "connect", run: () => dialog.replace(() => <DialogRemoteConnect />) },
     { id: "phone.show", title: "Remote server settings", category: "System", palette: false, run: () => dialog.replace(() => <DialogRemote />, undefined, "large") },
-    { id: "app.update", title: "Update Agent Code", category: "System", slash: "update", run: () => void updateAcode() },
+    { id: "app.update", title: "Update Clanker-Code", category: "System", slash: "update", run: () => void updateAcode() },
     { id: "app.live", title: "Live update status", category: "System", slash: "live", run: () => toast.show({ variant: "info", message: liveStatus(), duration: 6000 }) },
     { id: "mods.list", title: "Mods", category: "System", slash: "mods", enabled: claudeHosted, run: () => dialog.replace(() => <DialogMods />, undefined, "large") },
     { id: "settings.show", title: "Settings", category: "System", slash: "settings", slashAliases: ["config", "options"], run: () => dialog.replace(() => <DialogSettings />, undefined, "large") },
@@ -4715,7 +4731,7 @@ export function App() {
       slash: "tab",
       keybind: false,
       run: () => {
-        void newSession()
+        void newSession({newTab:true})
         dialog.clear()
       },
     },
@@ -4739,7 +4755,7 @@ export function App() {
         const tab = active()
         const id = store.sessionID
         // The tab leaves this window only if the new one could be opened.
-        if (openWindow(store.cwd, [path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "acode"), "-r", id], store.title?.slice(0, 40) ?? APP_NAME)) releaseTab(tab)
+        if (openWindow(store.cwd, [path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "ccode"), "-r", id], store.title?.slice(0, 40) ?? APP_NAME)) releaseTab(tab)
       },
     },
     {
@@ -4803,8 +4819,11 @@ export function App() {
       title: `Go to tab ${i + 1}`,
       category: "Tabs",
       palette: false,
-      enabled: () => tabs().length > i,
-      run: () => gotoTab(i),
+      enabled: () => !!tabs()[i - tabOffset()],
+      run: () => {
+        gotoTab(i)
+        setTimeout(() => { if (!dialog.open) focusPrompt() },0)
+      },
     })),
     { id: "session.toggle.details", title: "Toggle usage details", category: "Session", slash: "details", run: () => toggleDetails() },
     { id: "session.page.up", title: "Page up", category: "Session", palette: false, run: scroll((s) => s.scrollBy(-page())) },
@@ -4833,7 +4852,7 @@ export function App() {
     { id: "harness.settings", title: "Configure harness and provider", category: "Agent", slash: "harness-settings", slashAliases: ["harness-config"], run: () => dialog.replace(() => <DialogHarnessSettings />, undefined, "large") },
     { id: "harness.status", title: "Harness and session details", category: "Agent", slash: "harness", slashAliases: ["codex"], run: () => dialog.replace(() => <DialogHarness />, undefined, "large") },
     { id: "context.limit", title: "Context limit for session or model", category: "Agent", slash: "context-limit", run: () => openContextLimit() },
-    { id: "model.acode", title: "Acode · connected models", category: "Agent", slash: "acode", run: () => dialog.replace(() => <DialogModels scope="acode" />, undefined, "large") },
+    { id: "model.acode", title: "Clanker-Code · connected models", category: "Agent", slash: "ccode", slashAliases:["acode"], run: () => dialog.replace(() => <DialogModels scope="acode" />, undefined, "large") },
     { id: "model.list", title: "Switch model", category: "Agent", slash: "models", slashAliases: ["model"], run: () => dialog.replace(() => <DialogModels />, undefined, "large") },
     {
       id: "model.cycle_recent",
@@ -4901,6 +4920,13 @@ export function App() {
     { id: "mcp.list", title: "MCP servers", category: "Agent", slash: "mcps", slashAliases: ["mcp"], run: () => dialog.replace(() => <DialogMcp />) },
     { id: "theme.switch", title: "Switch theme", category: "System", slash: "themes", slashAliases: ["theme"], run: () => dialog.replace(() => <DialogThemes />) },
     { id: "status.show", title: "View status", category: "System", slash: "status", run: () => dialog.replace(() => <DialogStatus />) },
+    { id:"guide.features",title:"Browse all features",category:"System",slash:"features",run:()=>openGuide() },
+    { id:"guide.keys",title:"Show all shortcuts",category:"System",slash:"shortcuts",slashAliases:["keys","keybinds"],run:()=>openGuide(true) },
+    { id:"guide.hints",title:shortcutHints()?"Hide shortcut hints":"Show shortcut hints",category:"System",slash:"hints",slashAliases:["shortcut-hints"],run:()=>{
+      config.promptHints=!shortcutHints()
+      saveConfig()
+      toast.show({variant:"info", message:config.promptHints?"Shortcut hints on":"Shortcut hints off · /hints restores them"})
+    }},
     { id: "help.show", title: "Help", category: "System", slash: "help", run: () => dialog.replace(() => <DialogHelp />) },
     {
       id: "prompt.editor",
@@ -5011,8 +5037,12 @@ export function App() {
       <Slot name="app_bottom" />
       <Slot name="app" />
       <Show when={leaderActive()}>
-        <box position="absolute" bottom={0} right={2} zIndex={500}>
-          <text fg={theme.textMuted}>{shortcut("leader")} …</text>
+        <box position="absolute" bottom={0} right={1} zIndex={500} maxWidth={Math.max(1,dimensions().width-2)}
+          backgroundColor={theme.backgroundElement} paddingLeft={1} paddingRight={1} flexDirection="row" gap={1}>
+          <text bg={theme.secondary} fg={theme.background} attributes={TextAttributes.BOLD} flexShrink={0}>{" "+shortcut("leader")+" "}</text>
+          <text fg={theme.text} wrapMode="none" truncate flexShrink={1}>
+            {shortcutHints() ? (leaderHints(dimensions().width) || "next key…") : "…"}
+          </text>
         </box>
       </Show>
       <BotPanel />

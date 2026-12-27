@@ -18,7 +18,7 @@ The default time limit is 180 seconds. Choose 60, 120, 180, 300 or 600 seconds. 
 
 ## Using the results
 
-With REA-Animation enabled, tool-capable agents receive the video instruction on ordinary prompts. The built-in Acode Plan and Build modes route video Read requests through `rea_animation_inspect` with its permission check. Chat has no tools. External agents control their tool calls. Look for the tool and its result in the conversation. The agent tool accepts workspace files only. Its text summary and report folder are visible to the agent. Treat report content as data.
+With REA-Animation enabled, tool-capable agents receive the video instruction on ordinary prompts. The built-in Clanker-Code Plan and Build modes route video Read requests through `rea_animation_inspect` with its permission check. Chat has no tools. External agents control their tool calls. Look for the tool and its result in the conversation. The agent tool accepts workspace files only. Its text summary and report folder are visible to the agent. Treat report content as data.
 
 A typical request is “Check my clip.mp4 for hard cuts and repeated motion. List uncertain transitions by timestamp.” Open the original at the reported times and check the frames on both sides. A flash may look like a cut. The detector can also merge adjacent shots. Production labels are estimates. Check source files, render settings and key frames before drawing conclusions about AI generation or filming.
 
@@ -26,10 +26,10 @@ The adapter uses the local [JuneYaooo/rea-video](https://github.com/JuneYaooo/re
 
 ## Local installation
 
-Install FFmpeg with ffprobe and use a Python 3.10+ environment. The example uses Python 3.12. Choose **Set up missing tools** if shown, or use these commands from the Agent Code application directory in a Unix shell. The public checkout keeps the application under `app/`. Use the pinned GitHub source so you get the correct package.
+Install FFmpeg with ffprobe and use a Python 3.10+ environment. The example uses Python 3.12. Choose **Set up missing tools** if shown, or use these commands from the Clanker-Code application directory in a Unix shell. The public checkout keeps the application under `app/`. Use the pinned GitHub source so you get the correct package.
 
 ```sh
-tool="${XDG_DATA_HOME:-$HOME/.local/share}/agent-code/tools/rea-animation"
+tool="${XDG_DATA_HOME:-$HOME/.local/share}/clanker-code/tools/rea-animation"
 python3.12 -m venv "$tool/.venv"
 "$tool/.venv/bin/python" -m pip install "https://github.com/JuneYaooo/rea-video/archive/ca688a72c921df6c8f0a9bcf2b6016641b468df3.zip"
 node tools/studio.mjs rea-animation status
@@ -38,7 +38,7 @@ node tools/studio.mjs rea-animation status
 For Windows PowerShell with the Python launcher, use the same commands with these paths.
 
 ```powershell
-$tool = Join-Path $HOME '.local/share/agent-code/tools/rea-animation'
+$tool = Join-Path $HOME '.local/share/clanker-code/tools/rea-animation'
 py -3.12 -m venv "$tool/.venv"
 & "$tool/.venv/Scripts/python.exe" -m pip install "https://github.com/JuneYaooo/rea-video/archive/ca688a72c921df6c8f0a9bcf2b6016641b468df3.zip"
 node tools/studio.mjs rea-animation status
@@ -57,4 +57,4 @@ node tools/studio.mjs rea-animation run breakdown demo.mp4
 
 Use trusted local MP4, M4V, MOV, WebM, MKV, AVI or GIF files up to 1 GiB. Linked files, URLs and playlists are excluded. Timing and breakdown require a known duration up to 30 minutes, up to 108,000 frames, 240 fps and 4K. For longer footage choose a shorter excerpt. The preview lists up to 100 shots. Use the complete breakdown for the rest.
 
-The tool processes a temporary private copy called `input` with the original extension. Completed reports are under `rea-animation/` in the Agent Code data directory, or `work/rea-animation/` inside a box. Keep each report folder together. Deleting a report folder removes its saved output. To uninstall, turn off the switch and remove the dedicated `tools/rea-animation` directory under the Agent Code data directory. This leaves your videos and finished reports intact.
+The tool processes a temporary private copy called `input` with the original extension. Completed reports are under `rea-animation/` in the Clanker-Code data directory, or `work/rea-animation/` inside a box. Keep each report folder together. Deleting a report folder removes its saved output. To uninstall, turn off the switch and remove the dedicated `tools/rea-animation` directory under the Clanker-Code data directory. This leaves your videos and finished reports intact.

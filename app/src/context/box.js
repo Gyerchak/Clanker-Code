@@ -11,21 +11,21 @@ import { log } from "./log"
 import { findBinary } from "./platform.js"
 
 // ---------------------------------------------------------------------------
-// acode-box: when Agent Code runs inside a box (launched by box/scripts/acode-box.sh, which sets ACODE_BOX_DIR), the box
-// uses Agent Code's own settings by default. "Own settings" gives the box its own copy (cfg/agent-code,
-// switched on by the cfg/own-settings marker); "Reset to factory default" goes back to Agent Code's settings.
-// Changing either restarts Agent Code: exit code 75 tells the launcher to start it again.
+// ccode-box: when Clanker-Code runs inside a box (launched by box/scripts/ccode-box.sh, which sets ACODE_BOX_DIR), the box
+// uses Clanker-Code's own settings by default. "Own settings" gives the box its own copy (cfg/clanker-code,
+// switched on by the cfg/own-settings marker); "Reset to factory default" goes back to Clanker-Code's settings.
+// Changing either restarts Clanker-Code: exit code 75 tells the launcher to start it again.
 // ---------------------------------------------------------------------------
 
 export const boxDir = process.env.ACODE_BOX_DIR || undefined
 export const BOX_RESTART = 75
 
 const marker = () => path.join(boxDir , "cfg", "own-settings")
-const boxConfig = () => path.join(boxDir , "cfg", "agent-code", "config.json")
+const boxConfig = () => path.join(boxDir , "cfg", "clanker-code", "config.json")
 const boxDefaults = () => path.join(boxDir , "box", "settings.json")
-const mainConfig = () => process.env.ACODE_MAIN_CONFIG || path.join(os.homedir(), ".config", "agent-code", "config.json")
+const mainConfig = () => process.env.ACODE_MAIN_CONFIG || path.join(os.homedir(), ".config", "clanker-code", "config.json")
 
-/** True when this box keeps its own settings (false: Agent Code's shared settings). */
+/** True when this box keeps its own settings (false: Clanker-Code's shared settings). */
 export function ownSettings() {
   return !!boxDir && existsSync(marker())
 }
@@ -39,8 +39,8 @@ const read = (file        ) => {
 }
 
 /**
- * A box's own settings start from its defaults (box/settings.json, written by `acode-box` from
- * ~/.config/agent-code/acode-box/settings.json), plus Agent Code's providers so its models stay available.
+ * A box's own settings start from its defaults (box/settings.json, written by `ccode-box` from
+ * ~/.config/clanker-code/ccode-box/settings.json), plus Clanker-Code's providers so its models stay available.
  */
 function initialOwnSettings() {
   const main = read(mainConfig()) ?? {}
@@ -54,7 +54,7 @@ function initialOwnSettings() {
   return out
 }
 
-/** Switch the box to its own settings (its defaults, or the copy it had) or back to Agent Code's. */
+/** Switch the box to its own settings (its defaults, or the copy it had) or back to Clanker-Code's. */
 export function setOwnSettings(on         ) {
   if (!boxDir) return
   flushConfig()
@@ -63,11 +63,11 @@ export function setOwnSettings(on         ) {
       mkdirSync(path.dirname(boxConfig()), { recursive: true })
       writeFileSync(boxConfig(), JSON.stringify(initialOwnSettings(), null, 2) + "\n")
     }
-    writeFileSync(marker(), "This box uses its own Agent Code settings (cfg/agent-code). Remove this file to use Agent Code's settings.\n")
+    writeFileSync(marker(), "This box uses its own Clanker-Code settings (cfg/clanker-code). Remove this file to use Clanker-Code's settings.\n")
   } else rmSync(marker(), { force: true })
 }
 
-/** Factory default: the box uses Agent Code's settings again; its own copy is kept as a dated backup. */
+/** Factory default: the box uses Clanker-Code's settings again; its own copy is kept as a dated backup. */
 export function resetBox() {
   if (!boxDir) return
   flushConfig()
@@ -111,7 +111,7 @@ export function prepareClaudeBox(cwd) {
   }
 }
 
-/** Restart Agent Code inside the box (the launcher starts it again with the new settings). */
+/** Restart Clanker-Code inside the box (the launcher starts it again with the new settings). */
 export function restartBox() {
   exit(BOX_RESTART)
 }
@@ -119,9 +119,9 @@ export function restartBox() {
 const exec = promisify(execFile)
 
 function boxCreator() {
-  const file = ["../bin/acode-box", "../../bin/acode-box"]
-    .map((relative) => fileURLToPath(new URL(relative, import.meta.url))).find(existsSync) ?? findBinary("acode-box")
-  if (!file) throw new Error("Cannot find the Agent Code box launcher")
+  const file = ["../bin/ccode-box", "../../bin/ccode-box"]
+    .map((relative) => fileURLToPath(new URL(relative, import.meta.url))).find(existsSync) ?? findBinary("ccode-box")
+  if (!file) throw new Error("Cannot find the Clanker-Box launcher")
   return file
 }
 

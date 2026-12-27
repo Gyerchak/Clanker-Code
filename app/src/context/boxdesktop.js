@@ -7,9 +7,9 @@ function ownLauncher(file) {
   const stat = lstatSync(file, { throwIfNoEntry: false })
   if (!stat?.isFile() || stat.nlink !== 1 || stat.size > 16384) return false
   const lines = readFileSync(file, { encoding: "utf8", flag: constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) }).split(/\r?\n/)
-  return lines.includes("GenericName=acode-box") && (
+  return (lines.includes("GenericName=ccode-box") || lines.includes("GenericName=acode-box")) && (
     lines.some((line) => /^X-Agent-Code-BoxId=[a-f0-9]{32}$/.test(line)) ||
-    lines.some((line) => line.startsWith("Exec=") && line.includes("/box/scripts/acode-box.sh"))
+    lines.some((line) => line.startsWith("Exec=") && /\/box\/scripts\/[ac]code-box\.sh/.test(line))
   )
 }
 
@@ -29,8 +29,8 @@ function writeDesktop(dir, launcher) {
 Type=Application
 Version=1.0
 Name=${desktopString(box.name)}
-GenericName=acode-box
-Comment=${desktopString("Agent Code workspace: " + box.dir)}
+GenericName=ccode-box
+Comment=${desktopString("Clanker-Code workspace: " + box.dir)}
 Exec=${base} desktop
 Icon=utilities-terminal
 Terminal=false
@@ -39,14 +39,14 @@ Actions=Desktop;Web;
 X-Agent-Code-BoxId=${box.id}
 
 [Desktop Action Desktop]
-Name=Open in Agent Code Desktop
+Name=Open in Clanker-Code Desktop
 Exec=${base} app
 
 [Desktop Action Web]
 Name=Open in browser
 Exec=${base} web
 `
-  const file = [box.name + ".desktop", "Agent Code Box.desktop"].map((item) => path.join(box.dir, item))
+  const file = [box.name + ".desktop", "Clanker-Code Box.desktop"].map((item) => path.join(box.dir, item))
     .find((item) => !lstatSync(item, { throwIfNoEntry: false }) || ownLauncher(item))
   if (!file) throw new Error("Cannot write the desktop launcher because its filenames are already in use")
   const temp = `${file}.tmp-${randomUUID()}`
@@ -73,6 +73,6 @@ try {
   const [dir, launcher] = process.argv.slice(2)
   process.stdout.write(writeDesktop(dir, launcher))
 } catch (error) {
-  console.error(`acode-box: ${error.message}`)
+  console.error(`ccode-box: ${error.message}`)
   process.exitCode = 1
 }

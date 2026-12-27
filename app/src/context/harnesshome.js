@@ -9,17 +9,17 @@ import { findBinary } from "./platform"
 import { clientProfile } from "./acpclients"
 
 // ---------------------------------------------------------------------------
-// Each harness keeps the sessions Agent Code makes in Agent Code's own data, as Claude Code keeps its sessions per
-// project: the main Agent Code in <dataDir>/harnesses/<id>/, an acode-box window inside its box
+// Each harness keeps the sessions Clanker-Code makes in Clanker-Code's own data, as Claude Code keeps its sessions per
+// project: the main Clanker-Code in <dataDir>/harnesses/<id>/, an ccode-box window inside its box
 // (sessions/harnesses/<id>/). The harness's global store (~/.dsh, opencode's opencode.db, ~/.codex) stays the user's.
 //
 //   DeepSeek Harness  DSH_HOME=<home>; its profiles, .env and machine patch are linked from the global home, and a
 //                     patch points its credentials at the global .credentials.yaml (keys set in dsh still work).
 //   opencode          OPENCODE_DB=<home>/opencode.db; login (auth.json) and settings stay opencode's own.
 //   Codex             CODEX_HOME=<home>; auth.json (and config.toml, AGENTS.md, rules, prompts, skills) are links
-//                     to the global ~/.codex, so `codex login` (Agent Code's /login runs it) is seen by both.
+//                     to the global ~/.codex, so `codex login` (Clanker-Code's /login runs it) is seen by both.
 //
-// Sessions Agent Code made in the global stores before are copied over once (never moved: the originals stay), and
+// Sessions Clanker-Code made in the global stores before are copied over once (never moved: the originals stay), and
 // a session that a tab reopens is copied on demand when the first pass missed it.
 // ---------------------------------------------------------------------------
 
@@ -78,7 +78,7 @@ export function prepareHarnessHome(id) {
       const patch = path.join(dir, "acode.patch.yml")
       writeIfChanged(
         patch,
-        `# Written by Agent Code: this isolated DSH_HOME keeps its own sessions, the credentials stay the global ones.\n- id: credentials\n  config:\n    path: ${JSON.stringify(path.join(global, ".credentials.yaml"))}\n`,
+        `# Written by Clanker-Code: this isolated DSH_HOME keeps its own sessions, the credentials stay the global ones.\n- id: credentials\n  config:\n    path: ${JSON.stringify(path.join(global, ".credentials.yaml"))}\n`,
       )
       void migrateHarness(id)
       return { env: { DSH_HOME: dir }, args: ["--patch", patch] }
@@ -90,7 +90,7 @@ export function prepareHarnessHome(id) {
     if (id === "codex") {
       const global = globalCodex()
       if (path.resolve(dir) === global) return { env: {}, args: [] }
-      // Codex writes auth.json through a link (checked with codex 0.177): one login for Agent Code and the CLI.
+      // Codex writes auth.json through a link (checked with codex 0.177): one login for Clanker-Code and the CLI.
       linkIn(path.join(global, "auth.json"), path.join(dir, "auth.json"), true)
       for (const name of ["config.toml", "AGENTS.md", "rules", "prompts", "skills"]) linkIn(path.join(global, name), path.join(dir, name))
       return { env: { CODEX_HOME: dir }, args: [] }
@@ -137,7 +137,7 @@ export function markHarnessSession(id, sessionId) {
 }
 
 const ID = /\b(ses_[A-Za-z0-9]{12,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/g
-/** Session ids Agent Code refers to anywhere in its settings and window state (tabs, chains, models, engines). */
+/** Session ids Clanker-Code refers to anywhere in its settings and window state (tabs, chains, models, engines). */
 function knownIds() {
   const ids = new Set()
   const scan = (file) => {
@@ -162,11 +162,11 @@ const inside = (dir, parent) => {
   const relative = path.relative(parent, dir)
   return relative === "" || (!!relative && !relative.startsWith("..") && !path.isAbsolute(relative))
 }
-/** The acode-box a folder is in, if any (a box has box/scripts/acode-box.sh at its root). */
+/** The ccode-box a folder is in, if any (a box has box/scripts/ccode-box.sh at its root). */
 function boxOf(dir) {
   let current = path.resolve(dir)
   for (;;) {
-    if (existsSync(path.join(current, "box", "scripts", "acode-box.sh"))) return current
+    if (existsSync(path.join(current, "box", "scripts", "ccode-box.sh"))) return current
     const parent = path.dirname(current)
     if (parent === current) return undefined
     current = parent
@@ -265,7 +265,7 @@ function migrateDsh() {
     } catch {}
     for (const sessionId of ids) {
       const folder = path.join(root, group, sessionId)
-      // A box takes every session made in it; the main window the ones Agent Code knows, made outside any box.
+      // A box takes every session made in it; the main window the ones Clanker-Code knows, made outside any box.
       if (!boxDir && !known.has(sessionId)) continue
       if (!ownsCwd(dshCwd(sessionId, folder))) continue
       if (copyDshSession(sessionId, folder)) copied++

@@ -83,5 +83,5 @@ export async function readUsageHistory(query) {
     await backfill
     return db.read(query)
   }
-  catch { throw new Error("Cannot read local usage history. Check the Agent Code state directory.") }
+  catch { throw new Error("Cannot read local usage history. Check the Clanker-Code state directory.") }
 }

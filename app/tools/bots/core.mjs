@@ -292,7 +292,7 @@ export function createSession(current, memoryDir, model = complete, observe = ()
   }
 }
 
-export function secret(name, dir = join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local/share"), "agent-code/bots")) {
+export function secret(name, dir = join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local/share"), "clanker-code/bots")) {
   let fd
   try {
     fd = openSync(join(dir, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)

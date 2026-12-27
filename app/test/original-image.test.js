@@ -56,7 +56,7 @@ test("clipboard originals are stored once in a private cache without raw bytes i
     const path=originalPath({kind:item.kind,mime:item.mime,originalId})
     assert.equal(readFileSync(path,"utf8"),"photo")
     if (process.platform!=="win32")assert.equal(statSync(path).mode&0o777,0o600)
-    assert.equal(readdirSync("agent-code/image-originals").length,1)
+    assert.equal(readdirSync("clanker-code/image-originals").length,1)
     assert.equal(originalPath({...item,originalId:"../other"}),undefined)
     assert.equal(cacheOriginal({...item,path:"file.png"}),undefined)
   `],{cwd,env:{...process.env,XDG_CONFIG_HOME:cwd,XDG_CACHE_HOME:cwd,XDG_STATE_HOME:cwd,XDG_DATA_HOME:cwd},stdio:"pipe"})

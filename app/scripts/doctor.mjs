@@ -40,7 +40,7 @@ export function diagnose({ env = process.env, platform = process.platform, arch 
   const extensions = windows ? (env.PATHEXT || ".COM;.EXE;.BAT;.CMD").toLowerCase().split(";").filter(Boolean) : [""]
   const executableFile = file => fileExists(file, windows ? constants.R_OK : constants.X_OK)
   const find = (name, locations) => locations.some(dir => extensions.some(ext => executableFile(path.join(dir, name + ext))))
-  // Agent Code can also discover npm commands when launched from the desktop.
+  // Clanker-Code can also discover npm commands when launched from the desktop.
   const nodeBin = path.dirname(executable)
   const extra = [nodeBin, path.join(home, ".npm-global", "bin"), ...(windows
     ? (env.APPDATA ? [path.join(env.APPDATA, "npm")] : [])
@@ -49,7 +49,7 @@ export function diagnose({ env = process.env, platform = process.platform, arch 
   const [major, minor] = node.split(".").map(Number)
   const modern = major > 26 || (major === 26 && minor >= 4)
   const npm = find("npm", dirs) || find("npm", [nodeBin])
-  const onPath = find("acode", dirs)
+  const onPath = find("ccode", dirs)
   const version = versionOf("package.json")
   const built = versionOf("dist/live.json")
   const missing = ["dist/index.js", "dist/web/index.html", "dist/web/app.js", "dist/web/style.css",
@@ -86,11 +86,11 @@ export function diagnose({ env = process.env, platform = process.platform, arch 
   const clients = acpClients.map(client => ({ ...client, installed: found(client.bin) }))
   const external = claude || (codex && adapter) || opencode || dsh || clients.some(client => client.installed)
   const ok = modern && (npm || portable) && build && !absent.length
-  const lines = ["Agent Code " + (version ?? "(version unavailable)") + " · Local installation check", ""]
+  const lines = ["Clanker-Code " + (version ?? "(version unavailable)") + " · Local installation check", ""]
   const line = (pass, label, fallback = "FIX") => lines.push("  [" + (pass ? "OK" : fallback) + "] " + label)
   line(modern, "Node.js " + node + " (requires 26.4 or newer)")
   line(npm || portable, npm ? "npm found" : portable ? "Bundled runtime · npm optional" : "Install npm alongside Node.js")
-  line(onPath, onPath ? "acode on PATH" : "acode missing from PATH. Add the launcher folder and reopen the terminal.", "WARN")
+  line(onPath, onPath ? "ccode on PATH" : "ccode missing from PATH. Add the launcher folder and reopen the terminal.", "WARN")
   line(!absent.length, absent.length ? "Missing dependencies: " + absent.join(", ") : "Runtime dependencies and native renderer found")
   line(build, build ? "Terminal and web build " + built : [
     !version && "Invalid package.json version", !built && "Missing or invalid dist/live.json",
@@ -98,7 +98,7 @@ export function diagnose({ env = process.env, platform = process.platform, arch 
     missing.length && "Missing build files: " + missing.join(", "),
   ].filter(Boolean).join(". "))
   lines.push("", "Harnesses · choose one")
-  line(build && !absent.length, "Acode · built in · /acode for Ollama or /connect for an API")
+  line(build && !absent.length, "Clanker-Code · built in · /ccode for Ollama or /connect for an API")
   const status = yes => yes ? "found" : "missing"
   line(codex && adapter, "Codex · codex " + status(codex) + ", codex-acp " + status(adapter), "—")
   line(claude, "Claude Code · SDK " + status(sdk) + ", " + (bundled ? "bundled runtime found" :
@@ -113,8 +113,8 @@ export function diagnose({ env = process.env, platform = process.platform, arch 
   if (cli && !sdk) lines.push(portable ? "For Claude support see the optional Claude SDK instructions in the release guide." : "To restore Claude support, run npm ci --include=dev --include=optional and then npm run build.")
   if (override && !cli) lines.push("Check CLAUDE_CODE_PATH or remove the override to use the bundled runtime.")
   if (codex !== adapter) lines.push("Complete Codex with npm install -g " + (codex ? "@agentclientprotocol/codex-acp" : "@openai/codex"))
-  if (!external && ok) lines.push("You can use Acode without an external agent. Connect a model before chatting.")
-  if (ok) lines.push("Open Agent Code, choose /models and use /login or /connect as needed.")
+  if (!external && ok) lines.push("You can use Clanker-Code without an external agent. Connect a model before chatting.")
+  if (ok) lines.push("Open Clanker-Code, choose /models and use /login or /connect as needed.")
   lines.push("Read-only checks. No harnesses started. Sign-in and network access were not tested.")
   return { ok, lines }
 }

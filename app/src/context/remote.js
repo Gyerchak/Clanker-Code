@@ -6,7 +6,7 @@ import { providerAlert } from "./provideralerts.js"
 import { localRecordCommand, privateExhibit, remoteNotice } from "./localrecord.js"
 import { latestPlan } from "./current-plan.js"
 import { sidebarChoice } from "./setupchoices.js"
-import { mainProfile } from "./workerprofiles.js"
+import { mainProfile, idleWorkerSeats, workerDisplayPolicy } from "./workerprofiles.js"
 import { imageAvailable, openChatImage } from "./originalimage.js"
 import { hasRenderedFileLink, openLinkedFile, withRemoteLinkInput } from "./filelinks.js"
 import { claudeAvailable } from "./claudesdk"
@@ -25,7 +25,7 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { readAttachment } from "./attachments"
-import { config, saveConfig } from "./config"
+import { config, configRevision, saveConfig } from "./config"
 import { log } from "./log"
 import { liveBuild, replacingEngine } from "./live"
 import { dataDir, stateDir } from "./paths"
@@ -51,12 +51,12 @@ import { machine, vc, whisperPython } from "./voice"
 import * as auth from "./remoteauth"
 
 // ---------------------------------------------------------------------------
-// The Remote server: control this Agent Code window from another device (a browser, a phone, `acode connect` in
+// The Remote server: control this Clanker-Code window from another device (a browser, a phone, `ccode connect` in
 // another computer's terminal). Every window runs its own server on its own port (the first free one from the
 // configured port up). It serves the web app (web/) at "/", the old phone app (phone/, for its remote desktop) at
 // "/phone/", and the API: /api/remote/* (sign-in, the window's screen, raw input), /api/web/* and /api/tabs/* (the
 // chats). Devices sign in (src/context/remoteauth.js) and use a token; the window shows who is connected.
-// The same request handling also serves acode-web's local web server (127.0.0.1, the launcher's own token).
+// The same request handling also serves ccode-web's local web server (127.0.0.1, the launcher's own token).
 // ---------------------------------------------------------------------------
 
 const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "phone")
@@ -207,7 +207,7 @@ function selfSigned() {
         for (const host of [remoteSettings().address, lanAddress()]) if (host) names.add(/^[\d.]+$|:/.test(host) ? `IP:${host}` : `DNS:${host}`)
         const tmpCert = `${cert}.${process.pid}`
         const tmpKey = `${key}.${process.pid}`
-        execFileSync(openssl, ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "3650", "-subj", "/CN=Agent Code", "-addext", `subjectAltName=${[...names].join(",")}`, "-keyout", tmpKey, "-out", tmpCert], { stdio: "ignore" })
+        execFileSync(openssl, ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "3650", "-subj", "/CN=Clanker-Code", "-addext", `subjectAltName=${[...names].join(",")}`, "-keyout", tmpKey, "-out", tmpCert], { stdio: "ignore" })
         renameSync(tmpKey, key)
         renameSync(tmpCert, cert)
       } finally {
@@ -289,11 +289,18 @@ function phoneToolFile(file) {
 }
 
 function queueFields(message, session) {
+  const waiting = !session.store.child && waitingPrompt(message)
+  const delivery = waiting ? session.waitingDelivery(message.id) : undefined
+  const revision = waiting ? message.queueRevision ?? 0 : undefined
   return {
     queued: !!message.queued, unsent: !!message.unsent,
     followup: session.store.pause && message.unsent && !message.followup ? "Paused · waiting for Resume"
       : message.solo ? "Next · separate turn" : followupNotes[message.followup],
-    sendRevision: !session.store.child && !message.solo && waitingPrompt(message) ? message.queueRevision ?? 0 : undefined,
+    mergeRevision: revision,
+    sendRevision: message.solo ? undefined : revision,
+    retryRevision: message.solo ? revision : undefined,
+    retryAvailable: waiting && message.solo ? !!delivery?.retry : undefined,
+    queueReason: waiting ? delivery?.blocked ?? (message.solo ? delivery?.reason ?? message.queueReason : undefined) : undefined,
   }
 }
 
@@ -378,7 +385,7 @@ function tabActivity(session) {
   const claude = !s.engine && !s.model?.includes("/")
   return {
     ...tabSummary(session), sessionId: s.sessionID, modelValue: s.model, ready: s.ready,
-    context: s.context, quota: webQuota(s), ...webTiming(s), ...webActivity(s),
+    context: s.context, quota: webQuota(s), ...webActivity(s),
     limits: claude ? planHistoryWindows() : {},
   }
 }
@@ -413,7 +420,7 @@ let serverError
 let fingerprint = null
 // Bound to this computer only: then the Host header must name this computer too (see handle()).
 let serverLoopback = false
-// Open event streams (SSE), of the Remote server and of acode-web's local server alike.
+// Open event streams (SSE), of the Remote server and of ccode-web's local server alike.
 let streams = new Set()
 let signatureTimer
 const signatures = new Map()
@@ -556,7 +563,7 @@ function kick(ids, reason) {
 }
 auth.onKick(kick)
 
-// -- The window's screen (registered by src/index.jsx; acode-web's memory renderer registers itself) -----------------
+// -- The window's screen (registered by src/index.jsx; ccode-web's memory renderer registers itself) -----------------
 
 let source
 
@@ -606,7 +613,7 @@ function watchScreen() {
 }
 
 // The web page's terminal view sends named keys and mouse clicks; a terminal window takes them as the bytes a
-// terminal would send (acode-web's memory renderer has its own mock input for them).
+// terminal would send (ccode-web's memory renderer has its own mock input for them).
 const CSI_KEYS = { ARROW_UP: "A", ARROW_DOWN: "B", ARROW_RIGHT: "C", ARROW_LEFT: "D", HOME: "H", END: "F" }
 const TILDE_KEYS = { DELETE: 3, INSERT: 2, F5: 15, F6: 17, F7: 18, F8: 19, F9: 20, F10: 21, F11: 23, F12: 24 }
 const SS3_KEYS = { F1: "P", F2: "Q", F3: "R", F4: "S" }
@@ -732,14 +739,26 @@ async function handleApi(request, response, url, who) {
     const body = await readBody(request)
     switch (parts[3]) {
       case "queue": {
-        if (body.action === "sendNow") {
+        if (body.action === "sendNow" || body.action === "retryCurrent") {
           if (typeof body.id !== "string" || !Number.isSafeInteger(body.revision) ||
               body.sessionId !== session.store.sessionID || findSession(parts[2]) !== session)
             return json(response, 409, { error: "The queue has changed. Check this conversation." })
-          const result = session.sendWaiting(body.id, body.revision)
-          if (!result) return json(response, 409, { error: "Check the queue, connection and session permissions." })
+          const currentOnly = body.action === "retryCurrent"
+          const result = session.sendWaiting(body.id, body.revision, currentOnly)
+          if (!result) {
+            const delivery = session.waitingDelivery(body.id)
+            return json(response, 409, { error: (currentOnly ? delivery?.reason : delivery?.blocked) ??
+              "The queue changed. Check this conversation." })
+          }
           broadcast("tab", { key: session.key })
           return json(response, 200, { ok: true, result })
+        }
+        if (body.action === "mergeSelected" || body.action === "mergeAll") {
+          if (body.sessionId !== session.store.sessionID || findSession(parts[2]) !== session ||
+              !session.mergeWaiting(body.items, body.action === "mergeAll"))
+            return json(response,409,{error:"The queue changed or these prompts have different delivery rules or cross a command. Select matching prompts."})
+          broadcast("tab", { key: session.key })
+          return json(response,200,{ok:true})
         }
         if (session.store.engine !== "codex") return json(response, 400, { error: "Select a Codex session first." })
         if (Object.hasOwn(body, "together") || Object.hasOwn(body, "organized")) {
@@ -827,7 +846,7 @@ async function handleApi(request, response, url, who) {
       response.writeHead(200,{"content-type":"audio/wav","content-length":audio.length,"cache-control":"private, no-store"})
       return response.end(audio)
     }
-    if (!remoteSettings().files) return json(response, 403, { error: "file downloads are off in Agent Code (Remote server settings)" })
+    if (!remoteSettings().files) return json(response, 403, { error: "file downloads are off in Clanker-Code (Remote server settings)" })
     const session = findSession(url.searchParams.get("tab") ?? "")
     if (url.searchParams.has("image")) {
       const image=session && await openChatImage(session.store.messages,url.searchParams,config.attachmentPreviews!==false)
@@ -946,7 +965,7 @@ function checkChanges() {
     const sig = `${config.thinking}:${config.thinkingExpanded}:${sidebarChoice(config, session.store.sessionID, "transcriptDetail")}:${session.store.activityRevision}:${controls}:${Object.keys(session.store.tasks ?? {}).join(",")}:${messages.length}:${last?.type === "assistant" ? last.parts.length : 0}:${grows}:${last?.error ?? ""}:${flags}:${session.store.status}:${session.store.permissions.length}:${!!session.store.pause}`
     const previous = signatures.get(session.key)
     const tail = messages.at(-1)
-    const fields = [sig, setupMissing(), providerAlert()?.until, viewFor(s).workRevision(), s.sessionID, s.ready, s.fatal, s.model, s.modelId, s.effort, s.nativeEffort, s.mode, session.currentAgent().id, s.automaticMode, mainProfile(config, s.sessionID), s.pause?.until,
+    const fields = [sig, configRevision(), setupMissing(), providerAlert()?.until, viewFor(s).workRevision(), s.sessionID, s.ready, s.fatal, s.model, s.modelId, s.effort, s.nativeEffort, s.mode, session.currentAgent().id, s.automaticMode, mainProfile(config, s.sessionID), s.pause?.until,
       s.pause?.reason, last?.id, last?.end, lastPart?.text, lastPart?.output, tail?.id, tail?.text, tail?.output, tail?.running,
       s.permissions[0]?.id, s.canSteer, s.engine === "codex" && queueTogether(s), s.engine === "codex" && queueOrganized(s)]
     if (!previous || fields.some((value, i) => value !== previous[i])) {
@@ -963,10 +982,10 @@ function remoteInfo() {
   const folder = process.cwd()
   const home = os.homedir()
   return {
-    app: "agent-code",
+    app: "agent-code", product: "Clanker-Code",
     version: acodeVersion(),
     name: os.hostname(),
-    window: process.env.ACODE_BOX_DIR ? "box" : "acode",
+    window: process.env.ACODE_BOX_DIR ? "box" : "ccode",
     folder: folder === home || folder.startsWith(`${home}${path.sep}`) ? `~${folder.slice(home.length)}` : folder,
     auth: auth.authMode(),
     tls: fingerprint,
@@ -1040,7 +1059,7 @@ const localHostHeader = (request) => {
   return !host || ["127.0.0.1", "localhost", "[::1]"].includes(host)
 }
 
-/** One handler for both servers: mode "remote" (the Remote server) or "web" (acode-web's own, on 127.0.0.1). */
+/** One handler for both servers: mode "remote" (the Remote server) or "web" (ccode-web's own, on 127.0.0.1). */
 async function handle(request, response, mode) {
   const url = new URL(request.url ?? "/", "http://acode")
   const ip = request.socket.remoteAddress ?? ""
@@ -1109,11 +1128,11 @@ async function route(request, response, url, mode, ip) {
     // The address the browser opens carries a one-time code (visible to other users in the process list), never
     // the key: the first page that shows it gets the key, and the code is spent.
     const body = await readBody(request, 4 * KB)
-    if (!webCode || !auth.safeEqual(String(body.code ?? ""), webCode)) return json(response, 403, { error: "this link was used already: start acode-web again" })
+    if (!webCode || !auth.safeEqual(String(body.code ?? ""), webCode)) return json(response, 403, { error: "this link was used already: start ccode-web again" })
     webCode = undefined
     return json(response, 200, { token: webToken })
   }
-  // Everything else needs a token: a signed-in device's, or (acode-web's own server) the launcher's.
+  // Everything else needs a token: a signed-in device's, or (ccode-web's own server) the launcher's.
   const wait = auth.blockedFor(ip, "token")
   if (wait) {
     response.setHeader("retry-after", String(wait))
@@ -1215,9 +1234,9 @@ export async function startRemoteServer() {
   return state()
 }
 
-/** Stop the Remote server: devices hear "bye" (acode-web's own server and its page keep running). */
+/** Stop the Remote server: devices hear "bye" (ccode-web's own server and its page keep running). */
 // A pairing code for windowless servers (background mode): every running server keeps a valid, unused code in
-// <state>/remote-pairing/<pid>.json (readable by this user only); `acode --pair` prints it. A used or expired code is
+// <state>/remote-pairing/<pid>.json (readable by this user only); `ccode --pair` prints it. A used or expired code is
 // replaced at once.
 const pairingDir = path.join(stateDir, "remote-pairing")
 const pairingFile = path.join(pairingDir, `${process.pid}.json`)
@@ -1241,7 +1260,7 @@ function dropPairingFile() {
   rmSync(pairingFile, { force: true })
 }
 
-/** The pairing codes of this user's running servers (for `acode --pair`): [{ pid, port, urls, code, expires, folder }]. */
+/** The pairing codes of this user's running servers (for `ccode --pair`): [{ pid, port, urls, code, expires, folder }]. */
 export function runningPairings() {
   let names = []
   try {
@@ -1287,7 +1306,7 @@ export function stopRemoteServer(quiet = false) {
   publish()
 }
 
-/** On Agent Code's start: run the server when it is switched on. */
+/** On Clanker-Code's start: run the server when it is switched on. */
 export function autostartRemoteServer() {
   if (!remoteSettings().enabled) return
   startRemoteServer().catch((error) => log("remote server not started", String(error?.message ?? error)))
@@ -1352,7 +1371,7 @@ function watchDialogs() {
 // ---------------------------------------------------------------------------
 
 const DESKTOP_HELPER = [path.join(appDir, "..", "src", "remote-desktop", "desktop.py")].find(existsSync)
-const VOICE_SCRIPT = [path.join(appDir, "..", "voice", "acode_voice.py")].find(existsSync)
+const VOICE_SCRIPT = [path.join(appDir, "..", "voice", "ccode_voice.py")].find(existsSync)
 const ONE_SCREEN_MARK = path.join(stateDir, "desktop-one-screen.json")
 const DESKTOP_IDLE_STOP = 15_000
 const TEST_DESKTOP = process.env.ACODE_DESKTOP_TEST === "1"
@@ -1436,7 +1455,7 @@ export function stopDesktop(now = false) {
 
 process.on("exit", () => desktop.proc?.kill("SIGTERM"))
 
-// "Everything on one screen" left on by a crash or a power loss: put the screens back when Agent Code starts.
+// "Everything on one screen" left on by a crash or a power loss: put the screens back when Clanker-Code starts.
 setTimeout(() => {
   if (!desktop.proc && DESKTOP_HELPER && existsSync(ONE_SCREEN_MARK))
     spawn(findBinary("python3") ?? "python3", [DESKTOP_HELPER, "--restore", "--state", stateDir], { stdio: "ignore", detached: true }).unref()
@@ -1699,7 +1718,7 @@ function webSocket(socket, on) {
   return peer
 }
 
-// -- Voice typing: the phone records, faster-whisper (the local speech-to-text Agent Code's /voice uses) writes it,
+// -- Voice typing: the phone records, faster-whisper (the local speech-to-text Clanker-Code's /voice uses) writes it,
 // -- and the text is typed where the PC's cursor is.
 
 function readRaw(request, limit = 25 * 1024 * 1024) {
@@ -1804,7 +1823,7 @@ async function desktopApi(request, response, url, parts) {
 }
 
 // ---------------------------------------------------------------------------
-// The web app (acode-web): Agent Code itself runs without a terminal (ACODE_HEADLESS=1, drawing into memory) and this
+// The web app (ccode-web): Clanker-Code itself runs without a terminal (ACODE_HEADLESS=1, drawing into memory) and this
 // server, on 127.0.0.1 only, gives the browser app its pages (web/), the same API the phone uses, and what a desktop
 // app needs on top: the session list, models, modes and settings, users, and the program's own screen as a live
 // "terminal view" (frames out; keys and mouse in), so everything the terminal has is reachable from the browser.
@@ -1827,7 +1846,7 @@ function webRelease() {
   return build ? { page: build.page, css: build.css, waiting: replacingEngine(build) } : undefined
 }
 let webEnvSaved = {}
-// acode-web's memory renderer (its mock keys and mouse); undefined in a terminal window.
+// ccode-web's memory renderer (its mock keys and mouse); undefined in a terminal window.
 let screen
 let webServer
 
@@ -1921,13 +1940,12 @@ function webQuota(s) {
     : s.engine ? displayQuota(s).map(item => withHistory(s.engine, item)) : undefined
 }
 
-function webTiming(s) {
-  const now = Date.now()
-  const elapsed = (start) => start ? Math.max(0, now - start) : 0
+function webTiming(spend) {
+  const { mainUsage: main, subUsage: sub } = spend?.total ?? {}
   return {
-    thinkingMs: (s?.thinkingMs ?? 0) + elapsed(s?.thinkingSince),
-    subThinkingMs: (s?.subThinkingOpen ?? []).reduce((ms, start) => ms + elapsed(start), s?.subThinkingMs ?? 0),
-    thinkingNow: !!(s?.thinkingSince || s?.subThinkingOpen?.length),
+    thinkingMs: main?.thinkingMs ?? 0, subThinkingMs: sub?.thinkingMs ?? 0,
+    elapsedMs: main?.elapsedMs ?? null, subElapsedMs: sub?.elapsedMs ?? null,
+    thinkingNow: !!(main?.thinkingNow || sub?.thinkingNow),
   }
 }
 
@@ -1942,7 +1960,10 @@ function webActivity(s) {
     const { heldCount, queuedCount } = followupSnapshot(s.messages)
     activity = { tasks, workflow, counts: workflow.counts, heldCount, queuedCount }
   }
-  return { ...activity, variant: (s.engine && s.nativeEffort) || s.effort || "default", spend: spend && { ...spend, models: undefined },
+  const workflow = {...activity.workflow,
+    workerSeats:idleWorkerSeats(config,activity.workflow.nodes,s.engine),
+    workerOptions:workerDisplayPolicy(config,s.engine)}
+  return { ...activity, workflow, ...webTiming(spend), variant: (s.engine && s.nativeEffort) || s.effort || "default", spend: spend && { ...spend, models: undefined },
     canSteer: !!s.canSteer, followupMode: currentFollowupMode(), queueTogether: s.engine === "codex" && queueTogether(s),
     queueOrganized: s.engine === "codex" && queueOrganized(s) }
 }
@@ -1962,7 +1983,6 @@ function webTab(session, full, local = false) {
     context: s.context,
     cost: (s.historyCost ?? 0) + s.cost + (s.liveCost ?? 0),
     subCost: (s.historySubCost ?? 0) + (s.subCost ?? 0) + (s.liveSubCost ?? 0),
-    ...webTiming(s),
     // The sidebar's control rows (Schedules, Resume at, Stop at, Break, the switches, Access).
     ...(full ? { controls: controlRows(s, phoneServerState()).map(({ color, ...row }) => row), ...webActivity(s) } : {}),
     ...(full
@@ -2005,7 +2025,7 @@ function webUsers() {
   return { current: webEnvSaved.ACODE_WEB_USER || "main", list: ["main", ...names.filter((name) => name !== "main" && !/^\.+$/.test(name))] }
 }
 
-/** Tell the launcher what to do next (another user, a restart) and leave: it starts Agent Code again. */
+/** Tell the launcher what to do next (another user, a restart) and leave: it starts Clanker-Code again. */
 function webRelaunch(next) {
   if (webEnvSaved.ACODE_WEB_CONTROL)
     try {
@@ -2016,7 +2036,7 @@ function webRelaunch(next) {
   setTimeout(() => (webShutdown ? void webShutdown(0) : process.kill(process.pid, "SIGTERM")), 150)
 }
 let webShutdown
-/** Agent Code's own exit (saves tabs and the config): web restarts and quits go through it. */
+/** Clanker-Code's own exit (saves tabs and the config): web restarts and quits go through it. */
 export function setWebShutdown(fn) {
   webShutdown = fn
 }
@@ -2043,7 +2063,7 @@ async function webApi(request, response, url, parts, who) {
     // The plan meters alone (the page asks every few seconds while it is open): readings plus the live estimate.
     if (what === "limits") {
       const tab = findSession(url.searchParams.get("tab") ?? "")?.store
-      return json(response, 200, { release: webRelease(), ...webTiming(tab), ...webActivity(tab), quota: webQuota(tab), context: tab?.context, model: tab?.model, ...planHistoryWindows() })
+      return json(response, 200, { release: webRelease(), ...webActivity(tab), quota: webQuota(tab), context: tab?.context, model: tab?.model, ...planHistoryWindows() })
     }
     if (what === "boot") {
       const { agentList } = await import("./session")
@@ -2054,6 +2074,7 @@ async function webApi(request, response, url, parts, who) {
         cwd: app.cwd,
         host: os.hostname(),
         users: webUsers(),
+        promptHints:config.promptHints!==false,
         setupMissing: setupMissing(),
         agents: agentList().map((agent) => ({ id: agent.id, name: agent.name })),
         models: await webModels(),
@@ -2135,15 +2156,15 @@ async function webApi(request, response, url, parts, who) {
   }
   const body = await readBody(request, MB)
   const session = body.key ? findSession(body.key) : undefined
-  // Restarts, other users and quitting belong to acode-web's launcher (or a headless window): a terminal window's
+  // Restarts, other users and quitting belong to ccode-web's launcher (or a headless window): a terminal window's
   // own user would lose their window to a remote click.
-  if ((what === "user" || what === "quit") && !screen && source?.kind !== "headless") return json(response, 409, { error: "only an Agent Code without a terminal (acode-web, background) can do this" })
-  if (what === "user" && !webEnvSaved.ACODE_WEB_CONTROL) return json(response, 409, { error: "users can be switched in acode-web only" })
+  if ((what === "user" || what === "quit") && !screen && source?.kind !== "headless") return json(response, 409, { error: "only an Clanker-Code without a terminal (ccode-web, background) can do this" })
+  if (what === "user" && !webEnvSaved.ACODE_WEB_CONTROL) return json(response, 409, { error: "users can be switched in ccode-web only" })
   switch (what) {
     case "new": {
       // A new chat's tab, on the model and mode picked in the page.
       const { newSession } = await import("./tabs")
-      const made = await newSession()
+      const made = await newSession({newTab:true})
       if (body.model && body.model !== made.store.model && await made.setModel(String(body.model)) === false)
         return json(response, 409, { key: made.key, error: "Could not switch models. Choose a model before sending." })
       if (body.agent) made.setAgent(String(body.agent))
@@ -2200,7 +2221,7 @@ async function webApi(request, response, url, parts, who) {
       return json(response, 200, { ok: true })
     }
     case "key": {
-      // acode-web's memory renderer has mock keys; a terminal window gets the bytes its terminal would send.
+      // ccode-web's memory renderer has mock keys; a terminal window gets the bytes its terminal would send.
       if (screen?.mockInput) {
         if (typeof body.text === "string" && body.text) await screen.mockInput.typeText(body.text)
         else if (body.key) screen.mockInput.pressKey(String(body.key), { ctrl: !!body.ctrl, shift: !!body.shift, meta: !!body.alt })
@@ -2247,7 +2268,7 @@ async function webApi(request, response, url, parts, who) {
         }
         const where = path.resolve(app.cwd, String(body.dir || ".").replace(/^~(?=$|\/)/, os.homedir()))
         if (!existsSync(where) || !statSync(where).isDirectory()) return json(response,400,{error:"Select an existing folder."})
-        const box = body.action==="register" ? await refreshBox(where) : await createBox(String(body.name ?? "acode-box").trim(),where)
+        const box = body.action==="register" ? await refreshBox(where) : await createBox(String(body.name ?? "Clanker-Box").trim(),where)
         return json(response,200,{ok:true,id:box.id,name:box.name,dir:box.dir})
       } catch (error) { return json(response,400,{error:error.message}) }
     }
@@ -2297,7 +2318,7 @@ async function webApi(request, response, url, parts, who) {
   return json(response, 404, { error: "unknown" })
 }
 
-/** Start the web app's server (headless Agent Code only): 127.0.0.1, the port and token the launcher chose. */
+/** Start the web app's server (headless Clanker-Code only): 127.0.0.1, the port and token the launcher chose. */
 export function startWebServer(memory, env = {}) {
   screen = memory
   webEnvSaved = env

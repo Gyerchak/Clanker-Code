@@ -1,4 +1,4 @@
-// Agent Code owns one portable conversation directory per installation or
+// Clanker-Code owns one portable conversation directory per installation or
 // box. Only its explicit headers identify the source of historical usage.
 // Never infer that from the working directory or a shared provider login.
 import { open, readdir } from "node:fs/promises"
@@ -50,7 +50,9 @@ export async function identifyEarlierBoxes(db, boxes) {
   if (!boxes.length || !db.hasEarlierBoxes()) return
   const owners = new Map()
   for (const box of boxes) {
-    const sessions = await savedUsageSessions(path.join(box.dir,"sessions","state","agent-code"))
+    const state = path.join(box.dir,"sessions","state")
+    let sessions = await savedUsageSessions(path.join(state,"clanker-code"))
+    if (!sessions.size) sessions = await savedUsageSessions(path.join(state,"agent-code"))
     const roots = new Set([box.dir,...(box.aliases ?? [])])
     for (const row of sessions.values()) {
       if (!roots.has(row.cwd)) continue
