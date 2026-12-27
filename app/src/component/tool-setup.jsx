@@ -80,7 +80,7 @@ function ToolSetup(props) {
     if(!targetReady())return "Copy the prompt, or run it in an idle, connected chat with an empty queue."
     const permissions=access()
     if(!permissions.installTools || !permissions.downloads)return "See /access for installs and downloads. Blocked steps become manual instructions."
-    return "Run sends one prompt to the selected model. Review costs and permissions first."
+    return "Optional AI setup uses tokens. Review the prompt and permissions before sending."
   }
   const canRun=()=>!!remaining() && !pending() && !!targetReady() && sameTab() && !scanError()
 
@@ -270,7 +270,7 @@ function ToolSetup(props) {
         <box flexDirection="row" gap={1}>
           {button("b Back",()=>setPreview(false))}
           {button("c Copy",copy)}
-          {button("r Run prompt",()=>void run(prompt()),canRun(),true)}
+          {button("r Send · uses tokens",()=>void run(prompt()),canRun(),true)}
         </box>
       </>}>
         <Show when={screen().height>=19}><text fg={theme.textMuted} wrapMode="none" truncate>{hardware()}</text></Show>

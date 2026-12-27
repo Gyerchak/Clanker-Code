@@ -1,9 +1,9 @@
 ---
-name: ccode-discord-bot
+name: clanker-discord-bot
 description: Configure, test or troubleshoot Clanker-Code's interactive Discord bot, voice channels and synchronized companion apps. Use for bot profiles, model selection, memory boundaries or app control in acode.
 ---
 
-Locate the Clanker-Code source from the resolved `ccode` executable or the enclosing checkout. Read [the bot guide](../../docs/bots.md) for the controls and supported bridges. Use the user's existing setup. Keep simple community drafts local.
+Locate the Clanker-Code source from the resolved `clanker` executable or the enclosing checkout. Read [the bot guide](../../docs/bots.md) for the controls and supported bridges. Use the user's existing setup. Keep simple community drafts local.
 
 For an initial setup, identify the requested participants, destination and type of interaction. Configure the relevant roles independently in `/discord` or `/companion`. For one character across apps, use **Shared identity** alongside a role-specific persona and a public-safe reference dataset. Explain which inputs, history and observations go to each model. Check local model names and supported reasoning values before recommending a variant.
 

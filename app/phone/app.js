@@ -454,7 +454,7 @@ function connect(alreadyLoaded = false) {
   events.addEventListener("tab", event => {
     const { key, attention } = JSON.parse(event.data)
     if (key === state.current) void changed()
-    if (attention && document.hidden && "Notification" in window && Notification.permission === "granted") new Notification("Clanker-Code needs you", { body: "A tab is asking for permission" })
+    if (attention && document.hidden && "Notification" in window && Notification.permission === "granted") new Notification("Clanker-Code", { body: "A session needs your attention", icon: "icon-192.png", tag: "clanker-" + key })
   })
 }
 document.addEventListener("visibilitychange", () => {

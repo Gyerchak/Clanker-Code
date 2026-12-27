@@ -294,7 +294,29 @@ export function DialogSelect   (props
     return [...groups.entries()]
   })
   const flat = createMemo(() => grouped().flatMap(([, options]) => options))
-  const selected = createMemo(() => flat()[store.selected])
+  const [stableRow, setStableRow] = createSignal()
+  const selectedIndex = createMemo(() => {
+    if (!props.stableSelection) return store.selected
+    const list = flat(), key = stableRow()
+    if (!key) return 0
+    const exact = list.findIndex(row => row.value === key.value && row.category === key.category)
+    if (exact >= 0) return exact
+    const sameValue = list.findIndex(row => row.value === key.value)
+    return sameValue >= 0 ? sameValue : Math.min(store.selected, Math.max(0, list.length - 1))
+  })
+  const selected = createMemo(() => flat()[selectedIndex()])
+  function chooseIndex(index, reset = false) {
+    batch(() => {
+      setStore("selected", index)
+      if (props.stableSelection) {
+        const row = !reset && flat()[index]
+        setStableRow(row ? { value: row.value, category: row.category } : undefined)
+      }
+    })
+  }
+  createEffect(() => {
+    if (props.stableSelection && !stableRow() && flat().length) chooseIndex(0)
+  })
   // One shared grid for running and completed workers. The status glyph and
   // its gap take two cells after the scrollbox and row padding.
   const workerGrid = createMemo(() => props.workList && workerColumns(
@@ -315,7 +337,7 @@ export function DialogSelect   (props
   createEffect(
     on(
       () => store.filter,
-      () => setStore("selected", 0),
+      () => chooseIndex(0, true),
       { defer: true },
     ),
   )
@@ -323,12 +345,16 @@ export function DialogSelect   (props
   // value. (It used to stay on the same index, where the next row then was — a second Enter hit that one.)
   let cursorValue
   createEffect(() => {
-    cursorValue = flat()[store.selected]?.value ?? cursorValue
+    if (!props.stableSelection) cursorValue = flat()[store.selected]?.value ?? cursorValue
   })
   createEffect(
     on(
       flat,
       (list) => {
+        if (props.stableSelection) {
+          scroll?.afterLayout(scrollToSelected)
+          return
+        }
         if (store.filter.trim() || cursorValue === undefined) return
         const index = list.findIndex((option) => option.value === cursorValue)
         if (index >= 0 && index !== store.selected) setStore("selected", index)
@@ -342,7 +368,7 @@ export function DialogSelect   (props
     on(
       () => props.tab,
       () => {
-        setStore("selected", 0)
+        chooseIndex(0, true)
         scroll?.scrollTo?.(0)
       },
       { defer: true },
@@ -360,7 +386,7 @@ export function DialogSelect   (props
   function restoreSelection(value) {
     const index = flat().findIndex(option => option.value === value)
     if (index < 0) return
-    setStore("selected", index)
+    chooseIndex(index)
     scroll?.afterLayout(scrollToSelected)
   }
 
@@ -371,7 +397,7 @@ export function DialogSelect   (props
     if (remembered !== undefined)
       queueMicrotask(() => restoreSelection(remembered))
     createEffect(() => {
-      const value = flat()[store.selected]?.value
+      const value = selected()?.value
       if (value !== undefined) rememberedRows.set(props.memoryKey, value)
     })
   }
@@ -425,15 +451,18 @@ export function DialogSelect   (props
       mirrorKey,
       {
         kind: "select",
+        localOnly: !!props.localOnly,
         filterable: props.filter !== false,
         placeholder: props.placeholder,
         workList: !!props.workList,
         profilePicker: !!props.profilePicker,
+        modelPicker: !!props.modelPicker,
         title: plain(props.title),
         filter: store.filter,
         tabs: props.tabs,
         tab: props.tab,
         selected: selected()?.value !== undefined ? String(selected().value) : undefined,
+        selectedCategory: props.modelPicker ? selected()?.category : undefined,
         options: options.map((option) => ({
           value: String(option.value),
           title: plain(option.title),
@@ -442,6 +471,7 @@ export function DialogSelect   (props
           promptInsert: option.promptInsert,
           reviewDraft: option.reviewDraft || undefined,
           description: plain(option.description),
+          modelDetails: props.modelPicker ? plain(option.modelDetails) : undefined,
           explanation: props.guide ? option.explanation : undefined,
           category: option.category ?? "",
           footer: plain(option.footer),
@@ -504,8 +534,8 @@ export function DialogSelect   (props
   function move(delta        ) {
     const count = flat().length
     if (!count) return
-    const next = (store.selected + delta + count) % count
-    setStore("selected", next)
+    const next = (selectedIndex() + delta + count) % count
+    chooseIndex(next)
     const option = flat()[next]
     if (option) props.onMove?.(option)
     scrollToSelected()
@@ -513,7 +543,7 @@ export function DialogSelect   (props
 
   function scrollToSelected() {
     if (!scroll) return
-    const option = flat()[store.selected]
+    const option = selected()
     if (!option) return
     const target = scroll.getChildren().find((child) => child.id === optionId(option))
     if (!target) return
@@ -599,11 +629,11 @@ export function DialogSelect   (props
   return (
     <box gap={1} paddingBottom={1}>
       <box paddingLeft={4} paddingRight={4}>
-        <box flexDirection="row" justifyContent="space-between">
+        <box flexDirection={props.modelPicker && dimensions().width < 72 ? "column" : "row"} justifyContent="space-between">
           <text fg={theme.text} attributes={TextAttributes.BOLD}>
             {props.title}
           </text>
-          <box flexDirection="row" gap={2}>
+          <box flexDirection="row" flexWrap={props.modelPicker ? "wrap" : undefined} gap={2}>
             <For each={actions().filter(action => action.header)}>
               {action => <text fg={theme.primary} onMouseUp={() => action.run(selected())}>
                 {action.label}<Show when={shortcutHints()}><span style={{ fg: theme.textMuted }}> {action.keybind}</span></Show>
@@ -637,9 +667,11 @@ export function DialogSelect   (props
           <box paddingTop={1}>
             <input
               onInput={(value        ) => {
-                setStore("filter", value)
-                props.search?.(value)
-                props.onFilter?.(value)
+                batch(() => {
+                  setStore("filter", value)
+                  props.search?.(value)
+                  props.onFilter?.(value)
+                })
               }}
               focusedBackgroundColor={theme.backgroundPanel}
               cursorColor={theme.primary}
@@ -701,7 +733,7 @@ export function DialogSelect   (props
                         backgroundColor={active() ? theme.primary : RGBA.fromInts(0, 0, 0, 0)}
                         onMouseMove={() => {
                           const i = flat().indexOf(option)
-                          if (i >= 0 && i !== store.selected) setStore("selected", i)
+                          if (i >= 0 && i !== selectedIndex()) chooseIndex(i)
                         }}
                         onMouseDown={event => {
                           dragMoved = false
@@ -731,7 +763,7 @@ export function DialogSelect   (props
                           if (event?.button === 2 && (props.onRightClick || (props.side && option.side !== false))) {
                             dragValue = undefined
                             const i = flat().indexOf(option)
-                            if (i >= 0) setStore("selected", i)
+                            if (i >= 0) chooseIndex(i)
                             if (props.onRightClick) props.onRightClick(option)
                             else props.side.run(option)
                             return
@@ -829,11 +861,17 @@ export function DialogSelect   (props
         </box>
       </Show>
       <Show when={props.footer || actions().length}>
-        <box paddingRight={2} paddingLeft={4} flexDirection="row" flexWrap={props.onOrder || props.guide ? "wrap" : undefined} columnGap={2} flexShrink={0}>
-          {props.footer}
-          <For each={actions().filter(action => !action.header && !action.orderOnly)}>
+        <Show when={props.modelPicker && (props.footer || selected()?.modelDetails)}>
+          <box paddingRight={2} paddingLeft={4} flexShrink={0}>
+            <Show when={selected()?.modelDetails}><text fg={theme.text} wrapMode="none" truncate>{selected().modelDetails}</text></Show>
+            {props.footer}
+          </box>
+        </Show>
+        <box paddingRight={2} paddingLeft={4} flexDirection="row" flexWrap={props.onOrder || props.guide || props.modelPicker ? "wrap" : undefined} columnGap={2} flexShrink={0}>
+          <Show when={!props.modelPicker}>{props.footer}</Show>
+          <For each={actions().filter(action => !action.header && !action.orderOnly && (!props.modelPicker || action.label))}>
             {(action) => (
-              <text fg={theme.text} onMouseUp={event => {
+              <text fg={theme.text} wrapMode={props.modelPicker ? "none" : undefined} flexShrink={props.modelPicker ? 0 : undefined} onMouseUp={event => {
                 if (event.button === 0 && (selected() || action.requiresSelection === false)) action.run(selected())
               }}>
                 <Show when={shortcutHints()}>{(shortcut(action.keybind) || action.keybind)+" "}</Show><span style={{ fg: theme.textMuted }}>{action.label}</span>

@@ -11,6 +11,46 @@ function rank(id) {
 export const providerOrder = (a, b) => rank(a.id) - rank(b.id)
 export const modelOrder = (a, b) => rank(a.value.includes("/") ? a.value : "anthropic") - rank(b.value.includes("/") ? b.value : "anthropic")
 
+const modelSearchText = value => String(value ?? "").normalize("NFKC").toLowerCase().replace(/\p{Pd}/gu, "-")
+
+/** Search offered rows only. A matching id never restores a hidden route. */
+export function searchModelOptions(rows, query) {
+  const phrase = modelSearchText(query).trim()
+  if (!phrase) return rows
+  const terms = phrase.split(/\s+/)
+  const matches = []
+  for (const row of rows) {
+    const title = modelSearchText(row.title)
+    const id = modelSearchText(row.model ?? row.value)
+    const provider = modelSearchText(row.provider)
+    const extras = modelSearchText([row.category, row.aliases, row.keywords, row.description, row.footer].flat().filter(Boolean).join(" "))
+    let score = Number(phrase === id) * 70 + Number(phrase === title) * 50
+    for (const term of terms) {
+      if (title.startsWith(term)) score += 12
+      else if (title.includes(term) || id.includes(term)) score += 9
+      else if (provider.includes(term)) score += 6
+      else if (extras.includes(term)) score += 3
+      else { score = -1; break }
+    }
+    if (score >= 0) matches.push({ row, score })
+  }
+  const seen = new Set()
+  return matches.sort((a, b) => b.score - a.score).flatMap(({ row }) => {
+    if (seen.has(row.value)) return []
+    seen.add(row.value)
+    return [row]
+  })
+}
+
+export function modelPickerGroups(rows) {
+  const counts = new Map()
+  for (const row of rows) {
+    if (!row.category) continue
+    counts.set(row.category, (counts.get(row.category) ?? 0) + 1)
+  }
+  return [...counts].map(([value, count]) => ({ value, title: value, count }))
+}
+
 const families = ["opus", "fable", "sonnet", "haiku"]
 const family = (model) => (model.resolvedModel ?? model.value).match(/opus|fable|sonnet|haiku/i)?.[0]?.toLowerCase()
 const versionOf = (model) => (model.resolvedModel ?? model.value).match(/-(\d{1,2})(?:[.-](\d{1,2}))?(?=$|\[|-\d{8}|-(?:opus|fable|sonnet|haiku))/)

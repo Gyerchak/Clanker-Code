@@ -1,0 +1,93 @@
+#!/bin/sh
+if [ -n "${CLANKER_WINDOW_BASE:-${CCODE_WINDOW_BASE:-}}" ]; then export ACODE_WINDOW_BASE="${CLANKER_WINDOW_BASE:-$CCODE_WINDOW_BASE}"; fi
+# clanker-window — open a terminal window running clanker (or the given command) in which files dropped onto the
+# window reach clanker.
+#
+#   clanker-window                         clanker in a new window (in the current folder)
+#   clanker-window --title NAME CMD [ARG…] CMD in a new window titled NAME
+#
+# Alacritty cannot receive dropped files on Wayland (its windowing library, winit 0.30, has no Wayland
+# drag-and-drop), so it is started through XWayland, where drops arrive as a paste of the file's path. The
+# command inside gets WAYLAND_DISPLAY back (bin/clanker restores it), so the clipboard keeps working.
+DIR="$(dirname "$(readlink -f "$0")")"
+TERM_APP="${TERMINAL:-}"
+if [ "${1:-}" = "--terminal" ] && [ -n "${2:-}" ]; then TERM_APP="$2"; shift 2; fi
+TITLE="Clanker-Code"
+if [ "${1:-}" = "--title" ] && [ -n "${2:-}" ]; then TITLE="$2"; shift 2; fi
+[ $# -gt 0 ] || set -- "$DIR/clanker"
+
+if [ -z "$TERM_APP" ]; then
+  for t in alacritty konsole kitty foot wezterm gnome-terminal xfce4-terminal xterm; do
+    command -v "$t" >/dev/null 2>&1 && { TERM_APP="$t"; break; }
+  done
+fi
+# Read only explicit cell dimensions. Leave window-manager sizing alone when
+# the configuration is absent, invalid or uses zeroes.
+alacritty_size() {
+  python3 -I - 2>/dev/null <<'PYTHON'
+import os, tomllib
+from pathlib import Path
+
+home = Path.home()
+config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
+paths = [config / "alacritty/alacritty.toml", config / "alacritty.toml",
+         home / ".config/alacritty/alacritty.toml", home / ".alacritty.toml",
+         Path("/etc/alacritty/alacritty.toml")]
+
+def dimensions(path, depth=0):
+    if depth > 5 or not path.is_file():
+        return {}
+    with path.open("rb") as stream:
+        data = tomllib.load(stream)
+    size = {}
+    for item in data.get("general", {}).get("import", data.get("import", [])):
+        size.update(dimensions(path.parent / Path(item).expanduser(), depth + 1))
+    size.update(data.get("window", {}).get("dimensions", {}))
+    return size
+
+for path in paths:
+    if path.is_file():
+        size = dimensions(path)
+        print(f"{size.get('columns', 0)}x{size.get('lines', 0)}")
+        break
+PYTHON
+}
+
+# ACODE_WINDOW_BASE=100x30 supplies the normal terminal size. Set it to
+# off to keep the terminal's own dimensions. Never resize an existing tty.
+APP="$(basename "${TERM_APP:-}")"
+BASE="${ACODE_WINDOW_BASE:-}"
+if [ -z "$BASE" ] && [ "$APP" = alacritty ]; then BASE="$(alacritty_size)"; fi
+SIZE=""
+if [ -n "$BASE" ] && [ "$BASE" != off ]; then
+  runtime="${ACODE_NODE:-node}"
+  if [ -x "$DIR/../runtime/node" ]; then runtime="$DIR/../runtime/node"; fi
+  SIZE="$("$runtime" "$DIR/../scripts/window-size.mjs" "$BASE" 2>/dev/null)"
+fi
+
+# No padding, and a window that resizes in whole character cells: nothing is left over around the app.
+FIT="-o window.opacity=1.0 -o window.padding.x=0 -o window.padding.y=0 -o window.dynamic_padding=true -o window.resize_increments=true"
+case "$APP" in
+  alacritty)
+    if [ -n "$SIZE" ]; then FIT="$FIT -o window.dimensions.columns=${SIZE%x*} -o window.dimensions.lines=${SIZE#*x}"; fi
+    if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -n "${DISPLAY:-}" ]; then
+      exec env -u WAYLAND_DISPLAY ACODE_WAYLAND_DISPLAY="$WAYLAND_DISPLAY" "$TERM_APP" $FIT --title "$TITLE" -e "$@"
+    fi
+    exec "$TERM_APP" $FIT --title "$TITLE" -e "$@" ;;
+  konsole) exec "$TERM_APP" -e "$@" ;;
+  kitty)
+    if [ -n "$SIZE" ]; then
+      set -- -o remember_window_size=no -o "initial_window_width=${SIZE%x*}c" -o "initial_window_height=${SIZE#*x}c" "$@"
+    fi
+    exec "$TERM_APP" --title "$TITLE" "$@" ;;
+  foot) exec "$TERM_APP" ${SIZE:+--window-size-chars="$SIZE"} --title "$TITLE" "$@" ;;
+  wezterm)
+    set -- start -- "$@"
+    if [ -n "$SIZE" ]; then set -- --config "initial_cols=${SIZE%x*}" --config "initial_rows=${SIZE#*x}" "$@"; fi
+    exec "$TERM_APP" "$@" ;;
+  gnome-terminal) exec "$TERM_APP" ${SIZE:+--geometry="$SIZE"} -- "$@" ;;
+  xfce4-terminal) exec "$TERM_APP" ${SIZE:+--geometry="$SIZE"} --title "$TITLE" -x "$@" ;;
+  xterm) exec "$TERM_APP" ${SIZE:+-geometry "$SIZE"} -T "$TITLE" -e "$@" ;;
+  "") echo "clanker-window: no terminal emulator found" >&2; exit 1 ;;
+  *) exec "$TERM_APP" -e "$@" ;;
+esac

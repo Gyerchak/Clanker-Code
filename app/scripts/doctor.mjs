@@ -49,7 +49,7 @@ export function diagnose({ env = process.env, platform = process.platform, arch 
   const [major, minor] = node.split(".").map(Number)
   const modern = major > 26 || (major === 26 && minor >= 4)
   const npm = find("npm", dirs) || find("npm", [nodeBin])
-  const onPath = find("ccode", dirs)
+  const onPath = find("clanker", dirs)
   const version = versionOf("package.json")
   const built = versionOf("dist/live.json")
   const missing = ["dist/index.js", "dist/web/index.html", "dist/web/app.js", "dist/web/style.css",
@@ -90,7 +90,7 @@ export function diagnose({ env = process.env, platform = process.platform, arch 
   const line = (pass, label, fallback = "FIX") => lines.push("  [" + (pass ? "OK" : fallback) + "] " + label)
   line(modern, "Node.js " + node + " (requires 26.4 or newer)")
   line(npm || portable, npm ? "npm found" : portable ? "Bundled runtime · npm optional" : "Install npm alongside Node.js")
-  line(onPath, onPath ? "ccode on PATH" : "ccode missing from PATH. Add the launcher folder and reopen the terminal.", "WARN")
+  line(onPath, onPath ? "clanker on PATH" : "clanker missing from PATH. Add the launcher folder and reopen the terminal.", "WARN")
   line(!absent.length, absent.length ? "Missing dependencies: " + absent.join(", ") : "Runtime dependencies and native renderer found")
   line(build, build ? "Terminal and web build " + built : [
     !version && "Invalid package.json version", !built && "Missing or invalid dist/live.json",
@@ -98,7 +98,7 @@ export function diagnose({ env = process.env, platform = process.platform, arch 
     missing.length && "Missing build files: " + missing.join(", "),
   ].filter(Boolean).join(". "))
   lines.push("", "Harnesses · choose one")
-  line(build && !absent.length, "Clanker-Code · built in · /ccode for Ollama or /connect for an API")
+  line(build && !absent.length, "Clanker-Code · built in · /clanker for Ollama or /connect for an API")
   const status = yes => yes ? "found" : "missing"
   line(codex && adapter, "Codex · codex " + status(codex) + ", codex-acp " + status(adapter), "—")
   line(claude, "Claude Code · SDK " + status(sdk) + ", " + (bundled ? "bundled runtime found" :

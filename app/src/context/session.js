@@ -5,7 +5,7 @@ import { antiPolicy } from "./anti-slop"
 import { activeBrand, alertProvider, configuredBrand } from "./provideralerts.js"
 import { localRecordCommand, recordNotice } from "./localrecord.js"
 import { recordPlan, removePlan } from "./current-plan.js"
-import { extraModes, enabledRows, localChoice, availableSetups, useSetup } from "./setupchoices.js"
+import { extraModes, enabledRows, localChoice, availableSetups, useSetup, presetOption, presetReaSettings } from "./setupchoices.js"
 import { waitingPrompt, moveWaiting, editWaiting, mergeRows } from "./promptqueue.js"
 import { TranscriptReplay } from "./replay.js"
 import { appendCompaction, compactionNotice, hasCompaction, insertCompaction } from "./compaction.js"
@@ -622,7 +622,7 @@ export function prettyModel(id        ) {
     } catch {}
   }
   const match = id.match(/^claude-([a-z]+)-(\d+)(?:-(\d+))?/)
-  // Clanker-Code's GPU-sized local variants ("qwen3:4b-ccode88k") read as the model itself.
+  // Clanker-Code's GPU-sized local variants ("qwen3:4b-clanker88k") read as the model itself.
   if (!match) return id.replace(/-(?:acode|occ)\d+k$/, "")
   const family = match[1][0].toUpperCase() + match[1].slice(1)
   return `Claude ${family} ${match[2]}${match[3] && match[3].length < 3 ? "." + match[3] : ""}`
@@ -1696,7 +1696,7 @@ export function registerAutoAllow(id        , check                             
 }
 
 function contextEnv(value        , sent         )                         {
-  const local = Number(sent?.match(/-(?:acode|occ)(\d+)k$/)?.[1]) * 1024
+  const local = Number(sent?.match(/-(?:clanker|ccode|acode|occ)(\d+)k$/)?.[1]) * 1024
   const context = local || modelMeta(value).context
   return context ? { CLAUDE_CODE_MAX_CONTEXT_TOKENS: String(context) } : {}
 }
@@ -3417,7 +3417,7 @@ export function createSession(seed             ) {
     }
     const toolEnabled = name => {
       if (gen !== generation) return false
-      if (name === "rea_inspect") return config.rea?.enabled === true
+      if (name === "rea_inspect") return presetReaSettings(config,store.sessionID)?.enabled === true
       if (name === "rea_animation_inspect") return videoInspection(config, store.sessionID).enabled === true
       if (name === "anti_slop") return antiPolicy(store).on && antiPolicy(store).agent
       if (name === "todowrite") return config.planning
@@ -4740,7 +4740,12 @@ export function createSession(seed             ) {
     const routing = subagentRouting(store.engine)
     const pool = store.ready && (rule.enabled || routing.enabled) ? nativeWorkerPool(store, rule) : []
     const lines = []
-    if (!policy.enabled) lines.push("Do not start subagents. Do the work yourself.")
+    if (!policy.enabled) {
+      // The minimal profile has no delegation instructions or worker tools.
+      // Keep explicit permissions and the Agent/Task refusal in force.
+      if ((presetOption(config,id,"optionalGuidance") ?? config.optionalGuidance) !== false)
+        lines.push("Do not start subagents. Do the work yourself.")
+    }
     else if (store.ready && (rule.enabled || routing.enabled) && !pool.length) lines.push("No allowed worker model is available. Handle the task directly.")
     else {
       if (bridge && workerProfilesEnabled(config) && tools.some(t => t.name === "worker_profile"))
@@ -5594,6 +5599,12 @@ export function createSession(seed             ) {
         setStore("messages", list => [...list, { ...recordNotice(), id:randomUUID() }])
         setStore("view", "session")
       })
+      return
+    }
+    // These local actions may be unavailable in a stripped-down client.
+    // Never dispatch them to a provider, including a scheduled or restored prompt.
+    if (/^\/(?:preset|restore|restoreall|openutau)$/i.test(text.trim())) {
+      pushNotice("Open "+text.trim()+" in a local Clanker-Code window.", "info")
       return
     }
     if (extra.manual) alertProvider(selectedBrand())

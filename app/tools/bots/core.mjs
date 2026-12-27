@@ -38,7 +38,7 @@ export const schema = z.strictObject({
   listen: z.boolean().default(false), speak: z.boolean().default(false),
   bridge: z.enum(["practice", "minecraft", "local"]).default("practice"),
   port: z.number().int().min(1024).max(65535).default(25565),
-  username: z.string().regex(/^\w{3,16}$/).default("AgentCode"),
+  username: z.string().regex(/^\w{3,16}$/).default("ClankerCode"),
   goal: line,
   interval: z.number().int().min(5).max(600).default(15),
   allowed: z.array(z.enum(actions)).default(["wait"]),

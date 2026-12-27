@@ -61,7 +61,7 @@ std::vector<Arg> node_arguments() {
   const auto node = root / "runtime" / "node";
 #endif
   std::vector<Arg> args{node.native()};
-  if (name == "ccode") {
+  if (name == "clanker") {
     args.push_back(fs::path("--experimental-ffi").native());
     args.push_back(fs::path("--no-warnings").native());
     args.push_back((root / "scripts" / "start.mjs").native());
@@ -72,14 +72,14 @@ std::vector<Arg> node_arguments() {
       setenv("WAYLAND_DISPLAY", saved_display, 1);
     }
 #endif
-  } else if (name == "ccode-web") {
+  } else if (name == "clanker-web") {
     args.push_back((root / "web" / "launch.mjs").native());
-  } else if (name == "ccode-connect") {
+  } else if (name == "clanker-connect") {
     args.push_back((root / "src" / "remote" / "client.js").native());
   } else {
     throw std::runtime_error("unexpected launcher name: " + name);
   }
-  if (name != "ccode-connect") {
+  if (name != "clanker-connect") {
 #ifdef _WIN32
     SetEnvironmentVariableW(L"ACODE_RECOVER_LAUNCH", nullptr);
 #else
@@ -158,7 +158,7 @@ int main(int argc, char** argv) {
     throw std::system_error(errno, std::generic_category(), "start bundled Node");
 #endif
   } catch (const std::exception& error) {
-    std::cerr << "ccode: " << error.what() << '\n';
+    std::cerr << "clanker: " << error.what() << '\n';
     return 1;
   }
 }

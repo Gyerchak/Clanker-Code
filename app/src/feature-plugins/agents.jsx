@@ -6,7 +6,8 @@ import { openToolSetup } from "../component/tool-setup"
 import { CommunicationControls, communicationAction, communicationRows, openCommunication } from "../component/communication"
 import { communicationBody, communicationPrompt } from "../context/communication.js"
 import { SetupPicker, setupName, nextSetup, switchSetup, promptReport } from "../component/setups"
-import { availableSetups, restoreSetups } from "../context/setupchoices.js"
+import { availableSetups, isOnboardingSetup, preferenceOverride, presetChanges, restoreBuiltInRecords, restoreSetups } from "../context/setupchoices.js"
+import { legacyPreferenceHeader, legacyPreferenceRecovery } from "../context/builtinpreference-recovery.js"
 import { toolChoices, skillText } from "../context/toolskills.js"
 import { openTesting, testingSummary } from "./testing"
 import { vc, voice } from "../context/voice"
@@ -23,7 +24,7 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { createMemo, createSignal, For, Show } from "solid-js"
-import { config, configDir, configRevision, saveConfig } from "../context/config"
+import { config, configDir, configRevision, saveConfig, updateProfileSettings } from "../context/config"
 import { directionPreview, filmProfile, saveFilmProfile } from "../context/filmprofile.js"
 import { stateDir } from "../context/paths"
 import { log } from "../context/log"
@@ -105,11 +106,12 @@ function options(layer, selected) {
       (!wanted || wanted.has(file.replace(/^\d+-/, "").slice(0, -3))))
     for (const name of names.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))) {
       try {
-        byName.set(name.replace(/^\d+-/, ""), parse(path.join(dir, name)))
+        byName.set(name.replace(/^\d+-/, ""), {...parse(path.join(dir, name)), bundled:root===ROOTS[0]})
       } catch {}
     }
   }
-  return [...byName.values()]
+  const rows = [...byName.values()]
+  return layer.key === "preferences" ? rows.map(item=>preferenceOverride(config,item,!!selected)).filter(Boolean) : rows
 }
 
 const [version, setVersion] = createSignal(0)
@@ -624,12 +626,30 @@ function StudioPicker({ state }) {
 function editPreference(layer,item) {
   if (isRemoteLinkInput()) return
   if (!item) return toast.show({variant:"info",message:"Select a technical preference to edit."})
+  if (item.bundled) {
+    const before = config.builtInPreferences?.[item.slug]
+    return dialog.push(() => <DialogText title={item.title+" · edit built-in preference"} value={item.body} confirmLabel="Save preference"
+      onConfirm={text=>{
+        if (isRemoteLinkInput() || !text.trim()) return
+        try {
+          updateProfileSettings("preference",settings=>{
+            if (JSON.stringify(settings.builtInPreferences?.[item.slug])!==JSON.stringify(before))
+              throw Error("The preference changed in another window. Reopen it before saving.")
+            return {patch:{builtInPreferences:{...settings.builtInPreferences,[item.slug]:{...before,body:text.trim()}}}}
+          })
+          setVersion(value=>value+1)
+          if (target()==="prompt") for (const tab of tabs()) tab.refreshProfile()
+          dialog.pop()
+          toast.show({variant:"success",message:"Saved preference override · "+item.title})
+        } catch(error) {toast.error(error)}
+      }}/>,undefined,"large")
+  }
   const file=path.join(configDir,"agents",layer.id,item.filename)
   let original
   try { original = existsSync(file) ? readFileSync(file,"utf8") : undefined }
   catch(error) { return toast.error(error) }
   const header = original?.match(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/)?.[0]
-    ?? "---\ntitle: "+item.title+"\nsummary: "+item.summary+"\n---\n"
+    ?? legacyPreferenceHeader(item)+"\n"
   dialog.push(() => <DialogText title={item.title+" · edit local copy"} value={item.body} confirmLabel="Save preference"
     onConfirm={text=>{
       if (isRemoteLinkInput()) return
@@ -652,7 +672,7 @@ function editPreference(layer,item) {
 
 function DialogLayer(props) {
   const browser = props.browser
-  const all = browser ? undefined : options(props.layer)
+  const all = createMemo(() => (version(),configRevision(),browser ? undefined : options(props.layer)))
   const [query, setQuery] = createSignal(browser?.query ?? "")
   function filter(text) {
     browser.query = text
@@ -675,7 +695,7 @@ function DialogLayer(props) {
     if (preferences && (option.value === ":toggle" || option.value === ":strength")) return showIntensity()
     if (option.value === ":memory") return runCommand("memory.list")
     if (option.family) return pushStyles(option.family)
-    const item = browser ? browser.catalog.bySlug.get(option.value) : all.find(entry => entry.slug === option.value)
+    const item = browser ? browser.catalog.bySlug.get(option.value) : all().find(entry => entry.slug === option.value)
     if (item) {
       if (browser) browser.cursor = item.slug
       const extra = styles ? mediumPreview(item) : preferences
@@ -686,7 +706,7 @@ function DialogLayer(props) {
   }
   const items = createMemo(() => {
     const chosen = picked(props.layer)
-    const visible = browser ? browser.catalog.rows(query(), chosen, browser.family) : all
+    const visible = browser ? browser.catalog.rows(query(), chosen, browser.family) : all()
     const entries = visible.map(option => {
       if (option.family) return {
         family: option.family, title: option.family, value: ":family/" + option.family,
@@ -762,7 +782,20 @@ function DialogLayer(props) {
         toggle(props.layer, option.value)
       }}
       actions={[
-        ...(preferences ? [{keybind:"ctrl+e",label:"edit local copy",run:option=>editPreference(props.layer,all.find(item=>item.slug===option.value))}] : []),
+        ...(preferences ? [
+          {keybind:"ctrl+e",label:"edit preference",run:option=>editPreference(props.layer,all().find(item=>item.slug===option.value))},
+          {keybind:"alt+h",label:"hide built-in",run:option=>{
+            if (isRemoteLinkInput()) return
+            const item = all().find(row=>row.slug===option.value && row.bundled)
+            if (!item) return toast.show({variant:"info",message:"Select a built-in technical preference."})
+            try {
+              updateProfileSettings("preference",settings=>({patch:{builtInPreferences:{...settings.builtInPreferences,
+                [item.slug]:{...settings.builtInPreferences?.[item.slug],hidden:true}}}}))
+              setVersion(value=>value+1)
+              toast.show({variant:"success",message:"Preference hidden in the catalog · /restore to show it"})
+            } catch(error) {toast.error(error)}
+          }},
+        ] : []),
         ...(preferences || styles ? [{ keybind: "ctrl+t", label: "workflows", run: option => {
           const slug = preferences && !option.value.startsWith(":") ? option.value : undefined
           dialog.push(layerDialog(studioLayer, undefined, undefined, slug && options(studioLayer).some(row => row.technical.includes(slug)) ? slug : undefined))
@@ -835,10 +868,74 @@ function openSetups(){
   dialog.replace(()=><SetupPicker mix={scopeMix} apply={storeMix} compose={compose} reload={reloadSetup} openAgents={openAgents}
     preview={(title,text)=>dialog.push(()=><PreviewDialog title={title} text={text} reference />)}/>,applyChanges,"xlarge")
 }
+function openPreset() {
+  if (isRemoteLinkInput()) return
+  if (target() !== "prompt")
+    return toast.show({variant:"info",message:"Presets use the system prompt. Select it in /mix to keep shared files untouched."})
+  const rows = availableSetups(config).filter(row=>isOnboardingSetup(row.id))
+  const descriptions = {
+    "preset-clean":"No preset instructions · REA off",
+    "preset-coding":"REA and light Anti-slop · language choice and delivery",
+    "preset-investigation":"REA and light Anti-slop · systematic, reproducible diagnosis",
+  }
+  dialog.replace(()=><DialogSelect localOnly title="Preset · optional working instructions" options={rows.map(row=>({
+    title:row.name,value:row.id,description:descriptions[row.id],
+    footer:"≈"+tokens(compose(row.mix))+" profile tokens"+(row.id==="preset-clean"?"":" + REA / Anti-slop"),
+  }))} emptyText="No presets visible · /restore to show built-ins"
+    onSelect={option=>{
+      if (isRemoteLinkInput()) return
+      const tab = active(), id = tab?.store.sessionID
+      dialog.push(()=><DialogSelect localOnly title="Apply preset to" options={[
+        ...(id ? [{title:"This conversation",value:"current",description:"Keep its prior Live profile available"}] : []),
+        {title:"New conversations",value:"new",description:"Existing conversations keep their profile"},
+      ]} footer={<text fg={theme.textMuted}>Permission choices, models and global switches stay as configured.</text>} onSelect={scope=>{
+        if (isRemoteLinkInput() || target() !== "prompt" ||
+            (scope.value==="current" && (active()!==tab || tab.store.sessionID!==id))) return
+        try {
+          const current = scope.value==="current"
+          const backup=updateProfileSettings("preset",settings=>{
+            if ((settings.agentMixFile ?? "prompt") !== "prompt") throw Error("The shared profile target changed.")
+            const patch=presetChanges(settings,option.value,current ? id : undefined)
+            if (!patch) throw Error("The selected preset is no longer available.")
+            return {patch}
+          })
+          setVersion(value=>value+1)
+          if (current) tab.refreshProfile()
+          dialog.clear()
+          toast.show({variant:"success",message:backup?"Preset saved · backup in local profile-recovery":"Preset saved"})
+        } catch(error) {toast.error(error)}
+      }}/>)
+    }}/>,undefined,"large")
+}
+
+function restoreBuiltIns(all) {
+  if (isRemoteLinkInput()) return
+  try {
+    const dir=path.join(ROOTS[0],preferenceLayer.id)
+    const items=existsSync(dir) ? readdirSync(dir).filter(name=>name.endsWith(".md"))
+      .sort().map(name=>parse(path.join(dir,name))) : []
+    const recovery=all ? legacyPreferenceRecovery(configDir,items) : {count:0,skipped:0}
+    let restored = 0
+    const backup=updateProfileSettings(all?"restoreall":"restore",settings=>{
+      const {patch,count}=restoreBuiltInRecords(settings,all,items.map(item=>item.slug))
+      restored=count+recovery.count
+      return {patch,recover:recovery.recover}
+    })
+    if (backup) {
+      setVersion(value=>value+1)
+      if (all && target()==="prompt") for (const tab of tabs()) tab.refreshProfile()
+    }
+    toast.show({variant:backup?"success":"info",duration:7000,
+      message:(backup ? "Restored "+restored+" built-in items · backup in local profile-recovery" : "Built-in catalog already restored")+
+        (recovery.skipped ? " · unverified personal copies kept" : "")})
+  } catch(error) {toast.error(error)}
+}
+
 function cycleSetup(){
   sidebarScope()
   const row=nextSetup(scopeMix())
   if(!row)return openSetups()
+  if(isOnboardingSetup(row.id)&&isRemoteLinkInput())return
   storeMix(switchSetup(scopeMix(),row))
   applyChanges()
   toast.show({variant:"info",message:"Setup · "+row.name})
@@ -1092,6 +1189,9 @@ export const agentsPlugin         = (api) => {
       { name:"rea-animation.toggle", title:"Toggle REA-Animation", category:"Tools", run:toggleReaAnimation },
       { name:"rea-animation.settings", title:"REA-Animation · inspect a video or configure", category:"Tools", slashName:"rea-animation", run:openReaAnimation },
       { name:"setup.list", title:"Saved setups", category:"Agent", slashName:"setups",run:openSetups },
+      { name:"setup.preset", title:"Choose an onboarding preset", category:"Agent", slashName:"preset", run:openPreset },
+      { name:"setup.restore", title:"Restore hidden built-ins", category:"Agent", slashName:"restore", run:()=>restoreBuiltIns(false) },
+      { name:"setup.restoreall", title:"Restore built-in originals with backup", category:"Agent", slashName:"restoreall", run:()=>restoreBuiltIns(true) },
       { name:"setup.cycle", title:"Next setup",category:"Agent",keybind:"shift+tab",run:cycleSetup },
       { name:"setup.reload",title:"Reload saved setup",category:"Agent",keybind:"alt+r",run:reloadSetup },
       { name:"setup.context",title:"Session Token Costs .md",category:"Agent",slashName:"context-cost",slashAliases:["token-costs"],run:previewContext },

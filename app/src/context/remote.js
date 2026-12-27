@@ -51,12 +51,12 @@ import { machine, vc, whisperPython } from "./voice"
 import * as auth from "./remoteauth"
 
 // ---------------------------------------------------------------------------
-// The Remote server: control this Clanker-Code window from another device (a browser, a phone, `ccode connect` in
+// The Remote server: control this Clanker-Code window from another device (a browser, a phone, `clanker connect` in
 // another computer's terminal). Every window runs its own server on its own port (the first free one from the
 // configured port up). It serves the web app (web/) at "/", the old phone app (phone/, for its remote desktop) at
 // "/phone/", and the API: /api/remote/* (sign-in, the window's screen, raw input), /api/web/* and /api/tabs/* (the
 // chats). Devices sign in (src/context/remoteauth.js) and use a token; the window shows who is connected.
-// The same request handling also serves ccode-web's local web server (127.0.0.1, the launcher's own token).
+// The same request handling also serves clanker-web's local web server (127.0.0.1, the launcher's own token).
 // ---------------------------------------------------------------------------
 
 const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "phone")
@@ -420,7 +420,7 @@ let serverError
 let fingerprint = null
 // Bound to this computer only: then the Host header must name this computer too (see handle()).
 let serverLoopback = false
-// Open event streams (SSE), of the Remote server and of ccode-web's local server alike.
+// Open event streams (SSE), of the Remote server and of clanker-web's local server alike.
 let streams = new Set()
 let signatureTimer
 const signatures = new Map()
@@ -563,7 +563,7 @@ function kick(ids, reason) {
 }
 auth.onKick(kick)
 
-// -- The window's screen (registered by src/index.jsx; ccode-web's memory renderer registers itself) -----------------
+// -- The window's screen (registered by src/index.jsx; clanker-web's memory renderer registers itself) -----------------
 
 let source
 
@@ -613,7 +613,7 @@ function watchScreen() {
 }
 
 // The web page's terminal view sends named keys and mouse clicks; a terminal window takes them as the bytes a
-// terminal would send (ccode-web's memory renderer has its own mock input for them).
+// terminal would send (clanker-web's memory renderer has its own mock input for them).
 const CSI_KEYS = { ARROW_UP: "A", ARROW_DOWN: "B", ARROW_RIGHT: "C", ARROW_LEFT: "D", HOME: "H", END: "F" }
 const TILDE_KEYS = { DELETE: 3, INSERT: 2, F5: 15, F6: 17, F7: 18, F8: 19, F9: 20, F10: 21, F11: 23, F12: 24 }
 const SS3_KEYS = { F1: "P", F2: "Q", F3: "R", F4: "S" }
@@ -985,7 +985,7 @@ function remoteInfo() {
     app: "agent-code", product: "Clanker-Code",
     version: acodeVersion(),
     name: os.hostname(),
-    window: process.env.ACODE_BOX_DIR ? "box" : "ccode",
+    window: process.env.ACODE_BOX_DIR ? "box" : "clanker",
     folder: folder === home || folder.startsWith(`${home}${path.sep}`) ? `~${folder.slice(home.length)}` : folder,
     auth: auth.authMode(),
     tls: fingerprint,
@@ -1059,7 +1059,7 @@ const localHostHeader = (request) => {
   return !host || ["127.0.0.1", "localhost", "[::1]"].includes(host)
 }
 
-/** One handler for both servers: mode "remote" (the Remote server) or "web" (ccode-web's own, on 127.0.0.1). */
+/** One handler for both servers: mode "remote" (the Remote server) or "web" (clanker-web's own, on 127.0.0.1). */
 async function handle(request, response, mode) {
   const url = new URL(request.url ?? "/", "http://acode")
   const ip = request.socket.remoteAddress ?? ""
@@ -1128,11 +1128,11 @@ async function route(request, response, url, mode, ip) {
     // The address the browser opens carries a one-time code (visible to other users in the process list), never
     // the key: the first page that shows it gets the key, and the code is spent.
     const body = await readBody(request, 4 * KB)
-    if (!webCode || !auth.safeEqual(String(body.code ?? ""), webCode)) return json(response, 403, { error: "this link was used already: start ccode-web again" })
+    if (!webCode || !auth.safeEqual(String(body.code ?? ""), webCode)) return json(response, 403, { error: "this link was used already: start clanker-web again" })
     webCode = undefined
     return json(response, 200, { token: webToken })
   }
-  // Everything else needs a token: a signed-in device's, or (ccode-web's own server) the launcher's.
+  // Everything else needs a token: a signed-in device's, or (clanker-web's own server) the launcher's.
   const wait = auth.blockedFor(ip, "token")
   if (wait) {
     response.setHeader("retry-after", String(wait))
@@ -1234,9 +1234,9 @@ export async function startRemoteServer() {
   return state()
 }
 
-/** Stop the Remote server: devices hear "bye" (ccode-web's own server and its page keep running). */
+/** Stop the Remote server: devices hear "bye" (clanker-web's own server and its page keep running). */
 // A pairing code for windowless servers (background mode): every running server keeps a valid, unused code in
-// <state>/remote-pairing/<pid>.json (readable by this user only); `ccode --pair` prints it. A used or expired code is
+// <state>/remote-pairing/<pid>.json (readable by this user only); `clanker --pair` prints it. A used or expired code is
 // replaced at once.
 const pairingDir = path.join(stateDir, "remote-pairing")
 const pairingFile = path.join(pairingDir, `${process.pid}.json`)
@@ -1260,7 +1260,7 @@ function dropPairingFile() {
   rmSync(pairingFile, { force: true })
 }
 
-/** The pairing codes of this user's running servers (for `ccode --pair`): [{ pid, port, urls, code, expires, folder }]. */
+/** The pairing codes of this user's running servers (for `clanker --pair`): [{ pid, port, urls, code, expires, folder }]. */
 export function runningPairings() {
   let names = []
   try {
@@ -1371,7 +1371,7 @@ function watchDialogs() {
 // ---------------------------------------------------------------------------
 
 const DESKTOP_HELPER = [path.join(appDir, "..", "src", "remote-desktop", "desktop.py")].find(existsSync)
-const VOICE_SCRIPT = [path.join(appDir, "..", "voice", "ccode_voice.py")].find(existsSync)
+const VOICE_SCRIPT = [path.join(appDir, "..", "voice", "clanker_voice.py")].find(existsSync)
 const ONE_SCREEN_MARK = path.join(stateDir, "desktop-one-screen.json")
 const DESKTOP_IDLE_STOP = 15_000
 const TEST_DESKTOP = process.env.ACODE_DESKTOP_TEST === "1"
@@ -1823,7 +1823,7 @@ async function desktopApi(request, response, url, parts) {
 }
 
 // ---------------------------------------------------------------------------
-// The web app (ccode-web): Clanker-Code itself runs without a terminal (ACODE_HEADLESS=1, drawing into memory) and this
+// The web app (clanker-web): Clanker-Code itself runs without a terminal (ACODE_HEADLESS=1, drawing into memory) and this
 // server, on 127.0.0.1 only, gives the browser app its pages (web/), the same API the phone uses, and what a desktop
 // app needs on top: the session list, models, modes and settings, users, and the program's own screen as a live
 // "terminal view" (frames out; keys and mouse in), so everything the terminal has is reachable from the browser.
@@ -1846,7 +1846,7 @@ function webRelease() {
   return build ? { page: build.page, css: build.css, waiting: replacingEngine(build) } : undefined
 }
 let webEnvSaved = {}
-// ccode-web's memory renderer (its mock keys and mouse); undefined in a terminal window.
+// clanker-web's memory renderer (its mock keys and mouse); undefined in a terminal window.
 let screen
 let webServer
 
@@ -1918,9 +1918,11 @@ function slashCommand(text) {
 }
 
 /** The dialog open now, as the page draws it: the mirror, or kind "other" for one the mirror can't read (an alert, a custom one). */
-function webDialog() {
+function webDialog(local) {
   const open = dialogStack.open
-  return { open, dialog: open ? (dialogMirror() ?? { kind: "other" }) : undefined }
+  const current=dialogMirror()
+  if (!local && current?.localOnly) return {open:false}
+  return { open, dialog: open ? (current ?? { kind: "other" }) : undefined }
 }
 
 const withHistory = (engine, meter, slot) => meter && { ...meter, historyId: historyId(engine, meter, slot) }
@@ -2075,6 +2077,7 @@ async function webApi(request, response, url, parts, who) {
         host: os.hostname(),
         users: webUsers(),
         promptHints:config.promptHints!==false,
+        optionalGuidance:config.optionalGuidance!==false,
         setupMissing: setupMissing(),
         agents: agentList().map((agent) => ({ id: agent.id, name: agent.name })),
         models: await webModels(),
@@ -2118,7 +2121,7 @@ async function webApi(request, response, url, parts, who) {
     if (what === "alive") return json(response, 200, { pages: streams.size })
     // Everything the terminal's command list (ctrl+p) has, and the dialog open now (drawn by the page natively).
     if (what === "commands") return json(response, 200, { commands: webCommands() })
-    if (what === "dialog") return json(response, 200, webDialog())
+    if (what === "dialog") return json(response, 200, webDialog(!!who.local))
     if (what === "screen") {
       const now = captureFrame()
       if (!now) return json(response, 503, { error: "this window's screen is not available" })
@@ -2156,10 +2159,10 @@ async function webApi(request, response, url, parts, who) {
   }
   const body = await readBody(request, MB)
   const session = body.key ? findSession(body.key) : undefined
-  // Restarts, other users and quitting belong to ccode-web's launcher (or a headless window): a terminal window's
+  // Restarts, other users and quitting belong to clanker-web's launcher (or a headless window): a terminal window's
   // own user would lose their window to a remote click.
-  if ((what === "user" || what === "quit") && !screen && source?.kind !== "headless") return json(response, 409, { error: "only an Clanker-Code without a terminal (ccode-web, background) can do this" })
-  if (what === "user" && !webEnvSaved.ACODE_WEB_CONTROL) return json(response, 409, { error: "users can be switched in ccode-web only" })
+  if ((what === "user" || what === "quit") && !screen && source?.kind !== "headless") return json(response, 409, { error: "only a Clanker-Code without a terminal (clanker-web, background) can do this" })
+  if (what === "user" && !webEnvSaved.ACODE_WEB_CONTROL) return json(response, 409, { error: "users can be switched in clanker-web only" })
   switch (what) {
     case "new": {
       // A new chat's tab, on the model and mode picked in the page.
@@ -2221,7 +2224,7 @@ async function webApi(request, response, url, parts, who) {
       return json(response, 200, { ok: true })
     }
     case "key": {
-      // ccode-web's memory renderer has mock keys; a terminal window gets the bytes its terminal would send.
+      // clanker-web's memory renderer has mock keys; a terminal window gets the bytes its terminal would send.
       if (screen?.mockInput) {
         if (typeof body.text === "string" && body.text) await screen.mockInput.typeText(body.text)
         else if (body.key) screen.mockInput.pressKey(String(body.key), { ctrl: !!body.ctrl, shift: !!body.shift, meta: !!body.alt })
@@ -2287,6 +2290,7 @@ async function webApi(request, response, url, parts, who) {
       return json(response, ok ? 200 : 404, ok ? { ok: true } : { error: "no such command here" })
     }
     case "dialog": {
+      if (!who.local && dialogMirror()?.localOnly) return json(response,403,{error:"Use the local app for this setting."})
       const op = String(body.op ?? "")
       const setup = dialogMirror()?.kind === "toolsetup"
       if (setup && body.seq === undefined) return json(response,409,{ error:"Refresh the setup picker." })

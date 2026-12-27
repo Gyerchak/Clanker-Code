@@ -31,7 +31,7 @@ import { engineInstalled, modelInstalled } from "./context/startup"
 import { ProviderAlert } from "./component/incidentlog"
 import { configuredBrand, watchProviders, warnIfExcluded } from "./context/provideralerts.js"
 import { allowedProvider } from "./context/modelpolicy.js"
-import { currentClaudeModels, modelOrder, providerOrder } from "./context/modelpicker"
+import { currentClaudeModels, modelOrder, modelPickerGroups, providerOrder, searchModelOptions } from "./context/modelpicker"
 import { findBinary, isWindows, openCommand, spawnOptions } from "./context/platform"
 import { dataDir } from "./context/paths"
 import { ACCESS, accessEngine, accessEngineName, accessEngines, accessFor, setAccess, syncAccess } from "./context/access"
@@ -56,7 +56,7 @@ import { modelVariants } from "./context/variants"
 import { boxDir, ownSettings, resetBox, restartBox, setOwnSettings } from "./context/box"
 import { ensureMcpFile, importMcp, mcpFile } from "./context/mcp"
 import { discoverMods, ensureModsDir, modEnabled, modsDir, modsEnabled, modsShows, setModEnabled, setModsSetting } from "./context/mods"
-import { createEffect, createMemo, createResource, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js"
+import { batch, createEffect, createMemo, createResource, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js"
 import { spawn, spawnSync } from "node:child_process"
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import os from "node:os"
@@ -912,10 +912,10 @@ const gitOut = (cwd, ...args) => {
   return result.status === 0 ? String(result.stdout).trim() : undefined
 }
 
-/** A new terminal window running `command` in `cwd` (ccode-window finds the terminal app). */
+/** A new terminal window running `command` in `cwd` (clanker-window finds the terminal app). */
 /** A new terminal window running `command`; false (with a note) where none can be opened from here. */
 function openWindow(cwd, command, title) {
-  const launcher = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "ccode-window")
+  const launcher = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "clanker-window")
   if (isWindows || !existsSync(launcher)) {
     toast.show({ variant: "warning", message: `Open a terminal in ${cwd} and run: ${command.join(" ")}`, duration: 8000 })
     return false
@@ -940,7 +940,7 @@ function tabMovable() {
   return true
 }
 
-const openWorktree = (dir) => openWindow(dir, [path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "ccode"), dir], APP_NAME)
+const openWorktree = (dir) => openWindow(dir, [path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "clanker"), dir], APP_NAME)
 
 /** Git worktrees of this project: pick one to open Clanker-Code there in a new window, or make a new one. */
 function DialogWorktrees() {
@@ -1004,7 +1004,7 @@ function newWorktree() {
  * keeps running (and its scrollback) when the window or Clanker-Code closes; opening it again attaches to it.
  */
 function openTerminal() {
-  const name = `ccode-${(store.sessionID ?? path.basename(store.cwd)).replace(/[^a-zA-Z0-9]/g, "").slice(0, 12)}`
+  const name = `clanker-${(store.sessionID ?? path.basename(store.cwd)).replace(/[^a-zA-Z0-9]/g, "").slice(0, 12)}`
   const zellij = findBinary("zellij")
   const tmux = findBinary("tmux")
   const command = zellij ? [zellij, "attach", "--create", name] : tmux ? [tmux, "new-session", "-A", "-s", name] : [process.env.SHELL || "sh"]
@@ -1325,10 +1325,23 @@ const modelTabs = [
   { key: "all", title: "All" }, { key: "acode", title: "Clanker-Code" },
   { key: "local", title: "Local" }, { key: "other", title: "Other harnesses" },
 ]
+const modelPickerPanels = new WeakMap()
 
 function DialogModels(props) {
   const renderer = useRenderer()
-  const [scope, setScope] = createSignal(props.scope ?? "all")
+  const owner = dialog.top
+  const navigation = (owner && modelPickerPanels.get(owner)) ?? { scope: props.scope ?? "all", group: "", query: "" }
+  if (owner) modelPickerPanels.set(owner, navigation)
+  const [scope, changeScope] = createSignal(navigation.scope)
+  const [group, changeGroup] = createSignal(navigation.group)
+  const [query, changeQuery] = createSignal(navigation.query)
+  const setScope = value => {
+    navigation.scope = value
+    navigation.group = ""
+    batch(() => { changeScope(value); changeGroup("") })
+  }
+  const setQuery = value => { navigation.query = value; changeQuery(value) }
+  const setGroup = value => { navigation.group = value; changeGroup(value) }
   const [checking, setChecking] = createSignal(false)
   const connect = () => dialog.replace(() => <DialogConnect />, undefined, "large")
   async function refresh() {
@@ -1352,33 +1365,43 @@ function DialogModels(props) {
     void refreshProviders()
     void refreshCatalog()
   })
-  const options = createMemo(() => {
+  const catalogRows = createMemo(() => {
     recentTick()
     configRevision()
     const recent = config.recentModels ?? []
     const favs = favorites()
     const direct = scope() === "acode" || scope() === "local"
     // Description: context and the API price; footer: who pays and, on a plan, the estimated price there.
-    const option = (model                                                                          , category        ) => {
+    const option = (model                                                                          , category        , variant) => {
       const price = priceFacts(model.value, model.resolvedModel, model.provider, [model.displayName])
       const { context, effectiveContext } = price.meta
       const normal = limitChoice(model.value).normal
       const window = context && model.value.startsWith("codex/")
         ? contextText(context) + " max" + (!normal && effectiveContext && effectiveContext < context ? " · ~" + effectiveContext.toLocaleString() + " usable" : "")
         : context ? contextText(context) + " ctx" : ""
-      const rate = model.value.startsWith("codex/") && price.meta.price ? "API " + priceText(price.meta.price) : ""
+      const rate = price.meta.kind !== "anthropic" && price.meta.price && (model.value.startsWith("codex/") || price.meta.billing === "api")
+        ? "API " + priceText(price.meta.price) : ""
       const limit = typeof normal === "number" ? formatLimit(Math.min(normal, context || normal)) + " default" : ""
       const route = ["Favorites", "Recent"].includes(category) ? model.provider : undefined
+      const effort = isSolInstant(model.value) ? "Instant" : model.value === store.model
+        ? (store.nativeEffort ?? store.effort ?? config.modelEffort?.[model.value]) : config.modelEffort?.[model.value]
       const unavailable = model.status && !["connected", "configured"].includes(model.status)
       const version = model.upgraded && category === "Favorites" ? "Updated from " + model.upgraded.split("/").at(-1) : model.version
-      const facts = [route, version, unavailable ? "cached · " + model.status : "", limit, window, rate,
+      const facts = [!variant && effort && effort !== "default" ? effort : "", route, window, rate, version,
+        unavailable ? "cached · " + model.status : "", limit,
         ...(price.meta.kind === "anthropic" ? price.facts : [])].filter(Boolean).join(" · ")
       return {
         title: model.displayName,
         value: model.value,
+        model: model.value,
+        provider: model.provider,
+        aliases: model.resolvedModel,
+        keywords: price.meta.billing === "free" ? "free" : "",
+        modelDetails: [model.value, model.provider, window, variant || effort, rate || price.footer].filter(Boolean).join(" · "),
         description: facts + (favs.includes(model.value) && category !== "Favorites" ? (facts ? " · " : "") + "favourite" : ""),
         category,
         footer: price.footer,
+        gutter: favs.includes(model.value) ? <text fg={theme.primary}>★</text> : undefined,
       }
     }
     const hosted = claudeAvailable()
@@ -1387,20 +1410,21 @@ function DialogModels(props) {
       ...modelRoutes(scope(), hosted).map(row => ({ ...row, displayName: row.label, provider: row.group })),
     ]
     models.sort(modelOrder)
-    const byValue = (value        ) => models.find((model) => model.value === value)
+    const byValue = new Map(models.map(model => [model.value, model]))
     // A favourite with chosen variants gets one row for each of them.
     const favorite = favs
-      .map(byValue)
+      .map(value => byValue.get(value))
       .filter(Boolean)
       .flatMap((model) => {
         const row = option(model, "Favorites")
         const levels = (config.favoriteVariants?.[model.value] ?? []).filter((level) => variantsOf(model.value).includes(level))
         if (!levels.length) return [row]
-        return levels.map((level) => ({ ...row, title: `${row.title} · ${isSolInstant(model.value) ? "Instant" : level}`, value: `${model.value}${FAV_VARIANT}${level}` }))
+        return levels.map((level) => ({ ...option(model, "Favorites", level), title: `${row.title} · ${isSolInstant(model.value) ? "Instant" : level}`,
+          value: `${model.value}${FAV_VARIANT}${level}` }))
       })
     // A favourite or recent model shows in each list it belongs to, its provider's included.
     const recents = recent
-      .map(byValue)
+      .map(value => byValue.get(value))
       .filter(Boolean)
       .map((model) => option(model       , "Recent"))
     const rest = models.map((model) => option(model       , model.provider))
@@ -1422,45 +1446,79 @@ function DialogModels(props) {
     })
     return [...favorite, ...recents, ...rest, ...missing].map((item) => ({ ...item, description: item.description || undefined }))
   })
+  const groups = createMemo(() => modelPickerGroups(catalogRows()))
+  const options = createMemo(() => {
+    const rows = group() ? catalogRows().filter(row => row.category === group()) : catalogRows()
+    return searchModelOptions(rows, query())
+  })
+  const browseGroups = () => {
+    dialog.push(() => <DialogSelect title="Browse model groups" flatten stableSelection modelPicker current={navigation.group}
+      options={[{ title: "All groups", value: "", footer: String(catalogRows().length) },
+        ...groups().map(row => ({ title:row.title, value:row.value, footer:String(row.count) }))]}
+      onSelect={row => {
+        navigation.group = row.value
+        navigation.query = ""
+        dialog.pop()
+      }}/>, undefined, "large")
+  }
+  const stepGroup = delta => {
+    const keys = ["", ...groups().map(row => row.value)]
+    const index = keys.indexOf(group())
+    setGroup(keys[(Math.max(0, index) + delta + keys.length) % keys.length])
+  }
+  const chooseModel = async (option) => {
+    const source = active(), entry = dialog.top
+    if (option.value.startsWith("setup:")) return dialog.replace(() => <DialogLogin />)
+    if (option.value.startsWith("install:")) {
+      if (option.value === "install:claude") return toast.show({ variant: "info", message: option.description, duration: 6000 })
+      const harness = harnessStatus().find((item) => `install:${item.id}` === option.value)
+      if (harness && copyText(renderer, harness.install.split("   ")[0]))
+        toast.show({ variant: "info", title: `Install ${harness.name}`, message: `Copied: ${harness.install}`, duration: 10000 })
+      return
+    }
+    const [model, level] = option.value.split(FAV_VARIANT)
+    if (modelMeta(model).billing === "app-only" && !opencodeBinary()) {
+      toast.show({ variant: "warning", message: "OpenCode Zen's free models run through opencode itself: install opencode (https://opencode.ai) first.", duration: 6000 })
+      return
+    }
+    if (!(await setModel(model)) || active() !== source || dialog.top !== entry) return
+    if (level) {
+      if ((await setEffort(level)) === false) {
+        toast.show({ variant: "warning", message: "This adapter did not accept the requested effort." })
+        return
+      }
+      if (active() === source && dialog.top === entry) dialog.clear()
+      return
+    }
+    if (variantsOf(model).length && config.modelEffort?.[model] === undefined) {
+      dialog.replace(() => <DialogEffort />)
+      return
+    }
+    dialog.clear()
+  }
+  const chooseVariant = option => {
+    const value = option.value.split(FAV_VARIANT)[0]
+    if (/^(install|setup):/.test(value)) return false
+    const levels = variantsOf(value)
+    if (!levels.length) return false
+    dialog.push(() => <DialogSelect title={option.title.split(" · ")[0] + " · effort"} flatten modelPicker
+      current={config.modelEffort?.[value]}
+      options={levels.map(level => ({ title: isSolInstant(value) ? "Instant" : level, value: level }))}
+      onSelect={row => chooseModel({ value: value + FAV_VARIANT + row.value })} />)
+  }
   return (
     <DialogSelect
       title="Select model"
       tabs={modelTabs} tab={scope()} onTab={setScope}
-      placeholder={scope() === "acode" ? "Search connected models · no external CLI" : "Search models"}
+      placeholder={group() ? "Search " + group() : "Search models, providers or IDs"}
       emptyText={providers.refreshing ? "Checking model lists…" : "No models here yet. Use Connect to add a server."}
       options={options()}
       current={store.model}
+      stableSelection startAtTop modelPicker
+      initialFilter={navigation.query} search={setQuery}
       onRightClick={contextLimit}
-      onSelect={async (option) => {
-        const source = active()
-        if (option.value.startsWith("setup:")) return dialog.replace(() => <DialogLogin />)
-        if (option.value.startsWith("install:")) {
-          if (option.value === "install:claude") return toast.show({ variant: "info", message: option.description, duration: 6000 })
-          const harness = harnessStatus().find((item) => `install:${item.id}` === option.value)
-          if (harness && copyText(renderer, harness.install.split("   ")[0]))
-            toast.show({ variant: "info", title: `Install ${harness.name}`, message: `Copied: ${harness.install}`, duration: 10000 })
-          return
-        }
-        if (modelMeta(option.value).billing === "app-only" && !opencodeBinary()) {
-          toast.show({ variant: "warning", message: "OpenCode Zen's free models run through opencode itself: install opencode (https://opencode.ai) first.", duration: 6000 })
-          return
-        }
-        if (option.value.includes(FAV_VARIANT)) {
-          const [model, level] = option.value.split(FAV_VARIANT)
-          if (!(await setModel(model)) || active() !== source) return
-          void setEffort(level)
-          dialog.clear()
-          return
-        }
-        if (!(await setModel(option.value)) || active() !== source) return
-        // Like opencode: a model with variants continues to the variant picker.
-        // A model with variants asks for one the first time; afterwards its stored level comes back.
-        if (variantsOf(option.value).length && config.modelEffort?.[option.value] === undefined) {
-          dialog.replace(() => <DialogEffort />)
-          return
-        }
-        dialog.clear()
-      }}
+      onSelect={chooseModel}
+      footer={<text wrapMode="none" truncate>{group() || "All groups"} · {options().length} choices · Alt+←/→ change group</text>}
       onReorder={(from, to) => {
         // Only favourites move, and only among themselves.
         const a = from.split(FAV_VARIANT)[0]
@@ -1468,9 +1526,13 @@ function DialogModels(props) {
         return favorites().includes(a) && favorites().includes(b) && a !== b ? moveFavorite(a, b) : false
       }}
       actions={[
+        { keybind: "ctrl+g", label: "Groups", header: true, requiresSelection: false, run: browseGroups },
+        { keybind: "alt+left", requiresSelection: false, run: () => stepGroup(-1) },
+        { keybind: "alt+right", requiresSelection: false, run: () => stepGroup(1) },
         { keybind: "ctrl+r", label: checking() ? "Refreshing…" : "Refresh", header: true, requiresSelection: false, run: refresh },
         { keybind: "ctrl+k", label: "Connect", header: true, requiresSelection: false, run: connect },
         { keybind: "ctrl+o", label: "context limit", run: contextLimit },
+        { keybind: "ctrl+e", label: "choose effort", run: chooseVariant },
         {
           keybind: "model.dialog.favorite",
           label: "favorite",
@@ -1490,7 +1552,7 @@ function DialogModels(props) {
           keybind: "model.dialog.forget",
           label: "remove from recent",
           run: (option) => {
-            if (!forgetRecent(option.value)) toast.show({ variant: "info", message: "Not on the Recent list", duration: 2000 })
+            if (!forgetRecent(option.value.split(FAV_VARIANT)[0])) toast.show({ variant: "info", message: "Not on the Recent list", duration: 2000 })
           },
         },
       ]}
@@ -2258,7 +2320,7 @@ async function updateAcode() {
   const fetched = await git("fetch", "--quiet", "--tags")
   if (!fetched.ok) return toast.show({ variant: "error", message: `Could not reach the Clanker-Code repository: ${fetched.err.split("\n").at(-1)}`, duration: 8000 })
   const behind = Number((await git("rev-list", "--count", "HEAD..@{u}")).out || 0)
-  if (!behind) return toast.show({ variant: "success", message: `ccode is up to date (${(await git("describe", "--tags")).out})`, duration: 4000 })
+  if (!behind) return toast.show({ variant: "success", message: `clanker is up to date (${(await git("describe", "--tags")).out})`, duration: 4000 })
   if ((await git("status", "--porcelain", "--untracked-files=no")).out)
     return toast.show({ variant: "warning", message: "Clanker-Code has local changes: commit them first, then /update", duration: 8000 })
   const pulled = await git("pull", "--ff-only", "--quiet")
@@ -2328,7 +2390,7 @@ function DialogRemoteQr(props) {
       <text fg={theme.accent}>{item?.url ?? "(the server is off)"}</text>
       <text fg={theme.textMuted}>
         {pairing
-          ? `On another computer: ccode-connect ${remoteState().urls?.[0]?.url?.replace(/^https?:\/\//, "").replace(/\/$/, "") ?? "<address>"} and type the code. It works once, until ${new Date(pairing.expires).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`
+          ? `On another computer: clanker-connect ${remoteState().urls?.[0]?.url?.replace(/^https?:\/\//, "").replace(/\/$/, "") ?? "<address>"} and type the code. It works once, until ${new Date(pairing.expires).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`
           : "The login is filled in; the password is typed on the device. A self-signed certificate: the browser asks once to trust it."}
       </text>
     </box>
@@ -2535,7 +2597,7 @@ function openHistorySync(renderer) {
 /** Control Clanker-Code on another computer: it runs here, in this terminal, until ctrl+] brings you back. */
 async function connectRemote(renderer, address, pairOnly = false) {
   const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin")
-  const bin = path.join(dir, isWindows ? (existsSync(path.join(dir, "ccode-connect.exe")) ? "ccode-connect.exe" : "ccode-connect.cmd") : "ccode-connect")
+  const bin = path.join(dir, isWindows ? (existsSync(path.join(dir, "clanker-connect.exe")) ? "clanker-connect.exe" : "clanker-connect.cmd") : "clanker-connect")
   if (pairOnly) return runInTerminal(renderer, bin, ["--pair", address], "Pair for usage sync")
   return runInTerminal(renderer, bin, [address], `Remote connect to ${address} — ctrl+] comes back here`)
 }
@@ -3117,7 +3179,7 @@ function DialogSettings() {
       set: () => {},
     },
     { key: "autoLimitReset", title: "  Use limit resets", description: "with auto resume: use a 5-hour reset Anthropic offers at the limit", get: flag("autoLimitReset", true), set: write("autoLimitReset") },
-    { key: "autoModel", title: "Auto model", description: "Haiku routes new Claude chats only", get: flag("autoModel", false), set: write("autoModel") },
+    { key: "autoModel", title: "Auto model", description: "Optional Haiku routing uses extra model tokens on new Claude chats", get: flag("autoModel", false), set: write("autoModel") },
     { key: "context.limit", title: "Context limit…", description: "set a model default or change this session", get: () => true, set: () => {} },
     {
       key: "smallSessions",
@@ -3144,7 +3206,7 @@ function DialogSettings() {
       key: "dropFiles",
       title: "Attach dropped files",
       description: dropsBlocked()
-        ? "this Alacritty window can't receive drops on Wayland: open Clanker-Code with ccode-window"
+        ? "this Alacritty window can't receive drops on Wayland: open Clanker-Code with clanker-window"
         : "files dragged or pasted into the prompt are attached",
       get: flag("dropFiles", true),
       set: write("dropFiles"),
@@ -4132,7 +4194,7 @@ function Home() {
               <ModStatus />
             </Slot>
           </box>
-          <SetupHint />
+          <Show when={(configRevision(),config.optionalGuidance!==false)}><SetupHint /></Show>
           <Slot name="home_bottom" />
           <box flexGrow={1} minHeight={0} />
         </box>
@@ -4169,7 +4231,7 @@ export function App() {
         toast.show({
           variant: "info",
           title: "Dropping files",
-          message: "Alacritty on Wayland can't receive dropped files. Start Clanker-Code with `ccode-window` (or the Clanker-Code launcher) to drag files straight in.",
+          message: "Alacritty on Wayland can't receive dropped files. Start Clanker-Code with `clanker-window` (or the Clanker-Code launcher) to drag files straight in.",
           duration: 15000,
         }),
       1500,
@@ -4755,7 +4817,7 @@ export function App() {
         const tab = active()
         const id = store.sessionID
         // The tab leaves this window only if the new one could be opened.
-        if (openWindow(store.cwd, [path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "ccode"), "-r", id], store.title?.slice(0, 40) ?? APP_NAME)) releaseTab(tab)
+        if (openWindow(store.cwd, [path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "clanker"), "-r", id], store.title?.slice(0, 40) ?? APP_NAME)) releaseTab(tab)
       },
     },
     {
@@ -4852,7 +4914,7 @@ export function App() {
     { id: "harness.settings", title: "Configure harness and provider", category: "Agent", slash: "harness-settings", slashAliases: ["harness-config"], run: () => dialog.replace(() => <DialogHarnessSettings />, undefined, "large") },
     { id: "harness.status", title: "Harness and session details", category: "Agent", slash: "harness", slashAliases: ["codex"], run: () => dialog.replace(() => <DialogHarness />, undefined, "large") },
     { id: "context.limit", title: "Context limit for session or model", category: "Agent", slash: "context-limit", run: () => openContextLimit() },
-    { id: "model.acode", title: "Clanker-Code · connected models", category: "Agent", slash: "ccode", slashAliases:["acode"], run: () => dialog.replace(() => <DialogModels scope="acode" />, undefined, "large") },
+    { id: "model.acode", title: "Clanker-Code · connected models", category: "Agent", slash: "clanker", slashAliases:["ccode","acode"], run: () => dialog.replace(() => <DialogModels scope="acode" />, undefined, "large") },
     { id: "model.list", title: "Switch model", category: "Agent", slash: "models", slashAliases: ["model"], run: () => dialog.replace(() => <DialogModels />, undefined, "large") },
     {
       id: "model.cycle_recent",

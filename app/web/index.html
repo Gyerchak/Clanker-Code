@@ -106,12 +106,23 @@
             <button id="status-limits" class="hidden" title="View usage and reset times" aria-controls="usage"></button>
           </div>
           <div class="quick">
-            <button id="record-hint" type="button" title="Read the sourced account of Grok harms and investigations">/grok · evidence</button>
+            <button type="button" data-command="preset"><b>/preset</b> Starter setups</button>
             <button data-command="agents"><span data-icon="agents"></span> Agents</button>
             <button data-command="connect"><span data-icon="plug"></span> Providers</button>
             <button data-command="harness"><span data-icon="terminal"></span> Harness</button>
             <button data-command="access"><span data-icon="lock"></span> Access</button>
           </div>
+          <details class="start-tips">
+            <summary>Getting started</summary>
+            <div class="tip-rows">
+              <button type="button" data-command="preset"><code>/preset</code>Choose a starter setup</button>
+              <button type="button" data-command="models"><code>/models</code>Find a model or effort level</button>
+              <button type="button" data-command="features"><code>/features</code>Explore all features</button>
+              <button type="button" data-command="shortcuts"><code>/shortcuts</code>Browse keyboard shortcuts</button>
+              <button type="button" data-command="hints"><code>/hints</code>Show or hide shortcut labels</button>
+              <button id="record-hint" type="button"><code>/grok</code>Wonder why Grok isn't in the harness?</button>
+            </div>
+          </details>
           <div class="hint" id="hint">Enter to send · Shift+Enter for a new line</div>
         </footer>
       </main>

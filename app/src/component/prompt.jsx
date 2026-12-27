@@ -278,7 +278,7 @@ export function Prompt(props                                         ) {
     if (trimmed.startsWith("/")) {
       const [name, ...rest] = trimmed.slice(1).split(/\s+/)
       const command = localCommand(name)
-      // An Clanker-Code command that has nothing to act on right now (/undo with no prompt, /timeline with no messages…)
+      // A Clanker-Code command that has nothing to act on right now (/undo with no prompt, /timeline with no messages…)
       // must not go to the model as text.
       const idle = command
         ? undefined
@@ -934,7 +934,7 @@ export function Prompt(props                                         ) {
       if (list.length) take(size(list, mode))
     }
     const hints = (configRevision(), config.promptHints !== false)
-    const record = !shell && (take(16)?"/grok · evidence":take(5)?"/grok":"")
+    const record = !props.home && !shell && (take(16)?"/grok · evidence":take(5)?"/grok":"")
     const commands = hints && take(shortcut("command.palette.show").length + 9)
     const agents = hints && width() >= 44 && take(shortcut("agent.cycle").replace("shift+tab", "tab").length + 7)
     return { list, mode, work, commands, agents, record }

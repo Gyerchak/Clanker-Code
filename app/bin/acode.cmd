@@ -1,2 +1,2 @@
 @echo off
-call "%~dp0ccode.cmd" %*
+call "%~dp0clanker.cmd" %*

@@ -1,4 +1,5 @@
 import { videoInspection } from "./rea-animation-policy.js"
+import { presetReaSettings } from "./setupchoices.js"
 import path from "node:path"
 
 export function reaAnalysis(file, selected = "artifact") {
@@ -46,7 +47,7 @@ export function reaAfterRead(cwd) {
 // requirements that the current settings delta did not already include.
 export function inspectionReminders(config, parts, delta, sessionId) {
   return (parts ?? []).filter(({id,text}) =>
-    ((id === "rea" && config.rea?.enabled === true) ||
+    ((id === "rea" && presetReaSettings(config,sessionId)?.enabled === true) ||
      (id === "rea-animation" && videoInspection(config, sessionId).enabled === true)) &&
     !delta?.includes(text)).map(part => part.text)
 }

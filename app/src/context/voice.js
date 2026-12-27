@@ -49,7 +49,7 @@ export const ENGINES                                                            
 export const STT_MODELS = ["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"]
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const SCRIPT = [path.join(HERE, "..", "voice", "ccode_voice.py"), path.join(HERE, "..", "..", "voice", "ccode_voice.py")].find(existsSync)
+const SCRIPT = [path.join(HERE, "..", "voice", "clanker_voice.py"), path.join(HERE, "..", "..", "voice", "clanker_voice.py")].find(existsSync)
 const STYLES_FILE = SCRIPT ? path.join(path.dirname(SCRIPT), "styles.json") : undefined
 const STATE = path.join(stateDir, "voice")
 const HOME = os.homedir()
@@ -173,12 +173,14 @@ export function singers()                                  {
   return cached("singers", () => {
     const roots = [
       ...(vc().paths?.singers ?? []),
+      process.env.ACODE_SINGERS,
+      process.env.XDG_DATA_HOME && path.join(process.env.XDG_DATA_HOME, "OpenUtau/Singers"),
       path.join(HOME, ".local/share/OpenUtau/Singers"),
       path.join(HOME, "Library/OpenUtau/Singers"),
       "/opt/openutau/Singers",
     ]
     const list                                  = []
-    for (const root of roots) {
+    for (const root of new Set(roots.filter(Boolean))) {
       if (!existsSync(root)) continue
       for (const name of readdirSync(root)) {
         const dir = path.join(root, name)
@@ -445,17 +447,23 @@ function tmpWav(name        ) {
   return path.join(STATE, `${name}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.wav`)
 }
 
-function play(file        ) {
+function play(file, strict = false) {
   const bin = player()
   if (!bin) return Promise.resolve()
   const args = bin === "ffplay" ? ["-nodisp", "-autoexit", "-loglevel", "quiet", file] : [file]
-  return new Promise      ((resolve) => {
-    playing = spawn(bin, args, { stdio: "ignore" })
-    playing.on("exit", () => {
-      playing = undefined
-      resolve()
+  return new Promise((resolve, reject) => {
+    const process = spawn(bin, args, { stdio: "ignore" })
+    playing = process
+    process.once("exit", (code, signal) => {
+      if (playing === process) playing = undefined
+      if (strict && code !== 0 && !signal) reject(new Error(`${bin} could not play the preview (exit ${code}).`))
+      else resolve()
     })
-    playing.on("error", () => resolve())
+    process.once("error", error => {
+      if (playing === process) playing = undefined
+      if (strict) reject(error)
+      else resolve()
+    })
   })
 }
 
@@ -464,6 +472,15 @@ export function stopSpeaking() {
   playing?.kill()
   playing = undefined
   setVoice("speaking", false)
+}
+
+export async function playLocalVoicePreview(file) {
+  need(player(), "Local audio player (pw-play, paplay, aplay or ffplay)")
+  stopSpeaking()
+  const active = generation
+  setVoice("speaking", true)
+  try { await play(file, true) }
+  finally { if (active === generation) setVoice("speaking", false) }
 }
 
 function kokoroLang(voiceId        ) {
@@ -475,7 +492,7 @@ function kokoroLang(voiceId        ) {
 
 /** Render `text` with the active engine; returns the wav path. */
 export async function synthesize(text        , style         )                  {
-  if (!SCRIPT) throw new Error("voice/ccode_voice.py is missing from the Clanker-Code install")
+  if (!SCRIPT) throw new Error("voice/clanker_voice.py is missing from the Clanker-Code install")
   const settings = vc()
   const engine = settings.engine ?? "kokoro"
   const params = outputParameters(settings)

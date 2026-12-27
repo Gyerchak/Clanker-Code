@@ -1,21 +1,23 @@
 # Clanker-Code for Windows PowerShell 5.1 and PowerShell 7+.
 # Run install.cmd from the extracted ZIP or paste into PowerShell:
 # Invoke-RestMethod https://raw.githubusercontent.com/Gyerchak/Clanker-Code/main/install.ps1 | Invoke-Expression
-# Optional environment: ACODE_HOME, ACODE_REPO, ACODE_BROWSER, ACODE_HARNESS.
+# Optional environment: CLANKER_HOME, CLANKER_REPO, CLANKER_BROWSER, CLANKER_HARNESS.
 # Keep functions and preferences local when run via Invoke-Expression.
 & {
   param($SourceRoot)
   $ErrorActionPreference = 'Stop'
   $ProgressPreference = 'SilentlyContinue'
   foreach ($setting in @('HOME','REPO','HARNESS','BROWSER','NODE')) {
-    if (-not [Environment]::GetEnvironmentVariable("CCODE_$setting")) {
-      [Environment]::SetEnvironmentVariable("CCODE_$setting", [Environment]::GetEnvironmentVariable("ACODE_$setting"), 'Process')
+    if (-not [Environment]::GetEnvironmentVariable("CLANKER_$setting")) {
+      $previous = [Environment]::GetEnvironmentVariable("CCODE_$setting")
+      if (-not $previous) { $previous = [Environment]::GetEnvironmentVariable("ACODE_$setting") }
+      [Environment]::SetEnvironmentVariable("CLANKER_$setting", $previous, 'Process')
     }
   }
-  $Repo = if ($env:CCODE_REPO) { $env:CCODE_REPO } else { 'Gyerchak/Clanker-Code' }
-  $HomeDir = if ($env:CCODE_HOME) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($env:CCODE_HOME) } else { Join-Path $env:LOCALAPPDATA 'ccode' }
-  $Browser = if ($env:CCODE_BROWSER) { $env:CCODE_BROWSER.Trim().ToLowerInvariant() } else { 'auto' }
-  $Harness = if ($env:CCODE_HARNESS) { $env:CCODE_HARNESS.Trim().ToLowerInvariant() } else { 'none' }
+  $Repo = if ($env:CLANKER_REPO) { $env:CLANKER_REPO } else { 'Gyerchak/Clanker-Code' }
+  $HomeDir = if ($env:CLANKER_HOME) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($env:CLANKER_HOME) } else { Join-Path $env:LOCALAPPDATA 'clanker' }
+  $Browser = if ($env:CLANKER_BROWSER) { $env:CLANKER_BROWSER.Trim().ToLowerInvariant() } else { 'auto' }
+  $Harness = if ($env:CLANKER_HARNESS) { $env:CLANKER_HARNESS.Trim().ToLowerInvariant() } else { 'none' }
   $AppDir = Join-Path $HomeDir 'app'
   $BinDir = Join-Path $HomeDir 'bin'
 
@@ -45,10 +47,10 @@
   }
 
   Show-Step "Clanker-Code installer for Windows"
-  if ($Browser -notin @('auto','chromium','firefox','none')) { throw 'Set ACODE_BROWSER to auto, chromium, firefox or none.' }
-  if ($Harness -notin @('none','codex','claude','opencode','dsh')) { throw 'Set ACODE_HARNESS to none, codex, claude, opencode or dsh.' }
-  if ($Repo -notmatch '^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$') { throw 'ACODE_REPO must be a GitHub owner/repository.' }
-  if ($HomeDir.Contains(';')) { throw 'Choose an ACODE_HOME without semicolons so it can be added to PATH.' }
+  if ($Browser -notin @('auto','chromium','firefox','none')) { throw 'Set CLANKER_BROWSER to auto, chromium, firefox or none.' }
+  if ($Harness -notin @('none','codex','claude','opencode','dsh')) { throw 'Set CLANKER_HARNESS to none, codex, claude, opencode or dsh.' }
+  if ($Repo -notmatch '^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$') { throw 'CLANKER_REPO must be a GitHub owner/repository.' }
+  if ($HomeDir.Contains(';')) { throw 'Choose a CLANKER_HOME without semicolons so it can be added to PATH.' }
 
   # Prefer npm.cmd over the npm.ps1 shim, which can require a policy change.
   $NodeExe = Find-Program 'node.exe'
@@ -67,10 +69,10 @@
   if (Test-Path -LiteralPath $AppDir) {
     $oldApp = Get-Item -LiteralPath $AppDir -Force
     if (($oldApp.Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Read-Manifest $AppDir).name -ne 'clanker-code') {
-      throw "Refusing to replace an unrelated folder or link at $AppDir. Choose a different ACODE_HOME."
+      throw "Refusing to replace an unrelated folder or link at $AppDir. Choose a different CLANKER_HOME."
     }
   }
-  $launchers = @('ccode','ccode-connect','ccode-web')
+  $launchers = @('clanker','clanker-connect','clanker-web')
   foreach ($name in $launchers) {
     $shim = Join-Path $BinDir "$name.cmd"
     if (Test-Path -LiteralPath $shim) {
@@ -80,9 +82,9 @@
       # Versions through v5.53 launched the browser entry directly.
       $oldWeb = 'node "' + $AppDir + '\web\launch.mjs" %*'
       $owned = $old.Trim() -eq $relative -or $old.TrimEnd().EndsWith($legacy) -or
-        ($name -eq 'ccode-web' -and $old.TrimEnd().EndsWith($oldWeb))
+        ($name -eq 'clanker-web' -and $old.TrimEnd().EndsWith($oldWeb))
       if (-not $owned) {
-        throw "$shim belongs to another installation. Choose a different ACODE_HOME."
+        throw "$shim belongs to another installation. Choose a different CLANKER_HOME."
       }
     }
   }
@@ -117,7 +119,7 @@
     foreach ($item in $inputs) {
       $file = Join-Path $source $item
       if (Test-Path -LiteralPath $file) {
-        if ($work.StartsWith("$file\", [StringComparison]::OrdinalIgnoreCase)) { throw "Choose ACODE_HOME outside $file." }
+        if ($work.StartsWith("$file\", [StringComparison]::OrdinalIgnoreCase)) { throw "Choose CLANKER_HOME outside $file." }
         Copy-Item -LiteralPath $file -Destination $staging -Recurse -Force
       }
     }
@@ -130,7 +132,7 @@
       if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed. Check the npm output above.' }
       & $NpmCmd run build --silent
       if ($LASTEXITCODE -ne 0) { throw 'The build failed. Check the output above.' }
-      foreach ($file in @('dist/index.js','dist/web/app.js','dist/web/index.html','dist/live.json','bin/ccode.cmd','bin/ccode.ps1','bin/ccode-web.cmd','bin/ccode-connect.cmd')) {
+      foreach ($file in @('dist/index.js','dist/web/app.js','dist/web/index.html','dist/live.json','bin/clanker.cmd','bin/clanker.ps1','bin/clanker-web.cmd','bin/clanker-connect.cmd')) {
         if (-not (Get-Item -LiteralPath $file -ErrorAction SilentlyContinue).Length) { throw "Missing or empty build file $file." }
       }
       $built = Get-Content -LiteralPath 'dist/live.json' -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -158,7 +160,7 @@
           if ($packages.Count) {
             Show-Step "Installing missing harness packages globally with npm: $($packages -join ', ')"
             & $NpmCmd install --global '--registry=https://registry.npmjs.org/' --no-audit --no-fund @packages
-            if ($LASTEXITCODE -ne 0) { throw "Could not install $Harness. Check npm permissions for $npmBin or retry with ACODE_HARNESS=none." }
+            if ($LASTEXITCODE -ne 0) { throw "Could not install $Harness. Check npm permissions for $npmBin or retry with CLANKER_HARNESS=none." }
           }
           foreach ($cmd in $missing) {
             if (-not (Test-Path -LiteralPath (Join-Path $npmBin "$cmd.cmd")) -and -not (Test-Path -LiteralPath (Join-Path $npmBin "$cmd.exe"))) {
@@ -173,7 +175,7 @@
     [IO.Directory]::CreateDirectory($BinDir) | Out-Null
     foreach ($name in $launchers) {
       $shim = Join-Path $BinDir "$name.cmd"
-      if (-not (Test-Path -LiteralPath $shim) -or $name -eq 'ccode-web') {
+      if (-not (Test-Path -LiteralPath $shim) -or $name -eq 'clanker-web') {
         $line = '@"%~dp0..\app\bin\' + $name + '.cmd" %*'
         Set-Content -LiteralPath $shim -Value $line -Encoding Ascii
       }
@@ -198,7 +200,7 @@
 
   Add-CommandPath $BinDir
   if ($npmBin) { Add-CommandPath $npmBin }
-  Show-Step "Installed Clanker-Code $version at $BinDir\ccode.cmd"
+  Show-Step "Installed Clanker-Code $version at $BinDir\clanker.cmd"
 
   # Never install a browser or overwrite existing web preferences.
   if ($Browser -ne 'none') {
@@ -221,13 +223,13 @@
         $programs = [Environment]::GetFolderPath('Programs')
         $shell = New-Object -ComObject WScript.Shell
         $lnk = $shell.CreateShortcut((Join-Path $programs 'Clanker-Code.lnk'))
-        $lnk.TargetPath = Join-Path $BinDir 'ccode-web.cmd'
+        $lnk.TargetPath = Join-Path $BinDir 'clanker-web.cmd'
         $lnk.WorkingDirectory = $env:USERPROFILE
         $lnk.WindowStyle = 7
         $lnk.Save()
-        Write-Host 'Web app ready. Launch ccode-web or choose Clanker-Code in the Start menu.'
+        Write-Host 'Web app ready. Launch clanker-web or choose Clanker-Code in the Start menu.'
       } else {
-        Write-Warning 'No matching browser found. You can still use ccode or ccode-web --no-window.'
+        Write-Warning 'No matching browser found. You can still use clanker or clanker-web --no-window.'
       }
     } catch { Write-Warning "Optional browser setup skipped. $($_.Exception.Message)" }
   }
@@ -235,7 +237,7 @@
     Write-Host 'Use an existing harness or install one from the README. To add Codex, run:'
     Write-Host '  npm.cmd install -g @openai/codex @agentclientprotocol/codex-acp'
   }
-  Write-Host 'Check your setup with ccode --doctor. From a project folder, run ccode and use /models to choose a model.'
+  Write-Host 'Check your setup with clanker --doctor. From a project folder, run clanker and use /models to choose a model.'
   if ($Harness -ne 'dsh') { Write-Host 'Use /login to sign in or /connect for provider keys.' }
   if ($Harness -eq 'dsh') { Write-Host 'For DeepSeek, add your key with /connect.' }
 } $PSScriptRoot

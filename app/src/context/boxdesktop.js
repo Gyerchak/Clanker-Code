@@ -7,9 +7,9 @@ function ownLauncher(file) {
   const stat = lstatSync(file, { throwIfNoEntry: false })
   if (!stat?.isFile() || stat.nlink !== 1 || stat.size > 16384) return false
   const lines = readFileSync(file, { encoding: "utf8", flag: constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) }).split(/\r?\n/)
-  return (lines.includes("GenericName=ccode-box") || lines.includes("GenericName=acode-box")) && (
-    lines.some((line) => /^X-Agent-Code-BoxId=[a-f0-9]{32}$/.test(line)) ||
-    lines.some((line) => line.startsWith("Exec=") && /\/box\/scripts\/[ac]code-box\.sh/.test(line))
+  return (lines.includes("GenericName=clanker-box") || lines.includes("GenericName=ccode-box") || lines.includes("GenericName=acode-box")) && (
+    lines.some((line) => /^X-(?:Clanker|Agent)-Code-BoxId=[a-f0-9]{32}$/.test(line)) ||
+    lines.some((line) => line.startsWith("Exec=") && /\/box\/scripts\/(?:clanker|[ac]code)-box\.sh/.test(line))
   )
 }
 
@@ -29,14 +29,14 @@ function writeDesktop(dir, launcher) {
 Type=Application
 Version=1.0
 Name=${desktopString(box.name)}
-GenericName=ccode-box
+GenericName=clanker-box
 Comment=${desktopString("Clanker-Code workspace: " + box.dir)}
 Exec=${base} desktop
 Icon=utilities-terminal
 Terminal=false
 Categories=Development;
 Actions=Desktop;Web;
-X-Agent-Code-BoxId=${box.id}
+X-Clanker-Code-BoxId=${box.id}
 
 [Desktop Action Desktop]
 Name=Open in Clanker-Code Desktop
@@ -73,6 +73,6 @@ try {
   const [dir, launcher] = process.argv.slice(2)
   process.stdout.write(writeDesktop(dir, launcher))
 } catch (error) {
-  console.error(`ccode-box: ${error.message}`)
+  console.error(`clanker-box: ${error.message}`)
   process.exitCode = 1
 }

@@ -1,13 +1,13 @@
 # Using additional coding agents
 
-Run `ccode --doctor` to check executable discovery. It does not launch agents or check accounts. Install the CLI you want, restart Clanker-Code, then use **/login** in the terminal to configure its provider. Choose a model in **/models**. An installed agent with no available models has a setup row there.
+Run `clanker --doctor` to check executable discovery. It does not launch agents or check accounts. Install the CLI you want, restart Clanker-Code, then use **/login** in the terminal to configure its provider. Choose a model in **/models**. An installed agent with no available models has a setup row there.
 
 | Engine and upstream instructions | ACP command | Command used by /login | Start with the configured model |
 | --- | --- | --- | --- |
-| [Mistral Vibe](https://docs.mistral.ai/vibe/code/use-vibe-in-other-ides) | `vibe-acp` | `vibe-acp --setup` | `ccode -m vibe/@current` |
-| [Oh My Pi](https://github.com/can1357/oh-my-pi/blob/main/docs/cli-reference.md) | `omp acp` | `omp login` | `ccode -m omp/@current` |
-| [Nous Hermes Agent](https://hermes-agent.nousresearch.com/docs/getting-started/installation) | `hermes acp` | `hermes acp --setup` | `ccode -m hermes/@current` |
-| [Google Antigravity](https://antigravity.google/docs/ide/extensions/acp/) | `agy acp` | `agy acp --login` | `ccode -m antigravity/@current` |
+| [Mistral Vibe](https://docs.mistral.ai/vibe/code/use-vibe-in-other-ides) | `vibe-acp` | `vibe-acp --setup` | `clanker -m vibe/@current` |
+| [Oh My Pi](https://github.com/can1357/oh-my-pi/blob/main/docs/cli-reference.md) | `omp acp` | `omp login` | `clanker -m omp/@current` |
+| [Nous Hermes Agent](https://hermes-agent.nousresearch.com/docs/getting-started/installation) | `hermes acp` | `hermes acp --setup` | `clanker -m hermes/@current` |
+| [Google Antigravity](https://antigravity.google/docs/ide/extensions/acp/) | `agy acp` | `agy acp --login` | `clanker -m antigravity/@current` |
 
 Vibe ships its adapter with `uv tool install mistral-vibe`. For Oh My Pi install the [official omp release](https://github.com/can1357/oh-my-pi/releases). The standalone Pi CLI is a different executable. Use a Hermes installation that passes `hermes acp --check`. For Antigravity install the CLI with `agy acp --help` support. A desktop app alone may lack the CLI.
 

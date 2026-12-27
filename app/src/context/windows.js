@@ -1,7 +1,7 @@
 // Several Clanker-Code windows on one folder work like one set of tabs, as browser windows do: a second `acode` opens
 // with a new empty tab (its tab numbers go on from the first window's), a window that closes hands its tabs to the
 // one that stays (in order: the older window's tabs first), a tab can be moved to another window or into a new one.
-// Each window keeps a small file in <state>/windows/; an ccode-box has its own state folder, so boxes and the main
+// Each window keeps a small file in <state>/windows/; a clanker-box has its own state folder, so boxes and the main
 // Clanker-Code never mix.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
@@ -20,9 +20,9 @@ const alive = (pid) => {
   } catch (error) {
     if (error?.code !== "EPERM") return false
   }
-  // A process id used again since (after a crash or a reboot) isn't an Clanker-Code window.
+  // A process id used again since (after a crash or a reboot) isn't a Clanker-Code window.
   try {
-    return /node|ccode|clanker-code|acode|agent-code/i.test(readFileSync(`/proc/${pid}/cmdline`, "utf8"))
+    return /node|clanker|ccode|acode|agent-code/i.test(readFileSync(`/proc/${pid}/cmdline`, "utf8"))
   } catch {
     return true
   }

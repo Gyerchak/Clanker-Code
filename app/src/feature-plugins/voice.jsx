@@ -8,6 +8,10 @@ import { configRevision } from "../context/config"
 import { insertPromptText } from "../component/prompt"
 import { claudeAvailable } from "../context/claudesdk"
 import { createMemo, Show } from "solid-js"
+import os from "node:os"
+import path from "node:path"
+import { phraseLanguage, phraseLanguages, phrasePolishPrompt, phraseText, phraseUnits } from "../../voice/phrase.js"
+import { prepareVoicePhrase, previewPhraseSpeech, previewVoiceProject } from "../context/voicestudio.js"
 
 import { onSessionEvent } from "../context/session"
 import { active } from "../context/tabs"
@@ -39,7 +43,7 @@ import {
   preferred,
 } from "../context/voice"
 
-import { dialog, DialogConfirm, DialogPrompt, DialogSelect } from "../ui/dialog"
+import { dialog, DialogConfirm, DialogPrompt, DialogSelect, DialogText } from "../ui/dialog"
 import { toast } from "../ui/toast"
 
 const on = (value                     ) => (value ? "on" : "off")
@@ -104,7 +108,9 @@ async function toggleTalk() {
     try {
       recordingTarget = { tab: active(), model: active().store.model, recipient: vc().talkTarget }
       startRecording()
-      toast.show({ variant: "info", message: "🎙 Listening… press ctrl+x v again to send", duration: 60_000 })
+      const finish = vc().talkTarget === "tab" ? "finish and send to the current model"
+        : vc().talkTarget === "agent" && useHaiku(active()) ? "finish and send to Haiku" : "finish local dictation"
+      toast.show({ variant: "info", message: `🎙 Listening… press ctrl+x v again to ${finish}`, duration: 60_000 })
     } catch (error) {
       toast.show({ variant: "error", message: (error         ).message })
     }
@@ -343,12 +349,104 @@ function DialogPresets() {
   }} />
 }
 
+function studioPath(text) {
+  const value = text.trim()
+  if (!value) throw new Error("Enter a folder path.")
+  if (value === "~") return os.homedir()
+  if (value.startsWith("~/")) return path.resolve(os.homedir(), value.slice(2))
+  return path.resolve(active().store.cwd, value)
+}
+
+function studioPrompt(title, value, confirm, placeholder) {
+  dialog.push(() => <DialogPrompt title={title} value={value} placeholder={placeholder} onConfirm={(text) => {
+    try { confirm(text) } catch (error) { toast.error(error) }
+  }} />)
+}
+
+function studioWork(message, work, done) {
+  toast.show({ variant: "info", message })
+  work().then(value => done?.(value), toast.error)
+}
+
+function studioPrepare(text, language) {
+  const units = phraseUnits(text, language)
+  const save = (singer, aliases) => studioPrompt("New OpenUtau project folder", "", (value) => {
+    const destination = studioPath(value)
+    dialog.pop()
+    studioWork("Preparing a local voice project…",
+      () => prepareVoicePhrase({ text, language, destination, singer, aliases }),
+      folder => toast.show({ variant: "success", message: `Prepared ${folder}` }))
+  }, "e.g. voice-phrase")
+  dialog.push(() => <DialogSelect title="OpenUtau voicebank" options={[
+    { title: "Generate private synthetic samples", value: ":synthetic", description: "eSpeak NG samples for this phrase · robotic" },
+    ...singers().map(singer => ({ title: singer.name, value: singer.dir, description: "Use this installed bank with compatible aliases" })),
+  ]} onSelect={({ value }) => {
+    dialog.pop()
+    if (value === ":synthetic") return save()
+    const singer = singers().find(item => item.dir === value)
+    if (!singer) return
+    const options = [
+      { title: "Enter the bank’s exact aliases", value: "manual", description: units.join(" · ") },
+      ...(language === "ja" ? [{ title: "Use kana as exact aliases", value: "kana", description: "Requires kana input and matching aliases in this bank" }] : []),
+    ]
+    dialog.push(() => <DialogSelect title="Match lyrics to the installed bank" options={options} onSelect={({ value }) => {
+      dialog.pop()
+      if (value === "kana") return save(singer)
+      studioPrompt(`Enter ${units.length} exact aliases separated by |`, units.join(" | "), (line) => {
+        const aliases = line.split("|").map(alias => alias.trim())
+        if (aliases.length !== units.length || aliases.some(alias => !alias)) throw new Error("Enter one alias for each lyric unit.")
+        dialog.pop()
+        save(singer, aliases)
+      })
+    }} />)
+  }} />)
+}
+
+function DialogVoiceStudio() {
+  const language = Object.hasOwn(phraseLanguages, vc().studioLanguage ?? "") ? vc().studioLanguage : "en"
+  const locale = phraseLanguage(language)
+  return <DialogSelect title="Offline voice studio" options={[
+    { title: "Phrase language", value: "language", footer: locale.name },
+    { title: "Preview spoken phrase", value: "speech", description: "Render and play with local eSpeak NG" },
+    { title: "Prepare OpenUtau project…", value: "prepare", description: "Save editable notes, lyric mapping and a spoken WAV" },
+    { title: "Render prepared project…", value: "render", description: "Render and play the OpenUtau vocal track locally" },
+    { title: "Draft AI polish…", value: "polish", description: "Optional", footer: "Tokens on send" },
+    { title: "Stop playback", value: "stop" },
+  ]} onSelect={({ value }) => {
+    if (value === "language") return dialog.push(() => <DialogSelect title="Phrase language" current={language}
+      options={Object.entries(phraseLanguages).map(([value, item]) => ({ value, title: item.name }))}
+      onSelect={({ value }) => { setVc({ studioLanguage: value }); dialog.replace(() => <DialogVoiceStudio />) }} />)
+    if (value === "stop") return hush()
+    if (value === "render") return studioPrompt("Prepared OpenUtau project folder", "", (text) => {
+      const folder = studioPath(text)
+      dialog.pop()
+      studioWork("Rendering the OpenUtau preview…", () => previewVoiceProject(folder))
+    }, "Folder containing voice.ustx and phrase.json")
+    studioPrompt(`${locale.name} phrase`, value === "speech" ? locale.sample : "", (text) => {
+      const phrase = phraseText(text)
+      dialog.pop()
+      if (value === "speech") return studioWork("Rendering offline speech…", () => previewPhraseSpeech(phrase, language))
+      if (value === "prepare") return studioPrepare(phrase, language)
+      if (value === "polish") {
+        const draft = phrasePolishPrompt(phrase, language)
+        dialog.push(() => <DialogText title="Review AI polish draft · sending may use billable tokens"
+          value={draft} confirmLabel="Insert draft" onConfirm={(reviewed) => {
+            if (!reviewed.trim()) return
+            dialog.clear()
+            insertPromptText(reviewed)
+          }} />)
+      }
+    })
+  }} />
+}
+
 function DialogVoice() {
   const haiku = useHaiku(active())
   const engine = vc().engine ?? "kokoro"
   const chain = voicePreset(vc())
   const target = vc().talkTarget === "tab" ? "current tab" : haiku && vc().talkTarget === "agent" ? "Haiku" : "draft"
   const options = [
+    { title: "OpenUtau / Offline voice studio…", value: "studio", description: "Prepare and preview speech or an OpenUtau project · /openutau", category: "Voice" },
     { title: "Voice", value: "enabled", footer: on(vc().enabled), description: "talk with ctrl+x v, hear replies", category: "Voice" },
     { title: voice.recording ? "Finish talking" : "Talk", value: "talk", description: "Use the button again to finish · /talk", category: "Voice" },
     { title: "Vocal Expressions", value: "expressions", footer: on(vc().expressions), description: "Local pitch, pace, level and pauses · approximate", category: "Voice" },
@@ -377,16 +475,18 @@ function DialogVoice() {
       ["intensity", "Style intensity", engine === "openutau" ? "Strength of the style's pitch and timing" : "Strength of the selected delivery"]]
       .map(([value, title, description]) => ({ title, value, description, footer: chain[value] + "%", category: "Output" })),
     ...(haiku ? [{ title: "Reply reader", value: "reader", footer: vc().reader === "haiku" ? "Haiku" : "local",
-      description: "Local excerpt or send reply text to Haiku for a summary", category: "Talking" }] : []),
-    { title: "Read replies aloud", value: "readReplies", footer: on(vc().readReplies), description: haiku && vc().reader === "haiku" ? "Haiku condenses each finished reply" : "Read a short local excerpt without a model call", category: "Talking" },
+      description: "Haiku uses tokens to summarize replies. Local excerpts work offline.", category: "Talking" }] : []),
+    { title: "Read replies aloud", value: "readReplies", footer: on(vc().readReplies), description: haiku && vc().reader === "haiku" ? "Uses model tokens to summarize each finished reply" : "Reads a short excerpt offline without a model call", category: "Talking" },
     {
       title: "Push-to-talk goes to",
       value: "talkTarget",
       footer: target,
-      description: haiku ? "Local draft, send to this tab or talk to Haiku" : "Insert a local draft or send to this tab",
+      description: target === "Haiku" ? "Uses tokens for a Haiku reply with session context"
+        : target === "current tab" ? "Uses model tokens to send the transcript to this tab"
+        : "Transcribes offline and inserts a local draft without sending it",
       category: "Talking",
     },
-    { title: "Spoken language", value: "language", footer: vc().language === "pl" ? "Polish" : "English", description: "Kokoro speaks English only; OpenUtau can read Polish", category: "Talking" },
+    { title: "Talk language", value: "language", footer: vc().language === "pl" ? "Polish" : "English", description: "Language hint for /talk. Use /openutau for five-language offline preparation.", category: "Talking" },
     { title: "Speech recognition", value: "stt", footer: `${vc().sttModel ?? "small"} · ${vc().sttDevice ?? "auto"}`, category: "Talking" },
     ...(voice.status ? [{ title: "Last voice error", value: "status", description: voice.status.slice(0, 150), category: "Tools" }] : []),
     ...setupOption("voice"),
@@ -409,6 +509,7 @@ function DialogVoice() {
             onSelect={({ value }) => { setVc({ [key]: value }); refresh() }} />)
         }
         switch (option.value) {
+          case "studio": return dialog.push(() => <DialogVoiceStudio />)
           case "presets": return dialog.push(() => <DialogPresets />)
           case "talk": dialog.clear(); return void toggleTalk()
           case "expressions": toggleExpressions(); return refresh()
@@ -477,6 +578,7 @@ export const voicePlugin         = (api) => {
   api.keymap.registerLayer({
     commands: [
       { name: "voice.menu", title: "Voice settings", category: "Voice", slashName: "voice", run: () => dialog.replace(() => <DialogVoice />) },
+      { name: "voice.studio", title: "OpenUtau offline voice studio", category: "Voice", slashName: "openutau", run: () => dialog.replace(() => <DialogVoiceStudio />) },
       { name: "voice.talk", title: "Push to talk", category: "Voice", slashName: "talk", run: () => void toggleTalk() },
       { name: "voice.read", title: "Toggle reading replies aloud", category: "Voice", slashName: "read-replies", run: toggleRead },
       { name: "voice.expressions", title: "Toggle Vocal Expressions", category: "Voice", slashName: "vocal-expressions", run: toggleExpressions },

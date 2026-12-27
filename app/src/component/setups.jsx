@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto"
-import { config, configRevision, saveConfig } from "../context/config"
+import { config, configRevision, saveConfig, updateProfileSettings } from "../context/config"
 import { dialog, DialogConfirm, DialogPrompt, DialogSelect, DialogText } from "../ui/dialog"
 import { toast } from "../ui/toast"
 import { theme } from "../context/theme"
-import { availableSetups, cleanMix, captureMix, enabledRows, estimateText, useSetup, breakdown } from "../context/setupchoices.js"
+import { availableSetups, builtInSetup, builtInSetupRow, cleanMix, captureMix, enabledRows, estimateText, useSetup, breakdown, isOnboardingSetup } from "../context/setupchoices.js"
+import { isRemoteLinkInput } from "../context/filelinks.js"
 
 const lifetime = [
   ["manual","Until I reload · Alt+R"],["tab","Until I leave this tab"],["restart","Until Clanker-Code restarts"]
@@ -22,7 +23,8 @@ export function setupRows() {
 }
 export function setupName(mix) {
   configRevision()
-  const name=setupRows().find(r=>r.id===mix?.setupId)?.name ?? "Live"
+  const baseline = builtInSetup(mix?.setupId)
+  const name=setupRows().find(r=>r.id===mix?.setupId)?.name ?? (baseline ? builtInSetupRow(config,baseline).name : "Live")
   return (mix?.autoSetup && config.autoSetupsEnabled ? "Auto · " : "")+name+(mix?.setupDirty?" *":"")
 }
 const selection=()=>config.activeSetups ?? ["live","build","video"]
@@ -48,11 +50,29 @@ export function SetupPicker(props) {
   const mix=props.mix
   const get=id=>setupRows().find(row=>row.id===id)
   const custom=id=>(config.agentSetups??[]).some(row=>row.id===id)
-  const replace=row=>{
+  const saveBuiltIn=(before,change)=>{
+    if(isRemoteLinkInput())return false
+    try {
+      updateProfileSettings("setup",settings=>{
+        const baseline = builtInSetup(before.id)
+        if(JSON.stringify(builtInSetupRow(settings,baseline))!==JSON.stringify(before))
+          throw Error("The setup changed. Reopen it before saving.")
+        const record = settings.builtInSetups?.[before.id]
+        return {patch:{builtInSetups:{...settings.builtInSetups,[before.id]:{...record,...change}}}}
+      })
+      return true
+    } catch(error) {toast.error(error);return false}
+  }
+  const replace=(row,before)=>{
+    if (builtInSetup(row.id)) return saveBuiltIn(before,{edits:{name:row.name,folder:row.folder,mix:row.mix}})
     persist({agentSetups:[...(config.agentSetups??[]).filter(r=>r.id!==row.id),row]})
     if(mix().setupId===row.id)props.apply(switchSetup(mix(),row))
+    return true
   }
-  const pick=row=>{props.apply(switchSetup(mix(),row));dialog.clear()}
+  const pick=row=>{
+    if(isOnboardingSetup(row.id)&&isRemoteLinkInput())return
+    props.apply(switchSetup(mix(),row));dialog.clear()
+  }
   const content=row=>row.id==="live"?mix().liveMix??mix():row.id==="fullauto"?mix():row.mix
   const create=(name,body,folder="My setups")=>{
     const row={id:randomUUID(),name,folder,mix:cleanMix(body)}
@@ -84,16 +104,17 @@ export function SetupPicker(props) {
   function configure(row) {
     if(!row)return
     const own=custom(row.id)
+    const builtin=!!builtInSetup(row.id) && !isRemoteLinkInput()
     dialog.push(()=><DialogSelect title={row.name+" · setup options"} options={[
       {title:"Preview full AGENTS.md",value:"preview"},
       {title:"Include in Shift+Tab",value:"active",footer:selection().includes(row.id)?"on":"off"},
       {title:"Save a copy…",value:"copy"},
-      ...(own?[
+      ...(own||builtin?[
         {title:"Copy current settings to this setup…",value:"capture"},
         {title:"Edit handwritten AGENTS.md…",value:"write",description:"save as exact Markdown"},
         ...(row.mix.handwritten == null ? [{title:"Edit layers in this session",value:"mix",description:"use Copy current when ready to save"}] : []),
         {title:"Rename…",value:"name"},{title:"Change folder…",value:"folder"},
-        {title:"Remove setup…",value:"delete"}
+        {title:builtin?"Hide built-in setup":"Remove setup…",value:"delete"}
       ]:[]),
       {title:"Show FULLAUTO",value:"auto",footer:config.autoSetupsEnabled?"on":"off"},
       ...(config.autoSetupsEnabled?[{title:"FULLAUTO pool",value:"pool",footer:config.autoSetupsAll?"all saved":"selected only"}]:[]),
@@ -107,13 +128,22 @@ export function SetupPicker(props) {
       if(id==="lifetime")return duration()
       if(id==="reload"){props.reload();return dialog.clear()}
       if(id==="copy")return ask("New setup name",row.name+" copy",name=>create(name,content(row)))
-      if(!own)return
-      if(id==="name"||id==="folder")return ask("Setup "+id,row[id],v=>{replace({...row,[id]:v});dialog.pop()})
+      if(!own&&!builtin)return
+      if(builtin&&isRemoteLinkInput())return
+      if(id==="delete"&&builtin){
+        if(saveBuiltIn(row,{hidden:true}))dialog.pop()
+        return
+      }
+      if(id==="name"||id==="folder")return ask("Setup "+id,row[id],v=>{if(replace({...row,[id]:v},row))dialog.pop()})
       if(id==="mix"){props.apply(switchSetup(mix(),row));return props.openAgents()}
-      if(id==="write")return edit("AGENTS.md · "+row.name,props.compose(row.mix)??"",text=>{replace({...row,mix:{handwritten:text,sidebar:row.mix.sidebar}});dialog.pop()})
+      if(id==="write")return edit("AGENTS.md · "+row.name,props.compose(row.mix)??"",text=>{
+        if(replace({...row,mix:{handwritten:text,sidebar:row.mix.sidebar}},row))dialog.pop()
+      })
       if(id==="capture"||id==="delete")return dialog.push(()=><DialogConfirm title={id==="delete"?"Remove setup?":"Replace saved setup?"} message={row.name}
         onConfirm={()=>{
-          if(id==="capture")replace({...row,mix:captureMix(config,mix())})
+          if(id==="capture"){
+            if(!replace({...row,mix:captureMix(config,mix())},row))return
+          }
           else {
             if(mix().setupId===row.id)props.apply(useSetup(mix(),live))
             const rest=selection().filter(x=>x!==row.id)

@@ -10,13 +10,13 @@ mkdir -p "$stage"/{bin,runtime,node_modules/.bin}
 chmod 700 "$stage"
 printf '#!/bin/sh\necho fixture\n' > "$stage/runtime/node"
 chmod 755 "$stage/runtime/node"
-for name in ccode ccode-connect ccode-web ccode-window ccode-box; do
+for name in clanker clanker-connect clanker-web clanker-window clanker-box; do
   cp "$stage/runtime/node" "$stage/bin/$name"
 done
-ln -s ../../bin/ccode "$stage/node_modules/.bin/test"
+ln -s ../../bin/clanker "$stage/node_modules/.bin/test"
 package=$(dirname "$0")/linux.sh
 "$package" "$stage" 1.2.3 arm64 "$work/out"
-cp "$stage/runtime/node" "$stage/bin/ccode-app"
+cp "$stage/runtime/node" "$stage/bin/clanker-app"
 "$package" "$stage" 1.2.3 x64 "$work/out"
 
 # Inspect the cross-built metadata, then install and remove the native fixture.
@@ -35,7 +35,7 @@ smoke() {
           pacman -Qip *arm64.pkg.tar.zst | grep -q aarch64
           pacman -U --noconfirm *x64.pkg.tar.zst ;;
       esac
-      for name in ccode ccode-app ccode-web ccode-connect ccode-window ccode-box; do
+      for name in clanker clanker-app clanker-web clanker-connect clanker-window clanker-box; do
         test "$(readlink -f "/usr/bin/$name")" = "/opt/clanker-code/bin/$name"
         test "$("/usr/bin/$name")" = fixture
       done
@@ -46,7 +46,7 @@ smoke() {
         rpm) rpm -e clanker-code ;;
         arch) pacman -R --noconfirm clanker-code ;;
       esac
-      test ! -L /usr/bin/ccode
+      test ! -L /usr/bin/clanker
       test ! -e /opt/clanker-code
     ' sh "$2"
 }

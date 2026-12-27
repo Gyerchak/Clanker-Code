@@ -1,2 +1,2 @@
-& (Join-Path $PSScriptRoot "ccode.ps1") @args
+& (Join-Path $PSScriptRoot "clanker.ps1") @args
 exit $LASTEXITCODE

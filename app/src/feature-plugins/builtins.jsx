@@ -1,10 +1,13 @@
 import { testingPlugin } from "./testing"
 // Built-in features implemented on the plugin API, like opencode's packages/tui/src/feature-plugins.
-import { createMemo, createSignal, Show } from "solid-js"
+import { createSignal, For, Show } from "solid-js"
 import { useTerminalDimensions } from "@opentui/solid"
-import { runCommand, shortcutHints } from "../context/keymap"
+import { allCommands, runCommand, shortcutHints } from "../context/keymap"
 import { active } from "../context/tabs"
 import { theme } from "../context/theme"
+import { APP_NAME, appVersion } from "../context/version"
+import { dialog, DialogSelect } from "../ui/dialog"
+import { dockedSidebarWidth, sidebarLayout } from "../context/app"
 
 import {
   ContextSection,
@@ -33,6 +36,11 @@ const section = (id        , order        , render           )          => ({
 
 function HomeFooter() {
   const dimensions = useTerminalDimensions()
+  const workspaceVersion = () => {
+    const { width, height } = dimensions()
+    const layout = sidebarLayout(width)
+    return dockedSidebarWidth(width) > 0 && (layout.combined || layout.right) && height >= (layout.combined ? 32 : 21)
+  }
   const store = () => active().store
   const connected = () => store().mcp.filter((server) => server.status === "connected").length
   const failed = () => store().mcp.filter((server) => server.status === "failed").length
@@ -69,45 +77,64 @@ function HomeFooter() {
         </box>
       </Show>
       <box flexGrow={1} />
-      <Show when={dimensions().width >= 64}>
-        <text fg={theme.textMuted}>{store().version ? `claude code ${store().version}` : ""}</text>
+      <Show when={dimensions().width >= 64 && !workspaceVersion()}>
+        <text fg={theme.textMuted}>{APP_NAME} {appVersion()}</text>
       </Show>
     </box>
   )
 }
 
-const TIPS = [
-  "Release {leader}, then press Right for the next tab or Left for the previous one",
-  "Press Ctrl+Shift+1 to 9 to focus a numbered session and type in it",
-  "Open /shortcuts to find every key combination or /hints to hide on-screen shortcuts",
-  "Use /features to browse the tools and expand any explanation",
-  "Press {session.child.first} to open the first subagent, then ←/→ to cycle and ↑ to return",
-  "Press {tasks.list} to inspect subagents, tools and shell processes",
-  "Press {model.list} and ctrl+f to favourite a model",
-  "Type ! to run a shell command in this session",
-  "Use /settings to auto-allow tools, stop clarifying questions, or turn off tests",
-  "Use /context-limit for a model default or a session override",
-  "Open /harness to see the active engine and its capabilities",
-  "Press {variant.cycle} to cycle the effort variant",
-  "Press {command.palette.show} for every command",
+const tips = [
+  ["preset","Choose a starter setup","Start minimal or add REA, Anti-slop and coding preferences."],
+  ["models","Find a model","Search by provider or model name, or jump to a group."],
+  ["features","Explore features","Expand any topic to see how to use it."],
+  ["shortcuts","Keyboard shortcuts","Release Ctrl+X, then press Right for the next tab. Ctrl+Shift+1–9 selects a tab."],
+  ["hints","Show or hide key labels","The keys keep working when labels are hidden."],
+  ["setup-tools","Check local tools","Checking is local. Sending an optional setup prompt uses model tokens."],
+  ["grok","Wonder why Grok isn't in the harness?",""],
 ]
 
-function HomeTips(props                                                           ) {
-  const dimensions = useTerminalDimensions()
-  const [index] = createSignal(Math.floor(Math.random() * TIPS.length))
-  const text = createMemo(() => !shortcutHints() ? "Browse /features or use /hints to restore shortcuts" : TIPS[index()].replace(/\{([\w.]+)\}/g, (_, id) => props.format(id) || id))
-  return (
-    <Show when={!props.hidden() && dimensions().height >= 24 && dimensions().width >= 60}>
-      <box width="100%" maxWidth={75} paddingTop={2} flexDirection="row" gap={1}>
-        <text fg={theme.warning} flexShrink={0}>
-          ● Tip
-        </text>
-        <text fg={theme.textMuted} wrapMode="word">
-          {text()}
+function tipAction(slash) {
+  if (slash === "grok") return active().send("/grok",{manual:true})
+  const command = allCommands().find(c=>c.slash===slash)
+  if (command) runCommand(command.id)
+}
+
+function showTips() {
+  dialog.replace(()=><DialogSelect guide title="Getting started" filter={false} flatten
+    options={tips.map(([key,title,detail])=>({value:key,title:"/"+key,description:title,explanation:detail}))}
+    onSelect={row=>{dialog.clear(); queueMicrotask(()=>tipAction(row.value))}}/>,undefined,"large")
+}
+
+function HomeTips(props) {
+  const size=useTerminalDimensions()
+  const [expanded, setExpanded]=createSignal(false)
+  const room=()=>size().width-dockedSidebarWidth(size().width)
+  const fits=()=>size().height>=35 && room()>=56
+  const open=()=>expanded() && fits()
+  const click=action=>event=>{ if (event.button===0) { event.stopPropagation();action() } }
+  return <Show when={!props.hidden() && size().height>=17 && room()>=27}>
+    <box width="100%" maxWidth={75} flexShrink={0} marginTop={1}>
+      <box flexDirection="row" gap={2} height={1}>
+        <text fg={theme.warning} flexShrink={0} onMouseUp={click(()=>fits()?setExpanded(!open()):showTips())}>{open()?"▾ Tips":"▸ Tips"}</text>
+        <text fg={theme.primary} wrapMode="none" truncate onMouseUp={click(()=>tipAction("preset"))}>
+          /preset<span style={{fg:theme.textMuted}}>{room()>=46?"  Choose a starter setup":""}</span>
         </text>
       </box>
-    </Show>
-  )
+      <Show when={open()}>
+        <box paddingLeft={2} marginTop={1}>
+          <For each={tips.slice(1)}>{([key,title,detail]) =>
+            <box flexDirection="row" gap={1} height={1} onMouseUp={click(()=>tipAction(key))}>
+              <text fg={key==="grok"?theme.textMuted:theme.secondary} width={13} wrapMode="none">/{key}</text>
+              <text fg={theme.textMuted} wrapMode="none" truncate flexShrink={1}>
+                {key==="shortcuts" && shortcutHints() ? "Ctrl+X then Right · next tab. Browse all keys." : title}
+              </text>
+            </box>
+          }</For>
+        </box>
+      </Show>
+    </box>
+  </Show>
 }
 
 export const builtins            = [
@@ -145,13 +172,16 @@ export const builtins            = [
       api.slots.register({
         id: "home.tips",
         order: 100,
-        slots: { home_bottom: () => <HomeTips format={api.keys.format} hidden={hidden} /> },
+        slots: { home_bottom: () => <HomeTips hidden={hidden} /> },
       })
       api.keymap.registerLayer({
         commands: [
           {
+            name:"tips.list",title:"Expand getting-started tips",category:"System",slashName:"tips",run:showTips,
+          },
+          {
             name: "tips.toggle",
-            slashName:"tips",
+            slashName:"toggle-tips",
             title: hidden() ? "Show tips" : "Hide tips",
             category: "System",
             run: () => api.kv.set("tips_hidden", !hidden()),
@@ -164,7 +194,7 @@ export const builtins            = [
     id: "system.notifications",
     tui: (api) => {
       // Background tabs: toast + terminal bell when they need you or finish.
-      const title = (tab        ) => api.client.tabs.list().find((item) => item.tab === tab)?.title ?? "Session"
+      const title = tab => APP_NAME+" · "+(api.client.tabs.list().find(item=>item.tab===tab)?.title || "Session")
       const background = (tab        ) => api.client.tabs.active() !== tab
       api.event.on("permission.asked", (event) => {
         process.stdout.write("\x07")

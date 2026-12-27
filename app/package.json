@@ -1,6 +1,6 @@
 {
   "name": "clanker-code",
-  "version": "6.0.0",
+  "version": "6.1.0",
   "description": "Clanker-Code terminal for coding agents, Studio workflows and optional Discord companions",
   "scripts": {
     "setup": "npm ci --include=dev --include=optional --no-audit --no-fund && npm run build && node scripts/start.mjs --version",
@@ -34,7 +34,7 @@
     "esbuild": "^0.28.2"
   },
   "bin": {
-    "ccode": "bin/ccode"
+    "clanker": "bin/clanker"
   },
   "license": "MIT",
   "author": "Gyerchak",

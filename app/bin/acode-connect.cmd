@@ -1,2 +1,2 @@
 @echo off
-call "%~dp0ccode-connect.cmd" %*
+call "%~dp0clanker-connect.cmd" %*

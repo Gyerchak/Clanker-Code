@@ -36,7 +36,7 @@ test "$(cat "$scratch/home/check")" = settings
 
 # Exercise full app startup. Hide the harness and keep the one-time URL private.
 run_image --init --tmpfs /usr/local/bin:ro --entrypoint sh "$image" -ec '
-    ccode-web --no-window --port 39876 > /tmp/launch.log &
+    clanker-web --no-window --port 39876 > /tmp/launch.log &
     pid=$!
     for attempt in $(seq 1 120); do
         if grep -q "^Clanker-Code web:" /tmp/launch.log; then

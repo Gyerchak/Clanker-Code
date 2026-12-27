@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url"
 
 const sdk = "@anthropic-ai/claude-agent-sdk"
 async function fixture(t, platform = "linux") {
-  const root = mkdtempSync(path.join(tmpdir(), "ccode doctor "))
+  const root = mkdtempSync(path.join(tmpdir(), "clanker doctor "))
   t.after(() => rmSync(root, { recursive:true, force:true }))
   const file = name => path.join(root, name)
   const put = (name, value = "throw Error('Do not execute the fixture')", mode = 0o644) => {
@@ -27,7 +27,7 @@ async function fixture(t, platform = "linux") {
     put("node_modules/" + name + "/index.js")
   }
   const install = () => {
-    for (const name of ["npm","ccode"]) command(name)
+    for (const name of ["npm","clanker"]) command(name)
     const native = "@opentui/core-" + platform + "-x64"
     for (const name of ["@opentui/core","@opentui/solid","diff","solid-js","zod",native]) pkg(name)
     put("node_modules/" + native + "/" + (platform === "win32" ? "opentui.dll" : "libopentui.so"))
@@ -113,7 +113,7 @@ test("Windows PATH accepts quoted directories and .cmd shims, checking both rema
   assert.equal(report.ok,true)
   assert.match(report.lines.join("\n"),/opencode found/)
   assert.match(report.lines.join("\n"),/dsh found/)
-  assert.match(report.lines.join("\n"),/ccode on PATH/)
+  assert.match(report.lines.join("\n"),/clanker on PATH/)
 })
 
 test("prebuilt installs work without host npm and can load a separate per-user SDK", async t => {

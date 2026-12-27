@@ -1,6 +1,7 @@
 // Portable presets contain only working-profile instructions. Connections,
 // credentials, permissions and external actions never travel with a setup.
 import { defaults, videoCards, videoQuality } from "../../tools/studio/creative.mjs"
+import { onboardingSetups } from "./presetdefaults.js"
 const video = ["video-creator"]
 const take = (id,name,cards,style,keywords) => ({id,name,folder:"Video creation",keywords,
   mix:{workflow:video,toolWorkflows:cards,creativeStyle:style?[style]:[],creative:{...defaults,enabled:true,video:true},preferenceIntensity:"possible"}})
@@ -34,6 +35,7 @@ export const coreSetups = [
   take("abstract","Impossible worlds",["direct","look","animation","likeness"],"surreal-causality","surreal abstract impossible"),
   take("pixel","Pixel animation",["assets","look","animation","likeness"],"terraria-underground-cutaway","pixel sprite"),
   take("voice","Narrated short",["direct","narration","voice-bank","mix"],null,"voice narration dubbing"),
+  ...onboardingSetups,
 ]
 export const extraModes = [
   {id:"review",name:"Review",mode:"default",keywords:"review critique audit",prompt:"Review the existing work. Prioritize concrete defects, evidence and consequences. Leave files unchanged unless the user requests changes."},
@@ -52,13 +54,75 @@ function freezeTree(value) {
 freezeTree(coreSetups)
 freezeTree(extraModes)
 
+const own = (map, id) => map && Object.hasOwn(map, id) ? map[id] : undefined
+export const builtInSetup = id => coreSetups.find(row => row.id === id)
+export const isOnboardingSetup = id => onboardingSetups.some(row => row.id === id)
+
+export function builtInSetupRow(settings, row) {
+  const record = own(settings.builtInSetups, row.id)
+  return record ? {...row, ...record.edits, id:row.id} : row
+}
+
 export function availableSetups(settings) {
   const ids=new Set(["live","fullauto",...coreSetups.map(x=>x.id)])
-  return [...coreSetups,...(settings.agentSetups ?? []).filter(x=>{
+  const visible = coreSetups.filter(row => !own(settings.builtInSetups, row.id)?.hidden)
+    .map(row => builtInSetupRow(settings,row))
+  return [...visible,...(settings.agentSetups ?? []).filter(x=>{
     if(!x?.name || !x.id || !x.mix || ids.has(x.id))return false
     ids.add(x.id)
     return true
   })]
+}
+
+export function preferenceOverride(settings, item, selected = false) {
+  if (!item.bundled) return item
+  const record = own(settings.builtInPreferences, item.slug)
+  if (!selected && record?.hidden) return
+  return typeof record?.body === "string" ? {...item, body:record.body} : item
+}
+
+export function restoreBuiltInRecords(settings, all, preferenceSlugs = []) {
+  let count = 0
+  const patch = {}
+  for (const [key, ids] of [["builtInSetups", coreSetups.map(row=>row.id)], ["builtInPreferences", preferenceSlugs]]) {
+    const records = {...settings[key]}
+    let changed = false
+    for (const id of ids) {
+      const record = own(records,id)
+      if (!record || (!all && !record.hidden)) continue
+      changed = true
+      count++
+      if (all) delete records[id]
+      else {
+        const {hidden, ...rest} = record
+        if (Object.keys(rest).length) records[id] = rest
+        else delete records[id]
+      }
+    }
+    if (changed) patch[key] = records
+  }
+  return {patch,count}
+}
+
+export function presetChanges(settings, id, sessionId) {
+  if (!isOnboardingSetup(id)) return
+  const row = availableSetups(settings).find(item => item.id === id)
+  if (!row) return
+  if (sessionId) {
+    return {sessionAgentMix:{...settings.sessionAgentMix,
+      [sessionId]:useSetup(settings.sessionAgentMix?.[sessionId] ?? settings.agentMix,row)}}
+  }
+  return {agentMix:useSetup(settings.agentMix,row)}
+}
+
+export function presetOption(settings, sessionId, key) {
+  const mix = (sessionId ? settings.sessionAgentMix?.[sessionId] : undefined) ?? settings.agentMix
+  return own(mix?.presetRuntime,key)
+}
+
+export function presetReaSettings(settings, sessionId) {
+  const enabled = presetOption(settings,sessionId,"rea")
+  return enabled === undefined ? settings.rea : {...settings.rea,enabled}
 }
 export const estimateText = text => Math.ceil((text?.length ?? 0)/4)
 export function breakdown(text) {
@@ -83,13 +147,14 @@ export function enabledRows(rows,selected) {
   return selected.flatMap(id=>rows.filter(r=>r.id===id))
 }
 export function cleanMix(value) {
-  const {setupId,liveMix,autoSetup,setupDirty,...mix}=value??{}
+  const {setupId,liveMix,autoSetup,setupDirty,presetRuntime,...mix}=value??{}
   return structuredClone(mix)
 }
 export function useSetup(mix, choice) {
   const live=cleanMix(mix?.liveMix ?? mix)
   if(choice.id==="live")return live
-  return {...cleanMix(choice.mix),setupId:choice.id,liveMix:live}
+  const runtime = isOnboardingSetup(choice.id) ? {presetRuntime:{optionalGuidance:false,rea:choice.id!=="preset-clean"}} : {}
+  return {...cleanMix(choice.mix),setupId:choice.id,liveMix:live,...runtime}
 }
 export function restoreSetups(settings,reason,onlySession) {
   if((settings.setupLifetime??"manual")!==reason)return false

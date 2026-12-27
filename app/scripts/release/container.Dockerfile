@@ -30,4 +30,4 @@ ENV HOME=/home/agent LANG=C.UTF-8 TERM=xterm-256color \
     PATH="/opt/clanker-code/bin:/opt/clanker-code/runtime:${PATH}"
 WORKDIR /workspace
 USER agent
-ENTRYPOINT ["ccode"]
+ENTRYPOINT ["clanker"]

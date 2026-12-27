@@ -1,6 +1,10 @@
 // The command registry supplies names, shortcuts and plugin commands. These
 // notes add the decisions, scope and consequences that short labels omit.
 const topics = [
+  ["preset", "Start with Minimal, Coding or Investigation. The picker works locally. Coding and Investigation add instructions and inspections to later requests, which can use more tokens."],
+  ["restore restoreall", "/restore brings back hidden built-ins and keeps edits. /restoreall also resets edited built-ins after backing them up. Both commands run locally. Your own setups remain separate."],
+  ["openutau","Prepare speech and an editable project offline in English, Polish, Turkish, Japanese or Mandarin. Choosing AI polish drafts a prompt. Sending it uses model tokens."],
+  ["tips toggle-tips","Expand getting-started tips from the home screen. Choose /preset for a starter setup, /features for a tour, or /shortcuts to find a key."],
   ["features help shortcuts hints", "Search by name, command or shortcut. Select a row to read it. Expand all opens every explanation and Collapse all restores the compact list. /hints changes the labels on screen without disabling the keys."],
   ["tab new sessions close reopen rename", "Each tab has a conversation, a draft and an active model. The colored tab is where you type. Ctrl+Shift+1 through 9 focuses a numbered tab. Closing a tab leaves its conversation in the session list."],
   ["prompts queue", "Use the prompt queue to review waiting messages and merge compatible ones. Send now asks the adapter to steer an active turn. A separate turn is still waiting. If the adapter cannot confirm delivery, check the chat before resending."],
@@ -10,7 +14,7 @@ const topics = [
   ["usage spend extra context-cost context-limit", "Use /spend for this conversation, /context-cost for the next prompt and its instructions, or /usage for history. Filter by machine, box or model. API equivalents are estimates. A quota reading belongs to the account."],
   ["sync remote connect", "Enable the Remote server on a trusted host. Pair over HTTPS and allow that device in /sync. Linked computers exchange usage history. Remote connect controls the original session, including permission to run commands."],
   ["box worktree", "A box keeps local sessions and memory with its folder. A worktree checks out a separate Git branch. Use /box to name a box and choose its parent folder, or register an existing one after a move."],
-  ["models variants fast fable-fallback fable-return", "Choose a model and an effort level supported by its harness. The choice follows the session. Model changes can affect context limits, available tools and cost."],
+  ["models variants fast fable-fallback fable-return", "Search by provider, model ID, name or alias. Ctrl+G opens groups. Alt+Left and Alt+Right jump between groups. Ctrl+E chooses effort where supported. Ctrl+R refreshes models. The web composer has Find."],
   ["login logout access permissions harness harness-settings", "Check the selected harness and its permissions before sending work. Each harness handles its own login. Review /access when switching between local tools and a remote provider."],
   ["preferences mix setups styles direction", "A setup groups instructions for a session or future sessions. Preview the current direction, choose optional styles, or edit a technical preference with Ctrl+E. Local overrides live separately from bundled files."],
   ["studio creative video-creator animation render-check continuity", "Select the output and workflow. /render-check verifies available renderers. For video, review the shot plan and inspect continuity before committing to a full render."],

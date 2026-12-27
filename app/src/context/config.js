@@ -1,8 +1,10 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import path from "node:path"
+import { isDeepStrictEqual } from "node:util"
 import { createSignal } from "solid-js"
 import { log } from "./log"
 import { configDir } from "./paths"
+import { freshProfileDefaults } from "./presetdefaults.js"
 
 
 
@@ -121,6 +123,7 @@ function load()         {
 export const config         = load()
 /** The config as last read or written: what this process changed since is what it writes back. */
 let base                      = structuredClone(config)
+if (!existsSync(file)) Object.assign(config, freshProfileDefaults())
 // The old `sidebar` key could be stuck on "hide"; start over from opencode's auto default.
 delete (config       ).sidebar
 // v2.5: "Different providers" became per-tier switches; keep what it allowed (provider models of any kind).
@@ -297,6 +300,54 @@ function merge(before                     , mine                     , disk     
  * (and takes the others' changes), so one window no longer reverts another's settings or saved tabs.
  */
 let unreadable = 0
+function commitConfig(merged) {
+  mkdirSync(configDir, { recursive: true })
+  const temp = `${file}.${process.pid}.tmp`
+  try {
+    writeFileSync(temp, JSON.stringify(merged, null, 2) + "\n", {mode:0o600})
+    renameSync(temp, file)
+  } finally { rmSync(temp, {force:true}) }
+  for (const key of Object.keys(config)) if (!(key in merged)) delete config[key]
+  Object.assign(config, copy(merged))
+  base = copy(merged)
+}
+
+/** Snapshot exactly the settings this explicit operation will change. */
+export function updateProfileSettings(label, prepare) {
+  const existed = existsSync(file)
+  const disk = existed ? read() : {}
+  if (!isObject(disk)) throw Error("The configuration on disk is not an object. Restore its contents first.")
+  const snapshot = merge(base, config, copy(disk))
+  const plan = prepare(snapshot)
+  if (!plan) return
+  const keys = Object.keys(plan.patch).filter(key=>!isDeepStrictEqual(snapshot[key],plan.patch[key]))
+  if (!keys.length && !plan.recover) return
+  const root = path.join(configDir, "profile-recovery")
+  mkdirSync(root, {recursive:true, mode:0o700})
+  if (!lstatSync(root).isDirectory()) throw Error("Profile recovery needs a local directory, without links.")
+  const backup = mkdtempSync(path.join(root, label + "-"))
+  writeFileSync(path.join(backup,"settings.json"), JSON.stringify({
+    savedAt:new Date().toISOString(),
+    settings:Object.fromEntries(keys.filter(key=>Object.hasOwn(snapshot,key)).map(key=>[key,snapshot[key]])),
+    absent:keys.filter(key=>!Object.hasOwn(snapshot,key)),
+  }, null, 2) + "\n", {flag:"wx",mode:0o600})
+  const undo = plan.recover?.(backup)
+  try {
+    if (existsSync(file)!==existed || (existed && !isDeepStrictEqual(read(), disk)))
+      throw new Error("Configuration changed on disk. Try again.")
+    if (keys.length) commitConfig({...snapshot,...plan.patch})
+  } catch (error) {
+    undo?.()
+    throw error
+  }
+  if (keys.length) {
+    clearTimeout(timer)
+    timer = undefined
+    setRevision(n=>n+1)
+  }
+  return backup
+}
+
 function writeConfig() {
   timer = undefined
   let disk                      = {}
@@ -316,15 +367,7 @@ function writeConfig() {
   try {
     const merged = merge(base, config                       , disk)
     const changedQueue = liveKeys.some(key => config[key] !== merged[key])
-    mkdirSync(configDir, { recursive: true })
-    // Write-then-rename: a crash mid-write can't leave a cut-off config.
-    const temp = `${file}.${process.pid}.tmp`
-    writeFileSync(temp, JSON.stringify(merged, null, 2) + "\n")
-    renameSync(temp, file)
-    // Only once it is on disk: a failed write leaves the change pending, and it is tried again.
-    for (const key of Object.keys(config)) if (!(key in merged)) delete (config       )[key]
-    Object.assign(config, copy(merged))
-    base = copy(merged)
+    commitConfig(merged)
     if (changedQueue) setRevision(n => n + 1)
   } catch (error) {
     log("config write failed", error)

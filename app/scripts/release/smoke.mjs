@@ -13,7 +13,7 @@ const home = mkdtempSync(join(tmpdir(),"clanker-code-check-"))
 try {
   assert.ok(expected)
   const bin = join(app,"bin")
-  const exe = join(bin,"ccode"+suffix)
+  const exe = join(bin,"clanker"+suffix)
   const runtime = join(app,"runtime","node"+suffix)
   const cwd = join(home,"empty project")
   mkdirSync(cwd)
@@ -25,11 +25,11 @@ try {
   writeFileSync(join(home, "opencode" + (suffix ? ".cmd" : "")), "exit 93\n", {mode:0o755})
   const run = (binary,args,dir = cwd) => execFileSync(binary, args, {cwd:dir,env,encoding:"utf8",timeout:30000}).trim()
   assert.equal(run(exe,["--version"]),expected)
-  assert.match(run(exe,["--help"]),/Usage: ccode/)
+  assert.match(run(exe,["--help"]),/Usage: clanker/)
   assert.match(run(exe,["--doctor"]),/Runtime dependencies and native renderer found/)
   assert.ok(!existsSync(join(app,"personal")))
   for (const name of ["web/launch.mjs","src/remote/client.js","src/terminal/ptybridge.py","runtime/LICENSE","dist/web/index.html",
-    "bin/ccode-web"+suffix,"bin/ccode-connect"+suffix]) assert.ok(existsSync(join(app,name)),name)
+    "bin/clanker-web"+suffix,"bin/clanker-connect"+suffix]) assert.ok(existsSync(join(app,name)),name)
   assert.equal(JSON.parse(readFileSync(join(app,"package.json"))).version,expected)
   assert.match(run(runtime,["--experimental-ffi","--no-warnings","--input-type=module","-e",`
     import { readdirSync } from "node:fs"

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process'
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { exactPhraseAliases, phraseLanguage, phraseText, phraseUnits } from '../../voice/phrase.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const home = homedir()
@@ -27,6 +28,8 @@ const commands = [
   'banks',
   'project SCORE.json OUT.ustx',
   'render PROJECT.ustx OUT.wav',
+  'prepare LANG TEXT.txt NEW_DIR [--singer BANK_ID] [--units UNITS.json] [--aliases ALIASES.json]',
+  'preview PROJECT_DIR [OUT.wav]',
   'speech espeak|kokoro VOICE TEXT.txt OUT.wav',
   'bank SINGER_ID [SAMPLES.json]',
   'clean IN.wav OUT.wav',
@@ -109,7 +112,7 @@ function project(source, output) {
   writeFileSync(output, ustx, { flag: 'wx' })
 }
 
-function render(project, output) {
+function render(project, output, privateSingers) {
   output = newOutput(output, '.wav')
   project = resolve(project)
   temporary('render-', directory => {
@@ -118,7 +121,8 @@ function render(project, output) {
     const host = join(directory, 'host')
     mkdirSync(userData, { recursive: true })
     const view=join(userData,'Singers')
-    if (boxSingers) {
+    if (privateSingers) symlinkSync(privateSingers, view)
+    else if (boxSingers) {
       mkdirSync(view)
       for (const [id,folder] of banks()) symlinkSync(folder,join(view,id))
     } else symlinkSync(singers,view)
@@ -129,17 +133,22 @@ function render(project, output) {
     const environment = {
       ...process.env, XDG_DATA_HOME: dataHome, XDG_CACHE_HOME: join(directory, 'cache'),
       LD_LIBRARY_PATH: [openUtau, process.env.LD_LIBRARY_PATH].filter(Boolean).join(':'),
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1', DOTNET_NOLOGO: '1',
     }
     for (const file of ['Program.cs', 'Render.csproj']) {
       writeFileSync(join(directory, file), readFileSync(join(here, file)))
     }
-    run('dotnet', ['build', 'Render.csproj', '--source', directory, '-o', host, '--nologo', '-v:q'], { cwd: directory })
+    run('dotnet', ['build', 'Render.csproj', '--source', directory, '-o', host, '--nologo', '-v:q'], { cwd: directory, env: environment })
     const plugin = 'OpenUtau.Plugin.Builtin.dll'
     symlinkSync(join(openUtau, plugin), join(host, plugin))
     const result = join(directory, 'render.wav')
     run('dotnet', [join(host, 'Render.dll'), openUtau, project, result], { cwd: directory, env: environment, timeout: 600000 })
     writeFileSync(output, readFileSync(result), { flag: 'wx' })
   })
+}
+
+function speakFile(voice, file, wav) {
+  run('espeak-ng', ['-b', '1', '-v', voice, '-w', wav, '-f', resolve(file)])
 }
 
 function speech(engine, voice, file, output) {
@@ -149,7 +158,7 @@ function speech(engine, voice, file, output) {
   temporary('speech-', directory => {
     const wav = join(directory, 'speech.wav')
     if (engine === 'espeak') {
-      run('espeak-ng', ['-v', voice, '-w', wav, '-f', resolve(file)])
+      speakFile(voice, file, wav)
     } else if (engine === 'kokoro') {
       const python = process.env.ACODE_KOKORO_PYTHON || join(home, 'ai-tools', 'kokoro', 'bin', 'python')
       const request = join(directory, 'request.jsonl')
@@ -162,7 +171,7 @@ function speech(engine, voice, file, output) {
       const inputFd = openSync(request, 'r')
       const outputFd = openSync(response, 'w')
       try {
-        run(python, [join(here, '..', '..', 'voice', 'ccode_voice.py'), 'kokoro'], {
+        run(python, [join(here, '..', '..', 'voice', 'clanker_voice.py'), 'kokoro'], {
           ...options, stdio: [inputFd, outputFd, 'inherit'],
         })
       } finally {
@@ -175,6 +184,12 @@ function speech(engine, voice, file, output) {
     } else throw new Error(`Unknown speech engine: ${engine}`)
     writeFileSync(output, readFileSync(wav), { flag: 'wx' })
   })
+}
+
+function bankMetadata(directory, id, oto) {
+  writeFileSync(join(directory, 'oto.ini'), oto.join('\n') + '\n')
+  writeFileSync(join(directory, 'character.txt'), `name=${id}\n`)
+  writeFileSync(join(directory, 'character.yaml'), `name: ${JSON.stringify(id)}\nsinger_type: utau\ntext_file_encoding: utf-8\ndefault_phonemizer: OpenUtau.Core.DefaultPhonemizer\n`)
 }
 
 function bank(id, manifest) {
@@ -211,14 +226,138 @@ function bank(id, manifest) {
       })
       return `${sample}=${alias},${timing.join(',')}`
     })
-    writeFileSync(join(stage, 'oto.ini'), oto.join('\n') + '\n')
-    writeFileSync(join(stage, 'character.txt'), `name=${id}\n`)
-    writeFileSync(join(stage, 'character.yaml'), `name: ${JSON.stringify(id)}\nsinger_type: utau\ntext_file_encoding: utf-8\ndefault_phonemizer: OpenUtau.Core.DefaultPhonemizer\n`)
+    bankMetadata(stage, id, oto)
     renameSync(stage, destination)
   } finally {
     if (existsSync(stage)) rmSync(stage, { recursive: true, force: true })
   }
   console.log(destination)
+}
+
+function aliasesFor(directory) {
+  const profile = join(directory, 'character.yaml')
+  const encoding = existsSync(profile)
+    ? /^text_file_encoding:\s*["']?([\w-]+)/mi.exec(readFileSync(profile, 'utf8'))?.[1] : undefined
+  const found = new Set()
+  function scan(dir) {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const file = join(dir, entry.name)
+      if (entry.isDirectory()) scan(file)
+      else if (entry.isFile() && entry.name.toLowerCase() === 'oto.ini') {
+        const bytes = readFileSync(file)
+        let text
+        try { text = new TextDecoder(encoding ?? 'utf-8', { fatal: true }).decode(bytes) }
+        catch { text = new TextDecoder('shift_jis').decode(bytes) }
+        for (const line of text.split(/\r?\n/)) {
+          const fields = line.match(/^([^=]+)=([^,]*),/)
+          if (fields) found.add((fields[2] || fields[1].replace(/\.wav$/i, '')).trim().normalize('NFC'))
+        }
+      }
+    }
+  }
+  scan(directory)
+  return found
+}
+
+function wavSeconds(file) {
+  const wav = readFileSync(file)
+  if (wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE')
+    throw new Error('eSpeak returned an invalid WAV.')
+  let bytesPerSecond
+  for (let at = 12; at + 8 <= wav.length;) {
+    const tag = wav.toString('ascii', at, at + 4)
+    const size = wav.readUInt32LE(at + 4)
+    if (at + 8 + size > wav.length) break
+    if (tag === 'fmt ' && size >= 16) bytesPerSecond = wav.readUInt32LE(at + 16)
+    if (tag === 'data' && size && bytesPerSecond) return size / bytesPerSecond
+    at += 8 + size + size % 2
+  }
+  throw new Error('eSpeak returned no PCM samples for a lyric unit.')
+}
+
+function phraseOptions(args) {
+  const [language, input, destination, ...flags] = args
+  if (!destination || flags.length % 2) throw new Error('Usage: voice ' + commands[3])
+  const extras = new Map()
+  for (let i = 0; i < flags.length; i += 2) {
+    const flag = flags[i]
+    if (!['--singer', '--units', '--aliases'].includes(flag) || extras.has(flag) || !flags[i + 1])
+      throw new Error('Invalid phrase option: ' + flag)
+    extras.set(flag, flags[i + 1])
+  }
+  return { language, input, destination, extras }
+}
+
+function prepare(args) {
+  const { language, input, destination, extras } = phraseOptions(args)
+  const locale = phraseLanguage(language)
+  if (statSync(input).size > 16384) throw new Error('Use a short UTF-8 phrase file.')
+  const text = phraseText(readFileSync(input, 'utf8'))
+  const units = phraseUnits(text, language, extras.has('--units') ? json(extras.get('--units')) : undefined)
+  const installed = extras.get('--singer')
+  if (!installed && extras.has('--aliases')) throw new Error('--aliases requires --singer.')
+  const singer = installed ?? 'Local Phrase'
+  let aliases
+  if (installed) {
+    const directory = banks().get(installed)
+    if (!directory) throw new Error('Select an installed singer ID from voice banks.')
+    aliases = exactPhraseAliases(units, language, extras.has('--aliases') ? json(extras.get('--aliases')) : undefined)
+    const available = aliasesFor(directory)
+    const missing = [...new Set(aliases.filter(alias => !available.has(alias)))]
+    if (missing.length) throw new Error('Unavailable exact aliases for this singer: ' + missing.join(', '))
+  } else aliases = units.map((_, i) => 'unit-' + (i + 1))
+
+  const out = resolve(destination)
+  mkdirSync(out, { mode: 0o700 }) // exclusive, with an existing parent
+  try {
+    const source = join(out, 'source.txt')
+    writeFileSync(source, text + '\n')
+    speakFile(locale.voice, source, join(out, 'speech.wav'))
+    let seconds = units.map(unit => Math.max(0.20, Math.min(0.92, 0.16 + 0.085 * [...unit].length)))
+    if (!installed) {
+      const directory = join(out, 'Singers', singer)
+      mkdirSync(directory, { recursive: true, mode: 0o700 })
+      const unitText = join(directory, '.unit.txt')
+      const oto = []
+      seconds = units.map((unit, i) => {
+        const sample = aliases[i] + '.wav'
+        const wav = join(directory, sample)
+        writeFileSync(unitText, unit + '\n')
+        speakFile(locale.voice, unitText, wav)
+        const duration = wavSeconds(wav)
+        oto.push(`${sample}=${aliases[i]},0,0,0,0,0`)
+        return duration
+      })
+      rmSync(unitText)
+      bankMetadata(directory, singer, oto)
+    }
+    let tick = 0
+    const notes = aliases.map((lyric, i) => {
+      const length = Math.max(144, Math.round(seconds[i] * 960))
+      const note = { tick, length, midi: 60, lyric }
+      tick += length + 48
+      return note
+    })
+    const score = join(out, 'score.json')
+    writeFileSync(score, JSON.stringify({
+      title: locale.name + ' phrase', bpm: 120, tracks: [{ name: locale.name, singer, notes }],
+    }, null, 2) + '\n')
+    project(score, join(out, 'voice.ustx'))
+    writeFileSync(join(out, 'phrase.json'), JSON.stringify({
+      version: 1, language, singer, localBank: !installed, units: units.map((text, i) => ({ text, alias: aliases[i] })),
+    }, null, 2) + '\n')
+  } catch (error) {
+    rmSync(out, { recursive: true, force: true })
+    throw error
+  }
+  console.log(out)
+}
+
+function preview(directory, output = join(directory, 'vocal-preview.wav')) {
+  const manifest = json(join(directory, 'phrase.json'))
+  if (manifest.version !== 1 || typeof manifest.localBank !== 'boolean') throw new Error('Expected a prepared voice project.')
+  render(join(directory, 'voice.ustx'), output, manifest.localBank ? resolve(directory, 'Singers') : undefined)
+  console.log(resolve(output))
 }
 
 function audio(input, output, filters, options = []) {
@@ -238,13 +377,16 @@ try {
   else if (!usage) throw new Error(`Unknown command: ${command}`)
   else {
     const count = usage.split(' ').length - 1
-    if (args.length !== count && !(command === 'bank' && args.length === 1)) throw new Error(`Usage: voice ${usage}`)
+    if (command !== 'prepare' && args.length !== count &&
+        !(['bank', 'preview'].includes(command) && args.length === 1)) throw new Error(`Usage: voice ${usage}`)
     switch (command) {
       case 'banks':
         for (const name of banks().keys()) console.log(name)
         break
       case 'project': project(...args); break
       case 'render': render(...args); break
+      case 'prepare': prepare(args); break
+      case 'preview': preview(...args); break
       case 'speech': speech(...args); break
       case 'bank': bank(...args); break
       case 'clean': audio(...args, 'highpass=f=75,afftdn=nr=9:nf=-35,loudnorm=I=-16:TP=-1.5:LRA=11'); break

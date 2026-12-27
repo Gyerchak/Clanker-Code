@@ -18,10 +18,10 @@
 
 [Download a release](https://github.com/Gyerchak/Clanker-Code/releases/latest) or follow the [platform commands](README.md#install). Match the operating system and CPU, then verify the archive with `SHA256SUMS`. These are portable folders with native executables, Node, OpenTUI, themes and the prebuilt terminal and web clients. The Linux packages also include the GTK desktop client. Optional media, speech and bot tools have their own requirements. The OS or a browser may warn that a binary is unsigned.
 
-- Run `ccode --version` and `ccode --doctor`. Clanker-Code is built in. Use `/ccode` to pick a connected model or `/login` to sign in to a separate harness. Provider CLIs may have their own runtime requirements. The container includes OpenCode.
+- Run `clanker --version` and `clanker --doctor`. Clanker-Code is built in. Use `/clanker` to pick a connected model or `/login` to sign in to a separate harness. Provider CLIs may have their own runtime requirements. The container includes OpenCode.
 - Upgrade by repeating the platform installation with a newer release. A package manager tracks local packages, but no repository is added. Reinstall optional integrations if needed. The Git-based `/update` command is for source checkouts.
 - Remove Linux packages with `sudo pacman -R clanker-code`, `sudo apt remove clanker-code` or `sudo dnf remove clanker-code`. Remove portable builds by deleting their version folder and corresponding PATH entry or link. Settings and conversations are separate.
-- On Linux, install `libgtk-3-0` and `libvte-2.91-0` on Debian/Ubuntu, `gtk3` and `vte291` on Fedora, or `gtk3` and `vte3` on Arch to use `ccode-app`.
+- On Linux, install `libgtk-3-0` and `libvte-2.91-0` on Debian/Ubuntu, `gtk3` and `vte291` on Fedora, or `gtk3` and `vte3` on Arch to use `clanker-app`.
 
 ### Optional Claude SDK
 
@@ -51,22 +51,22 @@ Start with the [quick install](README.md#install). Installers use your current u
 
 | Variable | Default | What it controls |
 | --- | --- | --- |
-| `CCODE_HARNESS` | `none` | `codex`, `claude`, `opencode` or `dsh` installs missing global npm commands for that one agent. Sign-in remains separate. |
-| `CCODE_BROWSER` | `auto` | Detect an installed Chromium-based browser or Firefox. Choose `chromium`, `firefox` or `none` to skip the shortcut. No browser is installed. |
-| `CCODE_HOME` | `~/.local/share/ccode` or `%LOCALAPPDATA%\ccode` | Parent of the installer-managed `app` folder. Choose a dedicated directory. |
-| `CCODE_BIN` | `~/.local/bin` | Command directory on Linux and macOS. Windows uses `%CCODE_HOME%\bin`. |
+| `CLANKER_HARNESS` | `none` | `codex`, `claude`, `opencode` or `dsh` installs missing global npm commands for that one agent. Sign-in remains separate. |
+| `CLANKER_BROWSER` | `auto` | Detect an installed Chromium-based browser or Firefox. Choose `chromium`, `firefox` or `none` to skip the shortcut. No browser is installed. |
+| `CLANKER_HOME` | `~/.local/share/clanker` or `%LOCALAPPDATA%\clanker` | Parent of the installer-managed `app` folder. Choose a dedicated directory. |
+| `CLANKER_BIN` | `~/.local/bin` | Command directory on Linux and macOS. Windows uses `%CLANKER_HOME%\bin`. |
 
 For a terminal-only install with OpenCode from an extracted ZIP on Linux or macOS, run this from the extracted folder.
 
 ```sh
-CCODE_BROWSER=none CCODE_HARNESS=opencode sh install.sh
+CLANKER_BROWSER=none CLANKER_HARNESS=opencode sh install.sh
 ```
 
 On Windows use PowerShell in the extracted folder. These settings last for the current shell.
 
 ```powershell
-$env:CCODE_BROWSER = "none"
-$env:CCODE_HARNESS = "opencode"
+$env:CLANKER_BROWSER = "none"
+$env:CLANKER_HARNESS = "opencode"
 .\install.cmd /quiet
 ```
 
@@ -74,26 +74,34 @@ $env:CCODE_HARNESS = "opencode"
 
 Once you can chat, [choose a first prompt](README.md#first-prompt). The first adds useful tools for your workflows. The second refreshes the inventory without downloads and asks whether you want any upgrades. For an existing workstation, start with the second.
 
-Run the inventory from the host. On Windows, `~` means your user home directory. The inventory lives under `clanker-code/agents/tools-inventory/` inside `XDG_CONFIG_HOME` or the default `~/.config` on all three platforms. The installer’s `CCODE_HOME` contains the program itself. A box can use its own inventory if it has separate settings and a local inventory folder.
+Run the inventory from the host. On Windows, `~` means your user home directory. The inventory lives under `clanker-code/agents/tools-inventory/` inside `XDG_CONFIG_HOME` or the default `~/.config` on all three platforms. The installer’s `CLANKER_HOME` contains the program itself. A box can use its own inventory if it has separate settings and a local inventory folder.
 
 Open `/toolkit` and search for a tool you know is installed. If the report is missing, check that `index.md` exists and `summary.md` starts with a single short paragraph, followed by a blank line. Keep the summary under 8 KiB and its first paragraph under 420 characters. Keep `index.md` under 512 KiB and optional `notes.md` under 64 KiB.
 
 ### Verify and recover
 
-Run `ccode --version` and `ccode --doctor`. The latter checks local files and commands without opening a session, contacting a provider or testing a login. You need one working harness. An unused harness can be missing. If Codex is incomplete, follow the suggested command for its missing component.
+Run `clanker --version` and `clanker --doctor`. The latter checks local files and commands without opening a session, contacting a provider or testing a login. You need one working harness. An unused harness can be missing. If Codex is incomplete, follow the suggested command for its missing component.
 
 - **Command missing:** use the exact launcher path printed by setup. On Linux and macOS, add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile for the default location. On Windows, reopen your terminal.
-- **Old Node version:** use Node.js 26.4 or newer. Compare `node -v` in the same terminal you use to launch Clanker-Code. On Linux and macOS, `CCODE_NODE` can point to an absolute Node executable.
+- **Old Node version:** use Node.js 26.4 or newer. Compare `node -v` in the same terminal you use to launch Clanker-Code. On Linux and macOS, `CLANKER_NODE` can point to an absolute Node executable.
 - **npm permission error:** use a writable user npm prefix or a Node version manager. You can install Clanker-Code without adding any global agent packages.
-- **Conflicting command or folder:** keep your existing copy and choose a different installation directory and command directory. On Windows, change only `CCODE_HOME`.
+- **Conflicting command or folder:** keep your existing copy and choose a different installation directory and command directory. On Windows, change only `CLANKER_HOME`.
 - **Update:** rerun the installer for an installed copy. For a Git checkout, fast-forward the checkout and run `npm run setup` inside `app/`. Use `/live` to check an open window’s update status.
 - **Remove:** close Clanker-Code, remove its installer-created commands and shortcuts, then remove the installer-managed `app` directory. Keep the [settings, state and conversation folders](#files) if you plan to reinstall. Harnesses installed separately remain available.
 
+## Starting small
+
+Fresh profiles start with automatic follow-ups and optional prompt guidance off. Expand **Tips** or choose `/preset` to apply Minimal, Coding or Investigation to one conversation or to future ones. `/restore` brings back hidden built-ins. `/restoreall` backs up local changes and restores the original built-ins. Neither command sends a model request. [Profiles and model shortcuts](app/docs/workspace.md#choose-a-starting-profile)
+
+In `/models`, combine provider and model terms in any order. Use **Ctrl+G** to choose a group, **Alt+Left** or **Alt+Right** to switch groups, **Ctrl+E** for effort and **Ctrl+R** to refresh. The web composer has a **Find** dialog.
+
+Use [`/openutau`](app/docs/voice.md#offline-openutau-studio) for a local speech preview and an editable phrase project. Optional AI polish opens an editable draft and costs model tokens if you send it.
+
 ## Upgrading from Agent Code
 
-The main command is now `ccode`. Use `ccode-app`, `ccode-web`, `ccode-box` and `ccode-connect` for the other launchers. Close older windows before upgrading. Existing XDG data folders move to `clanker-code` when the destination is empty. The upgrade keeps compatibility links where supported. If both directories already exist, neither is merged into the other. Existing provider IDs, extension IDs, protocol tokens and `ACODE_` settings remain valid.
+The main command is now `clanker`. The built-in model picker opens with `/clanker`. The source tree keeps the earlier `ccode` and `acode` launchers as redirects. Use `clanker-app`, `clanker-web`, `clanker-box` and `clanker-connect` for the other launchers. Close older windows before upgrading. Existing XDG data folders move to `clanker-code` when the destination is empty. The upgrade keeps compatibility links where supported. If both directories already exist, neither is merged into the other. Existing provider IDs, extension IDs, protocol tokens and `ACODE_` settings remain valid.
 
-Use `ccode-box --desktop "/path/to/box"` to refresh a desktop launcher. A legacy box may still use the old shell entry point. Keep the existing launchers available until you have verified your sessions.
+Use `clanker-box --desktop "/path/to/box"` to refresh a desktop launcher. A legacy box may still use the old shell entry point. Keep the existing launchers available until you have verified your sessions.
 
 ## Running Clanker-Code
 
@@ -103,13 +111,13 @@ A completed local build automatically reaches open terminals, boxes and the engi
 
 On Linux and other systems with Node's `process.execve`, the window stays open while the engine replaces itself. The terminal may briefly redraw. Tabs resume from their saved histories with the previous selection and order. The original command-line prompt is never replayed. Browser styles update in place. A page with new JavaScript or HTML reloads once it is idle and has no drafts. A change to the native desktop window itself takes effect the next time it opens.
 
-Updates follow successful builds on this computer. Use `npm run dev` to build continuously while editing, or `npm run build` for one build. The `/update` command builds after a Git fast-forward. There is no periodic GitHub download. Turn off **Live updates** in Settings or start a window with `CCODE_LIVE_UPDATE=0` for manual updates.
+Updates follow successful builds on this computer. Use `npm run dev` to build continuously while editing, or `npm run build` for one build. The `/update` command builds after a Git fast-forward. There is no periodic GitHub download. Turn off **Live updates** in Settings or start a window with `CLANKER_LIVE_UPDATE=0` for manual updates.
 
 ### Linux desktop and native processing
 
-Run `ccode-app [folder]` for a native C++23 window. Use **Appearance** to customize the Standard, Compact and Reading profiles. Each profile saves font, zoom, cell spacing, padding, colors, cursor and bell settings. Press **F11** for full screen. **Ctrl+Shift+C/V** copies a terminal selection or pastes from the clipboard.
+Run `clanker-app [folder]` for a native C++23 window. Use **Appearance** to customize the Standard, Compact and Reading profiles. Each profile saves font, zoom, cell spacing, padding, colors, cursor and bell settings. Press **F11** for full screen. **Ctrl+Shift+C/V** copies a terminal selection or pastes from the clipboard.
 
-For a trusted box, launch `ccode-app --box /path/to/box` or run `box/scripts/ccode-box.sh app` inside the box. The app runs the box launcher in its own terminal, keeping the box's settings, session storage and memory. Each box has its own appearance file. The desktop client uses GTK 3 and VTE and needs no browser or network listener.
+For a trusted box, launch `clanker-app --box /path/to/box` or run `box/scripts/clanker-box.sh app` inside the box. The app runs the box launcher in its own terminal, keeping the box's settings, session storage and memory. Each box has its own appearance file. The desktop client uses GTK 3 and VTE and needs no browser or network listener.
 
 Build from the directory containing `package.json` (`app/` in the public repository). Run `npm run build` for the shared runtime and web assets. Run `npm run build:native` for the C++23 components, or select a target below. The Linux desktop launcher can build the desktop target on first use.
 
@@ -118,16 +126,16 @@ Build from the directory containing `package.json` (`app/` in the public reposit
 | `make -f native/Makefile core` | Linux launcher, asynchronous transcript reader and rolling usage index | Node 26+ headers, yyjson |
 | `make -f native/Makefile desktop` | Linux desktop window | GTK 3 and VTE 2.91 |
 
-Both targets use Make, pkg-config and a C++23 compiler. Set `NODE_INCLUDE` if the Node headers are outside the runtime prefix. Build products stay in `dist/`. The terminal and web commands automatically use the native components when built. Set `CCODE_NATIVE=0` to use the portable launcher and reader. Node still runs the OpenTUI and Solid interface, provider integrations, session logic and plugins.
+Both targets use Make, pkg-config and a C++23 compiler. Set `NODE_INCLUDE` if the Node headers are outside the runtime prefix. Build products stay in `dist/`. The terminal and web commands automatically use the native components when built. Set `CLANKER_NATIVE=0` to use the portable launcher and reader. Node still runs the OpenTUI and Solid interface, provider integrations, session logic and plugins.
 
-### Web app (`ccode-web`)
+### Web app (`clanker-web`)
 
 Setup detects an existing browser. It can add a Linux app menu entry, a macOS shortcut in `~/Applications` or a Windows Start menu shortcut. The terminal command also works without a shortcut. Use `--no-window` to open the printed local URL yourself.
 
 ```sh
-ccode-web                     # this folder, the saved engine
-ccode-web ~/project --engine firefox
-ccode-web --user work         # another user: a setup of its own (settings, keys, tabs, chats)
+clanker-web                     # this folder, the saved engine
+clanker-web ~/project --engine firefox
+clanker-web --user work         # another user: a setup of its own (settings, keys, tabs, chats)
 ```
 
 Use **Ctrl+B** for chat history and **Ctrl+.** for session controls, tasks and usage. Search by title, harness or session ID. **Ctrl+K** or **Ctrl+P** opens the command palette. Use the arrow keys and Enter to run a command. Settings links to the terminal settings, agents, providers, memory, MCP servers, mods and schedules. The live terminal view (**Ctrl + backtick**) handles custom dialogs. Drafts and attachments stay in memory per tab until you close the page. Closing a local web window ends that instance.
@@ -140,7 +148,7 @@ In the phone app, open Settings to reach the current tab’s harness settings or
 
 ## Find commands and shortcuts
 
-Type `/features` to search built-in commands and installed plugin features. Select a row to expand its explanation, or choose **Expand all** and **Collapse all**. Opening a guide entry never runs the command. `/shortcuts` lists the configured key combinations. Use `/hints` to hide or restore everyday shortcut labels and `/tips` for the rotating home tips.
+Type `/features` to search built-in commands and installed plugin features. Select a row to expand its explanation, or choose **Expand all** and **Collapse all**. Opening a guide entry never runs the command. `/shortcuts` lists the configured key combinations. Use `/hints` to hide or restore everyday shortcut labels and `/tips` to expand the starter guide. Use `/toggle-tips` to hide or show it on the home screen.
 
 **Ctrl+X is a prefix.** Press it once, release it and press a second key within three seconds. The strip shows available choices. For example, Right moves to the next tab and L opens the session list. Esc cancels the prefix. When text is selected, Ctrl+X cuts the selection.
 
@@ -185,7 +193,7 @@ agent settings. Select a row to copy it. On Codex, the local thread index also s
 direct child threads when available. Reopen the dialog to refresh the snapshot. Inspection, copying and
 manual memory edits send no prompt. Model inference and content sent with a future turn still consume tokens.
 
-- Open **Clanker-Code** with `/ccode` or the Clanker-Code tab in `/models`. Choose **Local** for an installed Ollama model or a server on this machine. Clanker-Code runs the conversation itself. You can also start with `ccode --model ccode/ollama/qwen3:4b` if that exact tag is installed.
+- Open **Clanker-Code** with `/clanker` or the Clanker-Code tab in `/models`. Choose **Local** for an installed Ollama model or a server on this machine. Clanker-Code runs the conversation itself. You can also start with `clanker --model clanker/ollama/qwen3:4b` if that exact tag is installed.
 - Use **Connect** (`Ctrl+K`) for provider keys. **Add API endpoint** accepts a local or hosted OpenAI Chat, OpenAI Responses or Anthropic Messages URL. For example, enter `http://localhost:1234/v1` for a local OpenAI-compatible server. Choose its format and leave the key blank if it needs none. Add model IDs if the server cannot list them. Keys go into Clanker-Code’s local credentials file.
 - **Import from opencode** copies missing provider settings, API keys and MCP configuration. Clanker-Code can use compatible API connections. Provider logins and app-only offers stay with their own harness. Select **Other harnesses** for OpenCode, Codex, Claude Code and other installed agents. Existing conversations retain their original route.
 - **Refresh** (`Ctrl+R`) checks installed tags, provider catalogs and harness model lists. It sends no inference prompt and downloads no model weights. A matching newer version takes a favorite’s place on the same connection, keeping its variant choices. Local size and quantization tags must match. Open tabs and recent history keep their model. A failed connection can show cached choices but cannot upgrade a favorite.
@@ -236,7 +244,7 @@ manual memory edits send no prompt. Model inference and content sent with a futu
 - The right panel groups setups, agents, memory, **Connections** and harness settings. Find **Discord Bot** and **App companion** directly below **Remote connect**.
 - Use `/sidebars`, `/sidebar` or **Ctrl+X B** to hide or restore the current layout. **Settings → Sidebars** or `/sidebar-layout` offers both panels, either individual panel, both groups combined on either side, or hidden. At 80–109 columns the default combines the panels on the left. When only one side fits, clicking the other side switches directly to it. Below 80 columns, panels open as temporary drawers. **Esc** dismisses them.
 - In the web client, **Sidebars** uses the same mouse buttons. **Ctrl+.** toggles the session panel and **Ctrl+B** toggles chats. Tap the chats button to open the right panel on touchscreens.
-- On Linux, `ccode-window` reads explicit Alacritty TOML dimensions with Python 3.11+ and adds the
+- On Linux, `clanker-window` reads explicit Alacritty TOML dimensions with Python 3.11+ and adds the
   old sidebar width. A 100 × 30 default opens at 136 × 30, leaving 64 columns for chat between
   two 36-column panels. `ACODE_WINDOW_BASE=100x30` supplies the original size for Alacritty, Kitty,
   foot, WezTerm, GNOME Terminal, Xfce Terminal and xterm. Use `ACODE_WINDOW_BASE=off` to
@@ -399,13 +407,13 @@ manual memory edits send no prompt. Model inference and content sent with a futu
 ## Use
 
 ```sh
-ccode --doctor        # check setup without starting any sessions
-ccode                 # new session in the current folder (or the tabs you left open)
-ccode ~/project       # open a folder
-ccode -c              # continue the last session here
-ccode -r [id]         # resume a session (no id: the session list)
-ccode -m sonnet       # start with a model
-ccode "fix the tests" # start with a prompt
+clanker --doctor        # check setup without starting any sessions
+clanker                 # new session in the current folder (or the tabs you left open)
+clanker ~/project       # open a folder
+clanker -c              # continue the last session here
+clanker -r [id]         # resume a session (no id: the session list)
+clanker -m sonnet       # start with a model
+clanker "fix the tests" # start with a prompt
 ```
 
 | Key | Action |
@@ -441,9 +449,9 @@ The computer runs the work. Switching windows can mean switching ports. Disconne
 
 ## Boxes that move with their folders
 
-Open `/box` and choose **Create a box**. Enter a folder name such as `Studio`, then an existing parent directory. A blank location uses the current directory. The local web app offers the same fields under **Settings → Boxes**. On a system with the box launcher, the terminal equivalent is `ccode-box Studio --at "$HOME/Desktop"`.
+Open `/box` and choose **Create a box**. Enter a folder name such as `Studio`, then an existing parent directory. A blank location uses the current directory. The local web app offers the same fields under **Settings → Boxes**. On a system with the box launcher, the terminal equivalent is `clanker-box Studio --at "$HOME/Desktop"`.
 
-The folder name is the display name. Each box has a random identity in `box/id`. The app and other boxes on the computer share a registry under the main state directory. A rename in the same parent can be rediscovered by matching the folder and ID. After moving a box elsewhere, open the launcher inside the moved folder, or choose **Register an existing box** and enter its new full path. The equivalent command is `ccode-box --desktop "/path/to/Studio"`. Clanker-Code never scans the whole disk. A copy gets a new identity when the original remains registered.
+The folder name is the display name. Each box has a random identity in `box/id`. The app and other boxes on the computer share a registry under the main state directory. A rename in the same parent can be rediscovered by matching the folder and ID. After moving a box elsewhere, open the launcher inside the moved folder, or choose **Register an existing box** and enter its new full path. The equivalent command is `clanker-box --desktop "/path/to/Studio"`. Clanker-Code never scans the whole disk. A copy gets a new identity when the original remains registered.
 
 Open a registered box from `/box`. Its working files and local session state travel with the folder. Some external agents store transcripts outside it or bind a conversation to a path. Keep the original until you verify those agents can resume. Register each copy on the computer that owns it. LAN sync identifies the computer separately.
 
@@ -451,7 +459,7 @@ Open a registered box from `/box`. Its working files and local session state tra
 
 The Remote server lets you use a running Clanker-Code window from another device: a browser, a phone, or the terminal
 of another computer. You see the same screen and your keys and clicks act in the window itself. Each window (the main
-Clanker-Code, every ccode-box, every extra window of a folder) has its own server and its own port.
+Clanker-Code, every clanker-box, every extra window of a folder) has its own server and its own port.
 
 **Turn it on.** In the sidebar, click the Remote row with the left mouse button to switch it on or off. Right-click it
 for the settings: where it listens, the port, HTTPS, how devices sign in, the devices that are signed in, and the
@@ -467,7 +475,7 @@ Signed-in devices can be removed in the settings. A device that was asked to be 
 **Phone.** Scan the QR code in the settings with the phone's camera. It opens the page in the browser; add it to the
 home screen if you like.
 
-**Another computer.** Run `ccode-connect <address>` (for example `ccode-connect 192.168.1.20:7787`) in a terminal.
+**Another computer.** Run `clanker-connect <address>` (for example `clanker-connect 192.168.1.20:7787`) in a terminal.
 It shows the window's screen in your terminal. Press `ctrl+]` to detach.
 
 ### Sync usage on a local network
@@ -475,17 +483,17 @@ It shows the window's screen in your terminal. Press `ctrl+]` to detach.
 Use two installations that can reach each other. Only one needs a listening port. No public address or router forwarding is required on a shared LAN.
 
 1. On the host, open `/sync`, choose **Open Remote server**, enable **Local network** and HTTPS, then show its address and pairing code. Pair only trusted computers because a Remote login can also control that window.
-2. On the second computer, open `/sync` → **Pair with a computer**. Enter the LAN address and port, check the certificate fingerprint against the host, enter the pairing code and confirm sync. For an existing remembered connection, choose **Sync with**. The terminal pairing command is `ccode-connect --pair ADDRESS`.
+2. On the second computer, open `/sync` → **Pair with a computer**. Enter the LAN address and port, check the certificate fingerprint against the host, enter the pairing code and confirm sync. For an existing remembered connection, choose **Sync with**. The terminal pairing command is `clanker-connect --pair ADDRESS`.
 3. On the host, reopen `/sync` and select **Allow sync with** for that device. On the second computer choose **Sync now** or wait for the next automatic update. Choose the top row on each installation to give it a recognizable name.
 4. Open `/usage` and select **All sources**. The two computers exchange dated usage, model, provider, harness, computer and box labels. Each direction resumes where it left off. Account quota readings stay on the original installation. Connect each pair directly to share their own activity.
 
 Sync runs about once a minute while the applications can reach each other. **Copy display settings** previews the other computer’s theme, sidebar layout, details and scrollbar before applying them here. The history exchange excludes chat text, session titles, paths, recordings, working files, login secrets and permissions. Use **Remote connect** to work in a remote conversation. Stopping sync preserves existing imported history. Revoke a device under `/remote` to end its remote login too.
 
 **Start with the computer.** In the Remote settings, switch on "Start in the background". Clanker-Code then runs
-without a window (`ccode --background <folder>`) when you log in, with the Remote server on and your tabs restored.
+without a window (`clanker --background <folder>`) when you log in, with the Remote server on and your tabs restored.
 On Linux this is a systemd user service (`clanker-code-remote.service`); to run it without logging in, run
 `loginctl enable-linger <your user>` once. On macOS it is a launch agent, on Windows a file in the Startup folder.
-You can also run `ccode --background [folder]` by hand; stop it with `SIGTERM` (`kill`).
+You can also run `clanker --background [folder]` by hand; stop it with `SIGTERM` (`kill`).
 
 **Network access.** Use a trusted network and verify the server identity before signing in. The server supports HTTPS with a self-signed certificate. The settings and terminal client show its fingerprint. A paired device can control the session and request commands. Keep the server off when you do not need it.
 
@@ -510,7 +518,7 @@ git clone https://github.com/Gyerchak/Clanker-Code.git
 cd clanker-code/app
 npm run setup
 npm run doctor
-./bin/ccode          # Windows PowerShell uses .\bin\ccode.cmd
+./bin/clanker          # Windows PowerShell uses .\bin\clanker.cmd
 ```
 
 Run `npm test` for regression tests. Use `npm run dev` to rebuild while editing. A portable build requires Node.js 26.4+ and npm. The [Linux native targets](#linux-desktop-and-native-processing) are optional.

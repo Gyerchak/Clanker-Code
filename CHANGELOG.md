@@ -1,5 +1,14 @@
 # Changelog
 
+## v6.1.0 — 2026-12-27
+
+- Run `clanker` for the terminal, `clanker-app` for the desktop, `clanker-web` for the browser, `clanker-connect` to pair and `clanker-box` for a workspace. The built-in picker opens with `/clanker`. Notifications, launchers, installers and guides use the new names.
+- Search `/models` with provider names, model IDs or aliases in any word order. Ctrl+G opens groups, Alt+Left and Alt+Right jump between them, and Ctrl+E sets effort where supported. The picker keeps your selection through refreshes. The web composer adds Find.
+- Fresh profiles start with optional prompts and automatic follow-ups off. Expand Tips or open `/preset` to apply Minimal, Coding or Investigation to one conversation or future ones. Existing settings stay in place until you change them.
+- Edit or hide built-in setups and preferences. `/restore` brings hidden entries back with edits intact. `/restoreall` backs up local changes and restores the originals. Neither action contacts a model.
+- Use `/openutau` to preview a phrase and create an editable project offline in English, Polish, Turkish, Japanese or Mandarin Chinese. Choose local samples or a compatible installed voicebank. Optional AI polish opens an editable draft with a token-cost warning.
+- The Clanker-Box launcher, health check and file guard now agree on the private scratch directory after a box moves or changes name.
+
 ## v6.0.0 — 2026-12-27
 
 - Agent Code is now Clanker-Code. Run ccode for the terminal, ccode-app for the desktop and ccode-box for Clanker-Box. The installers, graphics, release packages and repository links use the new names. Older user data and provider IDs remain supported.

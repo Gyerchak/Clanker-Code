@@ -6,7 +6,7 @@ import { quotaReset } from "./phone/quota.js"
 import { agentIdentity } from "./phone/tree.js"
 import { activityNote, createWorkflow, identityLine, quotaNote, quotaValue, renderSpend, sinceHitLabel, workerTitleParts } from "./phone/workflow.js"
 import { captureVoice, voicePlayer } from "./voicenote.js"
-// Clanker-Code web app: the browser side. It talks to an Clanker-Code window: the one on this computer (ccode-web's
+// Clanker-Code web app: the browser side. It talks to an Clanker-Code window: the one on this computer (clanker-web's
 // server on 127.0.0.1, with the launcher's one-time code in the address, #c=…), or any window's Remote server from
 // another device (signed in with a pairing code or a login; #pair=… / #user=… fill the sign-in in). Chats live in
 // Clanker-Code; this page shows them and sends what you type. The "terminal view" shows Clanker-Code's own screen.
@@ -43,7 +43,7 @@ async function claimKey() {
     if (data.token) {
       token = data.token
       tokenKind = "web"
-    } else if (!token) throw new Error(data.error || "This link was used already: start ccode-web again.")
+    } else if (!token) throw new Error(data.error || "This link was used already: start clanker-web again.")
   }
   if (tokenKind === "web") sessionStorage.setItem("acode.web.t", token)
 }
@@ -60,7 +60,7 @@ function deviceName() {
 let leaving = false
 /** This device's sign-in stopped working (revoked, another device took the single account, expired): back to sign-in. */
 function signedOut(reason) {
-  if (tokenKind === "web") throw new Error("This page's key is old: open Clanker-Code again from ccode-web.")
+  if (tokenKind === "web") throw new Error("This page's key is old: open Clanker-Code again from clanker-web.")
   if (leaving) return
   leaving = true
   localStorage.removeItem(REMOTE_KEY)
@@ -388,7 +388,7 @@ function renderMessages() {
   const tab = state.tab
   const missing = tab?.setupMissing ?? state.boot?.setupMissing
   const hint = $("setup-tools")
-  hint.hidden = !(missing > 0)
+  hint.hidden = state.boot?.optionalGuidance === false || !(missing > 0)
   if (!hint.hidden) hint.querySelector("span").textContent = `Choose what to install or set up · ${missing} missing`
   const box = $("messages")
   if (box.source === tab?.messages && box.ownerKey === state.active && box.renderedLevel === tab?.transcriptDetail && box.initialized) return
@@ -1093,6 +1093,17 @@ function renderToolSetup(d, list, toolbar, foot) {
   }
 }
 
+let mirroredModelCursor
+function modelCursorIndex(dialog) {
+  const options = dialog.options ?? []
+  if (dialog.modelPicker && mirroredModelCursor?.seq === dialog.seq && mirroredModelCursor.filter === dialog.filter) {
+    const index = options.findIndex(item => item.value === mirroredModelCursor.value && item.category === mirroredModelCursor.category)
+    if (index >= 0) return index
+  }
+  const exact = options.findIndex(item => item.value === dialog.selected && item.category === dialog.selectedCategory)
+  return exact >= 0 ? exact : Math.max(0, options.findIndex(item => item.value === dialog.selected))
+}
+
 function renderDialog() {
   const box = $("dlg")
   const d = state.dialog
@@ -1194,7 +1205,8 @@ function renderDialog() {
   }
   if (document.activeElement !== filter) filter.value = d.filter ?? ""
   let category
-  for (const option of d.options ?? []) {
+  const modelSelection = d.modelPicker ? modelCursorIndex(d) : -1
+  for (const [index, option] of (d.options ?? []).entries()) {
     if (option.category !== category) {
       category = option.category
       if (category) {
@@ -1205,7 +1217,8 @@ function renderDialog() {
       }
     }
     const row = document.createElement("div")
-    row.className = `dlg-row${option.value === d.selected ? " sel" : ""}`
+    row.className = `dlg-row${(d.modelPicker ? index === modelSelection : option.value === d.selected) ? " sel" : ""}`
+    if (option.modelDetails) row.title = option.modelDetails
     const identity = option.worker ? agentIdentity({ ...option.worker, worker: true }) : null
     const [name, detail] = identity ? workerTitleParts(option.title) : [option.title, ""]
     const title = `<span>${escape(name)}</span>`
@@ -1373,6 +1386,105 @@ function renderComposer() {
   effort.classList.toggle("hidden", !levels.length)
   $("title").textContent = tab?.title ?? "New chat"
   $("engine").textContent = tab ? `${tab.engine === "claude" ? "Claude Code" : tab.engine} · ${tab.model}${tab.fatal ? " · stopped" : tab.ready ? "" : " · starting"}` : ""
+}
+
+async function setComposerModel(value) {
+  const key = state.active
+  if (!key) {
+    state.newModel = value
+    renderComposer()
+    return
+  }
+  try {
+    await post("web/model", { key, model: value })
+    if (state.active === key) await refreshTab()
+  } catch (error) {
+    toast(error.message)
+    renderComposer()
+  }
+}
+
+function openModelBrowser() {
+  const owner = state.active
+  const sessionId = state.tab?.sessionId
+  const opener = document.activeElement
+  const rows = state.boot?.models ?? []
+  const dialog = document.createElement("dialog")
+  dialog.className = "sheet dlg"
+  dialog.setAttribute("aria-label", "Find model")
+  dialog.innerHTML = '<header class="row"><strong>Find model</strong><button type="button" class="model-browser-close">Close</button></header>' +
+    '<div class="dlg-tabs"><input class="search" type="search" placeholder="Search models, providers or IDs" aria-label="Search models" role="combobox" aria-expanded="true" aria-controls="model-browser-options">' +
+    '<select aria-label="Model provider"><option value="">All providers</option></select></div>' +
+    '<div class="dlg-list" id="model-browser-options" role="listbox" aria-label="Available models"></div>'
+  const query = dialog.querySelector("input")
+  const providers = dialog.querySelector("select")
+  const list = dialog.querySelector(".dlg-list")
+  for (const group of new Set(rows.map(row => row.group).filter(Boolean))) providers.add(new Option(group, group))
+  let matches = [], selected = 0
+  const choose = row => {
+    if (!row) return
+    dialog.close()
+    if (owner === state.active && sessionId === state.tab?.sessionId) void setComposerModel(row.value)
+  }
+  function highlight(scroll = false) {
+    const buttons = list.querySelectorAll("button")
+    buttons.forEach((button, index) => {
+      button.classList.toggle("sel", index === selected)
+      button.setAttribute("aria-selected", String(index === selected))
+    })
+    if (buttons[selected]) {
+      query.setAttribute("aria-activedescendant", buttons[selected].id)
+      if (scroll) buttons[selected].scrollIntoView({ block: "nearest" })
+    } else query.removeAttribute("aria-activedescendant")
+  }
+  function render(preserve = false) {
+    const value = preserve ? matches[selected]?.value ?? $("model").value : undefined
+    const needle = query.value.trim().toLowerCase()
+    const terms = needle.split(/\s+/).filter(Boolean)
+    matches = rows.filter(row => (!providers.value || row.group === providers.value) &&
+      terms.every(term => [row.label, row.group, row.value].some(field => String(field ?? "").toLowerCase().includes(term))))
+    if (needle) matches.sort((a, b) => Number(b.value.toLowerCase() === needle) - Number(a.value.toLowerCase() === needle))
+    selected = Math.max(0, matches.findIndex(row => row.value === value))
+    list.replaceChildren(...matches.map((row, index) => {
+      const button = document.createElement("button")
+      button.type = "button"
+      button.className = "dlg-row"
+      button.id = "model-browser-row-" + index
+      button.tabIndex = -1
+      button.setAttribute("role", "option")
+      const title = document.createElement("b")
+      title.textContent = row.label
+      const detail = document.createElement("span")
+      detail.className = "desc"
+      detail.textContent = [row.group, row.value,
+        Number.isSafeInteger(row.maxContext) ? row.maxContext.toLocaleString() + " context" : ""].filter(Boolean).join(" · ")
+      button.append(title, detail)
+      button.onclick = () => choose(row)
+      return button
+    }))
+    if (!matches.length) list.textContent = "No matching models."
+    highlight()
+  }
+  query.oninput = () => render()
+  providers.onchange = () => { render(); query.focus() }
+  query.onkeydown = event => {
+    if (event.isComposing || !matches.length) return
+    const key = event.key
+    if (key === "Enter") choose(matches[selected])
+    else if (key === "ArrowDown" || key === "ArrowUp") {
+      selected = (selected + (key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length
+      highlight(true)
+    } else return
+    event.preventDefault()
+  }
+  dialog.onkeydown = event => event.stopPropagation()
+  dialog.querySelector(".model-browser-close").onclick = () => dialog.close()
+  dialog.onclose = () => { dialog.remove(); opener?.focus() }
+  document.body.append(dialog)
+  render(true)
+  dialog.showModal()
+  query.focus()
+  highlight(true)
 }
 
 function render() {
@@ -2154,11 +2266,13 @@ function wire() {
     return request
   }
   $("dlg-filter").oninput = () => {
+    mirroredModelCursor = undefined
     clearTimeout(filterTimer)
     filterTimer = setTimeout(applyFilter, 150)
   }
   $("dlg-filter").onkeydown = async (event) => {
-    if (event.key !== "Enter" || event.isComposing || event.repeat) return
+    const arrow = state.dialog?.modelPicker && (event.key === "ArrowDown" || event.key === "ArrowUp")
+    if ((!arrow && (event.key !== "Enter" || event.repeat)) || event.isComposing) return
     event.preventDefault()
     const seq = state.dialog?.seq
     const query = $("dlg-filter").value
@@ -2168,7 +2282,19 @@ function wire() {
       if (state.dialog?.seq !== seq || state.dialog?.filter !== query || $("dlg-filter").value !== query) return
     }
     const options = state.dialog?.options
-    if (options?.length) void dialogAct("select", { value: pending ? options[0].value : (state.dialog.selected ?? options[0].value) })
+    if (!options?.length) return
+    if (arrow) {
+      const current = state.dialog
+      const index = (modelCursorIndex(current) + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length
+      mirroredModelCursor = { seq, filter:current.filter, value:options[index].value, category:options[index].category }
+      const rows = [...$("dlg-list").querySelectorAll(".dlg-row")]
+      rows.forEach((row, i) => row.classList.toggle("sel", i === index))
+      rows[index]?.scrollIntoView({ block:"nearest" })
+      return
+    }
+    const value = state.dialog.modelPicker ? options[modelCursorIndex(state.dialog)].value :
+      pending ? options[0].value : state.dialog.selected ?? options[0].value
+    void dialogAct("select", { value })
   }
   document.addEventListener("keydown", (event) => {
     if (term.open) return
@@ -2292,7 +2418,15 @@ function wire() {
     } catch (error) { toast(error.message) }
     finally { refreshModels.disabled = false; refreshModels.textContent = "↻" }
   }
-  $("model").onchange = (event) => (state.active ? void post("web/model", { key: state.active, model: event.target.value }).then(refreshTab) : (state.newModel = event.target.value))
+  const findModel = document.createElement("button")
+  findModel.type = "button"
+  findModel.className = "chip"
+  findModel.textContent = "Find"
+  findModel.title = "Find a model by name, provider or ID"
+  findModel.setAttribute("aria-label", "Find model")
+  findModel.onclick = openModelBrowser
+  refreshModels.before(findModel)
+  $("model").onchange = event => void setComposerModel(event.target.value)
   $("effort").onchange = (event) => state.active && void post("web/effort", { key: state.active, effort: event.target.value }).then(refreshTab)
   $("stop").onclick = () => state.active && void post(`tabs/${state.active}/interrupt`)
   $("restart").onclick = () => state.active && void post("web/restart", { key: state.active }).then(() => toast("Engine restarting…"))

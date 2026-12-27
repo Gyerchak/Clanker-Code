@@ -10,7 +10,7 @@ import { clientProfile } from "./acpclients"
 
 // ---------------------------------------------------------------------------
 // Each harness keeps the sessions Clanker-Code makes in Clanker-Code's own data, as Claude Code keeps its sessions per
-// project: the main Clanker-Code in <dataDir>/harnesses/<id>/, an ccode-box window inside its box
+// project: the main Clanker-Code in <dataDir>/harnesses/<id>/, a clanker-box window inside its box
 // (sessions/harnesses/<id>/). The harness's global store (~/.dsh, opencode's opencode.db, ~/.codex) stays the user's.
 //
 //   DeepSeek Harness  DSH_HOME=<home>; its profiles, .env and machine patch are linked from the global home, and a
@@ -162,11 +162,11 @@ const inside = (dir, parent) => {
   const relative = path.relative(parent, dir)
   return relative === "" || (!!relative && !relative.startsWith("..") && !path.isAbsolute(relative))
 }
-/** The ccode-box a folder is in, if any (a box has box/scripts/ccode-box.sh at its root). */
+/** The clanker-box a folder is in, if any (a box has box/scripts/clanker-box.sh at its root). */
 function boxOf(dir) {
   let current = path.resolve(dir)
   for (;;) {
-    if (existsSync(path.join(current, "box", "scripts", "ccode-box.sh"))) return current
+    if (existsSync(path.join(current, "box", "scripts", "clanker-box.sh"))) return current
     const parent = path.dirname(current)
     if (parent === current) return undefined
     current = parent

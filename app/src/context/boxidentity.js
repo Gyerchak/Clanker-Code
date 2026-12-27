@@ -26,8 +26,8 @@ function boxFolder(candidate) {
   const dir = realpathSync(candidate)
   if (!privateDirectory(stat(dir)) || !privateDirectory(stat(path.join(dir, "box"))) ||
       !privateDirectory(stat(path.join(dir, "box", "scripts"))) ||
-      !["ccode-box.sh","acode-box.sh"].some(file=>regular(stat(path.join(dir, "box", "scripts", file))))) {
-    throw new Error(`Expected an Clanker-Box at ${dir}`)
+      !["clanker-box.sh","ccode-box.sh","acode-box.sh"].some(file=>regular(stat(path.join(dir, "box", "scripts", file))))) {
+    throw new Error(`Expected a Clanker-Box at ${dir}`)
   }
   return dir
 }
@@ -241,7 +241,7 @@ export function boxHistoryScope(cwd) {
     if (relative === undefined) return undefined
     // A nested box has its own identity and must not inherit these aliases.
     for (let dir = current; dir !== root; dir = path.dirname(dir)) {
-      if (["ccode-box.sh","acode-box.sh"].some(file=>stat(path.join(dir, "box", "scripts", file)))) return undefined
+      if (["clanker-box.sh","ccode-box.sh","acode-box.sh"].some(file=>stat(path.join(dir, "box", "scripts", file)))) return undefined
     }
     const aliases = box.aliases.filter((previous) => {
       try { return !stat(previous) || realpathSync(previous) === root } catch { return false }
@@ -266,7 +266,7 @@ export function boxFromDesktop(id, location) {
     try {
       const dir = boxFolder(path.dirname(file))
       const marker = smallFile(file, 16384)
-      if (marker?.split(/\r?\n/).includes("X-Agent-Code-BoxId=" + id) && readId(dir) === id) local = dir
+      if (marker?.split(/\r?\n/).some(line => line==="X-Clanker-Code-BoxId="+id || line==="X-Agent-Code-BoxId="+id) && readId(dir) === id) local = dir
     } catch {}
     if (local) return registerBox(local)
   }
@@ -284,7 +284,7 @@ if (path.basename(process.argv[1] ?? "") === "boxidentity.js" &&
     if (!box) throw new Error("Box folder is unavailable. Open its launcher in the moved folder to register the new location.")
     process.stdout.write(verb === "register" ? box.id : box.dir)
   } catch (error) {
-    console.error(`ccode-box: ${error.message}`)
+    console.error(`clanker-box: ${error.message}`)
     process.exitCode = 1
   }
 }

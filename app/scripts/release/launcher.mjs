@@ -42,7 +42,7 @@ try {
 
   const bin = path.join(directory, "bin")
   mkdirSync(bin, { recursive: true })
-  for (const name of ["ccode", "ccode-web", "ccode-connect"]) {
+  for (const name of ["clanker", "clanker-web", "clanker-connect"]) {
     const output = path.join(bin, name + suffix)
     copyFileSync(launcher, output)
     if (!windows) chmodSync(output, 0o755)

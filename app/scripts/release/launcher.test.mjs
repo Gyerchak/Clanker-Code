@@ -21,9 +21,9 @@ test("portable launchers use bundled Node and preserve the invocation", () => {
     mkdirSync(path.join(staged, "runtime"), { recursive: true })
     copyFileSync(process.execPath, path.join(staged, "runtime", "node" + suffix))
     for (const [launcher, entry] of [
-      ["ccode", "scripts/start.mjs"],
-      ["ccode-web", "web/launch.mjs"],
-      ["ccode-connect", "src/remote/client.js"],
+      ["clanker", "scripts/start.mjs"],
+      ["clanker-web", "web/launch.mjs"],
+      ["clanker-connect", "src/remote/client.js"],
     ]) {
       const file = path.join(staged, entry)
       mkdirSync(path.dirname(file), { recursive: true })
@@ -58,17 +58,17 @@ test("portable launchers use bundled Node and preserve the invocation", () => {
       assert.equal(report.cwd, cwd)
       assert.equal(report.runtime, path.join(root, "runtime", "node" + suffix))
       assert.deepEqual(report.args, args)
-      assert.deepEqual(report.flags, launcher === "ccode" ? ["--experimental-ffi", "--no-warnings"] : [])
-      assert.equal(report.recover, launcher === "ccode-connect" ? "1" : undefined)
-      if (launcher === "ccode" && !windows) assert.equal(report.display, "stub-wayland")
+      assert.deepEqual(report.flags, launcher === "clanker" ? ["--experimental-ffi", "--no-warnings"] : [])
+      assert.equal(report.recover, launcher === "clanker-connect" ? "1" : undefined)
+      if (launcher === "clanker" && !windows) assert.equal(report.display, "stub-wayland")
     }
-    for (const launcher of ["ccode", "ccode-web", "ccode-connect"]) {
+    for (const launcher of ["clanker", "clanker-web", "clanker-connect"]) {
       run(path.join(root, "bin", launcher + suffix), launcher)
     }
     if (!windows) {
-      symlinkSync(path.relative(cwd, path.join(root, "bin", "ccode-web")), path.join(cwd, "first"))
+      symlinkSync(path.relative(cwd, path.join(root, "bin", "clanker-web")), path.join(cwd, "first"))
       symlinkSync("first", path.join(cwd, "acode-alias"))
-      run("acode-alias", "ccode-web")
+      run("acode-alias", "clanker-web")
     }
   } finally {
     rmSync(scratch, { recursive: true, force: true })

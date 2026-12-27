@@ -78,7 +78,7 @@ export async function codexSkills({ file, args, cwd, env, spawnOptions = {}, cha
     send({ id: seq, method, params })
   })
   try {
-    await request("initialize", { clientInfo: { name: "agent_code", version: "1.0" }, capabilities: { experimentalApi: false } })
+    await request("initialize", { clientInfo: { name: "clanker_code", version: "1.0" }, capabilities: { experimentalApi: false } })
     send({ method: "initialized", params: {} })
     return await inspectSkills(request, cwd, change)
   } finally {

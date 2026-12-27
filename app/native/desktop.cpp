@@ -1,4 +1,4 @@
-// A native PTY per window. ccode and the box launcher retain ownership of tabs,
+// A native PTY per window. clanker and the box launcher retain ownership of tabs,
 // environment, providers, permissions and shutdown. No web server is required.
 #include <algorithm>
 #include <array>
@@ -401,7 +401,7 @@ struct Window {
 
 int main(int argc, char **argv) {
   g_set_application_name("Clanker-Code");
-  g_set_prgname("ccode-app");
+  g_set_prgname("clanker-app");
   if (!gtk_init_check(nullptr, nullptr)) {
     g_printerr("Clanker-Code needs a graphical desktop.\n");
     return 1;
@@ -411,7 +411,7 @@ int main(int argc, char **argv) {
   int first = box ? 3 : 1;
   fs::path folder = fs::current_path();
   if (box && argc < 3) {
-    g_printerr("Use ccode-app --box PATH\n");
+    g_printerr("Use clanker-app --box PATH\n");
     return 2;
   }
   if (box)
@@ -426,7 +426,8 @@ int main(int argc, char **argv) {
   }
   folder = fs::canonical(folder);
   auto launcher =
-      box ? folder / "box/scripts/ccode-box.sh" : root / "bin/ccode";
+      box ? folder / "box/scripts/clanker-box.sh" : root / "bin/clanker";
+  if (box && !fs::is_regular_file(launcher)) launcher = folder / "box/scripts/ccode-box.sh";
   if (box && !fs::is_regular_file(launcher)) launcher = folder / "box/scripts/acode-box.sh";
   if (!fs::is_regular_file(launcher)) {
     g_printerr("Clanker-Code launcher is missing.\n");

@@ -3,21 +3,21 @@
 # or pipe the published script to sh. See README.md for optional settings.
 set -eu
 
-REPO="${CCODE_REPO:-${ACODE_REPO:-Gyerchak/Clanker-Code}}"
-HOME_DIR="${CCODE_HOME:-${ACODE_HOME:-$HOME/.local/share/ccode}}"
-BIN_DIR="${CCODE_BIN:-${ACODE_BIN:-$HOME/.local/bin}}"
-HARNESS="${CCODE_HARNESS:-${ACODE_HARNESS:-none}}"
-ENGINE="${CCODE_BROWSER:-${ACODE_BROWSER:-auto}}"
+REPO="${CLANKER_REPO:-${CCODE_REPO:-${ACODE_REPO:-Gyerchak/Clanker-Code}}}"
+HOME_DIR="${CLANKER_HOME:-${CCODE_HOME:-${ACODE_HOME:-$HOME/.local/share/clanker}}}"
+BIN_DIR="${CLANKER_BIN:-${CCODE_BIN:-${ACODE_BIN:-$HOME/.local/bin}}}"
+HARNESS="${CLANKER_HARNESS:-${CCODE_HARNESS:-${ACODE_HARNESS:-none}}}"
+ENGINE="${CLANKER_BROWSER:-${CCODE_BROWSER:-${ACODE_BROWSER:-auto}}}"
 
 bold() { printf '%s\n' "$*"; }
 warn() { printf '%s\n' "$*" >&2; }
 fail() { warn "Clanker-Code setup failed. $*"; exit 1; }
-case "$HARNESS" in none|codex|claude|opencode|dsh) ;; *) fail "CCODE_HARNESS must be none, codex, claude, opencode or dsh." ;; esac
-case "$ENGINE" in auto|none|chromium|firefox) ;; *) fail "CCODE_BROWSER must be auto, none, chromium or firefox." ;; esac
+case "$HARNESS" in none|codex|claude|opencode|dsh) ;; *) fail "CLANKER_HARNESS must be none, codex, claude, opencode or dsh." ;; esac
+case "$ENGINE" in auto|none|chromium|firefox) ;; *) fail "CLANKER_BROWSER must be auto, none, chromium or firefox." ;; esac
 
 bold "1/4  Checking Node.js and npm"
 NODE=""
-for candidate in "${CCODE_NODE:-${ACODE_NODE:-}}" "$(command -v node || true)" "${NVM_DIR:-$HOME/.nvm}"/versions/node/v*/bin/node /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node; do
+for candidate in "${CLANKER_NODE:-${CCODE_NODE:-${ACODE_NODE:-}}}" "$(command -v node || true)" "${NVM_DIR:-$HOME/.nvm}"/versions/node/v*/bin/node /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node; do
   [ -f "$candidate" ] && [ -x "$candidate" ] || continue
   if "$candidate" -e 'const [m,n]=process.versions.node.split(".").map(Number);process.exit(m>26||m===26&&n>=4?0:1)' 2>/dev/null; then
     NODE="$candidate"
@@ -36,15 +36,15 @@ HOME_DIR="$(cd "$HOME_DIR" && pwd -P)"
 BIN_DIR="$(cd "$BIN_DIR" && pwd -P)"
 app="$HOME_DIR/app"
 if [ -L "$app" ] || { [ -e "$app" ] && ! "$NODE" -e 'process.exit(require(process.argv[1]).name==="clanker-code"?0:1)' "$app/package.json" 2>/dev/null; }; then
-  fail "Another app occupies $app. Choose an empty CCODE_HOME."
+  fail "Another app occupies $app. Choose an empty CLANKER_HOME."
 fi
-commands="ccode ccode-connect ccode-web"
-if [ "$(uname -s)" = Linux ]; then commands="$commands ccode-app ccode-window ccode-box"; fi
+commands="clanker clanker-connect clanker-web"
+if [ "$(uname -s)" = Linux ]; then commands="$commands clanker-app clanker-window clanker-box"; fi
 for cmd in $commands; do
   target="$BIN_DIR/$cmd"
   if [ -e "$target" ] || [ -L "$target" ]; then
     [ -L "$target" ] && [ "$(readlink "$target")" = "$app/bin/$cmd" ] ||
-      fail "$target belongs to another installation. Choose a separate CCODE_BIN or move that command first."
+      fail "$target belongs to another installation. Choose a separate CLANKER_BIN or move that command first."
   fi
 done
 
@@ -81,7 +81,7 @@ for item in bin scripts src web phone native agents voice box-template test docs
   if [ -e "$source_dir/$item" ]; then cp -R "$source_dir/$item" "$stage/new/"; fi
 done
 for cmd in $commands; do chmod +x "$stage/new/bin/$cmd"; done
-chmod +x "$stage/new/box-template/box/scripts/ccode-box.sh" "$stage/new/box-template/box/scripts/tools/"*.sh
+chmod +x "$stage/new/box-template/box/scripts/clanker-box.sh" "$stage/new/box-template/box/scripts/tools/"*.sh
 bold "3/4  Installing dependencies and verifying the build"
 (
   cd "$stage/new"
@@ -97,10 +97,10 @@ for cmd in $commands; do
   [ -L "$BIN_DIR/$cmd" ] || ln -s "$app/bin/$cmd" "$BIN_DIR/$cmd"
 done
 bold "4/4  Configuring commands"
-bold "     Installed $BIN_DIR/ccode"
+bold "     Installed $BIN_DIR/clanker"
 case ":$PATH:" in
-  *":$BIN_DIR:"*) START=ccode ;;
-  *) START="\"$BIN_DIR/ccode\""; warn "For the short command, add this line to your shell profile and open a new terminal:"
+  *":$BIN_DIR:"*) START=clanker ;;
+  *) START="\"$BIN_DIR/clanker\""; warn "For the short command, add this line to your shell profile and open a new terminal:"
      printf 'export PATH="%s:$PATH"\n' "$BIN_DIR" >&2 ;;
 esac
 have_chromium() { for b in chromium chromium-browser google-chrome-stable google-chrome brave brave-browser microsoft-edge-stable microsoft-edge vivaldi-stable vivaldi ungoogled-chromium; do command -v "$b" >/dev/null 2>&1 && return 0; done; [ -d "/Applications/Google Chrome.app" ] || [ -d "/Applications/Chromium.app" ] || [ -d "/Applications/Brave Browser.app" ] || [ -d "/Applications/Microsoft Edge.app" ] || [ -d "/Applications/Vivaldi.app" ]; }
@@ -108,10 +108,10 @@ have_firefox() { for b in firefox firefox-esr librewolf firefox-developer-editio
 if [ "$ENGINE" = auto ]; then
   if have_chromium; then ENGINE=chromium
   elif have_firefox; then ENGINE=firefox
-  else ENGINE=none; warn "No supported browser found. You can still use ccode in the terminal."; fi
+  else ENGINE=none; warn "No supported browser found. You can still use clanker in the terminal."; fi
 fi
 if { [ "$ENGINE" = chromium ] && ! have_chromium; } || { [ "$ENGINE" = firefox ] && ! have_firefox; }; then
-  warn "No matching browser found. Use ccode-web --no-window or install your chosen browser."
+  warn "No matching browser found. Use clanker-web --no-window or install your chosen browser."
   ENGINE=none
 fi
 if [ "$ENGINE" != none ]; then
@@ -128,7 +128,7 @@ if [ "$ENGINE" != none ]; then
 Type=Application
 Name=Clanker-Code
 Comment=Every coding agent in one app (Claude Code, opencode, DeepSeek Harness, Codex)
-Exec="$BIN_DIR/ccode-web" %F
+Exec="$BIN_DIR/clanker-web" %F
 Icon=${XDG_DATA_HOME:-$HOME/.local/share}/icons/clanker-code.svg
 Terminal=false
 Categories=Development;
@@ -136,15 +136,15 @@ StartupWMClass=clanker-code
 DESKTOP
     command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS" >/dev/null 2>&1 || true
   elif [ "$(uname)" = "Darwin" ]; then
-    # A small app bundle in ~/Applications that runs ccode-web.
+    # A small app bundle in ~/Applications that runs clanker-web.
     APP="$HOME/Applications/Clanker-Code.app/Contents/MacOS"
     mkdir -p "$APP"
-    # Finder starts apps with a bare PATH: the app knows where node (e.g. Homebrew's) and ccode-web are.
-    printf '#!/bin/sh\nexport ACODE_NODE="%s"\nexport PATH="%s:/opt/homebrew/bin:/usr/local/bin:$PATH"\nexec "%s/ccode-web" "$HOME"\n' "$NODE" "$(dirname "$NODE")" "$BIN_DIR" > "$APP/Clanker-Code"
+    # Finder starts apps with a bare PATH: the app knows where node (e.g. Homebrew's) and clanker-web are.
+    printf '#!/bin/sh\nexport ACODE_NODE="%s"\nexport PATH="%s:/opt/homebrew/bin:/usr/local/bin:$PATH"\nexec "%s/clanker-web" "$HOME"\n' "$NODE" "$(dirname "$NODE")" "$BIN_DIR" > "$APP/Clanker-Code"
     chmod +x "$APP/Clanker-Code"
     printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Clanker-Code</string><key>CFBundleName</key><string>Clanker-Code</string><key>CFBundleIdentifier</key><string>dev.clanker-code.web</string></dict></plist>\n' > "$HOME/Applications/Clanker-Code.app/Contents/Info.plist"
   fi
-  bold "Web app: ccode-web  (engine: $ENGINE; change it with ccode-web --engine chromium|firefox)"
+  bold "Web app: clanker-web  (engine: $ENGINE; change it with clanker-web --engine chromium|firefox)"
 fi
 
 # Global npm installation is opt-in. Preserve working versions and never log in.

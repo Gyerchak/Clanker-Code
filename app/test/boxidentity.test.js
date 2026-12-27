@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import test from "node:test"
 
 const identity = new URL("../src/context/boxidentity.js", import.meta.url)
-const creator = fileURLToPath(new URL("../bin/ccode-box", import.meta.url))
+const creator = fileURLToPath(new URL("../bin/clanker-box", import.meta.url))
 const bash = process.platform !== "win32"
 
 function fixture(t) {
@@ -43,7 +43,7 @@ function fixture(t) {
   function legacy(dir) {
     const scripts = path.join(dir, "box", "scripts")
     mkdirSync(scripts, { recursive: true, mode: 0o700 })
-    writeFileSync(path.join(scripts, "ccode-box.sh"), "#!/bin/sh\n", { mode: 0o700 })
+    writeFileSync(path.join(scripts, "clanker-box.sh"), "#!/bin/sh\n", { mode: 0o700 })
   }
   return { root, bin, env, run, node, legacy }
 }
@@ -94,9 +94,9 @@ test("concurrent first launches agree on the same legacy box identity", async (t
 
 test("creates anywhere and opens a moved desktop launcher without replacing user shortcuts", { skip: !bash }, (t) => {
   const { root, bin, run } = fixture(t)
-  symlinkSync(creator, path.join(bin, "ccode-box"))
+  symlinkSync(creator, path.join(bin, "clanker-box"))
   writeFileSync(path.join(bin, "gio"), "#!/bin/sh\nexit 0\n", { mode: 0o700 })
-  writeFileSync(path.join(bin, "ccode"), [
+  writeFileSync(path.join(bin, "clanker"), [
     "#!/bin/sh",
     'printf "%s\\n" "$ACODE_BOX_ID" "$ACODE_BOX_DIR" "$ACODE_SHARED_STATE" "$ACODE_BOX_SCRATCH"',
     "",
@@ -122,7 +122,26 @@ test("creates anywhere and opens a moved desktop launcher without replacing user
   const launched = run(creator, ["--open-desktop", id, pathToFileURL(desktop).href, "run"])
   assert.equal(launched.status, 0, launched.stderr)
   assert.ok(launched.stdout.includes(moved + "\n"))
-  assert.ok(launched.stdout.includes(path.join(root, "ccode-box", id)))
+  const scratch = path.join(root, "clanker-box", id)
+  assert.ok(launched.stdout.includes(scratch))
+  const doctor = run(path.join(moved, "box", "scripts", "clanker-box.sh"), ["doctor"])
+  assert.equal(doctor.status, 0, doctor.stderr)
+  assert.ok(doctor.stdout.includes(scratch))
+  // The hidden integration is installed on demand when a Claude tab starts.
+  cpSync(new URL("../box-template/.claude", import.meta.url), path.join(moved, ".claude"), {recursive: true})
+  const checkWrite = file => {
+    const result = spawnSync(path.join(moved, ".claude", "hooks", "boundary.sh"), [], {
+      env: { ...process.env, TMPDIR: root, CLAUDE_PROJECT_DIR: moved },
+      input: JSON.stringify({ tool_input: { file_path: file } }),
+    })
+    assert.ifError(result.error)
+    return result.status
+  }
+  assert.equal(checkWrite(path.join(scratch, "work.md")), 0)
+  assert.equal(checkWrite(path.join(moved, "note.md")), 0)
+  assert.equal(checkWrite(path.join(root, "clanker-box", "other", "work.md")), 2)
+  symlinkSync(parent, path.join(scratch, "escape"))
+  assert.equal(checkWrite(path.join(scratch, "escape", "work.md")), 2)
   assert.equal(readFileSync(custom, "utf8"), "[Desktop Entry]\nName=My shortcut\n")
   assert.equal(existsSync(desktop), false)
   const current = path.join(moved, "Clanker-Code Box.desktop")

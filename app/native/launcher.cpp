@@ -1,4 +1,4 @@
-// Linux launch path shared by ccode, ccode-web and their box equivalents.
+// Linux launch path shared by clanker, clanker-web and their box equivalents.
 // Reuse the Node runtime recorded at build time only if the selected executable
 // still matches. Leave installation, version discovery and rebuilds to bin/.
 #include <cstdlib>
@@ -46,7 +46,7 @@ int main(int argc, char **argv) {
   if (argc < 3)
     return 2;
   const std::string mode(argv[1]);
-  if (mode != "ccode" && mode != "ccode-web")
+  if (mode != "clanker" && mode != "clanker-web")
     return 2;
   const auto root = fs::canonical("/proc/self/exe").parent_path().parent_path();
   const auto stamp = root / "dist/runtime.path";
@@ -55,7 +55,7 @@ int main(int argc, char **argv) {
     std::string runtime;
     if (std::getline(file, runtime) && !runtime.empty() && argv[2][0] &&
         fs::equivalent(runtime, argv[2]) && current(root, runtime, stamp)) {
-      if (mode == "ccode-web") {
+      if (mode == "clanker-web") {
         run(runtime, {runtime, (root / "web/launch.mjs").string()}, argc - 3,
             argv + 3);
       } else {

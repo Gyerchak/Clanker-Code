@@ -41,8 +41,8 @@ for (const name of tracked) {
 for (const name of ["dist/index.js","dist/live.json","dist/web/index.html","dist/web/app.js","dist/web/style.css","dist/web/icon.svg"])
   copy(join(root,name),name)
 if (platform === "linux") {
-  for (const name of ["ccode-window","ccode-box"]) copy(join(root,"bin",name),"bin/"+name,true)
-  copy(join(root,"dist/ccode-app"),"bin/ccode-app",true)
+  for (const name of ["clanker-window","clanker-box"]) copy(join(root,"bin",name),"bin/"+name,true)
+  copy(join(root,"dist/clanker-app"),"bin/clanker-app",true)
 }
 copy(process.execPath,"runtime/"+binary,true)
 const license = [join(dirname(process.execPath),"../LICENSE"),join(dirname(process.execPath),"LICENSE")]
@@ -59,8 +59,8 @@ else {
 delete pkg.optionalDependencies
 delete lock.packages[""].optionalDependencies
 pkg.scripts = { doctor:"node scripts/doctor.mjs", "bot:setup":"node tools/bots/setup.mjs" }
-pkg.agentCodeBinary = true
-pkg.bin = { ccode:"bin/ccode"+(platform === "win32" ? ".exe" : "") }
+pkg.clankerCodeBinary = true
+pkg.bin = { clanker:"bin/clanker"+(platform === "win32" ? ".exe" : "") }
 lock.packages[""].bin = pkg.bin
 for (const [file, contents] of [["package.json",pkg],["package-lock.json",lock]]) {
   writeFileSync(join(dest,file), JSON.stringify(contents,null,2)+"\n")

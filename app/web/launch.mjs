@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// ccode-web: Clanker-Code as a desktop app in a browser window. It starts Clanker-Code without a terminal (the same
+// clanker-web: Clanker-Code as a desktop app in a browser window. It starts Clanker-Code without a terminal (the same
 // program, drawing into memory, with a web server on 127.0.0.1) and opens its page in an app window of the browser
 // engine you chose: Chromium-based (Chromium, Chrome, Brave, Edge, Vivaldi) or Firefox. Closing the window ends it.
-//   ccode-web [folder] [--engine chromium|firefox] [--user NAME] [--port N] [--no-window]
+//   clanker-web [folder] [--engine chromium|firefox] [--user NAME] [--port N] [--no-window]
 import { spawn, spawnSync } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -74,13 +74,13 @@ let browser = prefs.browser && existsSync(prefs.browser) && prefs.engine === eng
 if (!browser && !noWindow) {
   const other = engine === "firefox" ? find(CHROMIUM) : find(FIREFOX)
   if (other) {
-    console.error(`ccode-web: no ${engine === "firefox" ? "Firefox" : "Chromium-based"} browser found; using ${path.basename(other)} instead.`)
+    console.error(`clanker-web: no ${engine === "firefox" ? "Firefox" : "Chromium-based"} browser found; using ${path.basename(other)} instead.`)
     engine = engine === "firefox" ? "chromium" : "firefox"
     browser = other
   }
 }
 if (!noWindow && !browser) {
-  console.error(`ccode-web: no ${engine === "firefox" ? "Firefox" : "Chromium-based"} browser found. Install one (see the README, "Web app"), or pass --engine chromium|firefox.`)
+  console.error(`clanker-web: no ${engine === "firefox" ? "Firefox" : "Chromium-based"} browser found. Install one (see the README, "Web app"), or pass --engine chromium|firefox.`)
   process.exit(1)
 }
 prefs.engine = engine
@@ -157,7 +157,7 @@ let code = randomBytes(12).toString("base64url")
 let codeSpent = false
 const port = await freePort()
 // A private folder for the note Clanker-Code leaves when it wants a restart (another user) or to quit.
-const control = path.join(mkdtempSync(path.join(os.tmpdir(), "ccode-web-")), "control.json")
+const control = path.join(mkdtempSync(path.join(os.tmpdir(), "clanker-web-")), "control.json")
 let core
 let window
 let quitting = false
@@ -174,7 +174,7 @@ function startCore() {
   const { cwd, env } = userEnv(user)
   const index = path.join(root, "dist", "index.js")
   if (!existsSync(index)) {
-    console.error("ccode-web: Clanker-Code isn't built yet. Run: npm ci && npm run build   (in " + root + ")")
+    console.error("clanker-web: Clanker-Code isn't built yet. Run: npm ci && npm run build   (in " + root + ")")
     process.exit(1)
   }
   rmSync(control, { force: true })
@@ -217,7 +217,7 @@ function startCore() {
     rmSync(control, { force: true })
     // No note: it quit (/exit) or crashed. Either way this ends here (no restart loop).
     if (!next || next.quit) {
-      if (!next && exitCode) console.error(`ccode-web: Clanker-Code stopped (exit ${exitCode}); see its log in your state folder (clanker-code/log.txt).`)
+      if (!next && exitCode) console.error(`clanker-web: Clanker-Code stopped (exit ${exitCode}); see its log in your state folder (clanker-code/log.txt).`)
       return quit()
     }
     if (next.user) {

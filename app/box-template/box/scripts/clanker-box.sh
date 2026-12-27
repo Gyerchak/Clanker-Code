@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# ccode-box.sh — runs this ccode-box: Clanker-Code in this folder, with its own session state.
+# clanker-box.sh — runs this clanker-box: Clanker-Code in this folder, with its own session state.
 #
-#   ccode-box.sh [run]        start ccode here, in this terminal (what the .desktop launcher runs)
-#   ccode-box.sh run continue  take over from a running instance of this box
-#   ccode-box.sh run [continue] -- <ccode args>   pass arguments to ccode (e.g. -- -r <session> -p "prompt")
-#   ccode-box.sh doctor       check the setup
-#   ccode-box.sh app          open this box in the native desktop client
+#   clanker-box.sh [run]        start clanker here, in this terminal (what the .desktop launcher runs)
+#   clanker-box.sh run continue  take over from a running instance of this box
+#   clanker-box.sh run [continue] -- <clanker args>   pass arguments to clanker (e.g. -- -r <session> -p "prompt")
+#   clanker-box.sh doctor       check the setup
+#   clanker-box.sh app          open this box in the native desktop client
 #
 # Everything the box needs lives in this folder; every path is recomputed on start, so the folder can
-# be moved or renamed. Created by `ccode-box` (see ~/Clanker-Code/bin/ccode-box).
+# be moved or renamed. Created by `clanker-box` (see ~/Clanker-Code/bin/clanker-box).
 
 BOX_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 BOX_NAME="$(basename "$BOX_DIR")"
 ESCAPED="$(printf '%s' "$BOX_DIR" | sed 's/[^a-zA-Z0-9]/-/g')"
 SESSIONS_DIR="$BOX_DIR/sessions"      # Clanker-Code state and per-harness sessions
-CFG_DIR="$BOX_DIR/cfg"                # the box's own ccode settings, used only when cfg/own-settings exists
-OWN_MARKER="$CFG_DIR/own-settings"    # created/removed by ccode: Settings → "Box: own settings"
-SCRATCH_DIR="/tmp/ccode-box/$ESCAPED"   # the box's scratch space (writes allowed here too)
-LOCKFILE="${TMPDIR:-/tmp}/ccode-box$ESCAPED.lock"
+CFG_DIR="$BOX_DIR/cfg"                # the box's own clanker settings, used only when cfg/own-settings exists
+OWN_MARKER="$CFG_DIR/own-settings"    # created/removed by clanker: Settings → "Box: own settings"
+SCRATCH_DIR="/tmp/clanker-box/$ESCAPED"   # the box's scratch space (writes allowed here too)
+LOCKFILE="${TMPDIR:-/tmp}/clanker-box$ESCAPED.lock"
 ORIG_XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-}"
 if [ -n "${ACODE_MAIN_CONFIG:-}" ]; then
   ORIG_XDG_CONFIG_HOME="$(dirname "$(dirname "$ACODE_MAIN_CONFIG")")"
@@ -51,7 +51,7 @@ on_exit() {
   log "exit $status"
   if [ "$status" -ne 0 ] && { : </dev/tty; } 2>/dev/null; then
     echo
-    echo "ccode-box stopped (exit $status). Details: $LAUNCH_LOG"
+    echo "clanker-box stopped (exit $status). Details: $LAUNCH_LOG"
     read -r -p "Press Enter to close…" _ </dev/tty || true
   fi
 }
@@ -59,7 +59,7 @@ trap on_exit EXIT
 trap 'log "error at line $LINENO: $BASH_COMMAND"' ERR
 
 ACODE_BIN=""
-for c in "$BOX_DIR/box/bin/ccode" "$(command -v ccode 2>/dev/null || true)" "$HOME/.local/bin/ccode" "$HOME/Clanker-Code/bin/ccode"; do
+for c in "$BOX_DIR/box/bin/clanker" "$(command -v clanker 2>/dev/null || true)" "$HOME/.local/bin/clanker" "$HOME/Clanker-Code/bin/clanker"; do
   [ -n "$c" ] && [ -x "$c" ] && { ACODE_BIN="$c"; break; }
 done
 
@@ -68,10 +68,24 @@ prepare_env() {
   mkdir -p -m 700 "$SCRATCH_DIR"
 }
 
+set_box_paths() {
+  unset ACODE_BOX_ID
+  local candidate
+  if [ -f "$BOX_DIR/box/id" ] && [ ! -L "$BOX_DIR/box/id" ]; then
+    read -r candidate < "$BOX_DIR/box/id" || true
+    if [[ "${candidate:-}" =~ ^[0-9a-f]{32}$ ]]; then
+      export ACODE_BOX_ID="$candidate"
+      SCRATCH_DIR="${TMPDIR:-/tmp}/clanker-box/$candidate"
+      LOCKFILE="$SESSIONS_DIR/state/launcher-$candidate.lock"
+    fi
+  fi
+}
+
 doctor() {
-  echo "ccode-box — $BOX_DIR"
-  [ -n "$ACODE_BIN" ] && echo "  ✓ ccode: $ACODE_BIN" || { echo "  ✗ ccode not found (~/Clanker-Code/bin/ccode)"; exit 1; }
-  command -v node >/dev/null 2>&1 && echo "  ✓ node $(node --version)" || echo "  ✗ node missing (ccode needs Node ≥ 26)"
+  set_box_paths
+  echo "clanker-box — $BOX_DIR"
+  [ -n "$ACODE_BIN" ] && echo "  ✓ clanker: $ACODE_BIN" || { echo "  ✗ clanker not found (~/Clanker-Code/bin/clanker)"; exit 1; }
+  command -v node >/dev/null 2>&1 && echo "  ✓ node $(node --version)" || echo "  ✗ node missing (clanker needs Node ≥ 26)"
   local instructions=AGENTS.md
   if [ ! -f "$BOX_DIR/AGENTS.md" ] && [ -f "$BOX_DIR/CLAUDE.md" ]; then instructions=CLAUDE.md; fi
   for f in "$instructions" memory/MEMORY.md; do
@@ -82,14 +96,14 @@ doctor() {
   done
   echo "  · harness sessions: $SESSIONS_DIR/harnesses (DeepSeek Harness, OpenCode, Codex)"
   if [ -e "$SESSIONS_DIR/claude" ]; then echo "  · Claude sessions: $SESSIONS_DIR/claude"; fi
-  if [ -f "$OWN_MARKER" ]; then echo "  · settings:        own ($CFG_DIR/clanker-code/config.json)"; else echo "  · settings:        ccode's ($ACODE_CONFIG)"; fi
+  if [ -f "$OWN_MARKER" ]; then echo "  · settings:        own ($CFG_DIR/clanker-code/config.json)"; else echo "  · settings:        clanker's ($ACODE_CONFIG)"; fi
   echo "  · scratch:         $SCRATCH_DIR"
   echo "Health check done."
 }
 
 MODE="${1:-run}"
 ARG2="${2:-}"
-# Everything after "--" goes to acode.
+# Everything after "--" goes to clanker.
 ACODE_ARGS=()
 for ((i = 1; i <= $#; i++)); do
   if [ "${!i}" = "--" ]; then ACODE_ARGS=("${@:i+1}"); break; fi
@@ -99,11 +113,11 @@ done
 case "$MODE" in
   doctor) doctor; exit 0 ;;
   run|launch|web|app) ;;
-  *) echo "usage: ccode-box.sh [run [continue] | app | web | doctor]" >&2; exit 2 ;;
+  *) echo "usage: clanker-box.sh [run [continue] | app | web | doctor]" >&2; exit 2 ;;
 esac
 
 if [ -z "$ACODE_BIN" ]; then
-  echo "ccode not found — expected ~/Clanker-Code/bin/ccode (or box/bin/ccode)." >&2
+  echo "clanker not found — expected ~/Clanker-Code/bin/clanker (or box/bin/clanker)." >&2
   exit 1
 fi
 
@@ -111,24 +125,16 @@ fi
 # same machine-wide registry even when their parent has isolated XDG state.
 export ACODE_SHARED_STATE="${ACODE_SHARED_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/clanker-code}"
 ACODE_RESOLVED="$(python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$ACODE_BIN" 2>/dev/null || printf '%s' "$ACODE_BIN")"
-creator="$(dirname "$ACODE_RESOLVED")/ccode-box"
+creator="$(dirname "$ACODE_RESOLVED")/clanker-box"
 if [ -x "$creator" ]; then
   "$creator" --desktop "$BOX_DIR" >/dev/null 2>&1 || log "could not refresh the box registry and desktop launcher"
 fi
-unset ACODE_BOX_ID
-if [ -f "$BOX_DIR/box/id" ] && [ ! -L "$BOX_DIR/box/id" ]; then
-  read -r candidate < "$BOX_DIR/box/id" || true
-  if [[ "${candidate:-}" =~ ^[0-9a-f]{32}$ ]]; then
-    export ACODE_BOX_ID="$candidate"
-    SCRATCH_DIR="${TMPDIR:-/tmp}/ccode-box/$ACODE_BOX_ID"
-    mkdir -p "$SESSIONS_DIR/state"
-    LOCKFILE="$SESSIONS_DIR/state/launcher-$ACODE_BOX_ID.lock"
-  fi
-fi
+set_box_paths
+mkdir -p "$SESSIONS_DIR/state"
 
 # Let the PTY child run this script in regular mode and own the lock and restart loop.
 if [ "$MODE" = app ]; then
-  exec "$(dirname "$ACODE_BIN")/ccode-app" --box "$BOX_DIR" "${ACODE_ARGS[@]}"
+  exec "$(dirname "$ACODE_BIN")/clanker-app" --box "$BOX_DIR" "${ACODE_ARGS[@]}"
 fi
 
 # Several windows per box work like a browser's: a second start opens a new window with a new tab (Clanker-Code
@@ -148,16 +154,16 @@ if [ -f "$LOCKFILE" ]; then
   fi
 fi
 [ -f "$LOCKFILE" ] || { echo $$ > "$LOCKFILE"; LOCK_TAKEN=1; }
-log "start (ccode: $ACODE_BIN)"
+log "start (clanker: $ACODE_BIN)"
 
 prepare_env
 
-# Settings: ccode's own by default; the box's copy when "Box: own settings" is on (checked on every start).
+# Settings: clanker's own by default; the box's copy when "Box: own settings" is on (checked on every start).
 use_settings() {
   if [ -f "$OWN_MARKER" ]; then
     mkdir -p "$CFG_DIR/clanker-code"
     local cfg="$CFG_DIR/clanker-code/config.json"
-    # First time: the box's defaults (box/settings.json) plus ccode's providers.
+    # First time: the box's defaults (box/settings.json) plus clanker's providers.
     [ -f "$cfg" ] || python3 -I - "$BOX_DIR/box/settings.json" "$ACODE_CONFIG" "$cfg" <<'PY' || log "could not create own settings"
 import json, sys
 defaults_file, main_file, out = sys.argv[1:]
@@ -181,7 +187,7 @@ PY
     log "settings: own ($cfg)"
   else
     if [ -n "$ORIG_XDG_CONFIG_HOME" ]; then export XDG_CONFIG_HOME="$ORIG_XDG_CONFIG_HOME"; else unset XDG_CONFIG_HOME; fi
-    log "settings: ccode ($ACODE_CONFIG)"
+    log "settings: clanker ($ACODE_CONFIG)"
   fi
 }
 
@@ -192,19 +198,19 @@ export ACODE_BOX_SCRATCH="$SCRATCH_DIR"
 export ACODE_MAIN_CONFIG="$ACODE_CONFIG"
 
 cd "$BOX_DIR"
-# The box in the web app (ccode-web): the same box settings, sessions and memory, in a browser window.
+# The box in the web app (clanker-web): the same box settings, sessions and memory, in a browser window.
 if [ "$MODE" = web ]; then
   use_settings
-  exec "$(dirname "$ACODE_BIN")/ccode-web" "$BOX_DIR" --user main "${ACODE_ARGS[@]}"
+  exec "$(dirname "$ACODE_BIN")/clanker-web" "$BOX_DIR" --user main "${ACODE_ARGS[@]}"
 fi
 printf '\033]0;%s\007\033]2;%s\007' "$BOX_NAME" "$BOX_NAME"
 
-# plain ccode reopens the box's last tabs (else the most recent session); exit code 75 = restart
-# (ccode asks for it after switching the box's settings).
+# plain clanker reopens the box's last tabs (else the most recent session); exit code 75 = restart
+# (clanker asks for it after switching the box's settings).
 while :; do
   use_settings
   set +e
-  trap - ERR   # ccode's own exit codes are not launcher errors
+  trap - ERR   # clanker's own exit codes are not launcher errors
   if { : </dev/tty; } 2>/dev/null; then
     "$ACODE_BIN" "${ACODE_ARGS[@]}" "$BOX_DIR" </dev/tty
   else

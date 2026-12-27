@@ -1,4 +1,4 @@
-# {{BOX_NAME}} (ccode-box)
+# {{BOX_NAME}} (clanker-box)
 
 A self-contained **Clanker-Code** workspace with shared instructions, memory and local session history.
 Use any installed harness. Codex, DeepSeek Harness and OpenCode work independently of Claude Code.
@@ -6,8 +6,8 @@ Use any installed harness. Codex, DeepSeek Harness and OpenCode work independent
 ## Open it
 
 - **Double-click `{{BOX_NAME}}.desktop`** — opens a terminal running the box.
-- Run `box/scripts/ccode-box.sh` in a terminal. Add `run continue` to take over a running instance.
-- Check the setup with `box/scripts/ccode-box.sh doctor`.
+- Run `box/scripts/clanker-box.sh` in a terminal. Add `run continue` to take over a running instance.
+- Check the setup with `box/scripts/clanker-box.sh doctor`.
 
 ## What's inside
 
@@ -25,4 +25,4 @@ harness and permissions. On first Claude Code use, Clanker-Code creates a `CLAUD
 Claude settings with an edit hook and a `sessions/claude` link to Claude's own project history.
 Claude Code manages workspace trust. Its edit hook requires trusted settings and does not cover shell commands.
 
-After moving or renaming the folder, run `ccode-box --desktop` inside the box to refresh the launcher.
+After moving or renaming the folder, run `clanker-box --desktop` inside the box to refresh the launcher.

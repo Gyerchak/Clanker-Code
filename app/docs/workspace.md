@@ -1,5 +1,23 @@
 # Working modes, setups and waiting prompts
 
+## Choose a starting profile
+
+A new profile starts with optional instructions and automatic follow-ups off. Your agent may still add its own instructions. Opening the picker, applying a preset or restoring built-ins works locally. Normal requests and added context can use model tokens.
+
+Open `/preset` from **Tips**. Choose **This conversation** to try a setup in one tab or **New conversations** to set a default. Other sessions keep their own choices. Profiles that write to a shared instructions file can switch to **System prompt** in `/mix` first.
+
+| Preset | What it adds |
+| --- | --- |
+| Minimal | An empty profile with optional guidance, REA and Anti-slop off |
+| Coding | REA, light Anti-slop checks for code and evidence, language order and delivery quality |
+| Investigation | Systematic review, reproducibility guidance, REA and light evidence checks |
+
+Use `/setups` and `/mix` to edit or hide bundled setups and preferences. `/restore` brings hidden entries back with your edits. `/restoreall` also returns edited built-ins to their original wording. Changes are backed up in `profile-recovery` under the Clanker-Code config folder. Both commands keep custom setups, account settings and unrelated Markdown files.
+
+## Find a model
+
+Open `/models` and type a provider, name, model ID or alias. Words can be in any order. Press **Ctrl+G** for Favorites, Recent and provider groups, or **Alt+Left** and **Alt+Right** to jump between groups. Check the context window and price when available. Choose effort with **Ctrl+E** on a supported model. **Ctrl+R** refreshes the catalog. In the web composer, use **Find** and the arrow keys to select a result.
+
 ## Choose a way to work
 
 Click **Build**, **Plan** or **Chat** beside the prompt, or open `/agents`. Use Tab to cycle included modes. Open a row's settings to copy it, edit a custom mode or change the cycle. Review, Teach, Diagnose and Design are available without adding them to the initial rotation.

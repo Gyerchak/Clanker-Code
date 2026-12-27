@@ -15,6 +15,10 @@ Run different coding agents in separate tabs. Follow their work in the terminal,
 
 ## Session controls
 
+- [Starter profiles](app/docs/workspace.md#choose-a-starting-profile) · expand **Tips** or run `/preset` to choose Minimal, Coding or Investigation. Fresh profiles start with optional guidance off. Upgrades keep your choices.
+- [Find a model](app/docs/workspace.md#find-a-model) · type a name and provider in `/models`, press **Ctrl+G** for groups or use **Find** in the browser.
+- [Offline voice studio](app/docs/voice.md#offline-openutau-studio) · open `/openutau` to preview a phrase and create an editable project in five languages.
+
 - [Set up local tools](app/docs/local-tools.md) · `/setup-tools` shows missing installations and configuration side by side. Review or copy a prompt before sending.
 - [Anti-slop](app/docs/quality.md) · right-click the switch near Creative mode for filters, draft checks, revisions and build-log summaries.
 
@@ -113,7 +117,7 @@ Choose your distribution and paste its block. Each block detects the CPU and che
 )
 ```
 
-The commands install to `/opt/clanker-code` and link the programs into `/usr/bin`. Use `ccode` for the terminal or `ccode-web` for a browser window. The optional `ccode-app` desktop window needs GTK 3 and VTE 2.91. [Package removal and updates](GUIDE.md#binary-releases).
+The commands install to `/opt/clanker-code` and link the programs into `/usr/bin`. Use `clanker` for the terminal or `clanker-web` for a browser window. The optional `clanker-app` desktop window needs GTK 3 and VTE 2.91. [Package removal and updates](GUIDE.md#binary-releases).
 
 ### Portable Linux and macOS
 
@@ -160,13 +164,13 @@ Invoke-WebRequest "$base/$file" -OutFile $zip
 $sums = (Invoke-RestMethod "$base/SHA256SUMS").ToString() -split "`n"
 $expected = (($sums | Where-Object { $_.Trim().EndsWith("  $file") }) -split ' ')[0]
 if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected) { throw 'Checksum mismatch' }
-$root = Join-Path $env:LOCALAPPDATA ("ccode-" + $expected.Substring(0,12))
+$root = Join-Path $env:LOCALAPPDATA ("clanker-" + $expected.Substring(0,12))
 Expand-Archive -LiteralPath $zip -DestinationPath $root
 $bin = Join-Path $root 'clanker-code\bin'
 $old = [Environment]::GetEnvironmentVariable('Path','User')
 [Environment]::SetEnvironmentVariable('Path', "$bin;$old", 'User')
 $env:Path = "$bin;$env:Path"
-ccode --version
+clanker --version
 ```
 
 ### Containers
@@ -204,12 +208,12 @@ docker run --rm -it --init --pull=never -v clanker-code-home:/home/agent -v "${P
 
 ### Source install
 
-For a source checkout, install [Node.js 26.4 or newer](https://nodejs.org/en/download) with npm. [Download the repository ZIP](https://github.com/Gyerchak/Clanker-Code/archive/refs/heads/main.zip), extract it and run `sh install.sh` on Linux/macOS or double-click `install.cmd` on Windows. The source installers also support `CCODE_HARNESS` for Codex, Claude Code, OpenCode or DeepSeek. [Installer options](GUIDE.md#installation-options).
+For a source checkout, install [Node.js 26.4 or newer](https://nodejs.org/en/download) with npm. [Download the repository ZIP](https://github.com/Gyerchak/Clanker-Code/archive/refs/heads/main.zip), extract it and run `sh install.sh` on Linux/macOS or double-click `install.cmd` on Windows. The source installers also support `CLANKER_HARNESS` for Codex, Claude Code, OpenCode or DeepSeek. [Installer options](GUIDE.md#installation-options).
 
 ## First session
 
-1. Open a terminal in your project folder. Run `ccode --doctor` to check the installation and available agents. One usable agent is enough.
-2. Run `ccode`. Open **`/ccode`** for local Ollama or choose **Connect** for API keys and compatible servers. To use a separate agent, open `/models` → **Other harnesses** and sign in with `/login` if needed.
+1. Open a terminal in your project folder. Run `clanker --doctor` to check the installation and available agents. One usable agent is enough.
+2. Run `clanker`. Open **`/clanker`** for local Ollama or choose **Connect** for API keys and compatible servers. To use a separate agent, open `/models` → **Other harnesses** and sign in with `/login` if needed.
 3. Press **Tab** to choose a mode. Try **Plan** and ask “Where does this project start, and which tests cover it?” Choose **Build** when you want changes.
 4. [Pick a first prompt](#first-prompt) to set up tools or refresh the local inventory without downloads.
 
@@ -249,7 +253,7 @@ upgrade or remove anything. Skip network checks, package refreshes, npx,
 uvx, model pulls and commands that might fetch missing components. Leave
 settings, profiles, voices, styles, accounts and project files untouched.
 
-Run ccode --doctor. From the installed app directory, run node tools/studio.mjs
+Run clanker --doctor. From the installed app directory, run node tools/studio.mjs
 doctor if present. Use local metadata to check the OS, architecture, CPU,
 RAM, GPU and VRAM, free space, runtimes, build tools, graphics, video, audio,
 speech, document tools, plug-ins and cached models. Distinguish files found,
@@ -277,8 +281,8 @@ Open **/toolkit** to check the updated report. **/studio** shows workflow requir
 
 | Goal | Command or control |
 | --- | --- |
-| Open a project or resume a chat | `ccode ./my-project` or `/sessions` |
-| Use the browser or a Linux desktop window | `ccode-web` or [`ccode-app`](GUIDE.md#linux-desktop-and-native-processing) |
+| Open a project or resume a chat | `clanker ./my-project` or `/sessions` |
+| Use the browser or a Linux desktop window | `clanker-web` or [`clanker-app`](GUIDE.md#linux-desktop-and-native-processing) |
 | Follow the **same running session** on your phone | [`/remote` → enable server → pair](GUIDE.md#on-your-phone) |
 | Watch agents and tools, then inspect output | `/map` for live work and history, `/tasks` for the list |
 | Queue messages or steer a running Codex turn | `/queue` or **Follow-ups** |
@@ -297,10 +301,10 @@ The map uses activity already reported by the harness. Opening it makes no addit
 
 | Symptom | What to try |
 | --- | --- |
-| `ccode` is missing on Linux or macOS | Run `"$HOME/.local/bin/ccode" --doctor`. Add the printed command directory to your shell’s PATH. |
-| Windows cannot find `ccode` | Reopen PowerShell and run `& "$env:LOCALAPPDATA\ccode\bin\ccode.cmd" --doctor`. |
+| `clanker` is missing on Linux or macOS | Run `"$HOME/.local/bin/clanker" --doctor`. Add the printed command directory to your shell’s PATH. |
+| Windows cannot find `clanker` | Reopen PowerShell and run `& "$env:LOCALAPPDATA\clanker\bin\clanker.cmd" --doctor`. |
 | Node is too old | Install Node.js 26.4+ with npm. Reopen the terminal and check `node -v`. |
-| A model is missing | Check `ccode --doctor`, then use `/login` or `/connect`. The check does not validate account access. |
+| A model is missing | Check `clanker --doctor`, then use `/login` or `/connect`. The check does not validate account access. |
 | You want to update | Rerun the same installer. Your settings and conversations are stored separately. |
 
 [Installation options and recovery](GUIDE.md#installation-options) · [Build from source](GUIDE.md#build-from-source) · [Report an issue](https://github.com/Gyerchak/Clanker-Code/issues)

@@ -2,7 +2,7 @@
 
 Both bots start **off** in each window, even after a restart. Open **Discord Bot** or **App companion** below **Remote connect** in the right-hand **Connections** group. Left click reviews a start or stops immediately. Right click opens settings. The commands are `/discord` and `/companion`. The **Shared sync** switch in both menus controls the same link. Enable **Floating panel** to see both statuses while working. Drag the title to move it. Closing it hides the panel and leaves the bots running. The position and visibility persist. Use either status line to start or stop that bot, or click the sync status for quick access.
 
-In **Agents → Skills**, select the procedures you need. For drafting or server planning use the `discord` workflow. For an interactive deployment use `discord-bot`. Neither recipe connects. The [Codex skill](../skills/ccode-discord-bot/SKILL.md) also supports setup and troubleshooting.
+In **Agents → Skills**, select the procedures you need. For drafting or server planning use the `discord` workflow. For an interactive deployment use `discord-bot`. Neither recipe connects. The [Codex skill](../skills/clanker-discord-bot/SKILL.md) also supports setup and troubleshooting.
 
 ## Try a local companion
 

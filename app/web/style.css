@@ -613,3 +613,16 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .9; }
 .dlg-row.guide-entry { flex-wrap: wrap; align-items: baseline; }
 .dlg-row.guide-entry .desc { white-space: normal; overflow-wrap: anywhere; min-width: 35%; }
 .dlg-row .guide-explanation { flex-basis: 100%; padding: 5px 12px 7px 22px; white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
+
+.start-tips { display: none; width: min(100%, 520px); margin: 10px auto 0; color: var(--muted); font-size: 13px; }
+.app.fresh .start-tips { display: block; }
+.start-tips summary { width: fit-content; margin-inline: auto; cursor: pointer; padding: 4px 8px; }
+.start-tips summary:hover, .start-tips summary:focus-visible { color: var(--text); }
+.tip-rows { max-height: min(32dvh, 260px); overflow: auto; border-top: 1px solid var(--border); margin-top: 5px; padding-top: 5px; }
+.tip-rows button { display: flex; width: 100%; gap: 10px; text-align: left; align-items: baseline; border-radius: 6px; color: var(--muted); padding: 7px 8px; font-size: 13px; }
+.tip-rows button:hover, .tip-rows button:focus-visible { background: var(--selected); color: var(--text); }
+.tip-rows code { font: 12px var(--mono); min-width: 11ch; color: var(--secondary); }
+.app.fresh:has(.start-tips[open]) .composer-wrap { margin-bottom: clamp(4px, 5vh, 48px); }
+.tip-rows #record-hint { font-size: 12px; opacity: .8; }
+.tip-rows #record-hint code { color: inherit; }
+@media (max-height: 500px) { .tip-rows { max-height: 21dvh; } }

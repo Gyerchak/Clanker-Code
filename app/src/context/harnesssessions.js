@@ -463,7 +463,7 @@ function codexHasSession(id) {
 // Public API
 // ---------------------------------------------------------------------------
 
-/** Every session the window's harness stores hold for this directory (main + ccode-box each their own store). */
+/** Every session the window's harness stores hold for this directory (main + clanker-box each their own store). */
 export function listHarnessSessions(cwd, ids) {
   if (!cwd) return []
   const all = new Map()

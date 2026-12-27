@@ -8,6 +8,24 @@ work=$(mktemp -d)
 voice banks
 ```
 
+## Prepare a phrase offline
+
+Open `/openutau` in Clanker-Code, or choose **OpenUtau / Offline voice studio** in `/voice`. The studio works with the voice toggle off. Choose English (`en`), Polish (`pl`), Turkish (`tr`), Japanese (`ja`) or Mandarin Chinese (`zh`). Preview the spoken phrase with eSpeak NG or save an editable OpenUtau project and render its track.
+
+```sh
+printf '%s\n' 'Yumuşak ışık odanın içine yayıldı.' > "$work/phrase.txt"
+voice prepare tr "$work/phrase.txt" "$work/turkish-phrase"
+voice preview "$work/turkish-phrase"
+```
+
+The new folder contains `source.txt`, `speech.wav`, `score.json`, `voice.ustx` and `phrase.json`. The last file records which exact alias each original lyric unit uses. By default, preparation makes a private `Singers/Local Phrase` bank from eSpeak samples of the units. OpenUtau renders that bank to `vocal-preview.wav` with `voice preview`. Add the project's `Singers` folder as a singer directory in OpenUtau to edit it in the GUI. No global bank is installed.
+
+The spoken preview uses the language's full eSpeak phrase. The OpenUtau starting score uses a single pitch and simple spacing so you can edit the timing and pitch. Latin-script text starts with word units, kana is split into small editable units, and Han text in Mandarin uses one character per unit. The synthetic sampled track is robotic. It loses cross-word prosody and Mandarin tone contours can change at a fixed pitch. Use a UTF-8 JSON string array with `--units units.json` to replace the automatic split.
+
+To use a classic installed singer, pass `--singer 'ID from voice banks'`. Kana can map directly to exact Japanese aliases already present in the bank. For other text, including kanji or Japanese pronunciation exceptions, add `--aliases aliases.json` containing one exact bank alias per unit. `voice prepare` reports missing aliases before making the folder. The installed Japanese bank was verified with a short kana phrase. English, Polish, Turkish and Mandarin bank compatibility varies by singer, so the generated sample bank supplies those languages when a compatible installed bank is unavailable.
+
+The optional **Draft AI polish request** control opens an editable prompt for review. Inserting that prompt leaves it in the chat draft. Sending it to the selected model can use tokens or incur charges.
+
 ## Compose and render singing
 
 Try the three-note example with a temporary synthetic singer. It uses eSpeak NG, FFmpeg and the local OpenUtau bridge described below. The subshell keeps the example bank separate from your regular singers.

@@ -109,11 +109,11 @@ export async function scanCatalog({ home = homedir(), env = process.env, hardwar
       } else program("clipboard", "Desktop", ["desktop"], "xclip", ["xclip"], "X11 clipboard images", "xclip -version")
     }
     program("binutils", "Development", dev, "GNU binutils", ["readelf", "size"], "Native binary inspection", "Check readelf --version and size --version.", { recommended: false })
-    if (!which("ccode-app") && !executable(join(root, "dist/ccode-app")) && file(join(root, "native/Makefile"))) {
+    if (!which("clanker-app") && !executable(join(root, "dist/clanker-app")) && file(join(root, "native/Makefile"))) {
       add("desktop", "Desktop", ["desktop", "development"], "Native Clanker-Code window", "The optional Linux launcher is missing.",
         ["Check make, pkg-config, GTK 3 and VTE 2.91 development files. Install only missing packages with " + manager + ".",
           "In a writable source checkout build the window with make -f native/Makefile desktop. Keep the existing terminal launcher intact."],
-        "Check dist/ccode-app exists and resolves GTK and VTE libraries.", { kind: "setup", depends: ["cpp"], recommended: false })
+        "Check dist/clanker-app exists and resolves GTK and VTE libraries.", { kind: "setup", depends: ["cpp"], recommended: false })
     }
   }
   if (!windows && !which("zellij") && !which("tmux")) {

@@ -7,7 +7,9 @@ import { afterSetup } from "../context/setup-tools"
 //   Install software (off by default) — allowed to set up new tools when that clearly pays off.
 //   Download files (follows Install software until set) — model weights, datasets, archives.
 //   Web access (on by default) — searching and reading pages.
-import { accessFor } from "../context/access"
+import { accessFor, accessEngine } from "../context/access"
+import { config } from "../context/config"
+import { presetOption } from "../context/setupchoices.js"
 import { onSessionEvent, registerPromptPart, registerToolPart } from "../context/session"
 import { configDir } from "../context/paths"
 import { inventoryRoot, localInventory, toolPrompt } from "../context/toolprofile.js"
@@ -33,6 +35,13 @@ Do not search or fetch pages. Use local evidence and flag anything that needs on
 export const toolsPlugin         = (api) => {
   // Each harness has its own access settings: the tab's engine decides (Claude Code when none).
   const access = (context) => accessFor(context?.session?.store)
+  const guidance = (context,key) => {
+    const store = context?.session?.store
+    const id = context?.sessionId ?? store?.sessionID
+    // Explicit harness settings take precedence over a starter preset.
+    if (config.harnessAccess?.[accessEngine(store)]?.[key] !== undefined) return true
+    return (presetOption(config,id,"optionalGuidance") ?? config.optionalGuidance) !== false
+  }
   api.lifecycle.onDispose(onSessionEvent(afterSetup))
   api.lifecycle.onDispose(onSessionEvent(reviewReply))
   api.lifecycle.onDispose(registerPromptPart("acode-anti-slop",antiGuidance))
@@ -44,8 +53,8 @@ export const toolsPlugin         = (api) => {
   ]})
   api.keymap.registerLayer({commands:[{ name:"tools.setup", title:"Set up missing local tools", category:"Tools",
     slashName:"setup-tools", slashAliases:["tool-setup"], run:()=>openToolSetup() }]})
-  api.lifecycle.onDispose(registerPromptPart("acode-tools-prefer", (context) => (access(context).preferTools ? toolPrompt(localInventory(root)) : undefined)))
-  api.lifecycle.onDispose(registerPromptPart("acode-tools-install", (context) => (access(context).installTools ? INSTALL_TOOLS_ON : INSTALL_TOOLS_OFF)))
-  api.lifecycle.onDispose(registerPromptPart("acode-tools-downloads", (context) => (access(context).downloads ? DOWNLOADS_ON : DOWNLOADS_OFF)))
+  api.lifecycle.onDispose(registerPromptPart("acode-tools-prefer", (context) => (access(context).preferTools && (config.preferTools || guidance(context,"preferTools")) ? toolPrompt(localInventory(root)) : undefined)))
+  api.lifecycle.onDispose(registerPromptPart("acode-tools-install", (context) => (access(context).installTools ? INSTALL_TOOLS_ON : guidance(context,"installTools") ? INSTALL_TOOLS_OFF : undefined)))
+  api.lifecycle.onDispose(registerPromptPart("acode-tools-downloads", (context) => (access(context).downloads ? DOWNLOADS_ON : guidance(context,"downloads") ? DOWNLOADS_OFF : undefined)))
   api.lifecycle.onDispose(registerPromptPart("acode-tools-web", (context) => (access(context).web ? undefined : WEB_OFF)))
 }

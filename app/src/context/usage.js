@@ -157,7 +157,7 @@ function window(raw, observedAt) {
  * (macOS Keychain, API key login, expired token) so callers can fall back to the SDK.
  */
 // Every Clanker-Code window polls; share one result (and one backoff) through a file so they don't trip the 429 limit together.
-// One file for every Clanker-Code process on the machine. An ccode-box has its own state folder (XDG_STATE_HOME), so it
+// One file for every Clanker-Code process on the machine. A clanker-box has its own state folder (XDG_STATE_HOME), so it
 // gets the main one from its launcher (ACODE_SHARED_STATE); otherwise each box polled alone and got rate limited.
 const sharedDir =
   process.env.ACODE_SHARED_STATE ||
@@ -169,7 +169,7 @@ const configRoot = path.resolve(process.env.CLAUDE_CONFIG_DIR || defaultRoot)
 export const claudeStateDir = configRoot === defaultRoot ? sharedDir :
   path.join(sharedDir, "claude-meters", crypto.createHash("sha256").update(configRoot).digest("hex").slice(0,20))
 const sharedFile = path.join(claudeStateDir, "plan-usage.json")
-/** The state folder every Clanker-Code window shares (an ccode-box gets the main one). */
+/** The state folder every Clanker-Code window shares (a clanker-box gets the main one). */
 export const sharedStateDir = sharedDir
 
 function readShared(stamp = claudeLoginStamp()) {

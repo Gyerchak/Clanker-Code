@@ -15,8 +15,8 @@ if [[ $out/ == "$stage/"* ]]; then
   exit 2
 fi
 
-commands=(ccode ccode-web ccode-connect ccode-window ccode-box)
-if [[ -e $stage/bin/ccode-app ]]; then commands+=(ccode-app); fi
+commands=(clanker clanker-web clanker-connect clanker-window clanker-box)
+if [[ -e $stage/bin/clanker-app ]]; then commands+=(clanker-app); fi
 for file in runtime/node "${commands[@]/#/bin/}"; do
   if [[ ! -f $stage/$file || ! -x $stage/$file ]]; then
     echo "Missing staged executable: $file" >&2

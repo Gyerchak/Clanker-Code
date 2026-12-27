@@ -1,2 +1,2 @@
 @echo off
-call "%~dp0ccode.cmd" --ccode-web-launch %*
+call "%~dp0clanker-web.cmd" %*

@@ -10,6 +10,14 @@ Open `/voice` to choose an engine and enable **Voice**. Preparing the workers do
 | **Read replies aloud** · `/read-replies` | Read a short local excerpt of the focused tab's finished replies. Turning it off stops playback. A direct Claude tab can optionally use a Haiku summary, which sends reply text to that model. |
 | **Stop speaking** · `/hush` | Stop playback and discard queued speech. Turn off Voice to cancel an active local microphone recording. |
 
+## Offline OpenUtau studio
+
+Run `/openutau` or open **Offline voice studio** in `/voice`. You can leave the Voice switch off. Choose English, Polish, Turkish, Japanese or Mandarin Chinese, enter a phrase, and listen to a spoken preview. Save to a new folder to get `speech.wav`, `voice.ustx` and local singer samples. Add that folder’s `Singers` directory in OpenUtau to edit pitch, timing and lyrics.
+
+The spoken preview uses eSpeak NG. The editable track starts at one pitch, so sampled words can sound mechanical and Mandarin tones may change. A compatible installed singer can use its own aliases. [Setup, CLI and rendering instructions](../tools/voice/README.md#prepare-a-phrase-offline) cover custom units, singer aliases and the local rendering bridge.
+
+**Draft AI polish request** is optional. Review the draft before sending it. Sending uses model tokens and shares the submitted text with the selected provider. Spoken and project previews run locally.
+
 ## Voice messages
 
 1. Choose **Record** at the right of the model and variant line in the terminal or local desktop web app. Recording starts on that click. A clip can be up to two minutes long.

@@ -19,7 +19,7 @@ import { active, store } from "../context/tabs"
 import { theme, syntax } from "../context/theme"
 import { runCommand, useLayer } from "../context/keymap"
 import { config, configRevision } from "../context/config"
-import { appVersion } from "../context/version"
+import { APP_NAME, appVersion } from "../context/version"
 import { remoteState } from "../context/remote"
 import { harnessById } from "../context/harnesses"
 import {
@@ -681,14 +681,10 @@ function WorkspaceControls(props) {
         {/* This harness and its version; to the right, the harness the tab's model runs in. */}
         <box flexDirection="row" justifyContent="space-between" gap={1}>
           <text fg={theme.textMuted} wrapMode="none" flexShrink={0}>
-            <span style={{ fg: theme.success }}>•</span> <b>Agent</b>{" "}
-            <span style={{ fg: theme.text }}>
-              <b>Code</b>
-            </span>{" "}
-            <span>{appVersion()}</span>
+            <span style={{ fg: theme.success }}>•</span> <span style={{ fg: theme.text }}><b>{APP_NAME}</b></span> {appVersion()}
           </text>
           <text fg={theme.textMuted} wrapMode="none" truncate flexShrink={1}>
-            {engineLabel(sidebarLayout(dimensions().width).width - 22)}
+            {engineLabel(sidebarLayout(dimensions().width).content - APP_NAME.length - appVersion().length - 4)}
           </text>
         </box>
       </Show>

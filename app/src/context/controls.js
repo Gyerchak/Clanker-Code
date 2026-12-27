@@ -3,7 +3,7 @@ import { videoInspection } from "./rea-animation-policy.js"
 import { currentMix } from "./workerprofiles.js"
 import { creatorState } from "../../tools/studio/creative.mjs"
 import { botControl } from "./botstatus.js"
-import { sidebarChoice } from "./setupchoices.js"
+import { sidebarChoice, presetReaSettings } from "./setupchoices.js"
 import { breakEnd } from "./weekly"
 // The control rows of a tab, as data: the terminal's sidebar draws them, the web app's side panel too, so both show
 // and do the same. Each row: { id, icon, label, extra, on, highlight, click, right, ctrl, hint } — click / right /
@@ -150,6 +150,7 @@ export function controlRows(s, phone) {
   const mix = currentMix(config, s.sessionID)
   const creative = creatorState(mix)
   const inspection = videoInspection(config, s.sessionID)
+  const inspectFiles = presetReaSettings(config,s.sessionID)?.enabled === true
   const delivery = followupControl(s)
   const schedules = scheduleControls(s)
   return [
@@ -161,7 +162,7 @@ export function controlRows(s, phone) {
     { id:"creative",icon:creative.enabled?"◉":"○",on:creative.enabled,label:"Creative mode",click:"creative.toggle",right:"creative.settings" },
     ...(creative.enabled ? [{ id:"video",icon:creative.video?"◉":"○",on:creative.video,label:"Video Creator",click:"video.toggle",right:"video.settings" }] : []),
     antiControl(s),
-    { id:"rea",icon:config.rea?.enabled?"◉":"○",on:!!config.rea?.enabled,label:"REA",click:"rea.toggle",right:"rea.settings" },
+    { id:"rea",icon:inspectFiles?"◉":"○",on:inspectFiles,label:"REA",click:"rea.toggle",right:"rea.settings" },
     { id:"rea-animation",icon:inspection.enabled?"◉":"○",on:!!inspection.enabled,label:"REA-Animation",extra:inspection.automatic?" · VideoCreator":"",click:"rea-animation.toggle",right:"rea-animation.settings" },
     ...[memoryControl(s)].filter((row) => row.available),
     { id:"auto-learn", icon:"◉", on:sidebarChoice(config, s.sessionID, "memoryLearn")!==false, label:"Auto-learn", click:"memory.learn", right:"memory.list" },

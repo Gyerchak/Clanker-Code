@@ -9,11 +9,11 @@ import { findBinary, isMac, isWindows } from "./platform"
 import { stateDir } from "./paths"
 
 // ---------------------------------------------------------------------------
-// Start Clanker-Code in the background (`ccode --background <folder>`) with the user's session:
+// Start Clanker-Code in the background (`clanker --background <folder>`) with the user's session:
 //   Linux    a systemd --user service  (clanker-code-remote.service)
 //   macOS    a launch agent            (~/Library/LaunchAgents/com.clanker-code.remote.plist)
 //   Windows  a .cmd in the Startup folder
-// An ccode-box gets its own name (a short hash of the box folder is added), so a box and the main ccode both run.
+// A clanker-box gets its own name (a short hash of the box folder is added), so a box and the main clanker both run.
 // Only the one named service / agent / file is ever started, stopped or removed: never a pattern.
 // ---------------------------------------------------------------------------
 
@@ -31,11 +31,11 @@ export const plistFile = () => path.join(home, "Library", "LaunchAgents", `${age
 export const startupFile = () =>
   path.join(process.env.APPDATA || path.join(home, "AppData", "Roaming"), "Microsoft", "Windows", "Start Menu", "Programs", "Startup", `${serviceName}.cmd`)
 
-/** The Clanker-Code folder (the one with bin/ccode): the build sits in dist/, this file in src/context/ when not built. */
+/** The Clanker-Code folder (the one with bin/clanker): the build sits in dist/, this file in src/context/ when not built. */
 function appRoot() {
   let dir = path.dirname(fileURLToPath(import.meta.url))
   for (let i = 0; i < 4; i++) {
-    if (existsSync(path.join(dir, "bin", "ccode")) || existsSync(path.join(dir, "bin", "ccode.exe"))) return dir
+    if (existsSync(path.join(dir, "bin", "clanker")) || existsSync(path.join(dir, "bin", "clanker.exe"))) return dir
     dir = path.dirname(dir)
   }
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
@@ -45,12 +45,13 @@ function appRoot() {
 function command(folder) {
   const root = appRoot()
   const env = {}
-  // A box has its own launcher (it sets the box's settings, sessions and paths up, then runs ccode on the box folder).
-  let boxScript = boxDir ? path.join(boxDir, "box", "scripts", "ccode-box.sh") : undefined
+  // A box has its own launcher (it sets the box's settings, sessions and paths up, then runs clanker on the box folder).
+  let boxScript = boxDir ? path.join(boxDir, "box", "scripts", "clanker-box.sh") : undefined
+  if (boxScript && !existsSync(boxScript)) boxScript = path.join(boxDir, "box", "scripts", "ccode-box.sh")
   if (boxScript && !existsSync(boxScript)) boxScript = path.join(boxDir, "box", "scripts", "acode-box.sh")
   if (boxScript && existsSync(boxScript) && !isWindows) return { argv: [findBinary("bash") || "/bin/bash", boxScript, "run", "--", "--background"], env }
   if (boxDir) env.ACODE_BOX_DIR = boxDir
-  const bin = path.join(root, "bin", isWindows ? (existsSync(path.join(root, "bin", "ccode.exe")) ? "ccode.exe" : "ccode.cmd") : "ccode")
+  const bin = path.join(root, "bin", isWindows ? (existsSync(path.join(root, "bin", "clanker.exe")) ? "clanker.exe" : "clanker.cmd") : "clanker")
   return { argv: [bin, "--background", folder], env }
 }
 
@@ -205,7 +206,7 @@ export function autostartState() {
 
 const fail = (message) => ({ ok: false, error: message, ...autostartState() })
 
-/** Start `ccode --background <folder>` with the computer / login. Returns { ok, error?, ...autostartState() }. */
+/** Start `clanker --background <folder>` with the computer / login. Returns { ok, error?, ...autostartState() }. */
 export function installAutostart(folder = process.cwd()) {
   try {
     const where = path.resolve(String(folder || process.cwd()).replace(/^~(?=$|[\\/])/, home))
