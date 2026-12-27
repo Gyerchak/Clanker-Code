@@ -1,0 +1,129 @@
+// Files are always resolved below *one* installation's work directory.
+// Paths displayed by the game and proposed by a model are never accepted as input.
+import path from "node:path"
+import { lstat, opendir, realpath } from "node:fs/promises"
+import { execFile } from "node:child_process"
+import { promisify } from "node:util"
+
+const run = promisify(execFile)
+const control = /[\x00-\x1f\x7f]/
+const reserved = /^(?:node_modules|\.git|\.hg|\.svn|\.ssh|secrets?|credentials?|\.env|\.clanker-trash|\.keep|personal|singers|assets|projekt|memory|sessions|cfg|auth\.json)$/i
+const protectedName = /(?:^\.|(?:^|[-_.])(?:key|secret|token|password|credential|private|auth)(?:[-_.]|$)|\.(?:pem|key|pfx|crt|kdbx|env|sqlite|db|save|bak|blend\d*)$)/i
+const transient = /(?:\.(?:tmp|partial|temp|log|o|obj\.tmp|pyc|pyo|cache|class|dSYM|tsbuildinfo|crdownload)|~)$/i
+const generated = /^(?:__pycache__|CMakeFiles|tmp|temp|cache|scratch|intermediate|proxies|render-cache)$/i
+const day = 86400000
+const stat = file => lstat(file).catch(() => undefined)
+const usable = name => !!name && !control.test(name) && !reserved.test(name) && !name.startsWith(".")
+const identity = s => [s.dev, s.ino, s.mtimeMs, s.ctimeMs, s.size].join(":")
+export function workRoot(dataDir, boxDir) {
+  return path.join(path.resolve(boxDir || dataDir), "work")
+}
+export function workHint(project, messages, cwd = "") {
+  const name = project.name
+  if (cwd === project.path || cwd.startsWith(project.path + path.sep)) return true
+  const slug = name.replace(/^\d{8}-\d{4}-/, "")
+  return messages.some(value => typeof value === "string" && (value.includes("work/"+name) ||
+    value.includes("work\\"+name) || (slug.length > 3 && value.toLowerCase().includes(slug.toLowerCase()))))
+}
+export async function listWork(root) {
+  const info = await stat(root)
+  if (!info) return []
+  if (!info.isDirectory() || info.isSymbolicLink()) throw Error("The work folder must be a local directory.")
+  const dir = await realpath(root)
+  const rows = []
+  for await (const item of await opendir(dir)) {
+    if (!item.isDirectory() || !usable(item.name)) continue
+    const file = path.join(dir,item.name)
+    const s = await stat(file)
+    if (s?.isDirectory() && s.dev === info.dev) rows.push({name:item.name,path:file,mtime:s.mtimeMs})
+  }
+  return rows.sort((a,b)=>b.mtime-a.mtime)
+}
+
+// A room gets names and byte counts only for a few direct children of
+// the matched project. Listing a large asset tree must not stall rendering.
+export async function projectFiles(project, limit=16) {
+  const rows=[]
+  if (await realpath(project.path).catch(()=>null)!==project.path) return rows
+  const dir=await opendir(project.path).catch(()=>undefined)
+  if (!dir) return rows
+  let visited=0
+  try {
+    for await (const item of dir) {
+      if (++visited>180 || rows.length>=limit) break
+      if (!item.isFile() || !usable(item.name) || protectedName.test(item.name)) continue
+      const info=await stat(path.join(project.path,item.name))
+      if (info?.isFile() && info.nlink===1)
+        rows.push({name:project.name+"/"+item.name,size:info.size,mtime:info.mtimeMs})
+    }
+  } catch { return [] }
+  return rows.sort((a,b)=>b.mtime-a.mtime)
+}
+
+// Bound both enumeration and output. Never follow links, mount boundaries,
+// source repositories, private files or hard links. Recheck before trashing.
+export async function scanWork(root, project, {days=30, maxFiles=20000, maxChoices=400, signal, now=Date.now()}={}) {
+  const projects = (await listWork(root)).filter(row=>project===undefined || row.name===project)
+  if (project!==undefined && !projects.length) throw Error("That work folder moved or is no longer available.")
+  const base = await realpath(root)
+  const device = (await lstat(base)).dev
+  const before = now - Math.max(1, days) * day
+  let visited=0, skipped=0, partial=false
+  const choices=[]
+  const pending=projects.reverse().map(row=>({file:row.path,generated:false,depth:0}))
+  while (pending.length && !partial) {
+    signal?.throwIfAborted()
+    const {file,generated:cache,depth} = pending.pop()
+    const parent=await stat(file)
+    if (!parent?.isDirectory() || parent.dev!==device || depth>24 || await realpath(file).catch(()=>null)!==file ||
+        await stat(path.join(file, ".git")) || await stat(path.join(file, ".keep"))) { skipped++;continue }
+    const dir=await opendir(file).catch(()=>undefined)
+    if (!dir) {skipped++;continue}
+    try {
+      for await (const entry of dir) {
+        signal?.throwIfAborted()
+        if (++visited>maxFiles || choices.length>=maxChoices) { partial=true;break }
+        if (!usable(entry.name)) continue
+        const child=path.join(file,entry.name)
+        if (entry.isDirectory()) {
+          pending.push({file:child,generated:cache||generated.test(entry.name),depth:depth+1})
+          continue
+        }
+        if (!entry.isFile() || protectedName.test(entry.name)) continue
+        const reason=transient.test(entry.name) ? "temporary file" : cache && /\.(?:png|webp|jpg|jpeg|wav|mp4|mov|webm|exr|ppm|raw|bin|dat|jsonl)$/i.test(entry.name) ? "generated intermediate" : ""
+        if (!reason) continue
+        const s=await stat(child)
+        if (!s?.isFile() || s.dev!==device || s.nlink!==1 || s.mtimeMs>before) continue
+        choices.push({relative:path.relative(base,child),reason,mtime:s.mtimeMs,size:s.size,stamp:identity(s)})
+      }
+    } catch (e) { if (signal?.aborted) throw e; skipped++ }
+  }
+  choices.sort((a,b)=>b.size-a.size||a.relative.localeCompare(b.relative))
+  return {base,project,choices,visited,skipped,partial,before}
+}
+
+export async function trashWork(root, plan, selected, trash = file => run("gio",["trash","--",file],{timeout:15000})) {
+  if ((await stat(root))?.isDirectory()!==true || await realpath(root)!==plan.base) throw Error("The work folder changed. Scan again.")
+  let removed=0, size=0
+  const errors=[]
+  for (const index of new Set(selected)) {
+    const item = Number.isSafeInteger(index) && plan.choices[index]
+    if (!item) continue
+    const file = path.join(plan.base,item.relative)
+    const parts = path.relative(plan.base,file).split(path.sep)
+    try {
+      if (parts.length<2 || !parts.every(usable) || (plan.project && parts[0]!==plan.project) ||
+          protectedName.test(parts.at(-1)) || await realpath(file)!==file) throw Error("path changed")
+      let dir = plan.base
+      for (const part of parts.slice(0,-1)) {
+        dir=path.join(dir,part)
+        if (await stat(path.join(dir,".git")) || await stat(path.join(dir,".keep"))) throw Error("protected folder")
+      }
+      const s=await lstat(file)
+      if (!s.isFile() || s.nlink!==1 || s.mtimeMs>plan.before || identity(s)!==item.stamp) throw Error("file changed")
+      await trash(file)
+      removed++;size+=item.size
+    } catch(error) { errors.push(item.relative+" · "+error.message) }
+  }
+  return {removed,size,errors}
+}

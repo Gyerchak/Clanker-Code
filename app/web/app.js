@@ -6,6 +6,7 @@ import { quotaReset } from "./phone/quota.js"
 import { agentIdentity } from "./phone/tree.js"
 import { activityNote, createWorkflow, identityLine, quotaNote, quotaValue, renderSpend, sinceHitLabel, workerTitleParts } from "./phone/workflow.js"
 import { captureVoice, voicePlayer } from "./voicenote.js"
+import { attachmentBytes, attachmentLimit, createAttachmentQueue, MiB, transferFiles, wireAttachmentDrop } from "./phone/attachments.js"
 // Clanker-Code web app: the browser side. It talks to an Clanker-Code window: the one on this computer (clanker-web's
 // server on 127.0.0.1, with the launcher's one-time code in the address, #c=…), or any window's Remote server from
 // another device (signed in with a pairing code or a login; #pair=… / #user=… fill the sign-in in). Chats live in
@@ -413,17 +414,7 @@ function renderMessages() {
   pruneVoicePlayers()
 }
 
-function renderMessage(message) {
-  if (message.type === "user") {
-    const div = document.createElement("div")
-    div.className = `msg-user${message.unsent && !message.followup ? " unsent" : ""}`
-    div.textContent = message.text
-    for (const [index,file] of (message.attachments ?? []).entries()) {
-      const label = file.image ? originalButton(file,state.active,message.id,index,token) : document.createElement("span")
-      label.className = "msg-file"
-      if (!file.image) label.textContent = file.name
-      div.append(label)
-    }
+function addVoicePlayers(div,message) {
     if (localVoice()) {
       const tab = state.active
       for (const [index, note] of (message.voiceNotes ?? []).entries()) {
@@ -441,6 +432,20 @@ function renderMessage(message) {
         div.append(player.element)
       }
     }
+}
+
+function renderMessage(message) {
+  if (message.type === "user") {
+    const div = document.createElement("div")
+    div.className = `msg-user${message.unsent && !message.followup ? " unsent" : ""}`
+    div.textContent = message.text
+    for (const [index,file] of (message.attachments ?? []).entries()) {
+      const label = file.image ? originalButton(file,state.active,message.id,index,token) : document.createElement("span")
+      label.className = "msg-file"
+      if (!file.image) label.textContent = file.name
+      div.append(label)
+    }
+    addVoicePlayers(div,message)
     if (message.time) {
       const when = document.createElement("span")
       when.className = "time"
@@ -475,6 +480,7 @@ function renderMessage(message) {
     const div = document.createElement("div")
     div.className = "msg-assistant"
     div.append(...renderParts(message))
+    addVoicePlayers(div,message)
     if (message.error) {
       const error = document.createElement("div")
       error.className = "error-line"
@@ -551,7 +557,15 @@ const span = (ms) => {
 }
 
 const workflow = createWorkflow($("workflow"), showWorker, tab =>
-  get("web/workflow?" + new URLSearchParams({ tab: tab.key, session: tab.sessionId ?? "" })), get, () => runCommandId("workers.profiles"))
+  get("web/workflow?" + new URLSearchParams({ tab: tab.key, session: tab.sessionId ?? "" })), get, () => runCommandId("workers.profiles"), {
+    local:localBoxes,
+    load:({signal,live})=>api("GET","api/web/game"+(live?"?live=1":""),undefined,signal),
+    inspect:(id,{signal})=>api("GET","api/web/game?"+new URLSearchParams({id}),undefined,signal),
+    speak:index=>post("web/game-speak",{index,tab:state.active,sessionId:state.tab?.sessionId}),
+  })
+$("game").onclick = $("open-game").onclick = () => workflow.open("game")
+$("speaker-card").onclick=()=>runCommandId("speaker.settings")
+$("speaker-card").oncontextmenu=event=>{event.preventDefault();void runCommandId("speaker.settings")}
 $("usage-history").onclick = () => openUsageHistory(get)
 $("usage").onclick = event => {
   const meter = event.target.closest("[data-meter]")
@@ -847,8 +861,17 @@ setInterval(refreshLimits, 500)
 
 /** The terminal sidebar's control rows: a click, a right click and ctrl+click run the same commands as there. */
 function renderControls() {
+  const spot=$("speaker-card"), actor=localVoice() && state.tab?.companion
+  spot.hidden=!actor
+  if (actor) {
+    spot.dataset.look=actor.look
+    spot.classList.toggle("speaking",!!actor.speaking && actor.animated!==false)
+    spot.querySelector("strong").textContent=actor.name+" · "+actor.trait
+    spot.querySelector("small").textContent=actor.speaking?"Speaking…":"Speaker · Settings"
+  }
   const box = $("controls")
-  const rows = state.tab?.controls ?? []
+  const rows = [...(state.tab?.controls ?? [])]
+  if (localVoice()) rows.push({id:"speaker",icon:"◈",on:!!actor,label:"Speaker",click:"speaker.toggle",right:"speaker.settings"})
   if (!box || sameSnapshot(box.rowsSnapshot, rows)) return
   box.rowsSnapshot = rows
   const connections = $("connection-rows")
@@ -896,6 +919,8 @@ function renderControls() {
 async function runCommandId(id) {
   if (id === "boxes.manage") return openBoxSettings()
   if (id === "tasks.workflow") return workflow.open()
+  if (id === "tasks.game") return workflow.open("game")
+  if (id === "usage.history") return openUsageHistory(get)
   if (id === "tab.close") return state.active ? closeTab(state.active) : toast("Select an open tab first.")
   if (!id) return
   try {
@@ -1604,7 +1629,7 @@ async function slashCommandId(text) {
 
 async function sendMessage() {
   if (state.sending) return
-  if (state.uploads) return toast("Wait for the attachments to finish loading")
+  if (attachmentQueue.pending()) return toast("Wait for the attachments to finish loading")
   if (recording || transcribing) return
   const input = $("input")
   const text = input.value.trim()
@@ -1616,14 +1641,16 @@ async function sendMessage() {
     autosize()
     return openBoxSettings()
   }
-  if (["/workflow", "/workflows", "/map"].includes(text.toLowerCase()) && !state.files.length && state.tab) {
+  if (["/game","/game-visualisation","/game-visualization","/workflow", "/workflows", "/map"].includes(text.toLowerCase()) && !state.files.length && state.tab) {
     input.value = ""
     autosize()
-    workflow.open()
+    workflow.open(text.toLowerCase().startsWith("/game")?"game":"map")
     return
   }
   if (state.tab?.status === "running" && !text && !state.files.length) return void post(`tabs/${state.active}/interrupt`)
   if (!text && !state.files.length) return
+  const fileLimit = attachmentLimit(state.files)
+  if (fileLimit) return toast(fileLimit)
   state.sending = true
   let destination = state.active
   const options = { model: $("model").value, agent: state.newAgent }
@@ -1800,7 +1827,21 @@ async function toggleRecording() {
   }
 }
 
+const attachmentQueue = createAttachmentQueue({
+  current: () => state.active,
+  owner: () => token + "\0" + (state.boot?.users.current ?? ""),
+  files(key) {
+    if (key === state.active) return state.files
+    const draft = drafts.get(key) ?? { text: "", files: [] }
+    drafts.set(key, draft)
+    return draft.files
+  },
+  change: () => renderFiles(),
+  error: message => toast(message),
+})
+
 function renderFiles() {
+  state.uploads = attachmentQueue.total()
   renderSend()
   const box = $("files")
   box.innerHTML = ""
@@ -1814,33 +1855,18 @@ function renderFiles() {
     }
     box.append(chip)
   })
-}
-async function addFiles(list) {
-  const key = state.active
-  const user = state.boot?.users.current
-  state.uploads = (state.uploads ?? 0) + 1
-  try {
-    for (const file of list) {
-      const buffer = new Uint8Array(await file.arrayBuffer())
-      if (user !== state.boot?.users.current) return
-      let binary = ""
-      for (let i = 0; i < buffer.length; i += 0x8000) binary += String.fromCharCode(...buffer.subarray(i, i + 0x8000))
-      const attachment = { name: file.name, data: btoa(binary) }
-      if (key === state.active) state.files.push(attachment)
-      else {
-        const draft = drafts.get(key) ?? { text: "", files: [] }
-        draft.files.push(attachment)
-        drafts.set(key, draft)
-      }
-    }
-  } catch (error) {
-    toast(error.message)
-  } finally {
-    state.uploads--
-    renderFiles()
-    renderComposer()
+  const pending = attachmentQueue.pending()
+  if (pending || state.files.length) {
+    const status = document.createElement("span")
+    status.className = "attachment-meta"
+    status.setAttribute("role", "status")
+    const bytes = state.files.reduce((sum, item) => sum + attachmentBytes(item), 0)
+    status.textContent = pending ? "Reading " + pending + (pending === 1 ? " file…" : " files…") :
+      (bytes / MiB).toFixed(1) + " / 36 MiB"
+    box.append(status)
   }
 }
+const addFiles = list => attachmentQueue.add(list)
 
 function autosize() {
   const input = $("input")
@@ -2393,18 +2419,18 @@ function wire() {
     }
   }
   input.onpaste = (event) => {
-    const files = [...(event.clipboardData?.files ?? [])]
+    const files = transferFiles(event.clipboardData)
     if (files.length) {
       event.preventDefault()
       void addFiles(files)
     }
   }
-  document.ondragover = (event) => event.preventDefault()
-  document.ondrop = (event) => {
-    event.preventDefault()
-    if (event.dataTransfer?.files?.length) void addFiles([...event.dataTransfer.files])
+  wireAttachmentDrop(document, $("composer-wrap"), addFiles, message => toast(message))
+  $("attach").onchange = (event) => {
+    const files = Array.from(event.target.files ?? [])
+    event.target.value = ""
+    void addFiles(files)
   }
-  $("attach").onchange = (event) => void addFiles([...event.target.files]).then(() => (event.target.value = ""))
   $("mode").onchange = (event) => (state.active ? void post("web/agent", { key: state.active, agent: event.target.value }).then(refreshTab) : (state.newAgent = event.target.value))
   const refreshModels = $("refresh-models")
   refreshModels.onclick = async () => {

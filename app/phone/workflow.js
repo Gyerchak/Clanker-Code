@@ -3,6 +3,7 @@ import { quotaValue, quotaNote } from "./quota.js"
 export { quotaValue, quotaNote }
 import { agentIdentity, compactAgentModel, liveTree, packedTree, workerTitleParts } from "./tree.js"
 import { defaultHistoryMinutes, historyBar, historyMinutes, historyRanges, historyRows, historyWindow, prepareHistory } from "./workflowtime.js"
+import { createWorkflowGame } from "./workflowgame.js"
 export { workerTitleParts }
 
 // The same read-only activity view is used on the web and in the phone PWA.
@@ -307,12 +308,13 @@ function liveMap(flow, tasks, tab, all, aspect) {
 }
 
 // One sheet for drill-down from the session sidebar or the phone's status row.
-export function createWorkflow(button, inspect, loadAll, get, profiles) {
+export function createWorkflow(button, inspect, loadAll, get, profiles, game) {
   const dialog = document.createElement("dialog")
   dialog.className = "wf-dialog"
   dialog.setAttribute("aria-label", "Session workflow")
   dialog.innerHTML = '<div class="wf-head">' + icon + '<strong>Workflow</strong><button class="wf-close" aria-label="Close workflow" autofocus>×</button></div>' +
-    '<div class="wf-nav"><button data-page="map">Map</button><button data-page="timeline">Timeline</button><button data-page="agents">Subagents</button><button data-page="tasks">Tasks</button><button data-page="usage">Usage</button></div>' +
+    '<div class="wf-nav"><button data-page="game">Game</button><button data-page="map">Map</button><button data-page="timeline">Timeline</button><button data-page="agents">Subagents</button><button data-page="tasks">Tasks</button><button data-page="usage">Usage</button></div>' +
+    '<div class="wf-game" hidden></div>' +
     '<div class="wf-scroll"><div class="wf-report"></div><div class="wf-ledger" hidden><button class="usage-link">Usage history ↗</button><div class="wf-spending"></div><div class="wf-limits"></div></div></div>' +
     '<div class="wf-time-controls" hidden><div class="wf-time-options">' + historyRanges.map(value =>
       '<button data-time-minutes="' + value + '">' + value + 'm</button>').join("") +
@@ -335,6 +337,8 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
   }
   document.body.append(workerInfo)
   const report = dialog.querySelector(".wf-report")
+  const normalScroll = report.parentNode
+  const gameWorld = createWorkflowGame(dialog.querySelector(".wf-game"), game)
   const ledger = dialog.querySelector(".wf-ledger")
   const limitBox = ledger.querySelector(".wf-limits")
   ledger.querySelector(".usage-link").onclick = () => openUsageHistory(get)
@@ -547,22 +551,29 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
   }
   report.onlostpointercapture = () => { drag = undefined }
   function render() {
-    if (!dialog.open || !tab) return
-    const flow = tab.workflow ?? { nodes: [] }
-    const counts = flow.counts ?? tab.counts
-    const tasks = (tab.tasks ?? []).filter(t => !t.worker)
+    if (!dialog.open) return
+    const gaming = page === "game"
+    const flow = tab?.workflow ?? { nodes: [] }
+    const counts = flow.counts ?? tab?.counts
     const shells = page === "tasks"
-    const items = shells ? tasks : flow.nodes
     pages.forEach(node => {
       node.setAttribute("aria-pressed", String(node.dataset.page === (page === "history" ? "map" : page)))
+      node.disabled = !tab && node.dataset.page !== "game"
       const count = node.dataset.page === "agents" ? counts?.workers : node.dataset.page === "tasks" ? counts?.tasks : null
-      const text = { map: "Map", timeline: "Timeline", agents: "Subagents", tasks: "Tasks", usage: "Usage" }[node.dataset.page]
+      const text = { game: "Game", map: "Map", timeline: "Timeline", agents: "Subagents", tasks: "Tasks", usage: "Usage" }[node.dataset.page]
       node.textContent = text + (count ? " " + count.running + "/" + count.total : "")
     })
+    normalScroll.hidden = gaming
+    dialog.classList.toggle("wf-game-dialog", gaming)
     ledger.hidden = page !== "usage"
     report.hidden = !ledger.hidden
     timelineControls.hidden = page !== "timeline"
     dialog.classList.toggle("wf-temporal", page === "timeline")
+    if (gaming) return gameWorld.show(tab)
+    gameWorld.hide()
+    if (!tab) return
+    const tasks = (tab.tasks ?? []).filter(t => !t.worker)
+    const items = shells ? tasks : flow.nodes
     if (!ledger.hidden) {
       renderSpend(spending, tab)
       const ctx = tab.context
@@ -617,7 +628,7 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
     render()
   }
   function open(next = "map") {
-    if (!tab) return
+    if (!tab && next !== "game") return
     if (!dialog.open) {
       all = undefined
       dialog.showModal()
@@ -628,6 +639,7 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
   dialog.onclose = () => {
     if (dialog.open) return
     fullscreen(false)
+    gameWorld.hide()
     all = drag = undefined
     chronology.calls = {}
     chronology.prepared = undefined
@@ -734,6 +746,7 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
   }
   function update(next) {
     if (keyFor(tab) !== keyFor(next) || tab?.sessionId !== next?.sessionId) {
+      gameWorld.hide()
       if (dialog.open) dialog.close()
       workerInfo.close()
       expanded.clear()

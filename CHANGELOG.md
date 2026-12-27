@@ -1,5 +1,15 @@
 # Changelog
 
+## v6.2.0 — 2026-12-27
+
+- Explore sessions in the experimental Game view above Workflow map. Open `/game` in the browser to walk between studios, find sessions and inspect worker desks, messages and related work. The terminal has a compact room grid. Browsing uses no model tokens.
+- Open Usage history below the map for a daily calendar with a year picker. The quota view estimates contributions from the main app and named boxes, with a separate unallocated balance.
+- Drag files into chat on the Linux desktop, browser and phone. Files keep their original draft during conversion. The composer waits for pending attachments before sending.
+- Speak handles dictation. Read saves spoken answers for replay. Right-click Speaker or enter `/speaker` for characters, personality, voice and playback settings. The companion occupies one configured agent slot. Local excerpts work offline and AI summaries are opt-in.
+- `/cleanvoice` reviews local recordings and spoken answers. Monthly cleanup runs on or after the 6th by default and keeps the current month. Change the day or disable it under Voice retention.
+- Polish OpenUtau speech now handles consonant clusters, stress and final devoicing. The local Polish eSpeak option improves pronunciation and pacing.
+- Review temporary work in one folder with `/cleanprojekt` or across the current workspace with `/cleanprojekts`. Optional AI review proposes rows. A local confirmation and a fresh file check precede a move to Trash.
+
 ## v6.1.0 — 2026-12-27
 
 - Run `clanker` for the terminal, `clanker-app` for the desktop, `clanker-web` for the browser, `clanker-connect` to pair and `clanker-box` for a workspace. The built-in picker opens with `/clanker`. Notifications, launchers, installers and guides use the new names.

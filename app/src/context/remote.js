@@ -1,3 +1,4 @@
+import { attachmentLimits, safeAttachmentName } from "../../phone/attachments.js"
 import { lanInterfaces } from "./lan.js"
 import { discardVoiceNote, storeVoicePCM } from "./voicenote.js"
 import { decodeVoicePCM, messageWav, voicePreview } from "./voiceweb.js"
@@ -47,7 +48,9 @@ import { allCommands, runCommand } from "./keymap"
 import { dialog as dialogStack, dialogMirror, mirrorAct } from "../ui/dialog"
 import { createEffect, createRoot, createSignal } from "solid-js"
 import { limits as planLimits, liveWindow as planWindow, onSessionEvent } from "./session"
-import { machine, vc, whisperPython } from "./voice"
+import { machine, vc, whisperPython, speak, voice } from "./voice"
+import { announceSpeaker, speakerProfile, speakerSlots, speakerState } from "./companion.js"
+import { gameLines } from "../../phone/workflowworld.js"
 import * as auth from "./remoteauth"
 
 // ---------------------------------------------------------------------------
@@ -697,15 +700,38 @@ const focusSession = (session) => {
 }
 
 async function saveUploads(list) {
-  const out = []
-  mkdirSync(uploadDir, { recursive: true })
-  for (const item of list ?? []) {
-    const name = String(item.name ?? "file").replace(/[^\w.\- ]+/g, "_").slice(0, 120) || "file"
-    const file = path.join(uploadDir, `${Date.now()}-${name}`)
-    writeFileSync(file, Buffer.from(String(item.data ?? ""), "base64"))
-    out.push(await readAttachment(file))
+  if (list==null || (Array.isArray(list) && !list.length)) return []
+  const bad = status => { throw Object.assign(new Error("Invalid attachment"),{status}) }
+  if (!Array.isArray(list) || list.length>attachmentLimits.count) bad(400)
+  let total=0
+  const uploads=list.map(item=>{
+    if (typeof item?.data!=="string" || typeof item.name!=="string") bad(400)
+    if (item.data.length>Math.ceil(attachmentLimits.file/3)*4) bad(413)
+    const bytes=Buffer.from(item.data,"base64")
+    if (bytes.length>attachmentLimits.file || (total+=bytes.length)>attachmentLimits.total) bad(413)
+    if (bytes.toString("base64")!==item.data) bad(400)
+    const name=safeAttachmentName(item.name)
+    return {name,bytes}
+  })
+  const out=[]
+  mkdirSync(uploadDir,{recursive:true,mode:0o700})
+  const dir=path.join(uploadDir,randomBytes(16).toString("hex"))
+  mkdirSync(dir,{mode:0o700})
+  try {
+    for (const [index,{name,bytes}] of uploads.entries()) {
+      // Separate subdirectories preserve both the extension and the display
+      // name even when several drops share one basename or timestamp.
+      const sub=path.join(dir,String(index))
+      mkdirSync(sub,{mode:0o700})
+      const file=path.join(sub,name)
+      writeFileSync(file,bytes,{flag:"wx",mode:0o600})
+      out.push(await readAttachment(file))
+    }
+    return out
+  } catch(error) {
+    rmSync(dir,{recursive:true,force:true})
+    throw error
   }
-  return out
 }
 
 async function handleApi(request, response, url, who) {
@@ -962,7 +988,7 @@ function checkChanges() {
     try {
       controls = JSON.stringify(controlRows(session.store, phoneServerState()).map(({ color, ...row }) => row))
     } catch {}
-    const sig = `${config.thinking}:${config.thinkingExpanded}:${sidebarChoice(config, session.store.sessionID, "transcriptDetail")}:${session.store.activityRevision}:${controls}:${Object.keys(session.store.tasks ?? {}).join(",")}:${messages.length}:${last?.type === "assistant" ? last.parts.length : 0}:${grows}:${last?.error ?? ""}:${flags}:${session.store.status}:${session.store.permissions.length}:${!!session.store.pause}`
+    const sig = `${config.thinking}:${config.thinkingExpanded}:${sidebarChoice(config, session.store.sessionID, "transcriptDetail")}:${session.store.activityRevision}:${speakerSlots(s.sessionID)?JSON.stringify(speakerState(s.sessionID)):""}:${controls}:${Object.keys(session.store.tasks ?? {}).join(",")}:${messages.length}:${last?.type === "assistant" ? last.parts.length : 0}:${grows}:${last?.error ?? ""}:${flags}:${session.store.status}:${session.store.permissions.length}:${!!session.store.pause}`
     const previous = signatures.get(session.key)
     const tail = messages.at(-1)
     const fields = [sig, configRevision(), setupMissing(), providerAlert()?.until, viewFor(s).workRevision(), s.sessionID, s.ready, s.fatal, s.model, s.modelId, s.effort, s.nativeEffort, s.mode, session.currentAgent().id, s.automaticMode, mainProfile(config, s.sessionID), s.pause?.until,
@@ -1342,7 +1368,7 @@ function listenToSessions() {
   if (listening) return
   listening = true
   onSessionEvent((event) => {
-    if (streams.size && (event.type === "attention" || event.type === "idle")) broadcast("tab", { key: event.session.key, attention: event.type === "attention" })
+    if (streams.size && (event.type === "attention" || event.type === "idle" || event.type === "voice")) broadcast("tab", { key: event.session.key, attention: event.type === "attention" })
   })
 }
 
@@ -1878,6 +1904,7 @@ function webMessages(session, messages, local = false) {
       return {
         type: "assistant",
         id: message.id,
+        voiceNotes: local ? message.voiceNotes?.map(note=>({duration:note.duration,peaks:note.peaks})) : undefined,
         model: message.model,
         agent: message.agent,
         effort: message.effort,
@@ -1977,6 +2004,7 @@ function webTab(session, full, local = false) {
     ...tabSummary(session),
     sessionId: s.sessionID,
     modelValue: s.model,
+    companion: local ? speakerState(s.sessionID) : undefined,
     quota,
     effort: s.effort,
     agent: session.currentAgent().id,
@@ -2060,6 +2088,14 @@ async function webApi(request, response, url, parts, who) {
       response.setHeader("Cache-Control","private, no-store")
       return json(response,200,{image})
     }
+    if (what === "game") {
+      if (!who.local || !request.headers.authorization || parts.length!==3)
+        return json(response,403,{error:"Local desktop access required"})
+      const { officeCatalog, inspectRoom } = await import("./gameoffice.js")
+      const id=url.searchParams.get("id")
+      const snapshot=id===null ? await officeCatalog(!url.searchParams.has("live")) : await inspectRoom(id)
+      return snapshot ? json(response,200,snapshot) : json(response,404,{error:"Session is no longer available"})
+    }
     if (what === "workflow") return workflowResponse(findSession(url.searchParams.get("tab")), url, response)
     if (what === "worker") return workerResponse(findSession(url.searchParams.get("tab")), url, response)
     // The plan meters alone (the page asks every few seconds while it is open): readings plus the live estimate.
@@ -2128,6 +2164,26 @@ async function webApi(request, response, url, parts, who) {
       return json(response, 200, Number(url.searchParams.get("have")) === now.id ? { id: now.id, same: true } : now)
     }
     return json(response, 404, { error: "unknown" })
+  }
+  if (what === "game-speak") {
+    if (request.method!=="POST" || parts.length!==3 || !who.local || !request.headers.authorization ||
+        !/^application\/json(?:$|;)/i.test(request.headers["content-type"]??""))
+      return json(response,403,{error:"Local desktop access required"})
+    const {index,tab,sessionId}=await readBody(request,2048)
+    const s=findSession(tab)?.store
+    if (!s || s.sessionID!==sessionId || !speakerSlots(sessionId) || !Number.isInteger(index) || !gameLines[index])
+      return json(response,409,{error:"Enable the speaker for this session first."})
+    if (!voice.speaking && !voice.thinking && !voice.recording) {
+      const output=speakerProfile(sessionId).output
+      const line=(output?.language || vc().language)==="pl" ? [
+        "Podejdź do pracowni. Naciśnij Enter przy drzwiach, aby sprawdzić, kto tam pracuje.",
+        "Otwórz sesje i wybierz pokój. Postać sama do niego podejdzie.",
+        "Przy biurkach widać bieżące i zakończone zadania. Wybierz zadanie, aby poznać szczegóły."
+      ][index] : gameLines[index]
+      announceSpeaker(sessionId,line)
+      void speak(line,undefined,{output})
+    }
+    return json(response,200,{ok:true})
   }
   if (what === "voice-transcript") {
     if (request.method !== "POST" || parts.length !== 3 || !who.local || !request.headers.authorization)

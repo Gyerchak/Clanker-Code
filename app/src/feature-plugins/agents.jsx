@@ -1,3 +1,5 @@
+import { SpeakerPanel } from "../component/speaker"
+import { speakerSlots } from "../context/companion"
 import { openBlood } from "../component/blood"
 import { openReferences } from "../component/references"
 import { disposeRender, openProduction, inspectRenderers } from "../component/production"
@@ -972,14 +974,17 @@ export function AgentsSection() {
       <CreativeRows mix={mix()} />
       <CommunicationControls mix={mix} updateMix={(k,v)=>{sidebarScope();updateMix(k,v)}} onClose={applyChanges}/>
       <box flexDirection="row" gap={1} paddingLeft={panelWidth() >= 30 ? 1 : 0} flexShrink={0}>
-        <text wrapMode="none" truncate fg={voiceOptions().expressions?theme.success:theme.textMuted} onMouseUp={e=>runCommand(e.button===2?"voice.menu":"voice.expressions")}>Vocal Expressions</text>
-        <text flexShrink={0} wrapMode="none" fg={voice.recording?theme.warning:theme.primary} onMouseUp={e=>runCommand(e.button===2?"voice.menu":"voice.talk")}>{voice.recording?"Stop":"Talk"}</text>
+        <text wrapMode="none" truncate fg={voiceOptions().expressions?theme.success:theme.textMuted} onMouseUp={e=>runCommand(e.button===2?"voice.menu":"voice.expressions")}>{panelWidth() >= 35 ? "Expressions" : "FX"}</text>
+        <text flexShrink={0} wrapMode="none" fg={voice.recording?theme.warning:theme.primary} onMouseUp={e=>runCommand(e.button===2?"voice.menu":"voice.talk")}>{voice.recording?"Stop":"Speak"}</text>
         <text flexShrink={0} wrapMode="none" fg={voiceOptions().readReplies?theme.success:theme.textMuted}
           attributes={voiceOptions().readReplies && panelWidth() < 29 ? TextAttributes.UNDERLINE : 0}
           onMouseUp={e=>runCommand(e.button===2?"voice.menu":"voice.read")}>
           {voiceOptions().readReplies && panelWidth() >= 29 ? "Read ✓" : "Read"}
         </text>
+        <text fg={speakerSlots(sessionId())?theme.success:theme.primary} flexShrink={0} wrapMode="none"
+          onMouseUp={e=>runCommand(e.button===2?"speaker.settings":"speaker.toggle")}>Speaker</text>
       </box>
+      <SpeakerPanel />
       <PlanRow icon="◈" label="Testing" extra={" · "+testingSummary()} click="testing.open" right="testing.open"/>
       <Show when={rows().length} fallback={<text fg={theme.textMuted} onMouseUp={openAgents}>No entries · click to mix</text>}>
         <For each={rows()}>

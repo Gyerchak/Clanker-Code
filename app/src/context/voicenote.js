@@ -1,9 +1,12 @@
-import { spawn } from "node:child_process"
+import { execFile, spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import {
   closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, unlinkSync, writeFileSync,
 } from "node:fs"
+import { opendir } from "node:fs/promises"
 import path from "node:path"
+import { setImmediate } from "node:timers/promises"
+import { promisify } from "node:util"
 import { dataDir } from "./paths.js"
 import { findBinary } from "./platform.js"
 
@@ -144,6 +147,68 @@ export function storeVoicePCM(pcm) {
   }
   inspectFolder(true)
   return storeNote(pcm)
+}
+
+const exec = promisify(execFile)
+
+/** Normalize an owned synthesis WAV to the same local format as a voice note. */
+export async function storeRenderedVoiceNote(wav) {
+  const ffmpeg = findBinary("ffmpeg")
+  if (!ffmpeg) throw new Error("FFmpeg is needed to save a spoken reply for replay.")
+  const { stdout } = await exec(ffmpeg, [
+    "-nostdin", "-v", "error", "-f", "wav", "-protocol_whitelist", "file,pipe", "-i", path.resolve(wav),
+    "-map", "0:a:0", "-ac", "1", "-ar", String(rate), "-t", String(maxSeconds + 1), "-f", "s16le", "pipe:1",
+  ], { encoding: "buffer", maxBuffer: maxBytes + rate * 2, timeout: 30000, windowsHide: true })
+  return storeVoicePCM(stdout)
+}
+
+async function walkVoiceNotes(before, remove) {
+  if (before !== undefined && !Number.isFinite(before)) throw new Error("Invalid voice cleanup date.")
+  const summary = { count: 0, bytes: 0, deleted: 0, failed: 0 }
+  if (!lstatSync(voiceNotesDir, { throwIfNoEntry: false })) return summary
+  inspectFolder(false)
+  let visited = 0
+  for await (const entry of await opendir(voiceNotesDir)) {
+    if (++visited % 32 === 0) await setImmediate()
+    if (!entry.isFile() || !voiceNoteNamePattern.test(entry.name)) continue
+    const file = path.join(voiceNotesDir, entry.name)
+    const stat = lstatSync(file, { throwIfNoEntry: false })
+    if (!stat || (before !== undefined && stat.mtimeMs >= before) || !validateVoiceNote(file)) continue
+    summary.count++
+    if (!remove || discardVoiceNote(file)) {
+      summary.bytes += stat.size
+      if (remove) summary.deleted++
+    } else if (lstatSync(file, { throwIfNoEntry: false })) summary.failed++
+  }
+  return summary
+}
+
+export async function voiceCleanupInventory({ before } = {}) {
+  const { count, bytes } = await walkVoiceNotes(before, false)
+  return { count, bytes }
+}
+
+export function cleanVoiceNotes({ before } = {}) {
+  return walkVoiceNotes(before, true)
+}
+
+// Keep this month's clips. Run once per local calendar month on or after the
+// chosen day, including first launch after a shutdown. Only completed sweeps
+// get a marker, and another process removing the same clip is harmless.
+export async function runScheduledVoiceCleanup({ enabled = true, day = 6, now = new Date() } = {}) {
+  if (!enabled || !Number.isInteger(day) || day < 1 || day > 28 || !Number.isFinite(now.getTime()) || now.getDate() < day ||
+      !lstatSync(voiceNotesDir, { throwIfNoEntry: false })) return undefined
+  inspectFolder(false)
+  const key = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0")
+  const marker = path.join(voiceNotesDir, ".cleanup-" + key)
+  if (lstatSync(marker, { throwIfNoEntry: false })) return undefined
+  const summary = await cleanVoiceNotes({ before: new Date(now.getFullYear(), now.getMonth(), 1).getTime() })
+  if (!summary.failed) {
+    inspectFolder(false)
+    try { writeFileSync(marker, "", { flag: "wx", mode: 0o600 }) }
+    catch (error) { if (error.code !== "EEXIST") throw error }
+  }
+  return summary
 }
 
 /** Read the canonical WAV owned by this app for local playback. */

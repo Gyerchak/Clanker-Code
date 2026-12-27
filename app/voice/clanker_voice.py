@@ -10,7 +10,8 @@
 Request:  {"id": 1, ...}            Response: {"id": 1, "ok": true, ...} or {"id": 1, "ok": false, "error": "..."}
 Everything the libraries print goes to stderr; stdout carries only responses.
 """
-import json, os, sys, wave, re, random, subprocess, tempfile
+import json, os, sys, wave, re, random, subprocess, tempfile, unicodedata
+from typing import NamedTuple
 from concurrent.futures import ThreadPoolExecutor
 
 # Keep stdout clean for the protocol: libraries that print() end up on stderr.
@@ -202,18 +203,10 @@ LONE = {"t": "o", "d": "o", "ch": "i", "j": "i", "sh": "u"}
 
 def romanize(text, lang):
     t = text.lower()
-    if lang == "pl":
-        t = t.replace("j", "Y")  # Polish j = English y; protect it from the digraph rules below
-        for a, b in [("ch", "h"), ("sz", "sh"), ("cz", "C"), ("dż", "J"), ("rz", "J"), ("ż", "J"), ("ź", "J"),
-                     ("dz", "z"), ("ś", "sh"), ("ć", "C"), ("ń", "n"), ("ł", "w"), ("w", "v"), ("ó", "u"),
-                     ("ą", "on"), ("ę", "en"), ("c", "ts"), ("y", "i")]:
-            t = t.replace(a, b)
-        t = t.replace("Y", "y").replace("J", "j").replace("C", "ch")
-    else:
-        for a, b in [("tion", "shon"), ("igh", "ai"), ("th", "s"), ("ph", "f"), ("ck", "k"), ("qu", "kw"),
-                     ("ee", "i"), ("oo", "u"), ("ou", "au"), ("ea", "i"), ("wh", "w"), ("y", "i")]:
-            t = t.replace(a, b)
-        t = re.sub(r"c(?![h])(?=[eiy])", "s", t)
+    for a, b in [("tion", "shon"), ("igh", "ai"), ("th", "s"), ("ph", "f"), ("ck", "k"), ("qu", "kw"),
+                 ("ee", "i"), ("oo", "u"), ("ou", "au"), ("ea", "i"), ("wh", "w"), ("y", "i")]:
+        t = t.replace(a, b)
+    t = re.sub(r"c(?![h])(?=[eiy])", "s", t)
     t = t.replace("ch", "C")  # keep "ch" through the c -> k rule
     t = t.replace("l", "r").replace("q", "k").replace("x", "ks").replace("c", "k")
     return t.replace("C", "ch")
@@ -241,13 +234,147 @@ def syllables(word):
             out.append(syl if syl in KANA else (cons[0] + "u" if cons[0] + "u" in KANA else "u")); i = j
     return out
 
+# Polish speech has consonant clusters and codas the Japanese CV inventory
+# cannot express verbatim. Keep their attacks short instead of inserting a
+# full extra vowel, and time the pitch accent against real Polish vowels.
+PL_DIGRAPHS = ("dż", "dź", "dz", "cz", "sz", "rz", "ch")
+PL_VOWELS = "aeiouy"
+PL_VOICELESS = {"p", "t", "k", "f", "s", "ś", "sz", "c", "ć", "cz", "ch", "h"}
+PL_DEVOICE = {"b": "p", "d": "t", "g": "k", "w": "f", "z": "s", "ź": "ś",
+              "ż": "sz", "rz": "sz", "dz": "c", "dź": "ć", "dż": "cz"}
+PL_PALATAL = {"c": "ć", "dz": "dź", "n": "ń", "s": "ś", "z": "ź",
+               "p": "py", "b": "by", "m": "my", "f": "fy", "w": "vy", "k": "ky", "g": "gy", "l": "ly"}
+PL_READING = {"c": "ts", "ć": "ch", "cz": "ch", "dz": "z", "dź": "j", "dż": "j",
+              "sz": "sh", "ś": "sh", "ź": "j", "ż": "j", "rz": "j", "ń": "ny",
+              "ch": "h", "ł": "w", "w": "v", "j": "y", "l": "r", "q": "k"}
+PL_CLITICS = {"a", "i", "o", "u", "w", "z", "do", "na", "od", "po", "za",
+              "bez", "dla", "ku", "nad", "pod", "przez", "się", "to", "że"}
+PL_ANTEPENULT = {"fizyka", "gramatyka", "informatyka", "matematyka"}
+PL_SPECIAL = {
+    ("sz", "i"): "し", ("sz", "y"): "し", ("cz", "i"): "ち", ("cz", "y"): "ち",
+    ("ś", "i"): "し", ("ć", "i"): "ち", ("ź", "i"): "じ", ("dź", "i"): "じ",
+    ("ń", "i"): "に", ("h", "u"): "ふ", ("ch", "u"): "ふ",
+    ("l", "i"): "り", ("r", "i"): "り", ("j", "i"): "い",
+}
+PL_GLIDES = {"py": "ぴ", "by": "び", "my": "み", "fy": "ふ", "vy": "ゔ",
+              "ky": "き", "gy": "ぎ", "ly": "り", "hy": "ひ", "ny": "に"}
+PL_SMALL = {"a": "ゃ", "u": "ゅ", "e": "ぇ", "o": "ょ"}
+
+
+class PolishCue(NamedTuple):
+    aliases: tuple
+    nucleus: bool
+    stress: bool = False
+    boundary: bool = False
+
+
+def polish_tokens(word):
+    tokens = re.findall("|".join(PL_DIGRAPHS) + r"|.", word)
+    phones = []
+    i = 0
+    while i < len(tokens):
+        token = tokens[i]
+        following = tokens[i + 1] if i + 1 < len(tokens) else None
+        if token in PL_PALATAL and following == "i":
+            before_vowel = i + 2 < len(tokens) and tokens[i + 2] in "aeouóąę"
+            if before_vowel or token in ("c", "dz", "n", "s", "z"):
+                token = PL_PALATAL[token]
+            if before_vowel:
+                i += 1  # the i softens the consonant; it isn't a separate vowel
+                following = tokens[i + 1]
+        if token in ("ą", "ę"):
+            phones.append("o" if token == "ą" else "e")
+            if following not in ("l", "ł") and (token == "ą" or following is not None):
+                phones.append("N")  # the bank approximates the nasal transition with ん
+        elif token == "x":
+            phones.extend(("k", "s"))
+        else:
+            phones.append("u" if token == "ó" else token)
+        i += 1
+    # Polish word-final obstruents and voiced consonants before a voiceless
+    # cluster are pronounced with the voiceless approximation.
+    for i in range(len(phones) - 1, -1, -1):
+        next_phone = phones[i + 1] if i + 1 < len(phones) else None
+        after_voiceless = i > 0 and phones[i] in ("rz", "w") and phones[i - 1] in PL_VOICELESS
+        if next_phone is None or next_phone in PL_VOICELESS or after_voiceless:
+            phones[i] = PL_DEVOICE.get(phones[i], phones[i])
+    return phones
+
+
+def polish_aliases(consonant, vowel):
+    # CP932 banks differ in their extended combinations. Prefer the
+    # consonant with this vowel; never fall back to a different full vowel.
+    v = "i" if vowel == "y" else vowel
+    c = PL_READING.get(consonant, consonant)
+    if c == "sh" and v == "i":
+        code = "shi"
+    elif c == "ch" and v == "i":
+        code = "chi"
+    elif c == "j" and v == "i":
+        code = "ji"
+    else:
+        code = c + v
+    options = [
+        PL_SPECIAL.get((consonant, vowel)),
+        PL_GLIDES[c] + PL_SMALL[v] if c in PL_GLIDES and v in PL_SMALL else None,
+        KANA.get(code),
+        KANA.get(c[0] + v) if c and c not in ("sh", "ch", "ts") else None,
+    ]
+    substitute = {"v": "b", "w": "", "f": "h", "ts": "s", "ch": "t", "sh": "s",
+                  "ny": "n", "j": "z", "vy": "by", "fy": "hy"}.get(c)
+    if substitute is not None:
+        if substitute in PL_GLIDES and v in PL_SMALL:
+            options.append(PL_GLIDES[substitute] + PL_SMALL[v])
+        options.append(KANA.get(substitute + v))
+    return tuple(dict.fromkeys(alias for alias in options if alias))
+
+
+def polish_word(word):
+    word = unicodedata.normalize("NFC", word).casefold()
+    phones = polish_tokens(word)
+    nuclei = [i for i, phone in enumerate(phones) if phone in PL_VOWELS]
+    accent = max(0, len(nuclei) - (3 if word in PL_ANTEPENULT else 2)) if word not in PL_CLITICS else -1
+    cues = []
+
+    def attack(phone):
+        if phone in ("N", "n", "ń"):
+            aliases = ("ん",)
+        else:
+            aliases = polish_aliases(phone, "u") or polish_aliases(phone, "o")
+        if aliases:
+            cues.append(PolishCue(aliases, False))
+
+    start = 0
+    for i, end in enumerate(nuclei):
+        consonants = phones[start:end]
+        onset = consonants[-1] if consonants else ""
+        for phone in consonants[:-1]:
+            attack(phone)
+        aliases = polish_aliases(onset, phones[end])
+        if not aliases:
+            attack(onset)
+            aliases = polish_aliases("", phones[end])
+        cues.append(PolishCue(aliases, True, i == accent))
+        start = end + 1
+    for phone in phones[start:]:
+        attack(phone)
+    if cues and word not in PL_CLITICS:
+        cue = cues[-1]
+        cues[-1] = cue._replace(boundary=True)
+    return cues
+
+
 def to_phrases(text, lang):
-    """[(syllables, ending)] where ending is '.', '?', '!' or ','."""
+    """Split text at punctuation and build the selected language's cues."""
     phrases = []
     for part in re.findall(r"[^.?!,;:]+[.?!,;:]?", text):
         end = part[-1] if part[-1] in ".?!,;:" else "."
-        words = re.findall(r"[^\W\d_]+", romanize(part, lang))
-        syl = [s for w in words for s in syllables(w)]
+        if lang == "pl":
+            words = re.findall(r"[^\W\d_]+", unicodedata.normalize("NFC", part))
+            syl = [cue for word in words for cue in polish_word(word)]
+        else:
+            words = re.findall(r"[^\W\d_]+", romanize(part, lang))
+            syl = [s for w in words for s in syllables(w)]
         if syl:
             phrases.append((syl, "," if end in ",;:" else end))
     return phrases
@@ -293,12 +420,16 @@ def run_utau(styles_file):
                 return bank[alias]
         return None
 
-    def cut(entry):
+    def cut(entry, onset_only=False):
         path, off, cons, cutoff = entry
         data, sr = read_wav(path)
         dur = len(data) / sr * 1000
         a = int(off * sr / 1000)
         b = int((dur - cutoff) * sr / 1000) if cutoff >= 0 else int((off - cutoff) * sr / 1000)
+        if onset_only:
+            # oto fixed/consonant length can include part of the vowel. Use
+            # just the leading attack as a substitute for a Polish coda.
+            b = min(b, a + int(max(24, min(96, cons * 0.72)) * sr / 1000))
         seg = data[a:max(a + 1, min(len(data), b))]
         if sr != SR:
             idx = np.arange(0, len(seg), sr / SR)
@@ -324,14 +455,24 @@ def run_utau(styles_file):
         note = (0.15 + (note - 0.15) * intensity) / speed
         note *= {"held": 1.35, "brisk": 0.75}.get(articulation, 1)
         tmp = tempfile.TemporaryDirectory(prefix="acode-utau-")
-        jobs = []  # (index, sample, semitones, seconds) or (index, None, 0, pause seconds)
+        jobs = []  # (index, sample or None for a pause, pitch, seconds, attack only)
         k = 0
+        missing = set()
+        polish = req.get("lang") == "pl"
         melody = style.get("melody") or [0]
         for phrase, end in to_phrases(req["text"], req.get("lang", "en")):
             n = len(phrase)
+            final_vowel = next((i for i in range(n - 1, -1, -1) if phrase[i].nucleus), -1) if polish else n - 1
+            last_vocal_pitch = 0
             for i, syl in enumerate(phrase):
-                entry = sample(bank, KANA.get(syl, syl), style.get("suffix", ""))
+                suffix = style.get("suffix", "")
+                if polish:
+                    entry = next((bank[alias] for exact in syl.aliases for alias in (exact + suffix, exact) if alias in bank), None)
+                else:
+                    entry = sample(bank, KANA.get(syl, syl), suffix)
                 if not entry:
+                    if polish and syl.aliases:
+                        missing.add(syl.aliases[0])
                     continue
                 pos = i / max(1, n - 1)
                 contour = style.get("contour", "declining")
@@ -353,24 +494,41 @@ def run_utau(styles_file):
                 length = note * (style.get("final", 1.8) if i == n - 1 else 1.0)
                 if style.get("accent") and k % style["accent"] == 0:
                     semis += style.get("accentPitch", 1)
-                jobs.append((len(jobs), entry, base + variation * semis, length))
+                attack_only = polish and not syl.nucleus
+                if polish and contour != "melody":
+                    if attack_only:
+                        length = note * 0.34 + (note * 0.12 if syl.boundary else 0)
+                        semis = last_vocal_pitch
+                    else:
+                        length = note * (1.16 if syl.stress else 0.90)
+                        if syl.boundary:
+                            length += note * 0.10
+                        if i == final_vowel:
+                            length *= min(1.25, style.get("final", 1.8))
+                        if syl.stress:
+                            semis += 1.15
+                        if end == "?" and i == final_vowel and i < n - 2:
+                            semis += 3
+                        last_vocal_pitch = semis
+                jobs.append((len(jobs), entry, base + variation * semis, length, attack_only))
                 k += 1
             pause = {".": 0.32, "?": 0.36, "!": 0.3, ",": 0.16}[end] * style.get("pauses", 1.0) / speed
-            jobs.append((len(jobs), None, 0, pause))
+            jobs.append((len(jobs), None, 0, pause, False))
 
         def render(job):
-            idx, entry, midi, seconds = job
+            idx, entry, midi, seconds, attack_only = job
             if entry is None:
                 return idx, np.zeros(int(seconds * SR), dtype=np.float32)
-            seg = cut(entry)
+            seg = cut(entry, attack_only)
             src = os.path.join(tmp.name, f"s{idx}.wav"); dst = os.path.join(tmp.name, f"d{idx}.wav")
             write_wav(src, seg, SR)
             # bank pitch ~ base 63 (D#4); shift to target and fit the duration
             shift = midi - float(req.get("bankPitch", 63))
-            subprocess.run(["rubberband", "-q", "-F", "-p", f"{shift:.2f}", "-D", f"{max(0.05, seconds):.3f}", src, dst],
+            minimum = 0.035 if attack_only else 0.05
+            subprocess.run(["rubberband", "-q", "-F", "-p", f"{shift:.2f}", "-D", f"{max(minimum, seconds):.3f}", src, dst],
                            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             data, _ = read_wav(dst)
-            fade = min(len(data) // 4, int(0.012 * SR))
+            fade = min(len(data) // 4, int((0.004 if attack_only else 0.012) * SR))
             if fade:
                 data[:fade] *= np.linspace(0, 1, fade); data[-fade:] *= np.linspace(1, 0, fade)
             return idx, data * style.get("gain", 1.0)
@@ -381,9 +539,10 @@ def run_utau(styles_file):
         out = np.zeros(0, dtype=np.float32)
         for i in range(len(jobs)):
             seg = parts[i]
-            if overlap and len(out) > overlap and len(seg) > overlap and jobs[i][1] is not None:
-                out[-overlap:] += seg[:overlap]
-                out = np.concatenate([out, seg[overlap:]])
+            crossfade = min(overlap, int(0.006 * SR)) if jobs[i][4] or (i and jobs[i - 1][4]) else overlap
+            if crossfade and len(out) > crossfade and len(seg) > crossfade and jobs[i][1] is not None:
+                out[-crossfade:] += seg[:crossfade]
+                out = np.concatenate([out, seg[crossfade:]])
             else:
                 out = np.concatenate([out, seg])
         tmp.cleanup()
@@ -391,7 +550,10 @@ def run_utau(styles_file):
             raise RuntimeError("No matching syllables in this voicebank")
         peak = float(np.abs(out).max())
         write_wav(req["out"], gain(out / peak * 0.9, req.get("volume", 1)), SR)
-        return {"out": req["out"], "seconds": round(len(out) / SR, 2)}
+        result = {"out": req["out"], "seconds": round(len(out) / SR, 2)}
+        if missing:
+            result["missingAliases"] = sorted(missing)
+        return result
 
     serve(handle, {"engine": "utau", "styles": sorted(styles)})
 

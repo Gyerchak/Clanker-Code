@@ -1,5 +1,6 @@
 import { outputParameters } from "./voicedelivery.js"
-import { reserveVoiceCapture } from "./voicenote.js"
+import { discardVoiceNote, reserveVoiceCapture, storeRenderedVoiceNote } from "./voicenote.js"
+import { espeakSettings } from "../../voice/espeak.js"
 import { findBinary } from "./platform"
 import { query } from "./claudesdk"
 import { execFileSync, spawn,                   } from "node:child_process"
@@ -13,11 +14,12 @@ import { log } from "./log"
 import { stateDir } from "./paths"
 
 // ---------------------------------------------------------------------------
-// Voice: talk to Claude and hear replies. Three mutually exclusive engines, each
+// Voice: talk to Claude and hear replies. Local output engines, each
 // with its own model pool:
 //   kokoro      Kokoro TTS voices
 //   kokoro-rvc  Kokoro → RVC voice conversion (Applio) with RVC models
 //   openutau    UTAU voicebanks (OpenUtau singers) with expressive styles
+//   espeak      eSpeak NG with a pronunciation-focused Polish profile
 // Speech recognition is faster-whisper. A small Haiku agent (low effort) does the
 // talking and condenses replies into speech.
 // ---------------------------------------------------------------------------
@@ -44,6 +46,7 @@ export const ENGINES                                                            
   { id: "kokoro", title: "Kokoro", description: "fast neural TTS · Kokoro voices" },
   { id: "kokoro-rvc", title: "Kokoro + RVC", description: "Kokoro → RVC voice conversion · character voices" },
   { id: "openutau", title: "OpenUtau", description: "UTAU voicebank · expressive styles (sing, rap, whisper…)" },
+  { id: "espeak", title: "eSpeak NG", description: "Offline speech · native Polish or English pronunciation" },
 ]
 
 export const STT_MODELS = ["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"]
@@ -60,7 +63,9 @@ export const [voice, setVoice] = createStore
 
 
 
-  ({ recording: false, thinking: false, speaking: false })
+  ({ recording: false, thinking: false, speaking: false, playback: { playing: false } })
+
+export const voicePlayback = () => voice.playback
 
 export function vc()              {
   return (config       ).voice ?? {}
@@ -284,7 +289,8 @@ export function components()              {
   const wp = whisperPython()
   const ap = applio()
   return [
-    { id: "kokoro", title: "Kokoro TTS", ok: !!kp, detail: kp ?? "python package `kokoro` not found", needed: engine !== "openutau" },
+    { id: "kokoro", title: "Kokoro TTS", ok: !!kp, detail: kp ?? "python package `kokoro` not found", needed: engine === "kokoro" || engine === "kokoro-rvc" },
+    { id: "espeak", title: "eSpeak NG", ok: !!which("espeak-ng"), detail: which("espeak-ng") ?? "Missing espeak-ng", needed: engine === "espeak" },
     { id: "whisper", title: "faster-whisper (speech → text)", ok: !!wp, detail: wp ?? "python package `faster_whisper` not found", needed: true },
     { id: "applio", title: "Applio (RVC conversion)", ok: !!ap, detail: ap?.dir ?? "Applio not found", needed: engine === "kokoro-rvc" },
     {
@@ -304,6 +310,7 @@ export function components()              {
     { id: "rubberband", title: "rubberband (UTAU pitch/time)", ok: !!which("rubberband"), detail: which("rubberband") ?? "missing", needed: engine === "openutau" },
     { id: "recorder", title: "Microphone recorder", ok: !!recorder(), detail: recorder() ?? "pw-record / parecord / arecord missing", needed: true },
     { id: "player", title: "Audio player", ok: !!player(), detail: player() ?? "pw-play / paplay / aplay missing", needed: true },
+    { id: "ffmpeg", title: "FFmpeg (spoken reply replay)", ok: !!which("ffmpeg"), detail: which("ffmpeg") ?? "Missing ffmpeg", needed: false },
   ]
 }
 
@@ -415,7 +422,7 @@ export function warmUp() {
   if (!SCRIPT) return
   try {
     const engine = vc().engine ?? "kokoro"
-    if (engine !== "openutau") kokoroWorker()
+    if (engine === "kokoro" || engine === "kokoro-rvc") kokoroWorker()
     if (engine === "kokoro-rvc") rvcWorker()
     if (engine === "openutau") utauWorker()
     whisperWorker()
@@ -429,6 +436,7 @@ export function warmUp() {
 // ---------------------------------------------------------------------------
 
 let playing
+let audible
 let queue                = Promise.resolve()
 let generation = 0
 
@@ -452,15 +460,26 @@ function play(file, strict = false) {
   if (!bin) return Promise.resolve()
   const args = bin === "ffplay" ? ["-nodisp", "-autoexit", "-loglevel", "quiet", file] : [file]
   return new Promise((resolve, reject) => {
-    const process = spawn(bin, args, { stdio: "ignore" })
-    playing = process
-    process.once("exit", (code, signal) => {
-      if (playing === process) playing = undefined
+    const child = spawn(bin, args, { stdio: "ignore" })
+    playing = child
+    const finished = () => {
+      if (playing === child) playing = undefined
+      if (audible !== child) return
+      audible = undefined
+      setVoice("playback", { playing: false, startedAt: voice.playback.startedAt, endedAt: Date.now() })
+    }
+    child.once("spawn", () => {
+      if (playing !== child) return
+      audible = child
+      setVoice("playback", { playing: true, startedAt: Date.now(), endedAt: undefined })
+    })
+    child.once("exit", (code, signal) => {
+      finished()
       if (strict && code !== 0 && !signal) reject(new Error(`${bin} could not play the preview (exit ${code}).`))
       else resolve()
     })
-    process.once("error", error => {
-      if (playing === process) playing = undefined
+    child.once("error", error => {
+      finished()
       if (strict) reject(error)
       else resolve()
     })
@@ -483,22 +502,39 @@ export async function playLocalVoicePreview(file) {
   finally { if (active === generation) setVoice("speaking", false) }
 }
 
-function kokoroLang(voiceId        ) {
-  const lang = vc().language ?? "en"
+function kokoroLang(voiceId, settings) {
+  const lang = settings.language ?? "en"
   // Kokoro has no Polish; English text uses the American (a) or British (b) frontend whatever the timbre.
   if (lang === "en" || lang === "pl") return voiceId.startsWith("b") ? "b" : "a"
   return voiceId[0]
 }
 
 /** Render `text` with the active engine; returns the wav path. */
-export async function synthesize(text        , style         )                  {
-  if (!SCRIPT) throw new Error("voice/clanker_voice.py is missing from the Clanker-Code install")
-  const settings = vc()
+export async function synthesize(text, style, output) {
+  const settings = { ...vc(), ...output }
   const engine = settings.engine ?? "kokoro"
+  if (engine !== "espeak" && !SCRIPT) throw new Error("voice/clanker_voice.py is missing from the Clanker-Code install")
   const params = outputParameters(settings)
   const out = tmpWav(engine === "openutau" ? "utau" : "speech")
   try {
-    if (engine === "openutau") {
+    if (engine === "espeak") {
+      const bin = need(which("espeak-ng"), "eSpeak NG")
+      const profile = espeakSettings({ ...params, language: settings.language })
+      await new Promise((resolve, reject) => {
+        const child = spawn(bin, [...profile.args, "-w", out, "--stdin"], { stdio: ["pipe", "ignore", "pipe"], windowsHide: true })
+        let stderr = ""
+        const timer = setTimeout(() => child.kill("SIGKILL"), 60000)
+        child.stderr.on("data", chunk => { stderr = (stderr + chunk.toString()).slice(-800) })
+        child.once("error", reject)
+        child.stdin.on("error", reject)
+        child.once("close", code => {
+          clearTimeout(timer)
+          if (code === 0) resolve()
+          else reject(new Error(stderr.trim() || "eSpeak did not render the reply."))
+        })
+        child.stdin.end(profile.text(text))
+      })
+    } else if (engine === "openutau") {
       const singer = settings.utauSinger ? singers().find(item => item.dir === settings.utauSinger) : singers()[0]
       need(singer, "Selected OpenUtau voicebank")
       const chosen = settings.utauStyle === "auto" ? (styles()[style] ? style : "talking") : settings.utauStyle ?? "talking"
@@ -508,7 +544,7 @@ export async function synthesize(text        , style         )                  
       const voiceId = (convert ? settings.rvcBase : settings.kokoroVoice) ?? "jf_alpha"
       const raw = convert ? tmpWav("kokoro") : out
       try {
-        await kokoroWorker().request({ ...params, volume: convert ? 1 : params.volume, text, voice: voiceId, lang: kokoroLang(voiceId), out: raw })
+        await kokoroWorker().request({ ...params, volume: convert ? 1 : params.volume, text, voice: voiceId, lang: kokoroLang(voiceId, settings), out: raw })
         if (convert) {
           const model = settings.rvcModel ? rvcModels().find(item => item.pth === settings.rvcModel) : rvcModels()[0]
           need(model, "Selected RVC voice")
@@ -525,7 +561,7 @@ export async function synthesize(text        , style         )                  
 }
 
 /** Queue a line to be spoken (sequentially). */
-export function speak(text        , style         ) {
+export function speak(text, style, { onClip, output } = {}) {
   const clean = text.replace(/```[\s\S]*?```/g, " ").replace(/[*_`#>|]/g, "").trim()
   if (!clean) return queue
   const gen = generation
@@ -533,14 +569,29 @@ export function speak(text        , style         ) {
     if (gen !== generation) return
     try {
       setVoice("speaking", true)
-      const file = await synthesize(clean, style)
-      try { if (gen === generation) await play(file) }
+      const file = await synthesize(clean, style, output)
+      try {
+        if (gen === generation && onClip) {
+          let note
+          let retained = false
+          try {
+            note = await storeRenderedVoiceNote(file)
+            if (gen === generation) retained = await onClip(note) === true
+          } catch (error) {
+            setVoice("status", "Could not save spoken reply: " + error.message)
+            log("voice reply storage", error)
+          } finally {
+            if (note && !retained) discardVoiceNote(note.file)
+          }
+        }
+        if (gen === generation) await play(file)
+      }
       finally { rmSync(file, { force: true }) }
     } catch (error) {
       setVoice("status", String((error         ).message ?? error))
       log("voice speak", error)
     } finally {
-      setVoice("speaking", false)
+      if (gen === generation) setVoice("speaking", false)
     }
   })
   return queue
@@ -626,7 +677,7 @@ const history                                                 = []
 
 function spokenLanguage() {
   const engine = vc().engine ?? "kokoro"
-  if (vc().language === "pl" && engine === "openutau") return "Polish"
+  if (vc().language === "pl" && (engine === "openutau" || engine === "espeak")) return "Polish"
   return "English" + (vc().language === "pl" ? " (Kokoro voices cannot speak Polish; the user understands English)" : "")
 }
 
@@ -710,10 +761,12 @@ export function speechExcerpt(reply) {
 }
 
 /** Optional Haiku summary for direct Claude sessions. */
-export async function condense(reply        ) {
+export async function condense(reply, direction = "") {
   setVoice("thinking", true)
   try {
-    const system = `You read Claude Code's replies aloud to the user. Say the gist: the answer or what was done, and anything the user must decide. Speak ${spokenLanguage()}.${stylesPrompt()}\n${SPEECH_RULES}`
+    const preference = typeof direction === "string" ? direction.trim().slice(0, 600) : ""
+    const delivery = preference ? `\nFor this reply, use these delivery preferences, including the language if specified: ${preference}` : ""
+    const system = `You read Claude Code's replies aloud to the user. Say the gist: the answer or what was done, and anything the user must decide. Speak ${spokenLanguage()}.${stylesPrompt()}${delivery}\n${SPEECH_RULES}`
     return parseReply(await haiku(`Reply to read aloud:\n${reply.slice(0, 6000)}`, system))
   } finally {
     setVoice("thinking", false)

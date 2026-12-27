@@ -89,6 +89,10 @@ Run `clanker --version` and `clanker --doctor`. The latter checks local files an
 - **Update:** rerun the installer for an installed copy. For a Git checkout, fast-forward the checkout and run `npm run setup` inside `app/`. Use `/live` to check an open window’s update status.
 - **Remove:** close Clanker-Code, remove its installer-created commands and shortcuts, then remove the installer-managed `app` directory. Keep the [settings, state and conversation folders](#files) if you plan to reinstall. Harnesses installed separately remain available.
 
+## Game and session tools
+
+Open the experimental [session studio](app/docs/workspace.md#session-studio) with `/game`. **Workflow map** and **Usage history** remain directly below it. The Year view includes daily totals and the quota graph separates estimates by workspace. See [workspace tools](app/docs/workspace.md#review-temporary-files) for project cleanup and [voice settings](app/docs/voice.md#speaking-companion) for the speaker and replayable answers.
+
 ## Starting small
 
 Fresh profiles start with automatic follow-ups and optional prompt guidance off. Expand **Tips** or choose `/preset` to apply Minimal, Coding or Investigation to one conversation or to future ones. `/restore` brings back hidden built-ins. `/restoreall` backs up local changes and restores the original built-ins. Neither command sends a model request. [Profiles and model shortcuts](app/docs/workspace.md#choose-a-starting-profile)

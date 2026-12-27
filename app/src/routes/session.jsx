@@ -801,6 +801,12 @@ function AssistantView(props                               ) {
         )}
       </Show>
       <Show when={props.message.end !== undefined}>
+        <Show when={props.message.voiceNotes?.length}>
+          <box paddingLeft={3} marginTop={1} flexShrink={0}>
+            <text fg={theme.textMuted}>Spoken reply</text>
+            <For each={props.message.voiceNotes}>{note => <VoiceNotePlayer note={note} />}</For>
+          </box>
+        </Show>
         <box marginTop={1} flexShrink={0}>
           <AssistantFooter message={props.message} />
         </box>

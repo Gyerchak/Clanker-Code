@@ -1,4 +1,5 @@
 import { usagePeers } from "./usagepeers.js"
+import { calendarYear, quotaAttribution } from "./usagecalendar.js"
 // Local history uses the same state root as the shared quota cache. Store
 // numeric readings and short session labels only. Never copy a transcript.
 import { createHash } from "node:crypto"
@@ -205,16 +206,17 @@ export function usageArchive(directory, source) {
 // edge so a just-arrived record is included. Only dated requests make bars.
 function queryHistory(db, locations, query = {}, now = Date.now()) {
   const custom = query.range === "custom"
+  const calendar = query.range === "year" ? calendarYear(query.year,query.timezone,now) : undefined
   const first = Number(query.from), until = Number(query.to)
   if (custom && (!Number.isSafeInteger(first) || !Number.isSafeInteger(until) || first < 0 ||
       until > Date.UTC(2101, 0, 1) || until - first < 60000)) throw new RangeError("Choose a valid time range of at least one minute.")
-  const range = custom || ranges.has(query.range) ? query.range : "24h"
+  const range = custom || calendar || ranges.has(query.range) ? query.range : "24h"
   const span = custom ? until - first : ranges.get(range)
   const offset = span ? field(query.offset, 0, Math.floor((custom ? first : now) / span), 0) : 0
   const sources = [...locations.values()]
   const source = ["acode", "box"].includes(query.source) || sources.some(item => item.id === query.source) ? query.source : "all"
   const session = /^[a-f0-9]{32}$/.test(query.session) ? query.session : ""
-  const count = field(query.bins, 6, 120, 48)
+  const count = calendar?.dates.length ?? field(query.bins, 6, 120, 48)
   // Discover choices across periods so an empty interval never loses the
   // active filter. Keep provider/model on requests, harness on sessions.
   const routes = db.prepare(`SELECT DISTINCT provider, engine, model
@@ -232,7 +234,7 @@ function queryHistory(db, locations, query = {}, now = Date.now()) {
   // shared across harnesses, other meters belong to one harness.
   const meters = windows.filter(w => !model && (!provider || w.provider === provider) &&
     (!engine || w.engine === "go" || w.engine === engine))
-  const selected = meters.find(m => m.id === query.meter)
+  const selected = !calendar && meters.find(m => m.id === query.meter)
   const meter = selected?.id || ""
   const args = [], where = []
   if (source !== "all") {
@@ -257,29 +259,33 @@ function queryHistory(db, locations, query = {}, now = Date.now()) {
   const firstUsage = db.prepare("SELECT min(at) AS at" + from + "1" + filter).get(...args).at
   const firstMeter = meter && db.prepare("SELECT min(at) AS at FROM readings WHERE meter=?").get(meter).at
   const earliest = Math.min(firstUsage || Infinity, firstMeter || Infinity)
-  const end = (custom ? until : now + 1) - span * offset
-  const start = span ? end - span : Math.min(end - HOUR, Number.isFinite(earliest) ? earliest : end - 24 * HOUR)
-  const edge = index => start + Math.ceil((end - start) * index / count)
+  const end = calendar?.edges.at(-1) ?? ((custom ? until : now + 1) - (span ?? 0) * offset)
+  const start = calendar?.edges[0] ?? (span ? end - span : Math.min(end - HOUR, Number.isFinite(earliest) ? earliest : end - 24 * HOUR))
+  const edge = index => calendar?.edges[index] ?? start + Math.ceil((end - start) * index / count)
   const bins = Array.from({ length: count }, (_, i) => ({
-    start: edge(i), end: edge(i + 1), quota: null, estimated: false, reset: false, bySource:{}, acode: totals(), box: totals(),
+    start: edge(i), end: edge(i + 1), ...(calendar ? {date:calendar.dates[i]} : {}),
+    quota: null, estimated: false, reset: false, bySource:{}, acode: totals(), box: totals(),
   }))
   const result = { start, end, earliest: Number.isFinite(earliest) ? earliest : null,
     range, offset, source, session, provider, providers, engine, engines, model, models, meter, meters,
+    ...(calendar ? {year:calendar.year,currentYear:calendar.currentYear,timezone:calendar.timezone} : {}),
     bins, sources, bySource:{}, acode: totals(), box: totals(), total: totals() }
   const interval = from + "at>=? AND at<?" + filter
   const params = [start, end, ...args]
   const sessions = db.prepare(`SELECT session AS id, coalesce(history_origin.code,sessions.source) AS source, engine, name, max(at) AS last, ${aggregate}` +
-    interval + " GROUP BY session ORDER BY tokens DESC, last DESC, session").all(...params)
+    interval + " GROUP BY session ORDER BY tokens DESC, last DESC, session" + (calendar ? " LIMIT 500" : "")).all(...params)
   result.sessions = sessions.map(s => {
     const origin = locations.get(s.source)
     return { ...s, source:origin?.kind ?? "box", sourceId:origin?.id,
       name:s.name || s.engine + " · " + s.id.slice(0, 8), partial:!!s.partial }
   })
-  const grouped = db.prepare(`SELECT coalesce(history_origin.code,sessions.source) AS source, CAST((at-?)*? / ? AS INTEGER) AS bucket, ${aggregate}` +
+  const bucket = calendar ? "?" : "CAST((at-?)*? / ? AS INTEGER)"
+  const grouped = db.prepare(`SELECT coalesce(history_origin.code,sessions.source) AS source, ${bucket} AS bucket, ${aggregate}` +
     interval + (session ? " AND session=?" : "") + " GROUP BY 1, bucket")
-  for (const row of grouped.iterate(start, count, end - start, ...params, ...(session ? [session] : []))) {
+  const sessionParams = session ? [session] : []
+  function addBucket(row) {
     const origin = locations.get(row.source)
-    if (!origin) continue
+    if (!origin) return
     const bin = bins[Math.floor(row.bucket)]
     add(bin.bySource[origin.id] ??= totals(),row)
     add(result.bySource[origin.id] ??= totals(),row)
@@ -287,14 +293,37 @@ function queryHistory(db, locations, query = {}, now = Date.now()) {
     add(result[origin.kind], row)
     add(result.total, row)
   }
+  if (calendar) {
+    for (let i=0;i<bins.length && bins[i].start<=now;i++)
+      for (const row of grouped.iterate(i,bins[i].start,bins[i].end,...args,...sessionParams)) addBucket(row)
+  } else {
+    for (const row of grouped.iterate(start, count, end - start, ...params, ...sessionParams)) addBucket(row)
+  }
   if (meter) {
     let previous = db.prepare("SELECT deadline FROM readings WHERE meter=? AND at<? ORDER BY at DESC LIMIT 1").get(meter, start)
     const points = db.prepare("SELECT at,used,deadline,estimated FROM readings WHERE meter=? AND at>=? AND at<? ORDER BY at")
+    const attributable = ["go","claude","codex"].includes(selected.engine)
+    const weightArgs = selected.engine === "go" ? [selected.provider] : [selected.provider,selected.engine]
+    const weightsQuery = attributable && db.prepare("SELECT coalesce(history_origin.code,sessions.source) AS source, sum(tokens) AS tokens" +
+      from + "at>? AND at<=? AND provider=?" + (selected.engine==="go" ? "" : " AND engine=?") + " GROUP BY 1")
+    const split = attributable && quotaAttribution((from,to)=>{
+      let total = 0
+      const weights = []
+      for (const row of weightsQuery.iterate(from,to,...weightArgs)) {
+        const origin = locations.get(row.source)
+        // Paired history identifies a machine, not its provider account.
+        if (!origin?.local || !row.tokens) continue
+        total += row.tokens
+        if (row.source!=="box") weights.push([origin.id,row.tokens])
+      }
+      return {weights,total}
+    })
     for (const point of points.iterate(meter, start, end)) {
       const bucket = bins[Math.floor((point.at - start) * count / (end - start))]
       if (previous?.deadline && point.deadline && Math.abs(point.deadline - previous.deadline) > 5000) bucket.reset = true
       bucket.quota = point.used
       bucket.estimated = !!point.estimated
+      if (split) bucket.quotaSplit = split(point)
       previous = point
     }
   }

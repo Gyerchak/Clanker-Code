@@ -15,6 +15,11 @@ Run different coding agents in separate tabs. Follow their work in the terminal,
 
 ## Session controls
 
+- [Game visualisation](app/docs/workspace.md#session-studio) · open `/game` to explore a read-only office of local sessions. In the browser, walk between desks with WASD, arrows or touch. No model calls.
+- [Usage history](app/docs/workspace.md#daily-usage-and-shared-quotas) · choose **Year** for a daily calendar. Quota history estimates the contribution from each named box and the main app.
+- [Speaking companion](app/docs/voice.md#speaking-companion) · right-click **Speaker** for characters, voice selection and personality. Use `/cleanvoice` to review local recordings and `/voice` to change retention.
+- [Work cleanup](app/docs/workspace.md#review-temporary-files) · `/cleanprojekt` reviews one work folder. `/cleanprojekts` checks the current installation or box.
+
 - [Starter profiles](app/docs/workspace.md#choose-a-starting-profile) · expand **Tips** or run `/preset` to choose Minimal, Coding or Investigation. Fresh profiles start with optional guidance off. Upgrades keep your choices.
 - [Find a model](app/docs/workspace.md#find-a-model) · type a name and provider in `/models`, press **Ctrl+G** for groups or use **Find** in the browser.
 - [Offline voice studio](app/docs/voice.md#offline-openutau-studio) · open `/openutau` to preview a phrase and create an editable project in five languages.

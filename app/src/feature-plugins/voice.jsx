@@ -7,6 +7,9 @@ import { describeDelivery, voicePreset, withDelivery } from "../context/voicedel
 import { configRevision } from "../context/config"
 import { insertPromptText } from "../component/prompt"
 import { claudeAvailable } from "../context/claudesdk"
+import { companionSpeaksOnRead } from "../context/companion.js"
+import { cleanVoiceNotes, runScheduledVoiceCleanup, voiceCleanupInventory } from "../context/voicenote.js"
+import { log } from "../context/log"
 import { createMemo, Show } from "solid-js"
 import os from "node:os"
 import path from "node:path"
@@ -14,7 +17,8 @@ import { phraseLanguage, phraseLanguages, phrasePolishPrompt, phraseText, phrase
 import { prepareVoicePhrase, previewPhraseSpeech, previewVoiceProject } from "../context/voicestudio.js"
 
 import { onSessionEvent } from "../context/session"
-import { active } from "../context/tabs"
+import { active, tabs } from "../context/tabs"
+import { validateVoiceNote } from "../context/voicenote.js"
 import { theme } from "../context/theme"
 import {
   components,
@@ -57,9 +61,12 @@ function modelTitle() {
 }
 
 function lastReply(messages       ) {
-  const turn = messages.findLast((m)                        => m.type === "assistant")
+  return replyText(messages.findLast((m) => m.type === "assistant"))
+}
+
+function replyText(turn) {
   return turn?.parts
-    .filter((part) => part.type === "text")
+    .filter((part) => part.type === "text" && !part.plan)
     .map((part) => (part                    ).text)
     .join("\n\n")
 }
@@ -143,10 +150,11 @@ async function toggleTalk() {
       return
     }
     const generation = outputGeneration
+    const sid = target.store.sessionID
     const reply = await talk(input, context())
-    if (!vc().enabled || active() !== target || generation !== outputGeneration) return
+    if (!vc().enabled || active() !== target || generation !== outputGeneration || target.store.sessionID !== sid) return
     toast.show({ variant: "info", message: [heard, facts, reply.say].filter(Boolean).join("\n"), duration: 8000 })
-    void speak(reply.say, reply.style)
+    void speak(reply.say, reply.style, { onClip: note => target.saveVoiceAnswer?.(sid, reply.say, note) === true })
   } catch (error) {
     toast.show({ variant: "error", message: (error         ).message })
   } finally { transcribing = false }
@@ -440,6 +448,64 @@ function DialogVoiceStudio() {
   }} />
 }
 
+function cleanupDay() {
+  const day = vc().voiceCleanupDay
+  return Number.isInteger(day) && day >= 1 && day <= 28 ? day : 6
+}
+
+function removeStalePlayers(summary) {
+  if (!summary?.deleted) return
+  for (const tab of tabs()) tab.removeMissingVoiceNotes(validateVoiceNote)
+}
+
+async function showVoiceCleanup() {
+  const cutoff=Date.now()
+  try {
+    const { count, bytes } = await voiceCleanupInventory({before:cutoff})
+    if (!count) return toast.show({ variant: "info", message: "No local voice clips to delete." })
+    const size = (bytes / (1024 * 1024)).toFixed(1) + " MiB"
+    dialog.push(() => <DialogSelect title={`Delete ${count} local voice clip${count === 1 ? "" : "s"} · ${size}?`} localOnly
+      options={[
+        { title: "Keep clips", value: "keep" },
+        { title: "Delete voice clips", value: "delete", description: "All chats in this local store · keeps chat text" },
+      ]} onSelect={async ({ value }) => {
+        dialog.pop()
+        if (value !== "delete") return
+        try {
+          const result = await cleanVoiceNotes({before:cutoff})
+          removeStalePlayers(result)
+          toast.show({ variant: result.failed ? "warning" : "success",
+            message: `Deleted ${result.deleted} local voice clip${result.deleted === 1 ? "" : "s"}.${result.failed ? ` Could not delete ${result.failed}.` : ""}` })
+        } catch (error) { toast.error(error) }
+      }} />)
+  } catch (error) { toast.error(error) }
+}
+
+function DialogVoiceRetention() {
+  return <DialogSelect title="Local voice retention" localOnly options={[
+    { title: "Monthly cleanup", value: "auto", footer: on(vc().autoCleanVoice !== false), description: "Deletes clips saved before the current month" },
+    { title: "Cleanup day", value: "day", footer: String(cleanupDay()), description: "Runs on or after this day when Clanker-Code is open" },
+    { title: "Clean voice clips…", value: "clean", description: "Review and delete local voice recordings and spoken replies" },
+  ]} onSelect={({ value }) => {
+    if (value === "auto") {
+      setVc({ autoCleanVoice: vc().autoCleanVoice === false })
+      dialog.pop()
+      return dialog.push(() => <DialogVoiceRetention />)
+    }
+    if (value === "day") return dialog.push(() => <DialogSelect title="Day of the month" localOnly
+      current={String(cleanupDay())} options={Array.from({ length: 28 }, (_, index) => {
+        const day = String(index + 1)
+        return { title: day, value: day }
+      })} onSelect={({ value: day }) => {
+        setVc({ voiceCleanupDay: Number(day) })
+        dialog.pop()
+        dialog.pop()
+        dialog.push(() => <DialogVoiceRetention />)
+      }} />)
+    void showVoiceCleanup()
+  }} />
+}
+
 function DialogVoice() {
   const haiku = useHaiku(active())
   const engine = vc().engine ?? "kokoro"
@@ -447,16 +513,16 @@ function DialogVoice() {
   const target = vc().talkTarget === "tab" ? "current tab" : haiku && vc().talkTarget === "agent" ? "Haiku" : "draft"
   const options = [
     { title: "OpenUtau / Offline voice studio…", value: "studio", description: "Prepare and preview speech or an OpenUtau project · /openutau", category: "Voice" },
-    { title: "Voice", value: "enabled", footer: on(vc().enabled), description: "talk with ctrl+x v, hear replies", category: "Voice" },
-    { title: voice.recording ? "Finish talking" : "Talk", value: "talk", description: "Use the button again to finish · /talk", category: "Voice" },
+    { title: "Voice", value: "enabled", footer: on(vc().enabled), description: "Enable microphone dictation and reading replies", category: "Voice" },
+    { title: voice.recording ? "Finish speaking" : "Speak (microphone)", value: "talk", description: "Start or finish dictation · /speak", category: "Voice" },
     { title: "Vocal Expressions", value: "expressions", footer: on(vc().expressions), description: "Local pitch, pace, level and pauses · approximate", category: "Voice" },
     ...(vc().expressions ? [
       { title: "Include cues with dictation", value: "shareDelivery", footer: on(vc().shareDelivery), description: "Append measurements to the draft or selected recipient", category: "Voice" },
       { title: "Last delivery", value: "facts", description: describeDelivery(voice.delivery) || "No recent sample", category: "Voice" },
     ] : []),
     { title: "Saved output presets", value: "presets", footer: String(vc().presets?.length ?? 0), description: "Save this chain, restore a voice or remove a preset", category: "Voice" },
-    { title: "Engine", value: "engine", footer: engineTitle(engine), description: "Kokoro · Kokoro + RVC · OpenUtau", category: "Voice" },
-    { title: "Voice model", value: "model", footer: modelTitle(), description: "pool of the selected engine", category: "Voice" },
+    { title: "Engine", value: "engine", footer: engineTitle(engine), description: "Kokoro · Kokoro + RVC · OpenUtau · eSpeak NG", category: "Voice" },
+    ...(engine !== "espeak" ? [{ title: "Voice model", value: "model", footer: modelTitle(), description: "Pool of the selected engine", category: "Voice" }] : []),
     ...(engine === "kokoro-rvc"
       ? [
           { title: "RVC base voice", value: "rvcBase", footer: kokoroLabel(vc().rvcBase ?? "jf_alpha"), description: "Kokoro voice converted by RVC", category: "Voice" },
@@ -476,9 +542,9 @@ function DialogVoice() {
       .map(([value, title, description]) => ({ title, value, description, footer: chain[value] + "%", category: "Output" })),
     ...(haiku ? [{ title: "Reply reader", value: "reader", footer: vc().reader === "haiku" ? "Haiku" : "local",
       description: "Haiku uses tokens to summarize replies. Local excerpts work offline.", category: "Talking" }] : []),
-    { title: "Read replies aloud", value: "readReplies", footer: on(vc().readReplies), description: haiku && vc().reader === "haiku" ? "Uses model tokens to summarize each finished reply" : "Reads a short excerpt offline without a model call", category: "Talking" },
+    { title: "Read replies aloud", value: "readReplies", footer: on(vc().readReplies), description: haiku && vc().reader === "haiku" ? "Uses model tokens to summarize each finished reply" : "Reads a short excerpt offline and saves it for local replay", category: "Talking" },
     {
-      title: "Push-to-talk goes to",
+      title: "Speak sends dictation to",
       value: "talkTarget",
       footer: target,
       description: target === "Haiku" ? "Uses tokens for a Haiku reply with session context"
@@ -486,12 +552,13 @@ function DialogVoice() {
         : "Transcribes offline and inserts a local draft without sending it",
       category: "Talking",
     },
-    { title: "Talk language", value: "language", footer: vc().language === "pl" ? "Polish" : "English", description: "Language hint for /talk. Use /openutau for five-language offline preparation.", category: "Talking" },
+    { title: "Speech language", value: "language", footer: vc().language === "pl" ? "Polish" : "English", description: "Choose eSpeak NG for native Polish pronunciation.", category: "Talking" },
     { title: "Speech recognition", value: "stt", footer: `${vc().sttModel ?? "small"} · ${vc().sttDevice ?? "auto"}`, category: "Talking" },
     ...(voice.status ? [{ title: "Last voice error", value: "status", description: voice.status.slice(0, 150), category: "Tools" }] : []),
     ...setupOption("voice"),
     { title: "Test voice", value: "test", description: "speak a sample line", category: "Tools" },
     { title: "Stop speaking", value: "stop", category: "Tools" },
+    { title: "Voice retention…", value: "retention", description: "Monthly cleanup settings and manual deletion of local clips", category: "Tools" },
     { title: "Check & set up…", value: "setup", description: "status of every component, install what's missing", category: "Tools" },
   ]
   return (
@@ -512,6 +579,7 @@ function DialogVoice() {
           case "studio": return dialog.push(() => <DialogVoiceStudio />)
           case "presets": return dialog.push(() => <DialogPresets />)
           case "talk": dialog.clear(); return void toggleTalk()
+          case "retention": return dialog.push(() => <DialogVoiceRetention />)
           case "expressions": toggleExpressions(); return refresh()
           case "shareDelivery": setVc({ shareDelivery: !vc().shareDelivery }); return refresh()
           case "reader": setVc({ reader: vc().reader === "haiku" ? "local" : "haiku" }); return refresh()
@@ -550,7 +618,8 @@ function DialogVoice() {
           case "test":
             toast.show({ variant: "info", message: "Rendering a sample…" })
             void speak(
-              vc().language === "pl" && engine === "openutau" ? "Cześć! Tu twój głos. Jak ci się podoba?" : "Hi! This is your voice. How does it sound?",
+              vc().language === "pl" && (engine === "openutau" || engine === "espeak")
+                ? "Cześć! Przeczytam krótką próbkę głosu. Jak ci się podoba?" : "Hi! This is your voice. How does it sound?",
             )
             return
           case "stop":
@@ -579,32 +648,50 @@ export const voicePlugin         = (api) => {
     commands: [
       { name: "voice.menu", title: "Voice settings", category: "Voice", slashName: "voice", run: () => dialog.replace(() => <DialogVoice />) },
       { name: "voice.studio", title: "OpenUtau offline voice studio", category: "Voice", slashName: "openutau", run: () => dialog.replace(() => <DialogVoiceStudio />) },
-      { name: "voice.talk", title: "Push to talk", category: "Voice", slashName: "talk", run: () => void toggleTalk() },
+      { name: "voice.talk", title: "Speak (microphone dictation)", category: "Voice", slashName: "speak", slashAliases: ["talk"], run: () => void toggleTalk() },
       { name: "voice.read", title: "Toggle reading replies aloud", category: "Voice", slashName: "read-replies", run: toggleRead },
       { name: "voice.expressions", title: "Toggle Vocal Expressions", category: "Voice", slashName: "vocal-expressions", run: toggleExpressions },
       { name: "voice.stop", title: "Stop speaking", category: "Voice", slashName: "hush", run: hush },
+      { name: "voice.cleanup", title: "Clean local voice clips", category: "Voice", slashName: "cleanvoice", run: () => void showVoiceCleanup() },
     ],
     bindings: { "voice.talk": "<leader>v" },
   })
   api.slots.register({ id: "acode-voice", order: 50, slots: { session_prompt_right: () => <VoiceBadge />, home_prompt_right: () => <VoiceBadge /> } })
+  const sweep = () => void runScheduledVoiceCleanup({ enabled: vc().autoCleanVoice !== false, day: cleanupDay() })
+    .then(removeStalePlayers)
+    .catch(error => log("voice retention", error))
+  const retention = setInterval(sweep, 30 * 60 * 1000)
+  retention.unref?.()
+  sweep()
   // Read finished replies of the focused tab aloud.
+  const spoken = new WeakMap()
   const off = onSessionEvent((event) => {
     if (event.type !== "idle" || event.error || !vc().enabled || !vc().readReplies || event.session !== active()) return
-    const text = lastReply(event.session.store.messages)
+    const { sessionID, messages } = event.session.store
+    if (!sessionID || companionSpeaksOnRead(sessionID)) return
+    const turn = messages.findLast(row => row.type === "assistant" && !row.localSpeech && row.end !== undefined && !row.fromChain)
+    const text = replyText(turn)
     if (!text) return
+    const key = sessionID + ":" + turn.id
+    if (spoken.get(event.session) === key || turn.voiceNotes?.length) return
+    spoken.set(event.session, key)
+    const onClip = note => event.session.attachVoiceReply?.(sessionID, turn.id, note) === true
     if (vc().reader !== "haiku" || !useHaiku(event.session)) {
       const excerpt = speechExcerpt(text)
-      if (excerpt) void speak(excerpt)
+      if (excerpt) void speak(excerpt, undefined, { onClip })
       return
     }
     const generation = outputGeneration
     void condense(text)
       .then(reply => {
-        if (generation === outputGeneration && vc().enabled && vc().readReplies && vc().reader === "haiku" && event.session === active()) return speak(reply.say, reply.style)
+        if (generation === outputGeneration && vc().enabled && vc().readReplies && vc().reader === "haiku" &&
+            event.session === active() && event.session.store.sessionID === sessionID && !companionSpeaksOnRead(sessionID))
+          return speak(reply.say, reply.style, { onClip })
       })
       .catch((error) => toast.show({ variant: "error", message: `Voice: ${(error         ).message}` }))
   })
   api.lifecycle.onDispose(() => {
+    clearInterval(retention)
     off()
     hush()
     stopWorkers()

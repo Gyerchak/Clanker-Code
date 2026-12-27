@@ -4,6 +4,9 @@
 #include <array>
 #include <filesystem>
 #include <gtk/gtk.h>
+#ifdef GDK_WINDOWING_WAYLAND
+#include <gdk/gdkwayland.h>
+#endif
 #include <string>
 #include <sys/wait.h>
 #include <vector>
@@ -12,6 +15,43 @@
 namespace fs = std::filesystem;
 using namespace std::literals;
 namespace {
+#if defined(GDK_WINDOWING_WAYLAND) && VTE_CHECK_VERSION(0, 68, 0)
+void receiveFileDrop(GtkWidget *widget, GdkDragContext *, gint, gint,
+                     GtkSelectionData *selection, guint, guint, gpointer) {
+  if (gtk_selection_data_get_target(selection) != gdk_atom_intern_static_string("text/uri-list"))
+    return;
+
+  gchar **uris = gtk_selection_data_get_uris(selection);
+  if (!uris)
+    return;
+  std::string files;
+  for (auto entry = uris; *entry; ++entry) {
+    gchar *host = nullptr;
+    gchar *path = g_filename_from_uri(*entry, &host, nullptr);
+    gchar *uri = path && (!host || !*host || !g_ascii_strcasecmp(host, "localhost")) ?
+                   g_filename_to_uri(path, nullptr, nullptr) : nullptr;
+    g_free(path);
+    g_free(host);
+    if (!uri) {
+      files.clear();
+      break;
+    }
+    if (!files.empty())
+      files += '\n';
+    files += uri;
+    g_free(uri);
+  }
+  g_strfreev(uris);
+  if (files.empty())
+    return;
+
+  // Paste one URI list through the normal bracketed-paste path. VTE's
+  // original handler still owns other target types and X11/XWayland.
+  g_signal_stop_emission_by_name(widget, "drag-data-received");
+  vte_terminal_paste_text(VTE_TERMINAL(widget), files.c_str());
+}
+#endif
+
 struct Window {
   GtkWidget *window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
   GtkWidget *bar = gtk_header_bar_new();
@@ -307,6 +347,23 @@ struct Window {
                      this);
     gtk_widget_show_all(form);
     gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(terminal));
+#if defined(GDK_WINDOWING_WAYLAND) && VTE_CHECK_VERSION(0, 68, 0)
+    auto *widget = GTK_WIDGET(terminal);
+    if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(widget))) {
+      auto *targets = gtk_drag_dest_get_target_list(widget);
+      if (targets)
+        gtk_target_list_ref(targets);
+      // GTK retrieves and finishes the drop. Copy only, even when the file
+      // manager's default drag action would move a file.
+      gtk_drag_dest_set(widget, GTK_DEST_DEFAULT_ALL, nullptr, 0, GDK_ACTION_COPY);
+      if (targets) {
+        gtk_drag_dest_set_target_list(widget, targets);
+        gtk_target_list_unref(targets);
+      }
+      gtk_drag_dest_add_uri_targets(widget);
+      g_signal_connect(widget, "drag-data-received", G_CALLBACK(receiveFileDrop), nullptr);
+    }
+#endif
     vte_terminal_set_allow_hyperlink(terminal, true);
     vte_terminal_set_scrollback_lines(terminal, 10000);
     vte_terminal_set_mouse_autohide(terminal, true);

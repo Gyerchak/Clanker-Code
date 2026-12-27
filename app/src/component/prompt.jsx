@@ -46,6 +46,7 @@ const placeholders = {
   normal: ["Fix a TODO in the codebase", "What is the tech stack of this project?", "Fix broken tests"],
   shell: ["ls -la", "git status", "pwd"],
 }
+const promptOwners = new WeakMap()
 
 
 
@@ -89,6 +90,7 @@ export function WorkSummary(props) {
 export function Prompt(props                                         ) {
   // The tab this prompt belongs to (the prompt remounts when the focused tab changes).
   const session = active()
+  const draft = session.draft
   const capture = session.draft.voice
   const voice = capture.state
   const recording = () => voice()?.phase === "recording"
@@ -238,6 +240,8 @@ export function Prompt(props                                         ) {
 
   function submit() {
     if (!input || input.isDestroyed || session !== active()) return
+    if (draft.pendingAttachments)
+      return toast.show({variant:"info",message:"Wait for the attachments to finish, then press Enter again."})
     const raw = input.plainText
     const trimmed = raw.trim()
     if (voice()) {
@@ -341,12 +345,18 @@ export function Prompt(props                                         ) {
 
   /** Add a file to the draft as a placeholder at the cursor, numbered per kind like opencode's [Image 1]. */
   function attach(item            ) {
+    if (session.disposed) return
     const same = [...draft.attachments.values()].filter((other) => other.kind === item.kind).length
     let token = attachmentToken(item, same + 1)
     for (let n = 2; draft.attachments.has(token); n++) token = attachmentToken(item, same + n)
     draft.attachments.set(token, item)
-    setStore("attached", [...draft.attachments.keys()])
-    if (!input.isDestroyed) insertEditText(input, token + " ")
+    const target = refs.prompt
+    if (active()===session && target && !target.isDestroyed && promptOwners.get(target)===session) {
+      insertEditText(target, token + " ")
+    } else {
+      draft.text += (draft.text && !/\s$/.test(draft.text) ? " " : "") + token + " "
+      session.saveDraft?.(draft.text)
+    }
   }
 
   function detach(token        ) {
@@ -356,18 +366,33 @@ export function Prompt(props                                         ) {
     setText(input.plainText.replace(token + " ", "").replace(token, ""))
   }
 
+  function queueAttachmentWork(work) {
+    draft.pendingAttachments = (draft.pendingAttachments ?? 0) + 1
+    const task = (draft.attachmentQueue ?? Promise.resolve()).then(async ()=>{
+      if (!session.disposed) await work()
+    }).catch(error=>toast.show({variant:"warning",message:"Could not attach the file: "+String(error)}))
+      .finally(()=>{
+        draft.pendingAttachments--
+        if (draft.attachmentQueue===task) draft.attachmentQueue=undefined
+      })
+    draft.attachmentQueue = task
+  }
+
   /** Dropped files arrive as a paste of their paths: attach them (when the setting is on). */
-  async function pasteFiles(text        ) {
+  function pasteFiles(text        ) {
     if (config.dropFiles === false) return false
-    const paths = pastedPaths(text, store.cwd)
+    const paths = pastedPaths(text, session.store.cwd)
     if (!paths) return false
-    for (const file of paths) {
-      try {
-        attach(await readAttachment(file))
-      } catch (error) {
-        toast.show({ variant: "warning", message: `Could not attach ${file}: ${String(error)}` })
+    queueAttachmentWork(async ()=>{
+      for (const file of paths) {
+        if (session.disposed) break
+        try {
+          attach(await readAttachment(file))
+        } catch (error) {
+          toast.show({ variant: "warning", message: `Could not attach ${file}: ${String(error)}` })
+        }
       }
-    }
+    })
     return true
   }
 
@@ -438,15 +463,15 @@ export function Prompt(props                                         ) {
       return false
     }
     if (content.mime.startsWith("image/")) {
-      const index = [...draft.attachments.values()].filter((item) => item.kind === "image").length + 1
-      void clipboardImage(content.mime, content.data, index).then(attach)
+      queueAttachmentWork(async ()=>{
+        const index = [...draft.attachments.values()].filter((item) => item.kind === "image").length + 1
+        attach(await clipboardImage(content.mime,content.data,index))
+      })
       return true
     }
     const text = content.data.replace(/\r\n/g, "\n")
     // A file copied in a file manager arrives as its path or file:// URI.
-    void pasteFiles(text).then((done) => {
-      if (!done && !input.isDestroyed) insertPaste(text)
-    })
+    if (!pasteFiles(text) && !input.isDestroyed) insertPaste(text)
     return true
   }
 
@@ -1123,6 +1148,8 @@ export function Prompt(props                                         ) {
                   setStore("historyIndex", -1)
                 setStore("text", value)
                 draft.text = value
+                if (store_.attached.length !== draft.attachments.size)
+                  setStore("attached", [...draft.attachments.keys()])
                 if (!initialBlank) session.saveDraft?.(value)
                 if (draft.pastes.size) markPastes(value)
                 void updateAutocomplete(value)
@@ -1141,13 +1168,12 @@ export function Prompt(props                                         ) {
                   return
                 }
                 event.preventDefault()
-                void pasteFiles(text).then((done) => {
-                  if (!done && !input.isDestroyed) insertPaste(text)
-                })
+                if (!pasteFiles(text) && !input.isDestroyed) insertPaste(text)
               }}
               ref={(r                    ) => {
                 input = r
                 refs.prompt = r
+                promptOwners.set(r,session)
                 refs.promptCopy = selected => {
                   const files = [...draft.attachments].filter(([token]) => selected.includes(token))
                     .map(([token, item]) => ({ token, path: item.path }))

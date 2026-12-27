@@ -1,5 +1,5 @@
 // The same read-only report runs in the browser sidebar and the phone workflow.
-import { usageBins, usagePeak, usageScopes, usageSources, usageSourceValue, visibleUsageSources } from "./usagebins.js"
+import { calendarCells, quotaSources, usageBins, usagePeak, usageScopes, usageSources, usageSourceValue, visibleUsageSources } from "./usagebins.js"
 
 const ranges = ["1h", "5h", "24h", "7d", "30d", "all"]
 const views = {stacked: "Stacked", grouped: "Grouped", line: "Line"}
@@ -12,6 +12,7 @@ const time = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-di
 const seconds = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" })
 const fullDate = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
 const day = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" })
+const calendarDate = new Intl.DateTimeFormat(undefined,{timeZone:"UTC",weekday:"short",year:"numeric",month:"short",day:"numeric"})
 const price = ({ amount, partial }) => partial && !amount ? "—" :
   (amount > 0 && amount < .0001 ? "<$0.0001" : "$" + amount.toFixed(amount < 1 ? 4 : 2)) + (partial ? "*" : "")
 const percent = b => b.quota == null ? "No reading" : (b.estimated ? "~" : "") + number(b.quota) + "%"
@@ -57,8 +58,17 @@ function draw(root, data, metric, cumulative, mode, selected) {
       if (b.reset) slot.classList.add("uh-reset")
       if (b.quota == null) return
       latest = index
-      const mark = append(slot, "i", "", b.estimated ? "uh-estimate" : "uh-fill")
-      mark.style.height = b.quota + "%"
+      const portions = quotaSources(data,b)
+      if (portions.length) {
+        for (const portion of portions) {
+          const mark = append(slot,"i","","uh-bar")
+          mark.style.height = portion.value + "%"
+          mark.style.color = portion.color
+        }
+      } else {
+        const mark = append(slot, "i", "", b.estimated ? "uh-estimate" : "uh-fill")
+        mark.style.height = b.quota + "%"
+      }
     } else {
       for (const source of series) {
         const value = usageSourceValue(b, source)[metric] || 0
@@ -95,7 +105,7 @@ function draw(root, data, metric, cumulative, mode, selected) {
   legend.hidden = quota
   for (const source of series) markSource(legend, source, source.label)
   const note = root.querySelector(".uh-note")
-  note.textContent = quota ? "Account-wide · ~ estimated · dashed line marks a reset" :
+  note.textContent = quota ? "One account reading. ~ splits observed increases by local logged token share in the same window. Paired machines are excluded. Dashed line marks a reset." :
     "Estimated API value in USD · * partial · — unavailable"
   if (latest < 0) append(chart, "strong", quota ? "No quota readings" : metric === "amount" && data.total.partial ? "Pricing unavailable" : "No recorded usage")
   const cursor = append(chart, "input", "")
@@ -117,7 +127,11 @@ function draw(root, data, metric, cumulative, mode, selected) {
       ? day.format(b.start) + " · " + seconds.format(b.start) + " – " + seconds.format(b.end)
       : date.format(b.start) + " – " + (sameDay ? time : date).format(b.end)
     append(readout, "span", stamp)
-    if (quota) append(readout, "b", percent(b) + (b.reset ? " · reset" : ""))
+    if (quota) {
+      append(readout, "b", "Account " + percent(b) + (b.reset ? " · reset" : ""))
+      for (const source of quotaSources(data,b))
+        markSource(readout,source,source.label+" "+(source.estimated?"~":"")+number(+source.value.toFixed(2))+" pp","b")
+    }
     else for (const source of series) {
       const row = usageSourceValue(b, source)
       markSource(readout, source, source.label + " " + (metric === "amount" ? price(row) : number(row.tokens)), "b")
@@ -130,6 +144,72 @@ function draw(root, data, metric, cumulative, mode, selected) {
       inspect(Math.min(bins.length - 1, Math.max(0, Math.floor(event.offsetX * bins.length / cursor.clientWidth))))
   }
   inspect(selected ?? (latest < 0 ? bins.length - 1 : latest))
+}
+
+function drawCalendar(root, data, metric, selected) {
+  const chart = root.querySelector(".uh-calendar")
+  chart.replaceChildren()
+  const cells = calendarCells(data.bins,metric)
+  const panel = append(chart,"div","","uh-calendar-panel")
+  const grid = append(panel,"div","","uh-calendar-grid")
+  grid.setAttribute("role","group")
+  grid.setAttribute("aria-label","Daily activity calendar")
+  const readout = root.querySelector(".uh-readout")
+  const legend = root.querySelector(".uh-legend")
+  legend.replaceChildren()
+  legend.hidden = false
+  const series = visibleUsageSources(usageSources(data),data.source)
+  for (const source of series) markSource(legend,source,source.label)
+  const labels = append(panel,"div","","uh-calendar-months")
+  const latest = cells.findLast(entry=>entry.level>0)?.index ?? 0
+  let prior
+  const controls = []
+  for (const {bin,index,week,day,level} of cells) {
+    const date = new Date(bin.date+"T00:00:00Z")
+    if (bin.date.endsWith("-01")) {
+      const month = append(labels,"small",date.toLocaleDateString(undefined,{timeZone:"UTC",month:"short"}))
+      month.style.gridColumn = week+1
+    }
+    const button = append(grid,"button","")
+    button.type = "button"
+    button.style.gridArea = `${day+1} / ${week+1}`
+    button.dataset.level = level
+    const reading = metric==="amount" ? price({amount:bin.acode.amount+bin.box.amount,partial:bin.acode.partial||bin.box.partial}) :
+      number(bin.acode.tokens+bin.box.tokens)+" tokens"
+    button.title = calendarDate.format(date)+" · "+reading
+    button.setAttribute("aria-label",button.title)
+    button.tabIndex = -1
+    button.onclick = ()=>inspect(index)
+    button.onkeydown = event=>{
+      const step = {ArrowLeft:-7,ArrowRight:7,ArrowUp:-1,ArrowDown:1}[event.key]
+      if (!step && !["Home","End"].includes(event.key)) return
+      event.preventDefault()
+      event.stopPropagation()
+      const next = event.key==="Home"?0:event.key==="End"?latest:Math.max(0,Math.min(index+step,controls.length-1))
+      inspect(next)
+      controls[next].focus()
+    }
+    controls.push(button)
+  }
+  function inspect(index) {
+    prior?.removeAttribute("aria-current")
+    if (prior) prior.tabIndex = -1
+    const button = controls[index]
+    prior = button
+    button.tabIndex = 0
+    button.setAttribute("aria-current","date")
+    chart.selected = index
+    readout.replaceChildren()
+    append(readout,"span",button.title)
+    for (const source of series) {
+      const row = usageSourceValue(data.bins[index],source)
+      if (!row.tokens && !row.amount && !row.partial) continue
+      markSource(readout,source,source.label+" "+(metric==="amount"?price(row):number(row.tokens)),"b")
+    }
+  }
+  inspect(Math.max(0,Math.min(Number.isInteger(selected)?selected:latest,controls.length-1)))
+  requestAnimationFrame(()=>{if(prior?.isConnected)chart.scrollLeft = Math.max(0,prior.offsetLeft-chart.clientWidth/2)})
+  root.querySelector(".uh-note").textContent = "Stronger color shows more activity. Days follow " + data.timezone + "."
 }
 
 function markSource(parent, source, text, tag = "span") {
@@ -164,7 +244,7 @@ export function openUsageHistory(get, meter = "") {
         <button>Apply</button>
         <small>Local time · <span></span></small>
       </form>
-      <div class="uh-dates"><button aria-label="Earlier">‹</button><span></span><button aria-label="Later">›</button></div>
+      <div class="uh-dates"><button aria-label="Earlier">‹</button><span></span><select class="uh-year" aria-label="Calendar year" hidden></select><button aria-label="Later">›</button></div>
       <div role="status"></div>
       <div class="uh-result" hidden>
         <div class="uh-metrics"></div>
@@ -173,6 +253,7 @@ export function openUsageHistory(get, meter = "") {
           <select class="uh-view" aria-label="Chart view"><option value="stacked">Stacked</option><option value="grouped">Grouped</option><option value="line">Line</option></select>
         </div>
         <div class="uh-chart"></div>
+        <div class="uh-calendar" hidden></div>
         <div class="uh-legend" aria-label="Chart sources"></div>
         <div class="uh-readout"></div>
         <small class="uh-note"></small>
@@ -184,6 +265,7 @@ export function openUsageHistory(get, meter = "") {
   const find = selector => dialog.querySelector(selector)
   const [provider, source, engine, model, plan] = dialog.querySelectorAll("select")
   const [earlier, later] = dialog.querySelectorAll(".uh-dates button")
+  const year = find(".uh-year")
   const custom = find(".uh-period > button")
   const form = find("#uh-custom")
   const [from, to] = form.querySelectorAll("input")
@@ -194,16 +276,17 @@ export function openUsageHistory(get, meter = "") {
   form.querySelector("span").textContent = Intl.DateTimeFormat().resolvedOptions().timeZone
   const result = find(".uh-result")
   const status = find('[role="status"]')
-  const query = { range: "24h", offset: 0, meter, provider: "", engine: "", model: "", source: "all", session: "", bins: 48 }
+  const query = { range: "24h", offset: 0, meter, provider: "", engine: "", model: "", source: "all", session: "", bins: 48,
+    year:new Date().getFullYear(),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone }
   let metric = meter ? "quota" : "tokens", request = 0, data, sessionName
   const buttons = {}
   const toggle = find(".uh-cumulative input")
   const view = find(".uh-view")
-  const redraw = () => updateChart(find(".uh-chart input").valueAsNumber)
+  const redraw = () => updateChart(data?.year ? find(".uh-calendar").selected : find(".uh-chart input")?.valueAsNumber)
   toggle.onchange = redraw
   view.onchange = redraw
   function updateChart(selected) {
-    buttons.quota.hidden = !query.meter && !data.meters.length
+    buttons.quota.hidden = !!data.year || !query.meter && !data.meters.length
     buttons.quota.title = query.meter ? "Last account reading in this period" : "Show the first available quota window"
     if (!query.meter && metric === "quota") metric = "tokens"
     for (const [key, label] of Object.entries(metrics)) {
@@ -213,8 +296,11 @@ export function openUsageHistory(get, meter = "") {
       append(buttons[key], "b", key === "quota" ? reading ? percent(reading) : "—" :
         key === "amount" ? price(data.total) : number(data.total.tokens))
     }
-    find(".uh-chart-controls").hidden = metric === "quota"
-    draw(dialog, data, metric, metric !== "quota" && toggle.checked, view.value, selected)
+    find(".uh-chart-controls").hidden = metric === "quota" || !!data.year
+    find(".uh-chart").hidden = !!data.year
+    find(".uh-calendar").hidden = !data.year
+    if (data.year) drawCalendar(dialog,data,metric,selected)
+    else draw(dialog, data, metric, metric !== "quota" && toggle.checked, view.value, selected)
   }
   for (const [key, label] of Object.entries(metrics)) {
     buttons[key] = append(find(".uh-metrics"), "button", label)
@@ -223,7 +309,7 @@ export function openUsageHistory(get, meter = "") {
       if (key === "quota" && (!query.meter || query.session)) {
         return load({ meter: query.meter || data.meters[0].id, session: "" })
       }
-      updateChart()
+      redraw()
     }
   }
   function showSessions() {
@@ -285,17 +371,22 @@ export function openUsageHistory(get, meter = "") {
       plan.length = 1
       for (const m of data.meters) plan.add(new Option(m.name, m.id))
       plan.value = query.meter = data.meter || ""
-      plan.hidden = !data.meters.length
+      plan.hidden = !!data.year || !data.meters.length
       plan.disabled = false
       source.replaceChildren(...Object.entries(usageScopes).map(([id, name]) => new Option(name, id)))
       for (const item of usageSources(data)) if (!item.aggregate) source.add(new Option(item.label, item.id))
       source.value = query.source = data.source ?? query.source
       query.session = data.session || ""
       const format = query.range === "custom" ? fullDate : date
-      find(".uh-dates span").textContent = format.format(data.start) + " – " + format.format(data.end)
-      earlier.disabled = query.range === "all" || !data.earliest || data.start <= data.earliest
+      find(".uh-dates span").textContent = data.year ? "" : format.format(data.start) + " – " + format.format(data.end)
+      year.hidden = !data.year
+      if (data.year) {
+        year.replaceChildren(...Array.from({length:data.currentYear-1969},(_,i)=>new Option(String(data.currentYear-i))))
+        year.value = query.year = data.year
+      }
+      earlier.disabled = data.year ? data.year<=1970 : query.range === "all" || !data.earliest || data.start <= data.earliest
       query.offset = Number(data.offset)
-      later.disabled = !query.offset
+      later.disabled = data.year ? data.year>=data.currentYear : !query.offset
       updateChart()
       showSessions()
       result.hidden = false
@@ -339,13 +430,14 @@ export function openUsageHistory(get, meter = "") {
     custom.focus()
     load({ range: "custom", from: start, to: end, offset: 0 })
   }
-  for (const range of ranges) {
-    const button = append(find(".uh-ranges"), "button", range === "all" ? "All" : range)
+  for (const range of [...ranges,"year"]) {
+    const button = append(find(".uh-ranges"), "button", range === "all" ? "All" : range === "year" ? "Year" : range)
     button.value = range
     button.onclick = () => load({ range, offset: 0 })
   }
-  earlier.onclick = () => load({ offset: query.offset + 1 })
-  later.onclick = () => load({ offset: query.offset - 1 })
+  year.onchange = () => load({year:Number(year.value)})
+  earlier.onclick = () => data?.year ? load({year:data.year-1}) : load({ offset: query.offset + 1 })
+  later.onclick = () => data?.year ? load({year:data.year+1}) : load({ offset: query.offset - 1 })
   function activity(changes) {
     if (metric === "quota") metric = "tokens"
     load({ meter: "", session: "", ...changes })
@@ -358,7 +450,6 @@ export function openUsageHistory(get, meter = "") {
     load({ meter: plan.value, session: "" })
   }
   source.onchange = () => {
-    if (metric === "quota") metric = "tokens"
     load({ source: source.value, session: "" })
   }
   find(".uh-heading button").onclick = () => load({ session: "" }, true)

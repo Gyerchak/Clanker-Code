@@ -18,6 +18,8 @@ import { rememberedServers } from "./remote/client.js"
 import { showBoxDialog } from "./component/box-dialog"
 import { renameUsage } from "./context/usagehistory"
 import { Workflow } from "./component/workflow"
+import { openSpeaker, toggleSpeaker, watchSpeaker } from "./component/speaker"
+import { openWorkCleanup } from "./component/work-cleanup"
 import { openWorkerProfiles, profileSummary } from "./component/workerprofiles"
 import { mainProfile } from "./context/workerprofiles.js"
 import { followupMode, followupModes } from "./context/followups"
@@ -4259,6 +4261,7 @@ export function App() {
       />
     ))
 
+  watchSpeaker()
   // Bell + background-tab toasts live in the system.notifications built-in plugin.
   // Like opencode's "Scroll on send": a sent prompt brings the transcript to its end (unless switched off).
   onSessionEvent((event) => {
@@ -4566,6 +4569,14 @@ export function App() {
     { id: "session.child.next", title: "Next subagent", category: "Session", palette: false, enabled: () => !!store.child && !dialog.open, run: () => cycleChild(1) },
     { id: "session.child.prev", title: "Previous subagent", category: "Session", palette: false, enabled: () => !!store.child && !dialog.open, run: () => cycleChild(-1) },
     { id: "session.parent", title: "Go to parent session", category: "Session", palette: false, enabled: () => !!store.child && !dialog.open, run: () => openChild(undefined) },
+    { id:"speaker.toggle",title:"Toggle the speaking companion",category:"Voice",run:toggleSpeaker },
+    { id:"speaker.settings",title:"Speaker · voice, face and personality",category:"Voice",slash:"speaker",slashAliases:["companion-voice"],run:openSpeaker },
+    { id:"work.clean",title:"Clean one project’s temporary work",category:"Session",slash:"cleanprojekt",run:()=>openWorkCleanup(false) },
+    { id:"work.cleanAll",title:"Clean all projects in this workspace",category:"Session",slash:"cleanprojekts",run:()=>openWorkCleanup(true) },
+    { id:"tasks.game",title:"Game visualisation · experimental session explorer",slash:"game",slashAliases:["game-visualisation","game-visualization"],category:"Session",
+      run:()=>dialog.replace(()=><Workflow initial="game" entries={taskEntries()} profiles={workerProfiles} engine={store.engine}
+        preview={entry=>active()?.workerPreview(entry)} privateAllowed={()=>!remoteState().running}
+        main={{...mapContext(),model:modelLabel(),modelValue:store.model,variant:(store.engine && store.nativeEffort)||store.effort}}/>,undefined,"xlarge") },
     { id: "tasks.workflow", title: "Workflow map · processes and subagents", slash: "workflow", slashAliases: ["map", "workflows"], category: "Session",
       run: () => dialog.replace(() => <Workflow entries={taskEntries()} profiles={workerProfiles} engine={store.engine}
         preview={entry => active()?.workerPreview(entry)} privateAllowed={() => !remoteState().running}

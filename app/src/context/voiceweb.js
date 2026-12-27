@@ -20,7 +20,8 @@ export async function voicePreview(samples, transcribe = transcribeVoiceNote) {
 
 export function messageWav(messages, id, index) {
   if (!id || !/^(?:0|[1-9]\d{0,3})$/.test(index)) return
-  const row = messages?.find(message => message.type === "user" && message.id === id)
+  const row = messages?.find(message => message.id === id &&
+    (message.type === "user" || message.type === "assistant" && message.end !== undefined))
   const note = row?.voiceNotes?.[Number(index)]
   if (!note) return
   try { return voiceNoteWav(note.file) } catch { return }

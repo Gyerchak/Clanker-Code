@@ -16,9 +16,10 @@ import { pathToFileURL } from "node:url"
 import { acpTools } from "./acptools"
 import { AcodeClient } from "./acodeclient"
 import { mergeQuota, providerPercent, quotaChannel, quotaLogin, quotaWindows, watchQuotaExpiry } from "./quotasync"
+import { speakerSlots } from "./companion.js"
 import { createVoiceDraft } from "./voicedraft.js"
 import { discardVoiceNote, startVoiceRecording, transcribeVoiceNote } from "./voicenote.js"
-import { restoreVoiceLinks, saveVoiceLinks, atomicText, linkConversation, memoryEnabled, migrateSelection, openMemories, readConversation, sessionChain, writeConversation } from "./conversations"
+import { spokenAnswer, restoreVoiceLinks, saveVoiceLinks, atomicText, linkConversation, memoryEnabled, migrateSelection, openMemories, readConversation, sessionChain, writeConversation } from "./conversations"
 import { pendingMemory, resetMemoryContext, sessionStore } from "../feature-plugins/memorytools"
 import os from "node:os"
 import { findBinary } from "./platform"
@@ -1924,6 +1925,12 @@ export const ORCH_DELEGATION = [
 ]
 const MAX_POOL = 10
 
+function availableSlots(rule, sid) {
+  if (!rule.enabled || !speakerSlots(sid)) return rule
+  return {...rule, full:rule.maxAtOnce===1 || rule.maxPerMessage===1,
+    maxAtOnce:Math.max(0,rule.maxAtOnce-1), maxPerMessage:Math.max(0,rule.maxPerMessage-1)}
+}
+
 export function orchestrator(engine) {
   const base = config.orchestrator ?? {}
   const own = engine ? { ...base, pool: "same", selected: [], excluded: [], ...base.harnesses?.[engine] } : base
@@ -1994,7 +2001,7 @@ export function nativeWorkerRoute(s, slot, pool = nativeWorkerPool(s)) {
  * is still pending when the turn ends is dropped, and stale entries let go after a while (a missed stop can't hold
  * the limit for ever).
  */
-function makeAgentLimits() {
+function makeAgentLimits(sessionID) {
   const pending = new Map()
   const running = new Map()
   let sinceMessage = 0
@@ -2014,9 +2021,11 @@ function makeAgentLimits() {
       const begun = Date.now()
       for (;;) {
         const rule = orchestrator()
-        if (rule.maxPerMessage && sinceMessage >= rule.maxPerMessage)
+        const occupied = speakerSlots(sessionID())
+        if (occupied && rule.maxAtOnce === 1) return "The speaker occupies the only available agent slot. Complete this task directly."
+        if (rule.maxPerMessage && sinceMessage + occupied >= rule.maxPerMessage)
           return `The user allows at most ${rule.maxPerMessage} subagent${rule.maxPerMessage === 1 ? "" : "s"} per message in orchestrator mode, and this message has used them. Do the rest yourself, or stop and tell the user what is left.`
-        if (!rule.maxAtOnce || count() < rule.maxAtOnce || signal?.aborted || Date.now() - begun > 30 * 60_000) break
+        if (!rule.maxAtOnce || count() + occupied < rule.maxAtOnce || signal?.aborted || Date.now() - begun > 30 * 60_000) break
         await new Promise((resolve) => {
           waiters.push(resolve)
           setTimeout(resolve, 5000)
@@ -2148,8 +2157,9 @@ function orchestratorAgents(main, mainEffort, routingOn) {
   return { rule, types, agents, self: types.has("orchestrated") ? "orchestrated" : [...types.keys()][0], cheapest, level, main }
 }
 
-function orchestratorPrompt(orch, routingOn) {
-  const { rule } = orch
+function orchestratorPrompt(orch, routingOn, sid) {
+  const rule = availableSlots(orch.rule,sid)
+  if (rule.full) return "The speaker occupies the available worker slot. Complete the task without delegation."
   const lines = [
     "# Orchestrator mode",
     `Understand the goal and follow the selected delegation policy. When delegating, use the Agent tool and verify each result before integrating it. ${ORCH_DELEGATION.find((item) => item.key === rule.delegation).text}${rule.maxAtOnce === 1 ? " Run one subagent at a time." : ` For delegated tasks, run independent work in parallel${rule.maxAtOnce ? `, at most ${rule.maxAtOnce} at once (more wait for a free place)` : ""}.`}${rule.maxPerMessage ? ` Use at most ${rule.maxPerMessage} subagent${rule.maxPerMessage === 1 ? "" : "s"} for each message from the user: plan with that in mind.` : ""}${rule.review ? " Check each result before relying on it, and send the subtask back or redo it when it falls short." : ""} Give every subagent all it needs in its prompt: the goal, the files, the constraints and what to report.`,
@@ -2486,7 +2496,7 @@ function linkSessions(previous, next) {
 function conversationText(messages, limit = 60_000) {
   const lines = []
   for (const message of messages) {
-    if (message.fromChain === "marker") continue
+    if (message.fromChain === "marker" || message.localSpeech) continue
     if (message.type === "user" && !message.unsent) lines.push(`User: ${message.text}`)
     else if (message.type === "assistant") {
       const text = message.parts
@@ -2570,7 +2580,7 @@ function withoutKey                                   (value   , key        )   
 
 export function createSession(seed             ) {
   // Orchestrator mode's limits on subagents (at once, per message) for this tab.
-  const agentLimits = makeAgentLimits()
+  const agentLimits = makeAgentLimits(() => store.sessionID)
   const roleLimits = workerRoleLimits()
   const pendingWorkerRoutes = new Map()
   // Clanker-Code's instructions this tab's Claude Code process started with (recorded again at a compaction).
@@ -3057,7 +3067,7 @@ export function createSession(seed             ) {
       if (!updateTool(id, part => { part.workerRoute = route })) pendingWorkerRoutes.set(id, route)
     }
     const extra           = []
-    if (orch) extra.push({ id: "orchestrator", text: orchestratorPrompt(orch, !!routes) })
+    if (orch) extra.push({ id: "orchestrator", text: orchestratorPrompt(orch, !!routes, store.sessionID) })
     if (routes) extra.push({ id: "routing", text: routingPrompt(routes) })
     else if (!orch && policy.enabled && policy.pick && (policy.models || policy.effort)) extra.push({ id: "pick", text: PICK_PROMPT })
     if (lines.length) extra.push({ id: "providers", text: providerPrompt(lines) })
@@ -4736,7 +4746,7 @@ export function createSession(seed             ) {
       return behaviourParts([], context, skip)
     }
     const policy = subagentPolicy(store.engine)
-    const rule = orchestrator(store.engine)
+    const rule = availableSlots(orchestrator(store.engine), store.sessionID)
     const routing = subagentRouting(store.engine)
     const pool = store.ready && (rule.enabled || routing.enabled) ? nativeWorkerPool(store, rule) : []
     const lines = []
@@ -4746,6 +4756,7 @@ export function createSession(seed             ) {
       if ((presetOption(config,id,"optionalGuidance") ?? config.optionalGuidance) !== false)
         lines.push("Do not start subagents. Do the work yourself.")
     }
+    else if (rule.full) lines.push("The speaker occupies the available agent slot. Complete this task directly without spawning other agents.")
     else if (store.ready && (rule.enabled || routing.enabled) && !pool.length) lines.push("No allowed worker model is available. Handle the task directly.")
     else {
       if (bridge && workerProfilesEnabled(config) && tools.some(t => t.name === "worker_profile"))
@@ -5603,7 +5614,7 @@ export function createSession(seed             ) {
     }
     // These local actions may be unavailable in a stripped-down client.
     // Never dispatch them to a provider, including a scheduled or restored prompt.
-    if (/^\/(?:preset|restore|restoreall|openutau)$/i.test(text.trim())) {
+    if (/^\/(?:preset|restore|restoreall|openutau|game|game-visualisation|cleanvoice|cleanprojekts?|speaker|speak)$/i.test(text.trim())) {
       pushNotice("Open "+text.trim()+" in a local Clanker-Code window.", "info")
       return
     }
@@ -6664,7 +6675,7 @@ export function createSession(seed             ) {
   // -------------------------------------------------------------------------
 
   function lastTurn()                               {
-    const last = store.messages.findLast((m) => m.type === "assistant" || (m.type === "user" && !(m.queued || m.unsent || m.followup === "steered")))
+    const last = store.messages.findLast((m) => (m.type === "assistant" && !m.localSpeech) || (m.type === "user" && !(m.queued || m.unsent || m.followup === "steered")))
     return last?.type === "assistant" ? last : undefined
   }
 
@@ -8180,9 +8191,48 @@ export function createSession(seed             ) {
       if (store.pause || store.resumeAt || store.authRequired || unsent.length) return "paused or unsent work"
       if (pending.size || store.permissions.length || store.questions.length || store.elicitations.length) return "pending input"
       if (Object.keys(store.tasks).length || store.subThinkingOpen?.length) return "background tasks"
-      if (draft.text || draft.attachments.size || draft.pastes.size || draft.voice.state()) return "prompt drafts"
+      if (draft.text || draft.pendingAttachments || draft.attachments.size || draft.pastes.size || draft.voice.state()) return "prompt drafts"
       if (store.messages.some((m) => m.type === "user" && (m.queued || m.unsent))) return "queued messages"
       if (!store.sessionID && store.messages.some((m) => m.type === "user")) return "the session to be saved"
+    },
+    removeMissingVoiceNotes(validate) {
+      let changed=false
+      batch(()=>{
+        for (const [index,row] of unwrap(store.messages).entries()) {
+          if (!row.voiceNotes?.length) continue
+          const keep=row.voiceNotes.filter(n=>validate(n.file))
+          if (keep.length!==row.voiceNotes.length) {
+            changed=true
+            setStore("messages",index,"voiceNotes",keep)
+          }
+        }
+        if(changed) setStore("activityRevision", r=>(r??0)+1)
+      })
+      if(changed) emit("voice")
+    },
+    saveVoiceAnswer(sid, text, note) {
+      if (disposed || sid!==store.sessionID || !text?.trim() || !note?.file) return false
+      const answer=spokenAnswer("speech:"+randomUUID(),Date.now(),text)
+      answer.voiceNotes=[note]
+      setStore("messages", list=>[...list,answer])
+      saveVoiceLinks(sid, store.cwd, unwrap(store.messages))
+      emit("voice")
+      return true
+    },
+    attachVoiceReply(sid, turnID, note) {
+      if (!sid || disposed || store.sessionID !== sid || !turnID || !note?.file) return false
+      const i = store.messages.findLastIndex(row=>row.type==="assistant" && row.id===turnID && !row.fromChain && row.end!=null)
+      if (i<0) return false
+      const notes = store.messages[i].voiceNotes ?? []
+      if (notes.some(saved=>saved.file===note.file)) return true
+      batch(()=>{
+        setStore("messages", i, "voiceNotes", [...notes,note])
+        setStore("activityRevision", r=>(r??0)+1)
+      })
+      saveVoiceLinks(sid, store.cwd, unwrap(store.messages))
+      saveHistory()
+      emit("voice")
+      return true
     },
     notice: pushNotice,
     discardFollowups: () => takeFollowups(true),

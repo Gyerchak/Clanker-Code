@@ -147,14 +147,38 @@ export function saveVoiceLinks(id, cwd, messages) {
   if (!id) return
   try {
     const links = voiceLinks(messages)
+    // Standalone spoken answers have no provider transcript. Store their
+    // display text next to the validated clip link, never in the next prompt.
+    const local = messages.filter(row=>row.localSpeech && !row.fromChain)
+    for (const row of local) {
+      let link=links.find(item=>item.id===row.id)
+      if (!link) { link={id:row.id,role:"assistant",notes:[]}; links.push(link) }
+      link.spoken={time:row.start,text:row.parts[0].text}
+    }
     if (links.length) atomicText(voiceIndex(id), JSON.stringify({id, cwd:path.resolve(cwd), links, ...boxOwner(cwd)}))
   } catch (error) {
     log("voice message links", error)
   }
 }
 
+export function spokenAnswer(id, time, text) {
+  return {type:"assistant",localSpeech:true,id,start:time,end:time,model:"Voice",agent:"Speaker",
+    parts:[{id:id+"-text",type:"text",text:text.slice(0,6000)}]}
+}
 export function restoreVoiceLinks(id, cwd, messages) {
-  return applyVoiceLinks(messages, readVoiceLinks(id, cwd), validateVoiceNote)
+  const links=readVoiceLinks(id,cwd)
+  // Portable snapshots can outlive the audio retention period.
+  for (const row of messages) {
+    if (row.voiceNotes?.length) row.voiceNotes=row.voiceNotes.filter(note=>validateVoiceNote(note?.file))
+  }
+  for (const link of links) {
+    if (!link?.spoken || typeof link.spoken.text!=="string" || !Number.isFinite(link.spoken.time) ||
+        typeof link.id!=="string" || !link.id.startsWith("speech:") || messages.some(m=>m.id===link.id)) continue
+    const time=link.spoken.time
+    const position=messages.findIndex(m=>(m.start??m.time)>time)
+    messages.splice(position<0?messages.length:position,0,spokenAnswer(link.id,time,link.spoken.text))
+  }
+  return applyVoiceLinks(messages, links, validateVoiceNote)
 }
 
 export function readConversation(id, cwd) {

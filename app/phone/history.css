@@ -68,6 +68,17 @@
 .uh-picked { background: color-mix(in srgb, var(--text) 14%, transparent); box-shadow: inset 1px 0 var(--text); }
 .uh-chart input { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; margin: 0; opacity: 0; }
 .uh-chart:focus-within { outline: 2px solid var(--wf-blue); outline-offset: 3px; }
+.uh-calendar { overflow-x: auto; margin: 10px 0 8px; padding: 3px 4px 8px; }
+.uh-calendar-panel { width: max-content; display: flex; flex-direction: column-reverse; gap: 4px; }
+.uh-calendar-grid { display: grid; grid-auto-columns: 14px; grid-template-rows: repeat(7,14px); gap: 3px; }
+.uh-calendar-months { display: grid; grid-auto-columns: 14px; gap: 3px; white-space: nowrap; }
+.uh-calendar-grid button { width: 14px; height: 14px; padding: 0; border-radius: 3px; border: 1px solid var(--border); background: var(--element); }
+.uh-calendar-grid [data-level="1"] { background: color-mix(in srgb, var(--wf-blue) 30%, var(--element)); }
+.uh-calendar-grid [data-level="2"] { background: color-mix(in srgb, var(--wf-blue) 52%, var(--element)); }
+.uh-calendar-grid [data-level="3"] { background: color-mix(in srgb, var(--wf-blue) 75%, var(--element)); }
+.uh-calendar-grid [data-level="4"] { background: var(--wf-blue); }
+.uh-calendar-grid [aria-current], .uh-calendar-grid button:focus-visible { outline: 1px solid var(--text); outline-offset: 1px; }
+.uh-dates .uh-year { min-height: 32px; flex: 0 1 auto; }
 .uh-readout { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; }
 .uh-legend:not([hidden]) { display: flex; flex-wrap: wrap; gap: 3px 12px; margin-bottom: 8px; color: var(--muted); font-size: 12px; }
 .uh-source { display: inline-flex; gap: 5px; align-items: baseline; overflow-wrap: anywhere; min-width: 0; }
@@ -84,6 +95,8 @@
   .uh select, #uh-custom input { font-size: 16px; }
   .uh-period, .uh-ranges { gap: 3px; }
   .uh-period button { font-size: 13px; }
+  .uh-ranges { flex-wrap: wrap; }
+  .uh-ranges button { flex-basis: 21%; }
   #uh-custom label { flex-basis: 100%; }
   #uh-custom button { width: 100%; }
   .uh-filters select:last-child { min-width: 124px; }

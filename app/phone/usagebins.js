@@ -81,3 +81,25 @@ export function usagePeak(bins, sources, metric, mode) {
     return Math.max(peak, mode === "stacked" ? values.reduce((total, value) => total + value, 0) : Math.max(0, ...values))
   }, 0)
 }
+
+export function calendarCells(bins, metric) {
+  const first = new Date(bins[0]?.date + "T00:00:00Z").getUTCDay() || 0
+  const peak = bins.reduce((top,bin)=>Math.max(top,bin.acode[metric]+bin.box[metric]),0)
+  return bins.map((bin,index)=>{
+    const column = first+index
+    const value = bin.acode[metric]+bin.box[metric]
+    return {bin,index,week:Math.floor(column/7),day:column%7,
+      level:value>0 ? Math.max(1,Math.ceil(4*Math.sqrt(value/peak))) : 0}
+  })
+}
+
+export function quotaSources(data, bin) {
+  const split = bin?.quotaSplit
+  if (!split) return []
+  const sources = usageSources(data).flatMap(source=>{
+    const value = split.bySource[source.id]
+    return value>0 ? [{...source,value,estimated:true}] : []
+  })
+  if (split.unallocated>0) sources.unshift({value:split.unallocated,color:"#8793a7",label:"Unallocated",estimated:false})
+  return sources
+}

@@ -5,7 +5,9 @@ import { activityNote, createWorkflow, createQueue, identityLine, quotaWindows, 
 // Clanker-Code on a phone: shows the tabs and chats of Clanker-Code running on a computer, sends prompts and files, stops, pauses
 // and answers permission prompts. The computer does the work; this page only talks to Clanker-Code's phone server.
 
+import { openUsageHistory } from "./history.js"
 import { openDesktop } from "./desktop.js"
+import { attachmentBytes, attachmentLimit, createAttachmentQueue, MiB, transferFiles, wireAttachmentDrop } from "./attachments.js"
 
 const $ = (id) => document.getElementById(id)
 
@@ -273,6 +275,8 @@ function updateSend() {
   $("prompt").placeholder = (followup || "Ask anything") + "…"
 }
 
+$("game").onclick = () => workflow.open("game")
+$("usage-history").onclick = () => openUsageHistory(api)
 $("agents").onclick = () => workflow.open("agents")
 $("processes").onclick = () => workflow.open("tasks")
 $("usage").onclick = $("status").onclick = () => workflow.open("usage")
@@ -374,6 +378,7 @@ setInterval(() => {
 
 const drafts = new Map()
 function renderFiles() {
+  uploading = attachmentQueue.pending()
   updateSend()
   $("attached").replaceChildren(...state.files.map((file, i) => {
     const button = document.createElement("button")
@@ -382,6 +387,15 @@ function renderFiles() {
     button.onclick = () => { state.files.splice(i, 1); renderFiles() }
     return button
   }))
+  if (uploading || state.files.length) {
+    const status = document.createElement("small")
+    status.className = "attachment-meta"
+    status.setAttribute("role", "status")
+    const bytes = state.files.reduce((sum, item) => sum + attachmentBytes(item), 0)
+    status.textContent = uploading ? "Reading " + uploading + (uploading === 1 ? " file…" : " files…") :
+      (bytes / MiB).toFixed(1) + " / 36 MiB"
+    $("attached").append(status)
+  }
 }
 function switchTo(key) {
   if (key === state.current) return
@@ -464,24 +478,31 @@ document.addEventListener("visibilitychange", () => {
 })
 
 let uploading = 0
-$("files").onchange = async event => {
-  const files = state.files
-  const picked = Array.from(event.target.files)
+const attachmentQueue = createAttachmentQueue({
+  current: () => state.current,
+  owner: () => state.token,
+  files(key) {
+    if (key === state.current) return state.files
+    const draft = drafts.get(key) ?? { text: "", files: [] }
+    drafts.set(key, draft)
+    return draft.files
+  },
+  change: () => renderFiles(),
+  error: message => showError(message),
+})
+const addFiles = list => attachmentQueue.add(list)
+$("files").onchange = event => {
+  const picked = Array.from(event.target.files ?? [])
   event.target.value = ""
-  uploading++
-  try {
-    for (const file of picked) {
-      const data = await new Promise((resolve, reject) => {
-        const reader = new FileReader()
-        reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "")
-        reader.onerror = () => reject(new Error("Cannot read " + file.name))
-        reader.readAsDataURL(file)
-      })
-      files.push({ name: file.name, data })
-    }
-  } catch (error) { showError(error) }
-  finally { uploading--; if (files === state.files) renderFiles() }
+  void addFiles(picked)
 }
+$("prompt").addEventListener("paste", event => {
+  const files = transferFiles(event.clipboardData)
+  if (!files.length) return
+  event.preventDefault()
+  void addFiles(files)
+})
+wireAttachmentDrop(document, $("prompt").closest("footer"), addFiles, message => showError(message))
 
 async function send() {
   if ($("send").disabled || !state.token) return
@@ -491,6 +512,8 @@ async function send() {
   const key = state.current
   const files = state.files
   if (!text && !files.length) return
+  const fileLimit = attachmentLimit(files)
+  if (fileLimit) return showError(fileLimit)
   if (!files.length && ["/studio", "/recipes", "/styles", "/preferences", "/direction"].includes(text.toLowerCase())) {
     if (!key) return showError("Select a session first")
     const name = text.slice(1).toLowerCase()
@@ -500,13 +523,13 @@ async function send() {
     }
     return
   }
-  if (!files.length && ["/workflow", "/workflows", "/map", "/tasks", "/spend", "/workers", "/background-tasks", "/queue"].includes(text.toLowerCase())) {
+  if (!files.length && ["/game", "/game-visualisation", "/game-visualization", "/workflow", "/workflows", "/map", "/tasks", "/spend", "/workers", "/background-tasks", "/queue"].includes(text.toLowerCase())) {
     if (!state.detail) return showError("Select a session first")
     $("prompt").value = ""
     sizePrompt()
     const command = text.toLowerCase()
     if (command === "/queue") return $("settings-button").click()
-    workflow.open(command === "/spend" ? "usage" : ["/tasks", "/background-tasks"].includes(command) ? "tasks" : command === "/workers" ? "agents" : "map")
+    workflow.open(command.startsWith("/game") ? "game" : command === "/spend" ? "usage" : ["/tasks", "/background-tasks"].includes(command) ? "tasks" : command === "/workers" ? "agents" : "map")
     return
   }
   $("send").disabled = true

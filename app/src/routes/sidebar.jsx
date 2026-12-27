@@ -754,8 +754,8 @@ function WorkflowButton(props) {
     <box flexDirection="row" gap={1} paddingLeft={1} paddingRight={1} flexShrink={0}
       backgroundColor={hover() ? theme.border : theme.backgroundElement}
       onMouseOver={() => setHover(true)} onMouseOut={() => setHover(false)}
-      onMouseUp={e => { if (e.button === 0) runCommand("tasks.workflow") }}>
-      <text fg={theme.primary} flexGrow={1} wrapMode="none" truncate>⑂  Workflow map</text>
+      onMouseUp={e => { if (e.button === 0) runCommand(props.command) }}>
+      <text fg={theme.primary} flexGrow={1} wrapMode="none" truncate>{props.label}</text>
       <text fg={props.running ? theme.secondary : theme.textMuted} flexShrink={0}>
         {props.running ? props.running + " live  ›" : "›"}
       </text>
@@ -793,7 +793,9 @@ function SessionHeader(props) {
         </Slot>
       </box>
       <SideTabs compact={props.compact} running={props.running} />
-      <WorkflowButton running={props.running} />
+      <WorkflowButton command="tasks.game" label="▦  Game · experimental" />
+      <WorkflowButton command="tasks.workflow" label="⑂  Workflow map" running={props.running} />
+      <WorkflowButton command="usage.history" label="▥  Usage history" />
       <Show when={currentPlan()}>
         {plan => <box flexDirection="row" gap={1} paddingLeft={1} paddingRight={1} backgroundColor={theme.backgroundElement}
           onMouseUp={e => { if (e.button === 0) openPlan() }}>

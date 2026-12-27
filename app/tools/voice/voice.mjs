@@ -5,6 +5,7 @@ import { homedir } from 'node:os'
 import { dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { exactPhraseAliases, phraseLanguage, phraseText, phraseUnits } from '../../voice/phrase.js'
+import { espeakSettings } from '../../voice/espeak.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const home = homedir()
@@ -148,6 +149,12 @@ function render(project, output, privateSingers) {
 }
 
 function speakFile(voice, file, wav) {
+  if (voice === 'pl') {
+    const profile = espeakSettings({ language: 'pl' })
+    return run('espeak-ng', [...profile.args, '-w', wav, '--stdin'], {
+      input: profile.text(readFileSync(file, 'utf8')), stdio: ['pipe', 'inherit', 'inherit'],
+    })
+  }
   run('espeak-ng', ['-b', '1', '-v', voice, '-w', wav, '-f', resolve(file)])
 }
 

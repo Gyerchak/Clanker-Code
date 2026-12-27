@@ -75,7 +75,7 @@ const namedWorkspace = s => !!(s.engine && s.sessionID && config.harnessTitles?.
 // replay nor an adapter failure means the user asked for a blank chat.
 function hasHistory(s) {
   return !!s.sessionID && (s.restoreID === s.sessionID || namedWorkspace(s) ||
-    (s.dormant && !s.emptyHandoff) || s.messages.some(m => m.type === "user"))
+    (s.dormant && !s.emptyHandoff) || s.messages.some(m => m.type === "user" || m.localSpeech))
 }
 
 export function canReopenTab(session) {
@@ -84,7 +84,7 @@ export function canReopenTab(session) {
 
 function isPristine(session         ) {
   return !session.disposed && !canReopenTab(session) && !session.store.messages.length &&
-    !session.draft.attachments.size && !session.draft.pastes.size && !session.draft.voice?.state() &&
+    !session.draft.pendingAttachments && !session.draft.attachments.size && !session.draft.pastes.size && !session.draft.voice?.state() &&
     session.store.status === "idle" && !session.store.dormant && !session.store.booting
 }
 
@@ -152,7 +152,7 @@ export async function openSession(id, title, withModel) {
     return existing
   }
   const current = activeTab()
-  const reusable = current && isPristine(current) && !current.draft.text && !current.draft.attachments.size && !current.draft.pastes.size
+  const reusable = current && isPristine(current) && !current.draft.pendingAttachments && !current.draft.text && !current.draft.attachments.size && !current.draft.pastes.size
   const session = reusable ? current : addTab(makeSession())
   if (session === current) focusTab(session)
   await session.load(id, title, true, withModel)

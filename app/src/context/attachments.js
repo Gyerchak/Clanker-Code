@@ -1,7 +1,7 @@
 import { cacheOriginal } from "./originalimage.js"
 import { findBinary, isWindows } from "./platform"
 import { execFile } from "node:child_process"
-import { existsSync, readFileSync, statSync } from "node:fs"
+import { readFileSync, statSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -53,21 +53,28 @@ const MAX_BINARY = 20 * 1024 * 1024
 
 /** A pasted piece as an absolute path that exists (file:// URI, ~/, or an obvious relative path), else undefined. */
 function existing(piece        , cwd        )                     {
-  let file = piece.trim()
-  if (!file) return undefined
-  if (file.startsWith("file://")) {
+  let file = piece
+  if (!file || /[\0\r\n]/.test(file)) return undefined
+  if (/^file:\//i.test(file)) {
     try {
-      file = fileURLToPath(file)
+      const uri = new URL(file)
+      if (uri.search || uri.hash) return undefined
+      file = fileURLToPath(uri)
+      if (/[\0\r\n]/.test(file)) return undefined
     } catch {
       return undefined
     }
   }
   if (file.startsWith("~/")) file = path.join(os.homedir(), file.slice(2))
   if (!path.isAbsolute(file)) {
-    if (!/^\.{1,2}\/|\//.test(file)) return undefined
+    // An unquoted relative path must start like a path, not a prose sentence.
+    if (!/^(?:\.{1,2}\/|[^\s/:]+\/)/.test(file)) return undefined
     file = path.resolve(cwd, file)
   }
-  return existsSync(file) ? file : undefined
+  try {
+    const stat = statSync(file,{throwIfNoEntry:false})
+    return stat?.isFile() || stat?.isDirectory() ? file : undefined
+  } catch { return undefined }
 }
 
 /**
@@ -75,65 +82,60 @@ function existing(piece        , cwd        )                     {
  * join space-separated words left to right until they name an existing file; every word must be used.
  */
 function rejoined(value        , cwd        )                       {
-  const words = value.split(/ +/)
-  const out           = []
-  let start = 0
-  while (start < words.length) {
-    let found = -1
-    // Longest match first, so "/a/b c" wins over "/a/b" when both exist.
-    for (let end = words.length; end > start; end--) {
-      if (existing(words.slice(start, end).join(" "), cwd)) {
-        found = end
-        break
-      }
+  const words = [...value.matchAll(/\S+/g)]
+  if (words.length>50) return undefined
+  const tail = Array(words.length+1)
+  tail[words.length] = []
+  for (let start=words.length-1;start>=0;start--) {
+    // Accept a longer name only if the remaining text also resolves to files.
+    for (let end=words.length;end>start;end--) {
+      if (!tail[end]) continue
+      const file = existing(value.slice(words[start].index, words[end-1].index+words[end-1][0].length),cwd)
+      if (file) {tail[start]=[file,...tail[end]];break}
     }
-    if (found < 0) return undefined
-    out.push(existing(words.slice(start, found).join(" "), cwd) )
-    start = found
   }
-  return out.length ? out : undefined
+  return tail[0]
+}
+
+function splitDroppedPaths(value) {
+  let quote = "", current = ""
+  const paths = []
+  for (let i=0;i<value.length;i++) {
+    const char=value[i], next=value[i+1]
+    if (char==="\\" && quote!=="'" && next && /[\s"'\\]/.test(next)) current+=value[++i]
+    else if (quote) {
+      if (char===quote) quote=""
+      else current+=char
+    } else if (char==='"' || char==="'") quote=char
+    else if (/\s/.test(char)) {
+      if (current) { paths.push(current); current="" }
+    } else current+=char
+  }
+  if (quote) return undefined
+  if (current) paths.push(current)
+  return paths.length && paths.length<=50 ? paths : undefined
 }
 
 /** Split a paste into file paths when every piece names an existing file or folder; otherwise undefined. */
 export function pastedPaths(text        , cwd        )                       {
-  const value = text.trim()
+  const value = text.replace(/^\uFEFF/,"").trim()
   if (!value || value.length > 8000) return undefined
   // The whole paste is one path (spaces and all), or one path per line.
   const whole = existing(value, cwd)
   if (whole) return [whole]
-  const lines = value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+  const lines = value.split(/\r\n?|\n/).map((line) => line.trim()).filter(Boolean)
+  const uriLines = lines.filter(line=>!line.startsWith("#"))
+  if (uriLines.length && uriLines.every(line=>/^file:\//i.test(line) && !/\sfile:\//i.test(line))) {
+    const paths = uriLines.map(uri=>existing(uri,cwd))
+    return paths.length<=50 && paths.every(Boolean) ? paths : undefined
+  }
   if (lines.length > 1) {
     const each = lines.map((line) => existing(line, cwd))
-    if (each.every(Boolean)) return each
+    if (each.length<=50 && each.every(Boolean)) return each
   }
-  const pieces           = []
-  // Quoted ('…' or "…"), file:// URIs, or backslash-escaped words.
-  const pattern = /'([^']+)'|"([^"]+)"|((?:\\.|[^\s'"])+)/g
-  for (const match of value.matchAll(pattern)) {
-    const piece = match[1] ?? match[2] ?? match[3].replace(/\\(.)/g, "$1")
-    if (piece) pieces.push(piece)
-  }
-  if (!pieces.length || pieces.length > 50) return undefined
-  const paths           = []
-  for (const piece of pieces) {
-    let file = piece
-    if (file.startsWith("file://")) {
-      try {
-        file = fileURLToPath(file)
-      } catch {
-        return undefined
-      }
-    }
-    if (file.startsWith("~/")) file = path.join(os.homedir(), file.slice(2))
-    if (!path.isAbsolute(file)) {
-      // Only an obvious relative path (./x, ../x, a/b.ext) counts, so ordinary words stay text.
-      if (!/^\.{1,2}\/|\//.test(file)) return !value.includes("\n") ? rejoined(value, cwd) : undefined
-      file = path.resolve(cwd, file)
-    }
-    if (!existsSync(file)) return !value.includes("\n") ? rejoined(value, cwd) : undefined
-    paths.push(file)
-  }
-  return paths
+  const paths = splitDroppedPaths(value)?.map(piece=>existing(piece,cwd))
+  if (paths?.every(Boolean)) return paths
+  return lines.length===1 ? rejoined(value,cwd) : undefined
 }
 
 function isTextual(buffer        ) {

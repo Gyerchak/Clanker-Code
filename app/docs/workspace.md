@@ -1,5 +1,33 @@
 # Working modes, setups and waiting prompts
 
+## Session studio
+
+Look above **Workflow map** for **Game** or use `/game`. The Game tab comes first inside the workflow window. Opening `/map` still takes you straight to the live map.
+
+This experimental view reads the workspace’s session list, task records, chat text and matching folders in `work/`. It never starts a model turn, opens an inactive agent or spends inference tokens. A local web window can browse saved sessions within the current workspace. A paired viewer can explore the session already visible on their device. The terminal limits its view to the active chat when the remote server is running.
+
+- In `clanker-web`, walk with the arrow keys or WASD, select a room with a click or touch and press Enter next to a door. Use **Sessions** to find a room directly. The color strip and label mark each studio. Select a worker to see its recorded assignment. **C** asks the companion for a local navigation tip.
+- In the terminal, use arrows to move, **F** to find a session, **Tab** to change views, **PgUp/PgDn** to scroll, **R** to refresh and **M** to return to the map. The terminal uses a compact room grid.
+- Room details show recent activity. Each snapshot considers the last 500 transcript entries and shows up to 180 messages and 300 tasks. Work suggestions use references in recent messages, titles and the current folder. A match displays file metadata and never opens a file. Use the regular session picker for the entire transcript.
+
+## Daily usage and shared quotas
+
+Choose **Usage history** under Workflow map, or type `/usage`. Select **Year** and choose the year. Each square represents a local calendar day. Move to a square for its totals. Empty cells can mean there is no recorded data.
+
+The quota line is an account reading. Named box and app percentages are **estimated percentage points** from positive changes between comparable readings, weighted by recorded tokens in that interval. Resets start a new window. A starting balance or usage without attributable activity stays unallocated. These numbers cannot predict an individual model’s exact cost against the shared limit.
+
+## Review temporary files
+
+- `/cleanprojekt` opens a picker for one folder, prioritizing matches from the active session.
+- `/cleanprojekts` covers the project folders under this workspace’s `work/`. For a box that is the box’s own directory. Outside a box it is the Clanker-Code data directory. Neither command scans `Projekt/`.
+- Select the age threshold, initially 30 days. Review old logs, temporary files and recognized intermediate files. The scan skips links, protected names, Git repositories, folders with `.keep`, and hard-linked files. It stops at 20,000 entries or 400 candidates. A partial result is labeled.
+- Select individual entries or all listed candidates, then review the exact names before confirming. Files that change after the scan stay put. Trash uses the system’s `gio trash` command. On a system without that facility the operation fails closed. Restore files from the desktop Trash. Space is reclaimed when the Trash is emptied.
+- **Draft AI review** is optional. Review up to 60 names and sizes in the draft before sending it to the active model. This uses tokens. The model proposes row numbers. After the answer, run the same command in the same chat to load the suggested selection. A confirmation is still required. The model cannot provide paths for the cleanup tool.
+
+## Drop files into a prompt
+
+Drag a file or several files onto the chat. The native Linux desktop accepts local file URIs. In a terminal, file drops depend on the terminal forwarding a paste. Use `clanker-window` for Alacritty on Wayland or `clanker-app` for the native desktop. Keep the receiving session open until conversion finishes. Check the chips before pressing Enter. On the web and phone, limits are 50 files, 20 MiB per file and 36 MiB combined.
+
 ## Choose a starting profile
 
 A new profile starts with optional instructions and automatic follow-ups off. Your agent may still add its own instructions. Opening the picker, applying a preset or restoring built-ins works locally. Normal requests and added context can use model tokens.

@@ -1,7 +1,7 @@
 import { RGBA, TextAttributes } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { batch, createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
-import { usageBins, usagePeak, usageScopes, usageSources, usageSourceValue, visibleUsageSources } from "../../phone/usagebins.js"
+import { calendarCells, quotaSources, usageBins, usagePeak, usageScopes, usageSources, usageSourceValue, visibleUsageSources } from "../../phone/usagebins.js"
 import { useLayer } from "../context/keymap"
 import { theme } from "../context/theme"
 import { readUsageHistory, usageSessionId } from "../context/usagehistory"
@@ -127,12 +127,52 @@ function SourceLegend(props) {
     }
     return lines
   })
-  return <For each={rows().slice(0, 2)}>{(row, index) =>
+  const limit=()=>props.limit ?? 2
+  return <For each={rows().slice(0, limit())}>{(row, index) =>
     <text wrapMode="none" truncate fg={theme.textMuted}>
       <For each={row}>{item => <span style={{fg:RGBA.fromHex(item.color)}}>{item.text}{"  "}</span>}</For>
-      <Show when={index() === 1 && rows().length > 2}>…</Show>
+      <Show when={index() === limit()-1 && rows().length > limit()}>…</Show>
     </text>
   }</For>
+}
+
+function Calendar(props) {
+  const cells=createMemo(()=>calendarCells(props.data.bins,props.metric))
+  const cursor=()=>cells()[props.index] ?? cells()[0]
+  const span=()=>Math.min(cells().at(-1).week+1,Math.max(4,props.width-5))
+  const start=()=>Math.max(0,Math.min(cells().at(-1).week+1-span(),cursor().week-Math.floor(span()/2)))
+  const weeks=()=>Array.from({length:span()},(_,i)=>start()+i)
+  const lookup=createMemo(()=>new Map(cells().map(cell=>[cell.week*7+cell.day,cell])))
+  const months=()=>{
+    const labels=Array(span()).fill(" ")
+    for (const {week,bin} of cells()) if (bin.date.endsWith("-01") && week>=start() && week-start()+3<=span()) {
+      const month=new Date(bin.date+"T00:00:00Z").toLocaleDateString("en",{timeZone:"UTC",month:"short"})
+      labels.splice(week-start(),3,...month)
+    }
+    return labels.join("")
+  }
+  const amount=()=>({amount:cursor().bin.acode.amount+cursor().bin.box.amount,partial:cursor().bin.acode.partial||cursor().bin.box.partial})
+  return <box flexDirection="column">
+    <text fg={theme.textMuted} wrapMode="none">{"     "}{months()}</text>
+    <For each={["Sun","","Tue","","Thu","","Sat"]}>{(name,row)=><box flexDirection="row" height={1}>
+      <text fg={theme.textMuted} width={5}>{name}</text>
+      <For each={weeks()}>{week=>{
+        const cell=()=>lookup().get(week*7+row())
+        return <text width={1} fg={cell()?.level ? theme.secondary : theme.border}
+          bg={cell()?.index===props.index ? theme.backgroundElement : undefined}
+          onMouseUp={()=>{if(cell())props.select(cell().index)}}>
+          {cell()?.index===props.index ? "◆" : cell() ? "·░▒▓█"[cell().level] : " "}
+        </text>
+      }}</For>
+    </box>}</For>
+    <text fg={theme.text} wrapMode="none" truncate>{cursor().bin.date}{" · "}
+      {props.metric==="amount"?money(amount()):tokens(cursor().bin.acode.tokens+cursor().bin.box.tokens)+" tokens"}
+    </text>
+    <SourceLegend width={props.width} sources={props.sources} value={source=>{
+      const row=usageSourceValue(cursor().bin,source)
+      return props.metric==="amount"?money(row,true):compact.format(row.tokens)
+    }} />
+  </box>
 }
 
 function Chart(props) {
@@ -201,6 +241,12 @@ function Chart(props) {
     </box>
     <text fg={theme.textMuted} wrapMode="none" truncate>{" ".repeat(9) + ticks()}</text>
     <text fg={theme.text} wrapMode="none" truncate>{detail()}</text>
+    <Show when={quota() && bins()[props.index]?.quotaSplit}>
+      <SourceLegend width={props.width} limit={4} sources={quotaSources(props.data,bins()[props.index])
+        .filter(item=>!item.id || ["all",item.id,item.kind].includes(props.data.source)).map(item=>({...item,name:item.name??item.label}))}
+        value={source=>(source.estimated?"~":"")+Number(source.value.toFixed(2))+" pp"} />
+      <text fg={theme.textMuted} wrapMode="none" truncate>~ Local token share · one account</text>
+    </Show>
     <Show when={!quota() && bins()[props.index]}>{bin =>
       <SourceLegend width={props.width} sources={props.sources} value={source => {
         const row = usageSourceValue(bin(), source)
@@ -216,8 +262,10 @@ export function UsageHistory(props) {
   const width = () => Math.min(dialogWidth("xlarge"), screen().width - 2) - 4
   const budget = () => Math.floor(screen().height * .75)
   const height = () => Math.max(2, Math.min(14, Math.floor((budget() - 13) * .55)))
-  const capacity = () => Math.max(1, Math.min(15, budget() - height() - 14))
-  const [filters, setFilters] = createSignal({ ...allActivity, range: "24h", offset: 0, meter: props.meter || "", source: "all", session: "" })
+  const capacity = () => Math.max(1, Math.min(15, budget() - (yearly()?10:height()) - 14))
+  const [filters, setFilters] = createSignal({ ...allActivity, range: "24h", offset: 0, meter: props.meter || "", source: "all", session: "",
+    year:new Date().getFullYear(),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone })
+  const yearly = () => filters().range==="year"
   const [metric, setMetric] = createSignal(props.meter ? "quota" : "tokens")
   const [cumulative, setCumulative] = createSignal(false)
   const [chartMode, setChartMode] = createSignal("stacked")
@@ -291,7 +339,16 @@ export function UsageHistory(props) {
     setRow(filters().session)
   })
   const period = offset => {
-    if (filters().range !== "all" && offset >= 0) change({ offset })
+    if (!yearly() && filters().range !== "all" && offset >= 0) change({ offset })
+  }
+  const chooseYear = year => batch(() => {
+    if (metric()==="quota") setMetric("tokens")
+    change({range:"year",year:Number(year),offset:0,meter:""})
+    setPicker()
+  })
+  const browseYears = () => {
+    const now=new Date().getFullYear()
+    setPicker({key:"year",label:"Calendar year",options:Array.from({length:now-1969},(_,i)=>({title:String(now-i),value:now-i}))})
   }
   const chooseMetric = value => batch(() => {
     if (value === "quota" && !filters().meter) {
@@ -317,6 +374,7 @@ export function UsageHistory(props) {
     if (options.length || filters()[dimension.key]) setPicker({ ...dimension, options })
   }
   const cycleMeter = () => {
+    if (yearly()) return
     if (!filters().meter && !data()?.meters.length) return
     const id = next(["", ...(data()?.meters.map(m => m.id) ?? [])], filters().meter)
     if (!id && metric() === "quota") setMetric("tokens")
@@ -333,8 +391,7 @@ export function UsageHistory(props) {
   }
   const changeSource = source => batch(() => {
     setPicker()
-    if (metric() === "quota") setMetric("tokens")
-    change({ source, meter: "" })
+    change({ source })
   })
   const sourcePicker = () => setPicker({key: "source", label: "Activity source",
     options: [
@@ -353,18 +410,19 @@ export function UsageHistory(props) {
       const dimension = dimensions.find(d => d.shortcut === e.name)
       if (dimension) e.shift ? browse(dimension) : cycleActivity(dimension.key)
       else if (/^[1-6]$/.test(e.name)) change({ range: ranges[Number(e.name) - 1], offset: 0 })
-      else if (e.name === "[" || e.sequence === "[") period(filters().offset + 1)
-      else if (e.name === "]" || e.sequence === "]") period(filters().offset - 1)
+      else if (e.name === "[" || e.sequence === "[") yearly() ? chooseYear(Math.max(1970,filters().year-1)) : period(filters().offset + 1)
+      else if (e.name === "]" || e.sequence === "]") yearly() ? chooseYear(Math.min(new Date().getFullYear(),filters().year+1)) : period(filters().offset - 1)
       else if (e.name === "left") setCursor(Math.max(0, index() - 1))
-      else if (e.name === "right") setCursor(Math.min(count() - 1, index() + 1))
+      else if (e.name === "right") setCursor(Math.min((data()?.bins.length ?? count()) - 1, index() + 1))
       else if (e.name === "up" || e.name === "k") move(-1)
       else if (e.name === "down" || e.name === "j") move(1)
       else if (e.name === "pagedown") move(capacity())
       else if (e.name === "pageup") move(-capacity())
       else if (e.name === "enter" || e.name === "return") inspect(selected())
-      else if (e.name === "tab") chooseMetric(next(data()?.meters.length ? Object.keys(metrics) : ["tokens", "amount"], metric()))
-      else if (e.name === "g" && metric() !== "quota") toggleCumulative()
-      else if (e.name === "v" && metric() !== "quota") toggleChart()
+      else if (e.name === "tab") chooseMetric(next(!yearly() && data()?.meters.length ? Object.keys(metrics) : ["tokens", "amount"], metric()))
+      else if (e.name === "g" && !yearly() && metric() !== "quota") toggleCumulative()
+      else if (e.name === "v" && !yearly() && metric() !== "quota") toggleChart()
+      else if (e.name === "y") yearly() ? browseYears() : chooseYear(filters().year)
       else if (e.name === "c") edit()
       else if (e.name === "m") cycleMeter()
       else if (e.name === "s") sourcePicker()
@@ -396,18 +454,19 @@ export function UsageHistory(props) {
       cancel={() => setEditor()} apply={patch => { change(patch); setEditor() }} />}</Show>
     <Show when={picker()}>{field => <DialogSelect
       title={"Usage · " + field().label.toLowerCase()} current={filters()[field().key]}
-      options={field().key === "source" ? field().options : [{title:field().label,value:""}, ...field().options.map(value=>({title:value,value}))]}
-      onDismiss={()=>setPicker()} onSelect={option=>field().key === "source" ? changeSource(option.value) : pickActivity(field().key,option.value)}
+      options={["source","year"].includes(field().key) ? field().options : [{title:field().label,value:""}, ...field().options.map(value=>({title:value,value}))]}
+      onDismiss={()=>setPicker()} onSelect={option=>field().key === "year" ? chooseYear(option.value) :
+        field().key === "source" ? changeSource(option.value) : pickActivity(field().key,option.value)}
     />}</Show>
     <Show when={!editor() && !picker()}>
     <box flexDirection="row" gap={2}>
       <text fg={theme.primary} attributes={TextAttributes.BOLD} flexGrow={1} wrapMode="none" truncate>Usage history</text>
-      <Show when={metric() !== "quota"}>
+      <Show when={!yearly() && metric() !== "quota"}>
         <text fg={cumulative() ? theme.primary : theme.secondary} flexShrink={0} onMouseUp={toggleCumulative}>
           {cumulative() ? "[x]" : "[ ]"}{toggleLabel()}
         </text>
       </Show>
-      <Show when={filters().meter || data()?.meters.length}>
+      <Show when={!yearly() && (filters().meter || data()?.meters.length)}>
         <text fg={theme.secondary} onMouseUp={cycleMeter} wrapMode="none" truncate>{truncate(meter(), meterWidth())} ▾</text>
       </Show>
       <text fg={theme.textMuted} onMouseUp={() => dialog.pop()}>esc</text>
@@ -427,18 +486,18 @@ export function UsageHistory(props) {
       <text fg={filters().range === "custom" ? theme.primary : theme.secondary} onMouseUp={edit}>
         {width() >= 43 ? "Custom (c)" : "Custom"}
       </text>
-      <Show when={filters().range !== "all"}>
+      <Show when={!yearly() && filters().range !== "all"}>
         <text fg={theme.secondary} onMouseUp={() => period(filters().offset + 1)}>{width() >= 58 ? "[ Earlier" : "‹"}</text>
         <text fg={filters().offset ? theme.secondary : theme.textMuted} onMouseUp={() => period(filters().offset - 1)}>{width() >= 58 ? "Later ]" : "›"}</text>
         <text fg={theme.textMuted} onMouseUp={() => period(0)}>{filters().range === "custom" ? "Base" : filters().offset ? "Now" : "● Now"}</text>
       </Show>
-      <Show when={data() && (width() >= 100 || !roomy() && width() >= 74)}>
+      <Show when={!yearly() && data() && (width() >= 100 || !roomy() && width() >= 74)}>
         <text fg={theme.textMuted} wrapMode="none" truncate>{stamp(data().start, true, false)} – {stamp(data().end, true, false)}</text>
       </Show>
     </box>
     <box flexDirection="row" gap={wide() ? 3 : 1}>
       <For each={Object.keys(metrics)}>{key =>
-        <Show when={key !== "quota" || data()?.meters.length || filters().meter}>
+        <Show when={key !== "quota" || !yearly() && (data()?.meters.length || filters().meter)}>
           <text flexShrink={0} fg={metric() === key ? theme.text : theme.textMuted} onMouseUp={() => chooseMetric(key)}>
             {width() < 43 ? "" : metric() === key ? "● " : "○ "}{metrics[key]}
           </text>
@@ -452,7 +511,11 @@ export function UsageHistory(props) {
       <text fg={theme.secondary} flexGrow={1} flexShrink={1} wrapMode="none" truncate onMouseUp={sourcePicker}>
         {width() >= 52 ? "Source (s) · " : "s "}{sourceLabel()} ▾
       </text>
-      <Show when={metric() !== "quota"}>
+      <text fg={yearly()?theme.primary:theme.secondary} flexShrink={0}
+        onMouseUp={()=>yearly()?browseYears():chooseYear(filters().year)}>
+        {yearly()?filters().year+" (y)":"Year (y)"}
+      </text>
+      <Show when={!yearly() && metric() !== "quota"}>
         <text fg={theme.secondary} flexShrink={0} onMouseUp={toggleChart}>
           {chartMode() === "line" ? "Line" : "Stacked"} (v)
         </text>
@@ -476,8 +539,10 @@ export function UsageHistory(props) {
           <Show when={metric() !== "quota"}>
             <SourceLegend width={width()} sources={series()} value={source => value(usageSourceValue(d(), source))} />
           </Show>
-          <Chart data={d()} sources={series()} mode={chartMode()} cumulative={metric() !== "quota" && cumulative()}
-            index={index()} select={setCursor} height={height()} width={width()} metric={metric()} />
+          <Show when={d().year} fallback={<Chart data={d()} sources={series()} mode={chartMode()} cumulative={metric() !== "quota" && cumulative()}
+            index={index()} select={setCursor} height={height()} width={width()} metric={metric()} />}>
+            <Calendar data={d()} sources={series()} index={index()} select={setCursor} width={width()} metric={metric()} />
+          </Show>
           <box flexDirection="row">
             <text fg={theme.textMuted} flexGrow={1} wrapMode="none" truncate>
               Sessions {rows().length ? current() + 1 + "/" + rows().length : "· none in this period"}

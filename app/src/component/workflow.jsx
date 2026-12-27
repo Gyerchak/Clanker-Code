@@ -1,3 +1,4 @@
+import { GameOffice } from "./game-office"
 import { agentIdentity, compactAgentModel, liveTree } from "../../phone/tree.js"
 import { defaultHistoryMinutes, historyBar, historyMinutes, historyRanges, historyRows, historyWindow } from "../../phone/workflowtime.js"
 import { isWorker } from "../context/tasklist"
@@ -415,7 +416,7 @@ export function Workflow(props) {
   const owner = active()
   const dialogKey = dialog.top
   const saved = (dialogKey && workflowPanels.get(dialogKey)) ?? {
-    owner, sessionId: owner?.store.sessionID, view: "map", all: false, timeline: {},
+    owner, sessionId: owner?.store.sessionID, view: props.initial ?? "map", all: false, timeline: {},
   }
   if (dialogKey) workflowPanels.set(dialogKey, saved)
   const [view, setView] = createSignal(saved.view)
@@ -436,6 +437,7 @@ export function Workflow(props) {
       text={text} allowed={() => sameSession() && props.privateAllowed()} role={role} profiles={props.profiles} />, undefined, "xlarge")
   }
   return <Show when={sameSession()}>
+    <Show when={view() !== "game"} fallback={<GameOffice saved={saved} local={props.privateAllowed} map={()=>show("map")}/>}>
     <Show when={view() === "map"} fallback={
       <Show when={view() === "timeline"} fallback={
         <History all={all()} entries={props.entries} identity={main()} workers={view() === "workers"} map={() => show("map")} timeline={() => show("timeline")} preview={preview} />
@@ -445,6 +447,7 @@ export function Workflow(props) {
     }>
       <LiveMap entries={props.entries} identity={main()} profiles={props.profiles} view={show} all={all()} toggle={toggle}
         engine={props.engine} preview={preview} />
+    </Show>
     </Show>
   </Show>
 }
@@ -503,6 +506,7 @@ function LiveMap(props) {
       if (event.ctrl || event.meta) return false
       if (event.name === "down" || event.name === "j") move(1)
       else if (event.name === "up" || event.name === "k") move(-1)
+      else if (event.name === "g") view("game")
       else if (event.name === "a") toggle()
       else if (event.name === "f" || (event.name === "escape" && full())) fullscreen()
       else if (event.name === "0") zoomTo(0)
@@ -595,6 +599,7 @@ function LiveMap(props) {
   return <box paddingLeft={full() ? 1 : 3} paddingRight={full() ? 1 : 3} gap={1} paddingBottom={1}
     onMouseScroll={e => move(e.scroll?.direction === "up" ? -1 : 1)}>
     <box flexDirection="row" gap={2}>
+      <text fg={theme.success} onMouseUp={() => view("game")}>{width()>=70?"g Game":"Game"}</text>
       <text fg={theme.primary} attributes={TextAttributes.BOLD} flexGrow={1} wrapMode="none" truncate>⑂  {props.all ? "All work map" : "Live map"}</text>
       <box paddingLeft={1} paddingRight={1} backgroundColor={theme.backgroundElement} onMouseUp={toggle}>
         <text fg={theme.primary} attributes={TextAttributes.BOLD}>

@@ -626,3 +626,44 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .9; }
 .tip-rows #record-hint { font-size: 12px; opacity: .8; }
 .tip-rows #record-hint code { color: inherit; }
 @media (max-height: 500px) { .tip-rows { max-height: 21dvh; } }
+
+.attachment-drop-active { outline: 2px solid var(--primary, #a4d5ba); outline-offset: -2px; }
+.attachment-drop-active .composer { background: color-mix(in srgb, var(--primary, #a4d5ba) 9%, var(--panel)); }
+.attachment-meta { align-self: center; color: var(--muted); font-size: .78rem; padding: 2px 6px; }
+
+/* Office companion. Only the mouth and eyelids move while audio plays. */
+.speaker-card:not([hidden]) {
+  --ink: #fac283;
+  width: 100%; display: flex; align-items: center; gap: 14px; padding: 14px 12px;
+  color: var(--text); text-align: left; background: var(--element);
+  border: 1px solid var(--border); border-radius: 12px; margin-bottom: 12px;
+}
+.speaker-card[data-look="sky"] { --ink:#88e7ec; }
+.speaker-card[data-look="violet"] { --ink:#dfa1ff; }
+.speaker-card > span + span { min-width: 0; }
+.speaker-card :is(strong,small) { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.speaker-card small { margin-top:4px; color:var(--muted) }
+.speaker-droid {
+  flex:none; position:relative; isolation:isolate; display:flex; gap:11px; justify-content:center;
+  height:39px; width:49px; padding:8px 0 0; background:#142036; border-radius:16px 16px 13px 13px;
+  border:4px solid var(--ink); box-shadow:inset 0 3px #0005,0 3px #0005;
+}
+.speaker-droid::before,.speaker-droid::after {
+  content:""; position:absolute; z-index:-1; background:var(--ink); width:10px; height:12px;
+  top:-8px; border-radius:2px 6px; transform:rotate(12deg); left:0;
+}
+.speaker-droid::after { left:auto; right:0; transform:scaleX(-1) rotate(12deg) }
+[data-look="sky"] .speaker-droid::before { width:3px; height:10px; top:-11px; left:45%; transform:none; }
+[data-look="sky"] .speaker-droid::after { height:7px; width:7px; top:-13px; right:44%; border-radius:50%; }
+[data-look="violet"] .speaker-droid::before,[data-look="violet"] .speaker-droid::after { top:5px; height:16px; border-radius:8px; }
+[data-look="violet"] .speaker-droid::before { left:-9px; }
+[data-look="violet"] .speaker-droid::after { right:-9px; }
+.speaker-droid i { display:block; background:var(--ink); height:9px; width:5px; border-radius:5px; box-shadow:0 0 6px var(--ink) }
+.speaker-droid b { position:absolute; bottom:5px; height:4px; width:9px; border-radius:0 0 9px 9px; background:var(--ink); }
+@media (prefers-reduced-motion:no-preference) {
+ .speaker-card.speaking i { animation:speaker-blink 3.2s ease-out infinite }
+ .speaker-card.speaking b { transform-origin:50% 30%; animation:speaker-read .61s ease-in-out infinite }
+}
+@keyframes speaker-blink { 0%,88%,96%,100% { transform:scaleY(1) } 92% { transform:scaleY(.13) } }
+@keyframes speaker-read { 0%,100% { transform:scale(1,.4) } 23% { transform:scale(.7,1.8) } 51% { transform:scale(1.3,.55) } 66% { transform:scale(.85,1.3) } }
+@media(max-width:520px) { #open-game { display:none } }

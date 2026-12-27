@@ -1,3 +1,5 @@
+@import "./workflowgame.css";
+
 /* Shared workflow viewer. State colour always has a matching text label. */
 .wf-dialog, .wf-launch, .wf-spending {
   --wf-muted: var(--muted);
