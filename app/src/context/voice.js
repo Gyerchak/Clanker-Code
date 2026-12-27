@@ -1,3 +1,4 @@
+import { beginSpeech, needsSpeechLevels, speechLevels, wavLevels } from "./speechmotion.js"
 import { outputParameters } from "./voicedelivery.js"
 import { discardVoiceNote, reserveVoiceCapture, storeRenderedVoiceNote } from "./voicenote.js"
 import { espeakSettings } from "../../voice/espeak.js"
@@ -455,14 +456,16 @@ function tmpWav(name        ) {
   return path.join(STATE, `${name}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.wav`)
 }
 
-function play(file, strict = false) {
+function play(file, strict = false, levels) {
   const bin = player()
   if (!bin) return Promise.resolve()
   const args = bin === "ffplay" ? ["-nodisp", "-autoexit", "-loglevel", "quiet", file] : [file]
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { stdio: "ignore" })
     playing = child
+    let finishMotion
     const finished = () => {
+      finishMotion?.()
       if (playing === child) playing = undefined
       if (audible !== child) return
       audible = undefined
@@ -471,6 +474,7 @@ function play(file, strict = false) {
     child.once("spawn", () => {
       if (playing !== child) return
       audible = child
+      finishMotion=beginSpeech(levels)
       setVoice("playback", { playing: true, startedAt: Date.now(), endedAt: undefined })
     })
     child.once("exit", (code, signal) => {
@@ -570,12 +574,13 @@ export function speak(text, style, { onClip, output } = {}) {
     try {
       setVoice("speaking", true)
       const file = await synthesize(clean, style, output)
+      let levels
       try {
         if (gen === generation && onClip) {
           let note
           let retained = false
           try {
-            note = await storeRenderedVoiceNote(file)
+            note = await storeRenderedVoiceNote(file,pcm=>{if(needsSpeechLevels())levels=speechLevels(pcm)})
             if (gen === generation) retained = await onClip(note) === true
           } catch (error) {
             setVoice("status", "Could not save spoken reply: " + error.message)
@@ -584,7 +589,8 @@ export function speak(text, style, { onClip, output } = {}) {
             if (note && !retained) discardVoiceNote(note.file)
           }
         }
-        if (gen === generation) await play(file)
+        if (!levels && needsSpeechLevels() && statSync(file).size<=32*1024*1024) levels=wavLevels(readFileSync(file))
+        if (gen === generation) await play(file,false,levels)
       }
       finally { rmSync(file, { force: true }) }
     } catch (error) {

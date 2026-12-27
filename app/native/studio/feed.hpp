@@ -21,6 +21,11 @@ class Feed {
   std::string pending, nextLabel, loadingId;
   std::vector<Room> next;
   Cards nextCards;
+  std::vector<std::string> nextScreens;
+  std::string nextProject, photoId;
+  int photoIndex=-1;
+  bool readingPhoto=false;
+  static constexpr std::size_t pixelBytes=544u*306u*4u;
   bool catalog=false;
   static bool handle(std::string_view s) {
     return !s.empty() && s.size()<12 && s.find_first_not_of("0123456789")==s.npos;
@@ -31,6 +36,12 @@ public:
   std::string workspace="Practice floor", detailId, bubble;
   std::vector<Room> rooms;
   Cards cards;
+  std::vector<std::string> screens;
+  std::vector<unsigned char> photo;
+  std::string project, photoOwner;
+  std::uint64_t imageRevision=0;
+  int picture=-1;
+  float level=0;
   Buddy buddy;
   bool enabled=false, polish=false;
 
@@ -61,17 +72,33 @@ public:
     else if(op=="R"&&catalog&&handle(v[1])&&next.size()<25000) {
       int n=0;
       for(char ch:v[4]) if(ch>='0'&&ch<='9')n=std::min(n*10+(ch-'0'),999);
-      next.push_back({std::string(v[1]),std::string(v[2]),std::string(v[3]),n});
+      next.push_back({std::string(v[1]),std::string(v[2]),std::string(v[3]),n,std::string(v[5]),{}});
+    } else if(op=="N"&&catalog&&!next.empty()&&next.back().id==v[1]&&!v[2].empty()&&next.back().agents.size()<6) {
+      next.back().agents.emplace_back(v[2]);
     } else if(op=="END"&&catalog) {
       rooms.swap(next); next.clear(); workspace.swap(nextLabel);
       catalog=false; ++revision;
     } else if(op=="P") {
       buddy={std::string(v[1]),std::string(v[2]),v[3]=="1",v[4]!="0"};
       bubble=v[5]; enabled=v[6]=="1"; polish=v[7]=="pl";
+      buddy.visible=enabled;
+    } else if(op=="L"){
+      int n=0;
+      for(char ch:v[1])if(ch>='0'&&ch<='9')n=std::min(n*10+(ch-'0'),100);
+      level=float(n)*.01f;
+    } else if(op=="PIX" && handle(v[1]) && v[2].size()==1 && v[2][0]>='0' && v[2][0]<='7') {
+      photoId=v[1]; photoIndex=v[2][0]-'0';
+      if(v[3]=="0"){photo.clear();picture=photoIndex;photoOwner=photoId;++imageRevision;}
+      else if(v[3]==std::to_string(pixelBytes))readingPhoto=true;
+      else throw std::runtime_error("Invalid screenshot frame");
     } else if(op=="D"&&handle(v[1])) {
-      loadingId=v[1]; for(auto& a:nextCards)a.clear();
+      loadingId=v[1];nextProject=v[2];nextScreens.clear();for(auto& a:nextCards)a.clear();
+    } else if(op=="S"&&!loadingId.empty()&&nextScreens.size()<8) {
+      nextScreens.emplace_back(v[1]);
     } else if(op=="DONE"&&!loadingId.empty()) {
-      detailId=loadingId;loadingId.clear();cards.swap(nextCards);++cardRevision;
+      if(detailId!=loadingId||screens!=nextScreens){photo.clear();photoOwner.clear();picture=-1;}
+      detailId=loadingId;loadingId.clear();cards.swap(nextCards);screens.swap(nextScreens);
+      project.swap(nextProject);++cardRevision;
     } else if(op=="FOCUS") focus=true;
     else if(op=="QUIT") quit=true;
     else if((op=="T"||op=="M"||op=="W")&&!loadingId.empty()) {
@@ -88,21 +115,37 @@ public:
       if(size<=0){quit=true;break;}
       pending.append(buf.data(),size);
       std::size_t start=0,end;
-      while((end=pending.find('\n',start))!=std::string::npos){
+      for(;;) {
+        if(readingPhoto) {
+          if(pending.size()-start<pixelBytes)break;
+          if(photoId==detailId){
+            photo.assign(pending.data()+start,pending.data()+start+pixelBytes);
+            picture=photoIndex; photoOwner=photoId; ++imageRevision;
+          }
+          readingPhoto=false;start+=pixelBytes;
+          continue;
+        }
+        end=pending.find('\n',start);
+        if(end==std::string::npos)break;
         consume(std::string_view(pending).substr(start,end-start));start=end+1;
       }
       pending.erase(0,start);
-      if(pending.size()>65536)throw std::runtime_error("Invalid session frame");
+      if(!readingPhoto&&pending.size()>65536)throw std::runtime_error("Invalid session frame");
     }
   }
   void practice() {
     rooms={{"1","Orbit planner","Running",2},{"2","Coral garden","Idle",1},{"3","Pocket radio","Running",3},
       {"4","Clock tower","Paused",0},{"5","Sky atlas","Running",1},{"6","Lighthouse","Saved",0}};
+    const std::string names[]={"Nova","Bram","Io","Delta","Fern","Ada"};
+    for(std::size_t i=0;i<rooms.size();++i){
+      auto& room=rooms[i];room.project=room.title;
+      for(int j=0;j<std::max(1,room.workers);++j)room.agents.push_back(names[(i*3+j)%6]);
+    }
     ++revision; buddy={"Lumen","sky",false,true};
   }
   void inspect(const Room& room) {
     if(linked) {command("INSPECT",room.id);return;}
-    detailId=room.id;
+    detailId=room.id;project=room.project;
     cards={};
     cards[0].push_back({room.status,room.title,"Practice desk. Walk the aisles and collect every energy cell. Press R to start a new round."});
     for(int n=0;n<room.workers;++n)cards[0].push_back({"Worker","Operator "+std::to_string(n+1),"Practice worker at "+room.title});

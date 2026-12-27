@@ -18,7 +18,7 @@ export function speakerProfile(sid) {
   const id = speakerSetup(sid)
   const saved = Object.hasOwn(config.speakerProfiles ?? {}, id) ? config.speakerProfiles[id] : {}
   const face = portraits.find(p => p.look === saved?.look) ?? portraits[0]
-  return { ...face, enabled:false, auto:true, animated:true, ai:false, ...saved, look:face.look, setup:id }
+  return { ...face, enabled:false, auto:true, animated:true, connected:false, ai:false, ...saved, look:face.look, setup:id }
 }
 export function modifySpeaker(sid, changes) {
   const {setup,...value} = speakerProfile(sid)

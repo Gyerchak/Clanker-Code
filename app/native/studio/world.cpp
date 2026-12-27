@@ -1,4 +1,5 @@
 #include "world.hpp"
+#include "avatar.hpp"
 #include "world_logic.hpp"
 #include "world_scene.hpp"
 
@@ -6,6 +7,7 @@
 #include <cctype>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <unordered_map>
 #include <utility>
@@ -36,15 +38,20 @@ Color signal(const Room& room, bool running) {
   return running ? office::mint : 0x9cadcb;
 }
 
-Color tint(const Buddy& buddy) {
-  if (buddy.look == "amber") return 0xedc17d;
-  if (buddy.look == "violet") return 0xd5a8e7;
-  return 0x83d5de;
+int seats(const Room& room) {
+  return std::clamp(std::max(room.workers,static_cast<int>(std::min<std::size_t>(room.agents.size(), 3))),1,3);
+}
+
+unsigned projectStyle(const Room& room) {
+  unsigned hash = 2166136261u;
+  for (const unsigned char c : room.project.empty() ? room.title : room.project) hash=(hash^c)*16777619u;
+  return hash;
 }
 
 bool sameRooms(const std::vector<Room>& a, const std::vector<Room>& b) {
   return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](const Room& x, const Room& y) {
-    return x.id == y.id && x.title == y.title && x.status == y.status && x.workers == y.workers;
+    return x.id == y.id && x.title == y.title && x.status == y.status && x.workers == y.workers &&
+      x.project == y.project && x.agents == y.agents;
   });
 }
 
@@ -86,6 +93,8 @@ struct World::Impl {
   float clock = 0;
   float pulse = 0;
   float glint = 0;
+  float buddyYaw = 0;
+  float buddyStride = 0;
   float zoom = 1;
 
   Point desiredCamera() const {
@@ -98,7 +107,7 @@ struct World::Impl {
       area.y + std::max(0.F,(area.h-floor.height()*zoom)/2)};
   }
   void setZoom() {
-    zoom = std::clamp(std::min(area.w/430.F, area.h/266.F),.75F,2.2F);
+    zoom = std::clamp(std::min(area.w/561.F, area.h/332.F),.65F,2.1F);
   }
   int findRoom(const std::string& id) const {
     if (id.empty()) return -1;
@@ -106,11 +115,22 @@ struct World::Impl {
     return found == rooms.end() ? -1 : static_cast<int>(found-rooms.begin());
   }
   int nearby() const { return floor.nearestRoom(avatar,true); }
+  std::optional<Point> pointAt(float x,float y) const {
+    if (!std::isfinite(x) || !std::isfinite(y) || x<area.x || y<area.y || x>=area.x+area.w || y>=area.y+area.h) return {};
+    const auto offset=origin();
+    return Point{(x-offset.x)/zoom+camera.x, (y-offset.y)/zoom+camera.y};
+  }
 
   void follow(float dt) {
-    const Point goal{avatar.x - face * 15, avatar.y - 5};
+    Point goal{avatar.x-face*18,avatar.y-4};
+    if (floor.solid(goal)) goal=floor.nearestOpen({avatar.x-heading.x*12,avatar.y-heading.y*12});
     float mix = reduced ? 1 : 1 - std::exp(-dt*5.5F);
-    follower = {std::lerp(follower.x,goal.x,mix), std::lerp(follower.y,goal.y,mix)};
+    const auto previous=follower;
+    if (length(follower,goal)>56 || floor.solid(follower) || !buddy.visible || reduced) follower=goal;
+    else follower=floor.walk(follower,{(goal.x-follower.x)*mix,(goal.y-follower.y)*mix});
+    const auto walked=length(previous,follower);
+    if (walked>.2F && walked<30) buddyYaw=std::atan2(follower.x-previous.x,follower.y-previous.y);
+    buddyStride=dt>0 ? std::min(1.F,walked/(dt*115)) : 0;
     const auto want = desiredCamera();
     const float w = area.w/zoom, h = area.h/zoom;
     const bool lost = std::abs(want.x-camera.x)>w*.55F || std::abs(want.y-camera.y)>h*.55F;
@@ -137,7 +157,7 @@ struct World::Impl {
     if (length(avatar,door) > 1600.F) {
       // The lift brings a distant office into reach. The last aisle
       // and the approach to the selected desk are still walked.
-      avatar = {floor.rail(door.x),door.y+22};
+      avatar = {floor.rail(door.x),door.y+office::hallway-office::apron};
       follower = {avatar.x-14,avatar.y-5};
       camera = desiredCamera();
       pulse = reduced ? 0 : .65F;
@@ -163,7 +183,7 @@ struct World::Impl {
       const int col=left+range(static_cast<unsigned>(right-left+1));
       const int row=top+range(static_cast<unsigned>(bottom-top+1));
       const auto desk=floor.center(row*floor.columns+col);
-      const Point p{desk.x-43+range(5)*21, desk.y+37+range(2)*10};
+      const Point p{desk.x-43+range(5)*21, desk.y+49+range(2)*10};
       if (!floor.solid(p) && length(avatar,p)>22 &&
           std::none_of(chips.begin(),chips.end(),[&](const Chip& item){ return length(p,item.position)<19; }))
         chips.push_back({p});
@@ -212,16 +232,16 @@ struct World::Impl {
 
   void labels(office::Scene& scene, Point p, const Room& room, bool focus, bool running) const {
     const auto mark = signal(room,running);
-    // Lift the nameplate above the workstation while the player stands at it.
-    const bool occupied=std::abs(avatar.x-p.x)<50 && avatar.y>p.y+5 && avatar.y<p.y+43;
-    const float x=p.x, y=p.y-(occupied?65.F:0.F);
-    scene.rect(x-44,y+8,88,13,focus?0x152d37:0x1b2b3d);
-    scene.rect(x-44,y+8,2,13,mark);
-    scene.center({x+1,y+10},8.5F,79,room.title.empty()?"Session":room.title,office::ivory);
+    const auto title=room.title.empty()?std::string_view("Session"):std::string_view(room.title);
+    scene.rect(p.x-59,p.y-office::roomBack-2,118,11,focus?0x162e39:0x1a283a);
+    scene.rect(p.x-59,p.y-office::roomBack-2,2,11,mark);
+    scene.center({p.x+1,p.y-office::roomBack},8.F,111,room.project.empty()?title:std::string_view(room.project),office::ivory);
+    if (!room.project.empty() && room.project!=room.title)
+      scene.center({p.x,p.y-office::roomBack+12},7.F,112,title,0xc0c7ca);
     if (focus || running || room.workers > 0) {
       const auto text=room.workers>0 ? std::to_string(room.workers)+(room.workers==1?" worker":" workers") :
         room.status.empty() ? std::string("Idle") : room.status;
-      scene.center({x,y+22},7.5F,79,text,mark);
+      scene.center({p.x,p.y+26},7.5F,112,text,mark);
     }
   }
 };
@@ -343,16 +363,38 @@ void World::walkTo(int room) { impl->chooseRoom(room); }
 
 void World::click(float x, float y) {
   auto& state=*impl;
-  const auto area=state.area;
-  if (!std::isfinite(x) || !std::isfinite(y) || x<area.x || y<area.y || x>=area.x+area.w || y>=area.y+area.h) return;
-  const auto offset=state.origin();
-  const Point inside{(x-offset.x)/state.zoom+state.camera.x, (y-offset.y)/state.zoom+state.camera.y};
-  if (const auto room=state.floor.nearestRoom(inside,false); room>=0) state.chooseRoom(room);
-  else {
-    state.cancel();
-    state.selected=-1;
-    state.plan(inside);
+  const auto inside=state.pointAt(x,y);
+  if (!inside) return;
+  if (const auto room=state.floor.stationAt(*inside); room>=0) {
+    const auto desk=state.floor.center(state.roomSlots[room]);
+    if ((std::abs(inside->x-desk.x)<=office::deskHalf && inside->y>=desk.y-40 && inside->y<=desk.y+13) ||
+        office::projectComputerHit(*inside,desk)) {
+      state.chooseRoom(room);
+      return;
+    }
   }
+  state.cancel();
+  state.selected=-1;
+  state.plan(*inside);
+}
+
+std::pair<int,int> World::targetAt(float x,float y) const {
+  const auto& state=*impl;
+  const auto point=state.pointAt(x,y);
+  if (!point) return {-1,-1};
+  if (office::lobbyHit(*point)) return {-2,-1};
+  const auto index=state.floor.stationAt(*point);
+  if (index<0) return {-1,-1};
+  const auto& room=state.rooms[index];
+  const auto desk=state.floor.center(state.roomSlots[index]);
+  if (office::projectComputerHit(*point,desk)) return {index,-1};
+  const auto count=seats(room);
+  for (int i=0;i<count && static_cast<std::size_t>(i)<room.agents.size();++i) {
+    if (room.agents[i].empty()) continue;
+    const auto at=office::agentPosition(desk,i,count);
+    if (std::abs(point->x-at.x)<=14 && point->y>=at.y-15 && point->y<=desk.y+13) return {index,i};
+  }
+  return {index,-1};
 }
 
 int World::nearby() const { return impl->nearby(); }
@@ -372,52 +414,66 @@ void World::draw(Canvas& canvas) {
   const float time=state.reduced?0:state.clock;
   const int near=state.nearby();
   const auto& floor=state.floor;
+  const int firstRow=std::max(0,floor.row(scene.top.y)-2);
+  const int firstCol=std::max(0,floor.column(scene.top.x)-1);
+  const int lastRow=std::min(floor.rows-1,floor.row(scene.bottom())+2);
+  const int lastCol=std::min(floor.columns-1,floor.column(scene.right())+1);
+  for (int row=firstRow;row<=lastRow;++row) for (int col=firstCol;col<=lastCol;++col) {
+    const int slot=row*floor.columns+col;
+    const auto p=floor.center(slot);
+    const int index=floor.room(slot);
+    if (index<0) {
+      if (floor.scenery(slot)) office::lounge(scene,p,slot);
+      continue;
+    }
+    const auto& room=state.rooms[index];
+    office::roomShell(scene,p,static_cast<unsigned>(slot),signal(room,live(room)),
+      index==near || index==state.selected);
+  }
   for (std::size_t i=0;i<state.chips.size();++i) {
     const auto& chip=state.chips[i];
     if (!chip.taken) office::chip(scene,chip.position,time,static_cast<unsigned>(i),!state.reduced);
   }
   if (state.glint>0 && !state.reduced) office::pickup(scene,state.spark,state.glint);
 
-  bool avatarDrawn=false,buddyDrawn=false;
-  const auto drawAvatar=[&] {
+  bool avatarDrawn=false,buddyDrawn=!state.buddy.visible;
+  const auto drawPlayer=[&] {
     office::player(scene,state.avatar,state.heading,state.face,state.moving && !state.reduced,time);
     if (state.pulse>0)
       scene.rect(state.avatar.x-10,state.avatar.y+5,20,1,office::mint,state.pulse);
     avatarDrawn=true;
   };
   const auto drawBuddy=[&] {
-    office::companion(scene,state.follower,tint(state.buddy),time,state.buddy.speaking,state.buddy.animated && !state.reduced);
+    if (state.follower.x>=scene.top.x-18 && state.follower.x<=scene.right()+18 &&
+        state.follower.y>=scene.top.y && state.follower.y<=scene.bottom()+30) {
+      scene.rect(state.follower.x-8,state.follower.y,17,3,office::ink,.65F);
+      studio::drawAvatar(canvas,{
+        .x=scene.atX(state.follower.x), .y=scene.atY(state.follower.y), .height=26*scene.zoom,
+        .yaw=state.buddyYaw, .time=time, .stride=state.buddyStride,
+        .amplitude=state.buddy.speaking ? std::max(0.F,finiteAxis(state.buddy.amplitude)) : 0.F,
+        .look=state.buddy.look, .reduced=state.reduced || !state.buddy.animated, .name=state.buddy.name,
+      });
+    }
     buddyDrawn=true;
   };
   const auto paintPeople=[&](float y) {
     if (!buddyDrawn && state.follower.y<=y && (avatarDrawn || state.follower.y<=state.avatar.y)) drawBuddy();
-    if (!avatarDrawn && state.avatar.y<=y) drawAvatar();
+    if (!avatarDrawn && state.avatar.y<=y) drawPlayer();
     if (!buddyDrawn && state.follower.y<=y) drawBuddy();
   };
 
-  const int firstRow=std::max(0,floor.row(scene.top.y)-2);
-  const int firstCol=std::max(0,floor.column(scene.top.x)-1);
-  const int lastRow=std::min(floor.rows-1,floor.row(scene.bottom())+2);
-  const int lastCol=std::min(floor.columns-1,floor.column(scene.right())+1);
   for (int row=firstRow;row<=lastRow;++row) {
     paintPeople(floor.center(row*floor.columns).y+7);
     for (int col=firstCol;col<=lastCol;++col) {
       const int slot=row*floor.columns+col;
       const auto p=floor.center(slot);
       const int index=floor.room(slot);
-      if (index<0) {
-        if (floor.scenery(slot)) office::lounge(scene,p,slot);
-        continue;
-      }
+      if (index<0) continue;
       const auto& room=state.rooms[index];
       const bool running=live(room);
       const auto accent=signal(room,running);
       const bool focus=index==state.selected || index==near;
-      if (focus) {
-        scene.rect(p.x-38,p.y-34,76,61,accent,.11F);
-        scene.rect(p.x-35,p.y+27,70,2,accent,.45F);
-      } else if (running) scene.rect(p.x-33,p.y-30,66,34,accent,.13F);
-      office::desk(scene,p,accent,running,room.workers,time,static_cast<unsigned>(slot));
+      office::desk(scene,p,accent,running,seats(room),room.agents,time,projectStyle(room));
       state.labels(scene,p,room,focus,running);
     }
   }
@@ -428,16 +484,36 @@ void World::draw(Canvas& canvas) {
 void World::selfTest() {
   World world;
   world.resize({17,62,925,654});
-  world.updateRooms({{"review","Review desk","Running",2},{"timing","Timing desk","Paused",0}});
+  world.updateRooms({{"review","Review desk","Running",2,"Orchard",{"Finch","Lumen"}},
+    {"timing","Timing desk","Paused",0,"Cut room"}});
   auto& state=*world.impl;
   check(!state.floor.solid(state.avatar), "Spawn must be walkable");
   check(state.floor.columns==3 && state.floor.width()*state.zoom<=state.area.w,
     "Initial office must frame all three bays in the standard viewport");
   check(world.goal()>=4, "A fresh board must have reachable chips");
   const auto desk=state.floor.center(state.roomSlots[0]);
+  const auto screen=[&](Point point) {
+    const auto offset=state.origin();
+    return Point{offset.x+(point.x-state.camera.x)*state.zoom,offset.y+(point.y-state.camera.y)*state.zoom};
+  };
+  const auto main=screen(office::lobbyComputer);
+  const auto robot=screen(office::agentPosition(desk,1,2));
+  const auto computer=screen(office::projectComputer(desk));
+  check(world.targetAt(main.x,main.y)==std::pair{-2,-1}, "The lobby computer must have its own hit target");
+  check(world.targetAt(robot.x,robot.y)==std::pair{0,1}, "The named robot hit must preserve its visible index");
+  check(world.targetAt(computer.x,computer.y)==std::pair{0,-1}, "The project computer must open its session");
+  state.avatar={desk.x+40,desk.y+office::hallway};
+  for (int i=0;i<38;++i) world.step(1.F/60,0,-1);
+  check(state.avatar.y>=desk.y+office::roomFront+office::radius-.01F, "The front wall must block walking outside a doorway");
+  const Point inside{desk.x-47,desk.y-34};
+  const auto click=screen(inside);
+  world.click(click.x,click.y);
+  for (int i=0;i<300 && !state.route.empty();++i) world.step(1.F/60,0,0);
+  check(length(state.avatar,inside)<1 && world.target()==-1, "Right-clicking room floor must walk to the chosen floor point");
   state.avatar={desk.x,desk.y+29};
   for (int i=0;i<60;++i) world.step(1.F/60,0,-1);
   check(state.avatar.y>=desk.y+office::deskFront+office::radius-.01F, "Desk collision must block walking through");
+  state.avatar={desk.x,desk.y-31};
   world.walkTo(1);
   check(world.target()==1, "A station must advertise its current target");
   for (int i=0;i<360 && world.target()>=0;++i) world.step(1.F/60,0,0);

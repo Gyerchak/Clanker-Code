@@ -1,6 +1,7 @@
 // Clanker-Code's local session studio. All game state is ephemeral.
 // Session previews travel only over a pair of inherited anonymous pipes.
 #include "feed.hpp"
+#include "avatar.hpp"
 #include <SDL.h>
 #include <SDL_vulkan.h>
 #include <chrono>
@@ -91,7 +92,10 @@ std::vector<string> linesOf(Canvas& c,std::string_view text,float width) {
   return result;
 }
 
+#include "computer.hpp"
+
 class Game {
+  Computer computer;
   Canvas& c;
   Feed& feed;
   World world;
@@ -137,7 +141,7 @@ class Game {
     auto key=fold(filter);
     for(int i=0;i<int(feed.rooms.size());++i) {
       auto& room=feed.rooms[i];
-      if(key.empty()||fold(room.title+" "+room.status).find(key)!=string::npos)matches.push_back(i);
+      if(key.empty()||fold(room.title+" "+room.project+" "+room.status).find(key)!=string::npos)matches.push_back(i);
     }
     clampRows();
   }
@@ -202,6 +206,7 @@ class Game {
     first=row=0;refilter();
   }
   void key(SDL_Keycode k,bool held) {
+    if(computer.visible){if(!held||k==SDLK_UP||k==SDLK_DOWN)computer.key(feed,k);return;}
     if(reading) {
       if(k==SDLK_ESCAPE||k==SDLK_RETURN){reading.reset();return;}
       if(k==SDLK_UP||k==SDLK_DOWN||k==SDLK_PAGEUP||k==SDLK_PAGEDOWN)
@@ -232,7 +237,7 @@ class Game {
     case SDLK_r: newRound();break;
     case SDLK_F5: feed.command("REFRESH");flash(feed.linked?"Refreshing session list…":"Practice floor");break;
     case SDLK_TAB: if(!selected.empty())changePage(page+1);else toggleRail();break;
-    case SDLK_e: case SDLK_SPACE: open(world.nearby(),false);break;
+    case SDLK_e: case SDLK_SPACE: station(world.nearby(),-1);break;
     case SDLK_RETURN: case SDLK_KP_ENTER:
       if(!selected.empty())activate(row);
       else if(world.nearby()>=0)open(world.nearby(),false);
@@ -243,7 +248,18 @@ class Game {
     default:break;
     }
   }
+  void station(int index,int agent) {
+    if(index==-2){
+      index=0;
+      for(int i=0;i<int(feed.rooms.size());++i) if(selected==feed.rooms[i].id) {index=i;break;}
+    }
+    const auto* entry=room(index);
+    if(!entry){flash("Choose a session first.");return;}
+    open(index,false);
+    computer.show(*entry,agent);
+  }
   void click(float x,float y) {
+    if(computer.visible){computer.click(feed,x,y);return;}
     if(reading){reading.reset();return;}
     if(paused){
       if(hit({w/2-145,h/2+5,290,38},x,y)){reduced=!reduced;world.setReducedMotion(reduced);}
@@ -271,9 +287,9 @@ class Game {
     }
     search(false);
     if(won && hit({left/2-147,top+20,294,62},x,y)){newRound();return;}
-    world.click(x,y);
-    int target=world.target();
-    if(target>=0)open(target,false);
+    const auto [index,agent]=world.targetAt(x,y);
+    if(index!=-1)station(index,agent);
+    else flash("Right-click to walk. Left-click a computer or robot.");
   }
   void rail() {
     if(hideRail)return;
@@ -370,10 +386,16 @@ public:
     case SDL_MOUSEMOTION: mx=e.motion.x;my=e.motion.y;break;
     case SDL_MOUSEBUTTONDOWN:
       if(e.button.button==SDL_BUTTON_LEFT)click(e.button.x,e.button.y);
-      else if(e.button.button==SDL_BUTTON_RIGHT)key(SDLK_ESCAPE,false);
+      else if(e.button.button==SDL_BUTTON_RIGHT) {
+        if(paused||reading||computer.visible) key(SDLK_ESCAPE,false);
+        else if(e.button.x<left && e.button.y>=top && e.button.y<h-foot){
+          search(false);world.click(e.button.x,e.button.y);
+        }
+      }
       break;
     case SDL_MOUSEWHEEL:
-      if(reading)readingTop-=3*e.wheel.y;
+      if(computer.visible)computer.scrollBy(feed,-e.wheel.y);
+      else if(reading)readingTop-=3*e.wheel.y;
       else if(!paused){row-=2*e.wheel.y;clampRows();}
       break;
     case SDL_WINDOWEVENT:
@@ -388,22 +410,24 @@ public:
       revision=feed.revision;
       world.updateRooms(feed.rooms);
       refilter();
-      if(!selected.empty()&&!chosen())showList();
+      if(!selected.empty()&&!chosen()){computer.close();showList();}
     }
     if(cardRevision!=feed.cardRevision){cardRevision=feed.cardRevision;clampRows();}
     Buddy bot=feed.buddy;
-    bot.speaking=bot.speaking||now<noticeUntil;
+    bot.speaking=bot.speaking||feed.level>.03f;
+    bot.amplitude=feed.level;
     bot.animated=bot.animated&&!reduced;
     world.setBuddy(bot);
-    if(paused || reading || !focused)return;
+    if(paused || reading || (!focused && feed.level<.01f))return;
     now+=dt;
     if(!selected.empty()&&now>nextRefresh&&feed.linked){
       nextRefresh=now+5;
       const auto* entry=chosen();
       if(entry&&entry->status=="Running")feed.inspect(*entry);
     }
+    if(computer.visible)return;
     auto keys=SDL_GetKeyboardState(nullptr);
-    auto down=[&](SDL_Scancode key, SDL_Scancode alt){return !searching && (keys[key]||keys[alt]);};
+    auto down=[&](SDL_Scancode key, SDL_Scancode alt){return focused && !searching && (keys[key]||keys[alt]);};
     float x=down(SDL_SCANCODE_D,SDL_SCANCODE_RIGHT)-down(SDL_SCANCODE_A,SDL_SCANCODE_LEFT);
     float y=down(SDL_SCANCODE_S,SDL_SCANCODE_DOWN)-down(SDL_SCANCODE_W,SDL_SCANCODE_UP);
     world.step(dt,x,y);
@@ -452,15 +476,51 @@ public:
     droid(c,20,h-39,feed.buddy,feed.buddy.speaking||now<noticeUntil,reduced?1:now);
     c.text(65,h-47,14,feed.buddy.name+"    ·    C  Guide",mint,285);
     const string hint=noticeUntil>now ? notice : feed.buddy.speaking&&!feed.bubble.empty()?feed.bubble:
-      "WASD  Walk    E  Inspect    F  Find    Tab  View    Esc  Pause";
+      "Right-click  Walk    Left-click  Inspect    F  Find    Esc  Pause";
     c.text(65,h-26,14,hint,paper,w-270);
     const std::string_view badge=feed.linked?"Local  /  Read only":"Vulkan  /  Practice";
     c.text(w-c.measure(14,badge)-20,h-37,14,badge,muted);
+    if(computer.visible){
+      if(const auto* chosenRoom=chosen()) computer.draw(c,feed,*chosenRoom,w,h,float(now),reduced);
+      else computer.close();
+    }
     overlay();
     c.end(capture);
   }
 };
 
+SDL_Rect initialBounds(bool avatar) {
+  SDL_Rect terminal{},screen{0,0,1440,900};
+  const char* raw=std::getenv("CLANKER_ANCHOR");
+  const bool anchored=raw && std::sscanf(raw,"%d,%d,%d,%d",&terminal.x,&terminal.y,&terminal.w,&terminal.h)==4
+      && terminal.w>0 && terminal.h>0 && terminal.w<65536 && terminal.h<65536 &&
+      terminal.x>-65536 && terminal.y>-65536 && terminal.x<65536 && terminal.y<65536;
+  int display=0;
+  if(anchored){
+    SDL_Point center{terminal.x+terminal.w/2,terminal.y+terminal.h/2};
+    for(int i=0;i<SDL_GetNumVideoDisplays();++i) {
+      SDL_Rect bounds{};
+      if(SDL_GetDisplayBounds(i,&bounds)==0 && SDL_PointInRect(&center,&bounds)){display=i;break;}
+    }
+  }
+  SDL_GetDisplayUsableBounds(display,&screen);
+  const int width=avatar?272:std::clamp(anchored?terminal.x-screen.x-14:screen.w-24,880,1240);
+  const int height=avatar?330:std::clamp(screen.h-64,550,756);
+  const int x=avatar?(anchored?terminal.x+terminal.w+10:screen.x+screen.w-width-12):
+    (anchored?terminal.x-width-12:screen.x+12);
+  const int y=anchored?terminal.y+4:screen.y+(avatar?20:44);
+  return {std::clamp(x,screen.x,std::max(screen.x,screen.x+screen.w-width-4)),
+    std::clamp(y,screen.y,std::max(screen.y,screen.y+screen.h-height-8)),width,height};
+}
+void avatarEvent(Feed& feed,const SDL_Event& event){
+  if(event.type==SDL_QUIT || (event.type==SDL_KEYDOWN && (event.key.keysym.sym==SDLK_ESCAPE ||
+    event.key.keysym.sym==SDLK_q)))feed.quit=true;
+  else if(event.type==SDL_MOUSEBUTTONDOWN){
+    if(event.button.button==SDL_BUTTON_RIGHT)feed.command("SETTINGS");
+    else if(event.button.button==SDL_BUTTON_LEFT)feed.command(feed.buddy.speaking||feed.level>.02f?"HUSH":"REPLAY");
+  } else if(event.type==SDL_KEYDOWN && event.key.keysym.sym==SDLK_SPACE && !event.key.repeat)
+    feed.command(feed.buddy.speaking||feed.level>.02f?"HUSH":"REPLAY");
+}
 void selfTest(){
   Feed feed;
   feed.consume("C	Shelves");feed.consume("R	1	Próba	Running	2");
@@ -478,18 +538,19 @@ void selfTest(){
 
 int main(int argc,char** argv){
   using namespace studio;
-  bool connected=false,reduced=false,smoke=false;
+  bool connected=false,reduced=false,smoke=false,avatar=false;
   std::string capture;
   for(int i=1;i<argc;++i){
     const std::string_view arg=argv[i];
     if(arg=="--help"||arg=="-h"){
-      std::cout<<"Clanker-Code · Session studio\nUsage: clanker-game [--demo] [--reduced-motion] [--self-test]\n"
+      std::cout<<"Clanker-Code · Session studio\nUsage: clanker-game [--demo] [--talk] [--reduced-motion] [--self-test]\n"
                  "Run /game from Clanker-Code to connect your sessions.\n"
-                 "WASD or arrows to walk, E to inspect, C for tips, F to find a room, Esc to pause.\n";
+                 "Right-click to walk, left-click a robot or computer, E to inspect and F to find a room.\n";
       return 0;
     }
     if(arg=="--self-test")smoke=true;
     else if(arg=="--demo")continue;
+    else if(arg=="--talk")avatar=true;
     else if(arg=="--session-pipe")connected=true;
     else if(arg=="--reduced-motion")reduced=true;
     else if(arg=="--preview"&&i+1<argc)capture=argv[++i];
@@ -504,14 +565,18 @@ int main(int argc,char** argv){
     SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR,"0");
     if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_EVENTS|SDL_INIT_TIMER)!=0)throw std::runtime_error(SDL_GetError());
     struct ExitSDL { ~ExitSDL(){SDL_Quit();} } exitSDL;
+    const auto bounds=initialBounds(avatar);
     std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(SDL_CreateWindow(
-        "Clanker-Code · Session studio",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,1240,756,
-        SDL_WINDOW_ALLOW_HIGHDPI|SDL_WINDOW_RESIZABLE|SDL_WINDOW_VULKAN),SDL_DestroyWindow);
+        avatar?"Clanker-Code · Talk":"Clanker-Code · Session studio",bounds.x,bounds.y,bounds.w,bounds.h,
+        SDL_WINDOW_ALLOW_HIGHDPI|SDL_WINDOW_RESIZABLE|SDL_WINDOW_VULKAN|(avatar?SDL_WINDOW_ALWAYS_ON_TOP:0)),SDL_DestroyWindow);
     if(!window)throw std::runtime_error(SDL_GetError());
-    SDL_SetWindowMinimumSize(window.get(),880,550);
+    SDL_SetWindowMinimumSize(window.get(),avatar?190:880,avatar?235:550);
+    SDL_SetWindowPosition(window.get(),bounds.x,bounds.y);
     SDL_StopTextInput();
     Canvas canvas(window.get());
-    Game game(canvas,feed,reduced);
+    std::optional<Game> game;
+    if(!avatar)game.emplace(canvas,feed,reduced);
+    float elapsed=0, amplitude=0;
     auto previous=Clock::now();
     if(connected)feed.command("READY");
     else std::cerr<<"Clanker-Code · Vulkan: "<<canvas.device()<<"\n";
@@ -525,7 +590,7 @@ int main(int argc,char** argv){
         SDL_RestoreWindow(window.get());SDL_RaiseWindow(window.get());feed.focus=false;
       }
       SDL_Event event;
-      while(SDL_PollEvent(&event))game.event(event);
+      while(SDL_PollEvent(&event)){if(avatar)avatarEvent(feed,event);else game->event(event);}
       if(feed.quit)break;
       int width=0,height=0,px=0,py=0;
       SDL_GetWindowSize(window.get(),&width,&height);
@@ -533,14 +598,26 @@ int main(int argc,char** argv){
       const auto flags=SDL_GetWindowFlags(window.get());
       if((flags&SDL_WINDOW_MINIMIZED)||px<=0||py<=0){SDL_Delay(80);continue;}
       const bool focused=(flags&SDL_WINDOW_INPUT_FOCUS)!=0;
-      game.advance(dt,width,height,focused);
       bool shot=!capture.empty()&&frames>=8;
-      game.draw(shot?capture:std::string{});
+      if(avatar){
+        elapsed+=dt;
+        amplitude+=(feed.level-amplitude)*std::min(1.f,dt*(feed.level>amplitude?35.f:17.f));
+        const auto& b=feed.buddy;
+        canvas.begin(width,height);
+        AvatarPose pose{0,0,100,0,elapsed,0,amplitude,b.look,true,reduced||!b.animated,b.name};
+        const bool talking=b.speaking||amplitude>.025f;
+        drawAvatarPortrait(canvas,{0,0,float(width),float(height)},pose,
+          talking?"Talking…":feed.linked?"Replay  ·  Right-click settings":"Talk  ·  Preview");
+        canvas.end(shot?capture:std::string{});
+      }else{
+        game->advance(dt,width,height,focused);
+        game->draw(shot?capture:std::string{});
+      }
       if(shot && std::filesystem::exists(capture))break;
       if(shot && frames>150)throw std::runtime_error("Vulkan did not return a preview frame");
       ++frames;
       const int spent=int(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-started).count());
-      const int budget=focused?16:80;
+      const int budget=avatar?(feed.level>.02f||amplitude>.02f?22:65):(focused?16:80);
       if(spent<budget)SDL_Delay(budget-spent);
     }
     return 0;

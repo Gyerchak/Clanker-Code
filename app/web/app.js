@@ -1,4 +1,5 @@
 import { escape, markdown } from "./markdown.js"
+import { installDwell } from "./dwell.js"
 import { renderRecord, renderProviderAlert } from "./phone/transcript.js"
 import { openUsageHistory } from "./phone/history.js"
 import { sendNowButton, mergeChoice, queueMergeToolbar, patchTranscript, sameSnapshot, originalButton } from "./phone/transcript.js"
@@ -196,6 +197,10 @@ function renderTabs() {
     const item = document.createElement("div")
     item.className = `item${tab.key === state.active ? " active" : ""}`
     item.dataset.mode = String(tab.agent ?? tab.mode ?? "").toLowerCase()
+    item.dataset.dwellLabel = tab.title
+    item.dataset.dwellDetail = tab.permissions ? "Open this conversation to review a pending approval." :
+      tab.status === "running" ? "Open this conversation. Its current turn is still running." :
+      "Open this conversation. Your unsent draft stays with its tab."
     if (tab.key === state.active) item.setAttribute("aria-current","page")
     item.tabIndex = 0
     item.onkeydown = (event) => { if (event.key === "Enter" && event.target === item) item.click() }
@@ -389,8 +394,7 @@ function renderMessages() {
   const tab = state.tab
   const missing = tab?.setupMissing ?? state.boot?.setupMissing
   const hint = $("setup-tools")
-  hint.hidden = state.boot?.optionalGuidance === false || !(missing > 0)
-  if (!hint.hidden) hint.querySelector("span").textContent = `Choose what to install or set up · ${missing} missing`
+  hint.querySelector("span").textContent = missing > 0 ? `Check local tools · ${missing} missing` : "Check and set up local tools"
   const box = $("messages")
   if (box.source === tab?.messages && box.ownerKey === state.active && box.renderedLevel === tab?.transcriptDetail && box.initialized) return
   box.initialized = true
@@ -419,7 +423,12 @@ function addVoicePlayers(div,message) {
       const tab = state.active
       for (const [index, note] of (message.voiceNotes ?? []).entries()) {
         if (!tab || !Number.isFinite(note.duration) || note.duration <= 0) continue
-        const player = voicePlayer({duration: note.duration, peaks: note.peaks, load: async signal => {
+        const sessionId=state.tab?.sessionId
+        const sync=message.type==="assistant" ? (playing,offset)=>{
+          if(localVoice() && state.tab?.companion && state.active===tab && sessionId===state.tab?.sessionId)
+            void post("web/talk-playback",{tab,sessionId,id:message.id,index,playing,offset}).catch(()=>{})
+        } : undefined
+        const player = voicePlayer({duration: note.duration, peaks: note.peaks, sync, load: async signal => {
           if (!localVoice() || state.active !== tab) throw Error("Voice message unavailable")
           const query = new URLSearchParams({tab, voice: message.id, index: String(index)})
           const response = await fetch("api/file?" + query, {
@@ -880,11 +889,11 @@ function renderControls() {
     spot.dataset.look=actor.look
     spot.classList.toggle("speaking",!!actor.speaking && actor.animated!==false)
     spot.querySelector("strong").textContent=actor.name+" · "+actor.trait
-    spot.querySelector("small").textContent=actor.speaking?"Speaking…":"Speaker · Settings"
+    spot.querySelector("small").textContent=actor.speaking?"Speaking…":"Talk · Settings"
   }
   const box = $("controls")
   const rows = [...(state.tab?.controls ?? [])]
-  if (localVoice()) rows.push({id:"speaker",icon:"◈",on:!!actor,label:"Speaker",click:"speaker.toggle",right:"speaker.settings"})
+  if (localVoice()) rows.push({id:"speaker",icon:"◈",on:!!actor,label:"Talk",click:"speaker.toggle",right:"speaker.settings",hint:"Open a small character window that moves with spoken replies. Right-click for voice and agent settings."})
   if (!box || sameSnapshot(box.rowsSnapshot, rows)) return
   box.rowsSnapshot = rows
   const connections = $("connection-rows")
@@ -897,6 +906,8 @@ function renderControls() {
     div.className = `ctl${row.on ? "" : " off"}${row.highlight ? " lit" : ""}`
     if (row.id === "sessioncost") div.style.marginTop = "1em"
     div.title = row.action || row.hint || row.label
+    div.dataset.dwellLabel = row.label
+    div.dataset.dwellDetail = [...new Set([row.hint,row.action].filter(Boolean))].join(" · ") || div.title
     div.innerHTML = `<span class="icon">${escape(row.icon ?? "")}</span><span>${escape(row.label)}<span class="extra">${escape(row.extra ?? "")}</span></span>`
     if (row.id === "followups" || row.id === "antislop") {
       const delivery = document.createElement("button")
@@ -1550,9 +1561,6 @@ async function refreshBoot() {
 }
 function finishBoot() {
   $("hint").hidden = state.boot.promptHints === false
-  const folder = state.boot.cwd?.split(/[\\/]/).filter(Boolean).pop() || state.boot.host
-  $("workspace-name").textContent = `${state.boot.box ? "Box · " : ""}${folder}`
-  $("workspace-name").title = state.boot.cwd
   $("user-name").textContent = state.boot.users.current
   $("avatar").textContent = state.boot.users.current.slice(0, 1).toUpperCase()
   document.title = `Clanker-Code${state.boot.box ? " · box" : ""}`
@@ -2667,6 +2675,7 @@ async function main() {
   wire()
   try {
     await claimKey()
+    if (tokenKind === "web" && onThisComputer) installDwell()
     // Not the launcher's page: a device of a Remote server (signed in already, or now).
     if (tokenKind !== "web") {
       await loadInfo()

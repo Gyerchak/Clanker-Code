@@ -27,6 +27,7 @@
 namespace studio {
 namespace {
 constexpr unsigned atlasSize = 2048;
+constexpr int pictureWidth = 544, pictureHeight = 306;
 constexpr float whiteUV = 0.5f / atlasSize;
 constexpr unsigned frameCount = 2;
 
@@ -62,11 +63,15 @@ Tint tint(Color color, float opacity = 1) {
 struct Vertex {
     float x, y, u, v;
     Tint tint;
+    std::uint32_t source{};
+    float depth{};
 };
 
 struct Batch {
     View clip;
     std::uint32_t first, count;
+    std::uint64_t pictureRevision{};
+    std::uint32_t depthSection{};
 };
 
 struct Buffer {
@@ -81,12 +86,15 @@ struct Frame {
     VkCommandBuffer command{};
     VkSemaphore acquired{};
     VkFence fence{};
-    Buffer vertices, upload, readback;
+    Buffer vertices, upload, pictureUpload, readback;
 };
 
 struct PresentImage {
     VkImage image{};
     VkImageView view{};
+    VkImage depth{};
+    VkDeviceMemory depthMemory{};
+    VkImageView depthView{};
     VkFramebuffer framebuffer{};
     VkSemaphore rendered{};
 };
@@ -239,6 +247,7 @@ struct Canvas::Impl {
 
     VkSwapchainKHR swapchain{};
     VkFormat format{VK_FORMAT_UNDEFINED};
+    VkFormat depthFormat{VK_FORMAT_UNDEFINED};
     VkExtent2D extent{};
     int drawableWidth{}, drawableHeight{};
     bool recreate{true}, canReadback{};
@@ -249,6 +258,7 @@ struct Canvas::Impl {
     VkDescriptorSet descriptor{};
     VkPipelineLayout pipelineLayout{};
     VkPipeline pipeline{};
+    VkPipeline depthPipeline{};
 
     VkImage atlas{};
     VkDeviceMemory atlasMemory{};
@@ -257,6 +267,13 @@ struct Canvas::Impl {
     std::vector<std::uint8_t> pixels = std::vector<std::uint8_t>(atlasSize * atlasSize);
     int penX{1}, penY{3}, rowHeight{};
     bool atlasDirty{true}, atlasReady{}, atlasFull{};
+    VkImage picture{};
+    VkDeviceMemory pictureMemory{};
+    VkImageView pictureView{};
+    std::vector<std::uint8_t> picturePixels = std::vector<std::uint8_t>(pictureWidth * pictureHeight * 4);
+    std::uint64_t pictureRevision{}, pictureGeneration{};
+    int pictureColumns{}, pictureRows{};
+    bool pictureDirty{true}, pictureReady{};
 
     FT_Library freetype{};
     FcConfig* fonts{};
@@ -269,22 +286,27 @@ struct Canvas::Impl {
     std::vector<Batch> batches;
     std::vector<View> clips;
     std::string pendingCapture;
+    std::uint32_t depthSection{}, depthSerial{};
 
     void init();
     void initAtlas();
+    void makeTexture(VkFormat format, unsigned width, unsigned height,
+                     VkImage& image, VkDeviceMemory& memory, VkImageView& view);
     void initFrames();
     void initFonts();
     void destroySwapImage(PresentImage& image);
     void destroyTargets();
+    void makeDepth(PresentImage& image);
     bool syncTargets();
     void makePipeline();
     void makeRenderPass();
-    VkImageView makeView(VkImage image, VkFormat format);
+    VkImageView makeView(VkImage image, VkFormat format, VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT);
     std::uint32_t memoryType(std::uint32_t mask, VkMemoryPropertyFlags required, VkMemoryPropertyFlags preferred);
     void release(Buffer& buffer);
     void ensure(Buffer& buffer, VkDeviceSize bytes, VkBufferUsageFlags usage);
     void flush(const Buffer& buffer);
-    void uploadAtlas(Frame& frame);
+    void uploadTexture(VkCommandBuffer command, Buffer& buffer, VkImage image,
+                       std::span<const std::uint8_t> data, VkExtent3D extent, bool ready);
     bool presentFrame(const std::string& capture);
     VkRect2D scissor(View view) const;
 
@@ -295,9 +317,9 @@ struct Canvas::Impl {
     float advance(std::uint32_t codepoint, unsigned size);
     Glyph glyph(std::uint32_t codepoint, unsigned size);
     void resetAtlas();
-    void add(View clip, const Vertex* points, std::size_t count);
+    void add(View clip, const Vertex* points, std::size_t count, std::uint64_t pictureRevision = 0);
     void quad(View clip, float x, float y, float w, float h,
-              float u0, float v0, float u1, float v1, Tint color);
+              float u0, float v0, float u1, float v1, Tint color, std::uint64_t pictureRevision = 0);
 };
 
 void Canvas::Impl::init() {
@@ -341,6 +363,15 @@ void Canvas::Impl::init() {
     }
     if (!physical) throw std::runtime_error("No Vulkan 1.1 device can draw to this window");
     vkGetPhysicalDeviceMemoryProperties(physical, &memories);
+    for (const auto candidate : {VK_FORMAT_D32_SFLOAT,VK_FORMAT_D16_UNORM}) {
+        VkFormatProperties supported{};
+        vkGetPhysicalDeviceFormatProperties(physical,candidate,&supported);
+        if (supported.optimalTilingFeatures&VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) {
+            depthFormat=candidate;
+            break;
+        }
+    }
+    if (depthFormat==VK_FORMAT_UNDEFINED) throw std::runtime_error("No Vulkan depth attachment format is supported");
 
     constexpr float priority = 1.0f;
     const std::array familyIndices{families.graphics, families.present};
@@ -372,6 +403,7 @@ Canvas::Impl::~Impl() {
         vkDeviceWaitIdle(gpu);
         destroyTargets();
         if (pipeline) vkDestroyPipeline(gpu, pipeline, nullptr);
+        if (depthPipeline) vkDestroyPipeline(gpu, depthPipeline, nullptr);
         if (renderPass) vkDestroyRenderPass(gpu, renderPass, nullptr);
         if (pipelineLayout) vkDestroyPipelineLayout(gpu, pipelineLayout, nullptr);
         if (descriptorPool) vkDestroyDescriptorPool(gpu, descriptorPool, nullptr);
@@ -380,9 +412,13 @@ Canvas::Impl::~Impl() {
         if (atlasView) vkDestroyImageView(gpu, atlasView, nullptr);
         if (atlas) vkDestroyImage(gpu, atlas, nullptr);
         if (atlasMemory) vkFreeMemory(gpu, atlasMemory, nullptr);
+        if (pictureView) vkDestroyImageView(gpu, pictureView, nullptr);
+        if (picture) vkDestroyImage(gpu, picture, nullptr);
+        if (pictureMemory) vkFreeMemory(gpu, pictureMemory, nullptr);
         for (auto& frame : frames) {
             release(frame.vertices);
             release(frame.upload);
+            release(frame.pictureUpload);
             release(frame.readback);
             if (frame.acquired) vkDestroySemaphore(gpu, frame.acquired, nullptr);
             if (frame.fence) vkDestroyFence(gpu, frame.fence, nullptr);
@@ -469,38 +505,44 @@ void Canvas::Impl::initFrames() {
     }
 }
 
-VkImageView Canvas::Impl::makeView(VkImage image, VkFormat imageFormat) {
+VkImageView Canvas::Impl::makeView(VkImage image, VkFormat imageFormat, VkImageAspectFlags aspect) {
     auto create = info<VkImageViewCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO);
     create.image = image;
     create.viewType = VK_IMAGE_VIEW_TYPE_2D;
     create.format = imageFormat;
-    create.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    create.subresourceRange = {aspect, 0, 1, 0, 1};
     VkImageView view{};
     checked(vkCreateImageView(gpu, &create, nullptr, &view), "Cannot create a Vulkan image view");
     return view;
 }
 
-void Canvas::Impl::initAtlas() {
-    resetAtlas();
+void Canvas::Impl::makeTexture(VkFormat format, unsigned width, unsigned height,
+                               VkImage& target, VkDeviceMemory& memory, VkImageView& view) {
     auto image = info<VkImageCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO);
     image.imageType = VK_IMAGE_TYPE_2D;
-    image.format = VK_FORMAT_R8_UNORM;
-    image.extent = {atlasSize, atlasSize, 1};
+    image.format = format;
+    image.extent = {width, height, 1};
     image.mipLevels = image.arrayLayers = 1;
     image.samples = VK_SAMPLE_COUNT_1_BIT;
     image.tiling = VK_IMAGE_TILING_OPTIMAL;
     image.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
     image.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     image.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    checked(vkCreateImage(gpu, &image, nullptr, &atlas), "Cannot create the glyph atlas");
+    checked(vkCreateImage(gpu, &image, nullptr, &target), "Cannot create a Studio texture");
     VkMemoryRequirements requirements{};
-    vkGetImageMemoryRequirements(gpu, atlas, &requirements);
+    vkGetImageMemoryRequirements(gpu, target, &requirements);
     auto allocation = info<VkMemoryAllocateInfo>(VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO);
     allocation.allocationSize = requirements.size;
     allocation.memoryTypeIndex = memoryType(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0);
-    checked(vkAllocateMemory(gpu, &allocation, nullptr, &atlasMemory), "Cannot allocate the glyph atlas");
-    checked(vkBindImageMemory(gpu, atlas, atlasMemory, 0), "Cannot bind the glyph atlas");
-    atlasView = makeView(atlas, VK_FORMAT_R8_UNORM);
+    checked(vkAllocateMemory(gpu, &allocation, nullptr, &memory), "Cannot allocate a Studio texture");
+    checked(vkBindImageMemory(gpu, target, memory, 0), "Cannot bind a Studio texture");
+    view = makeView(target, format);
+}
+
+void Canvas::Impl::initAtlas() {
+    resetAtlas();
+    makeTexture(VK_FORMAT_R8_UNORM, atlasSize, atlasSize, atlas, atlasMemory, atlasView);
+    makeTexture(VK_FORMAT_R8G8B8A8_UNORM, pictureWidth, pictureHeight, picture, pictureMemory, pictureView);
 
     VkFormatProperties formatProperties{};
     vkGetPhysicalDeviceFormatProperties(physical, VK_FORMAT_R8_UNORM, &formatProperties);
@@ -512,13 +554,15 @@ void Canvas::Impl::initAtlas() {
     sample.addressModeU = sample.addressModeV = sample.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     checked(vkCreateSampler(gpu, &sample, nullptr, &sampler), "Cannot create the glyph sampler");
 
-    const VkDescriptorSetLayoutBinding binding{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
-                                               VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    const std::array<VkDescriptorSetLayoutBinding,2> bindings{{
+        {0,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
+        {1,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
+    }};
     auto layout = info<VkDescriptorSetLayoutCreateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO);
-    layout.bindingCount = 1;
-    layout.pBindings = &binding;
+    layout.bindingCount = bindings.size();
+    layout.pBindings = bindings.data();
     checked(vkCreateDescriptorSetLayout(gpu, &layout, nullptr, &descriptorLayout), "Cannot create the glyph layout");
-    const VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1};
+    const VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2};
     auto descriptors = info<VkDescriptorPoolCreateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO);
     descriptors.maxSets = descriptors.poolSizeCount = 1;
     descriptors.pPoolSizes = &size;
@@ -528,13 +572,21 @@ void Canvas::Impl::initAtlas() {
     set.descriptorSetCount = 1;
     set.pSetLayouts = &descriptorLayout;
     checked(vkAllocateDescriptorSets(gpu, &set, &descriptor), "Cannot allocate the glyph descriptor");
-    const VkDescriptorImageInfo imageInfo{sampler, atlasView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-    auto write = info<VkWriteDescriptorSet>(VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET);
-    write.dstSet = descriptor;
-    write.descriptorCount = 1;
-    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    write.pImageInfo = &imageInfo;
-    vkUpdateDescriptorSets(gpu, 1, &write, 0, nullptr);
+    const std::array<VkDescriptorImageInfo,2> textures{{
+        {sampler,atlasView,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+        {sampler,pictureView,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+    }};
+    std::array<VkWriteDescriptorSet,2> writes{};
+    for (unsigned i=0;i<writes.size();++i) {
+        auto& write=writes[i];
+        write=info<VkWriteDescriptorSet>(VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET);
+        write.dstSet=descriptor;
+        write.dstBinding=i;
+        write.descriptorCount=1;
+        write.descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        write.pImageInfo=&textures[i];
+    }
+    vkUpdateDescriptorSets(gpu,writes.size(),writes.data(),0,nullptr);
 
     const VkPushConstantRange viewport{VK_SHADER_STAGE_VERTEX_BIT, 0, 2 * sizeof(float)};
     auto pipe = info<VkPipelineLayoutCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO);
@@ -547,8 +599,33 @@ void Canvas::Impl::initAtlas() {
 void Canvas::Impl::destroySwapImage(PresentImage& image) {
     if (image.framebuffer) vkDestroyFramebuffer(gpu, image.framebuffer, nullptr);
     if (image.view) vkDestroyImageView(gpu, image.view, nullptr);
+    if (image.depthView) vkDestroyImageView(gpu, image.depthView, nullptr);
+    if (image.depth) vkDestroyImage(gpu, image.depth, nullptr);
+    if (image.depthMemory) vkFreeMemory(gpu, image.depthMemory, nullptr);
     if (image.rendered) vkDestroySemaphore(gpu, image.rendered, nullptr);
     image = {};
+}
+
+void Canvas::Impl::makeDepth(PresentImage& target) {
+    auto image = info<VkImageCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO);
+    image.imageType = VK_IMAGE_TYPE_2D;
+    image.format = depthFormat;
+    image.extent = {extent.width,extent.height,1};
+    image.mipLevels = image.arrayLayers = 1;
+    image.samples = VK_SAMPLE_COUNT_1_BIT;
+    image.tiling = VK_IMAGE_TILING_OPTIMAL;
+    image.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    image.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    image.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    checked(vkCreateImage(gpu,&image,nullptr,&target.depth),"Cannot create the Studio depth image");
+    VkMemoryRequirements requirements{};
+    vkGetImageMemoryRequirements(gpu,target.depth,&requirements);
+    auto allocation=info<VkMemoryAllocateInfo>(VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO);
+    allocation.allocationSize=requirements.size;
+    allocation.memoryTypeIndex=memoryType(requirements.memoryTypeBits,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,0);
+    checked(vkAllocateMemory(gpu,&allocation,nullptr,&target.depthMemory),"Cannot allocate the Studio depth image");
+    checked(vkBindImageMemory(gpu,target.depth,target.depthMemory,0),"Cannot bind the Studio depth image");
+    target.depthView=makeView(target.depth,depthFormat,VK_IMAGE_ASPECT_DEPTH_BIT);
 }
 
 void Canvas::Impl::destroyTargets() {
@@ -624,8 +701,10 @@ bool Canvas::Impl::syncTargets() {
 
     if (!renderPass || format != chosen.format) {
         if (pipeline) vkDestroyPipeline(gpu, pipeline, nullptr);
+        if (depthPipeline) vkDestroyPipeline(gpu, depthPipeline, nullptr);
         if (renderPass) vkDestroyRenderPass(gpu, renderPass, nullptr);
         pipeline = {};
+        depthPipeline = {};
         renderPass = {};
         format = chosen.format;
         makeRenderPass();
@@ -642,10 +721,12 @@ bool Canvas::Impl::syncTargets() {
         auto& target = swapImages[i];
         target.image = images[i];
         target.view = makeView(target.image, format);
+        makeDepth(target);
+        const std::array attachments{target.view,target.depthView};
         auto framebuffer = info<VkFramebufferCreateInfo>(VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO);
         framebuffer.renderPass = renderPass;
-        framebuffer.attachmentCount = 1;
-        framebuffer.pAttachments = &target.view;
+        framebuffer.attachmentCount = attachments.size();
+        framebuffer.pAttachments = attachments.data();
         framebuffer.width = extent.width;
         framebuffer.height = extent.height;
         framebuffer.layers = 1;
@@ -670,19 +751,27 @@ void Canvas::Impl::makeRenderPass() {
     attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
     attachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     attachment.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    VkAttachmentDescription depth=attachment;
+    depth.format=depthFormat;
+    depth.storeOp=VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    depth.finalLayout=VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    const std::array attachments{attachment,depth};
     const VkAttachmentReference color{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    const VkAttachmentReference depthRef{1,VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
     VkSubpassDescription subpass{};
     subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
     subpass.colorAttachmentCount = 1;
     subpass.pColorAttachments = &color;
+    subpass.pDepthStencilAttachment = &depthRef;
     VkSubpassDependency dependency{};
     dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
     dependency.dstSubpass = 0;
-    dependency.srcStageMask = dependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    dependency.srcStageMask = dependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT|VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+    dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT|VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
     auto create = info<VkRenderPassCreateInfo>(VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO);
-    create.attachmentCount = create.subpassCount = create.dependencyCount = 1;
-    create.pAttachments = &attachment;
+    create.attachmentCount = attachments.size();
+    create.subpassCount = create.dependencyCount = 1;
+    create.pAttachments = attachments.data();
     create.pSubpasses = &subpass;
     create.pDependencies = &dependency;
     checked(vkCreateRenderPass(gpu, &create, nullptr, &renderPass), "Cannot create the Vulkan render pass");
@@ -708,10 +797,12 @@ void Canvas::Impl::makePipeline() {
         stages[0].pName = stages[1].pName = "main";
 
         const VkVertexInputBindingDescription binding{0, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX};
-        const std::array<VkVertexInputAttributeDescription, 3> attributes{{
+        const std::array<VkVertexInputAttributeDescription, 5> attributes{{
             {0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, x)},
             {1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, u)},
             {2, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(Vertex, tint)},
+            {3, 0, VK_FORMAT_R32_UINT, offsetof(Vertex, source)},
+            {4, 0, VK_FORMAT_R32_SFLOAT, offsetof(Vertex, depth)},
         }};
         auto input = info<VkPipelineVertexInputStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO);
         input.vertexBindingDescriptionCount = 1;
@@ -758,11 +849,16 @@ void Canvas::Impl::makePipeline() {
         create.pViewportState = &viewport;
         create.pRasterizationState = &raster;
         create.pMultisampleState = &sample;
+        auto depth = info<VkPipelineDepthStencilStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO);
+        depth.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+        create.pDepthStencilState = &depth;
         create.pColorBlendState = &blending;
         create.pDynamicState = &dynamic;
         create.layout = pipelineLayout;
         create.renderPass = renderPass;
         checked(vkCreateGraphicsPipelines(gpu, {}, 1, &create, nullptr, &pipeline), "Cannot create Studio's Vulkan pipeline");
+        depth.depthTestEnable=depth.depthWriteEnable=VK_TRUE;
+        checked(vkCreateGraphicsPipelines(gpu,{},1,&create,nullptr,&depthPipeline),"Cannot create Studio's depth pipeline");
     } catch (...) {
         if (vertex) vkDestroyShaderModule(gpu, vertex, nullptr);
         if (fragment) vkDestroyShaderModule(gpu, fragment, nullptr);
@@ -772,30 +868,31 @@ void Canvas::Impl::makePipeline() {
     vkDestroyShaderModule(gpu, fragment, nullptr);
 }
 
-void Canvas::Impl::uploadAtlas(Frame& frame) {
-    std::memcpy(frame.upload.mapped, pixels.data(), pixels.size());
-    flush(frame.upload);
+void Canvas::Impl::uploadTexture(VkCommandBuffer command, Buffer& buffer, VkImage image,
+                                 std::span<const std::uint8_t> data, VkExtent3D extent, bool ready) {
+    std::memcpy(buffer.mapped, data.data(), data.size());
+    flush(buffer);
     auto barrier = info<VkImageMemoryBarrier>(VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER);
-    barrier.srcAccessMask = atlasReady ? VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT : 0;
+    barrier.srcAccessMask = ready ? VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT : 0;
     barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    barrier.oldLayout = atlasReady ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED;
+    barrier.oldLayout = ready ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED;
     barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.image = atlas;
+    barrier.image = image;
     barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    const VkPipelineStageFlags previous = atlasReady ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT
-                                                     : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
-    vkCmdPipelineBarrier(frame.command, previous,
+    const VkPipelineStageFlags previous = ready ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT
+                                                : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+    vkCmdPipelineBarrier(command, previous,
                          VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
     VkBufferImageCopy copy{};
     copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    copy.imageExtent = {atlasSize, atlasSize, 1};
-    vkCmdCopyBufferToImage(frame.command, frame.upload.buffer, atlas, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+    copy.imageExtent = extent;
+    vkCmdCopyBufferToImage(command, buffer.buffer, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
     barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
     barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    vkCmdPipelineBarrier(frame.command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+    vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
                          0, 0, nullptr, 0, nullptr, 1, &barrier);
 }
 
@@ -824,6 +921,7 @@ bool Canvas::Impl::presentFrame(const std::string& capture) {
         flush(frame.vertices);
     }
     if (atlasDirty) ensure(frame.upload, pixels.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+    if (pictureDirty) ensure(frame.pictureUpload, picturePixels.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
     if (!capture.empty())
         ensure(frame.readback, VkDeviceSize(extent.width) * extent.height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
 
@@ -838,33 +936,52 @@ bool Canvas::Impl::presentFrame(const std::string& capture) {
     auto begin = info<VkCommandBufferBeginInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO);
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     checked(vkBeginCommandBuffer(frame.command, &begin), "Cannot begin Vulkan drawing commands");
-    if (atlasDirty) uploadAtlas(frame);
+    if (atlasDirty) uploadTexture(frame.command,frame.upload,atlas,pixels,{atlasSize,atlasSize,1},atlasReady);
+    if (pictureDirty)
+        uploadTexture(frame.command,frame.pictureUpload,picture,picturePixels,{pictureWidth,pictureHeight,1},pictureReady);
 
-    VkClearValue clear{};
+    std::array<VkClearValue,2> clearValues{};
+    auto& clear = clearValues[0];
     clear.color.float32[0] = 0.045f;
     clear.color.float32[1] = 0.055f;
     clear.color.float32[2] = 0.075f;
     clear.color.float32[3] = 1.0f;
+    clearValues[1].depthStencil={1,0};
     auto pass = info<VkRenderPassBeginInfo>(VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO);
     pass.renderPass = renderPass;
     pass.framebuffer = target.framebuffer;
     pass.renderArea = {{0, 0}, extent};
-    pass.clearValueCount = 1;
-    pass.pClearValues = &clear;
+    pass.clearValueCount = clearValues.size();
+    pass.pClearValues = clearValues.data();
     vkCmdBeginRenderPass(frame.command, &pass, VK_SUBPASS_CONTENTS_INLINE);
 
     if (!vertices.empty()) {
         const VkViewport viewport{0, 0, float(extent.width), float(extent.height), 0, 1};
         const std::array push{2.0f / logicalWidth, 2.0f / logicalHeight};
         constexpr VkDeviceSize offset = 0;
-        vkCmdBindPipeline(frame.command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        VkPipeline currentPipeline{};
+        std::uint32_t clearedSection=0;
         vkCmdSetViewport(frame.command, 0, 1, &viewport);
         vkCmdBindVertexBuffers(frame.command, 0, 1, &frame.vertices.buffer, &offset);
         vkCmdBindDescriptorSets(frame.command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, 1, &descriptor, 0, nullptr);
         vkCmdPushConstants(frame.command, pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(push), push.data());
         for (const auto& batch : batches) {
+            if (batch.pictureRevision && batch.pictureRevision!=pictureGeneration) continue;
             const auto clip = scissor(batch.clip);
             if (!clip.extent.width || !clip.extent.height) continue;
+            const auto selectedPipeline=batch.depthSection?depthPipeline:pipeline;
+            if (selectedPipeline!=currentPipeline) {
+                vkCmdBindPipeline(frame.command,VK_PIPELINE_BIND_POINT_GRAPHICS,selectedPipeline);
+                currentPipeline=selectedPipeline;
+            }
+            if (batch.depthSection && batch.depthSection!=clearedSection) {
+                VkClearAttachment attachment{};
+                attachment.aspectMask=VK_IMAGE_ASPECT_DEPTH_BIT;
+                attachment.clearValue.depthStencil={1,0};
+                const VkClearRect clearDepth{{{0,0},extent},0,1};
+                vkCmdClearAttachments(frame.command,1,&attachment,1,&clearDepth);
+                clearedSection=batch.depthSection;
+            }
             vkCmdSetScissor(frame.command, 0, 1, &clip);
             vkCmdDraw(frame.command, batch.count, 1, batch.first, 0);
         }
@@ -917,6 +1034,8 @@ bool Canvas::Impl::presentFrame(const std::string& capture) {
     checked(vkQueueSubmit(graphics, 1, &submit, frame.fence), "Cannot submit the Vulkan frame");
     atlasDirty = false;
     atlasReady = true;
+    pictureDirty = false;
+    pictureReady = true;
 
     auto display = info<VkPresentInfoKHR>(VK_STRUCTURE_TYPE_PRESENT_INFO_KHR);
     display.waitSemaphoreCount = display.swapchainCount = 1;
@@ -1102,25 +1221,27 @@ void Canvas::Impl::resetAtlas() {
     atlasFull = false;
 }
 
-void Canvas::Impl::add(View clip, const Vertex* points, std::size_t count) {
+void Canvas::Impl::add(View clip, const Vertex* points, std::size_t count, std::uint64_t pictureRevision) {
     if (clip.w <= 0 || clip.h <= 0) return;
     if (vertices.size() > std::numeric_limits<std::uint32_t>::max() - count)
         throw std::runtime_error("Too many Studio vertices in one frame");
-    if (batches.empty() || !sameView(batches.back().clip, clip))
-        batches.push_back({clip, std::uint32_t(vertices.size()), 0});
+    if (batches.empty() || !sameView(batches.back().clip, clip) || batches.back().pictureRevision!=pictureRevision ||
+        batches.back().depthSection!=depthSection)
+        batches.push_back({clip,std::uint32_t(vertices.size()),0,pictureRevision,depthSection});
     batches.back().count += std::uint32_t(count);
     vertices.insert(vertices.end(), points, points + count);
 }
 
 void Canvas::Impl::quad(View clip, float x, float y, float w, float h,
-                         float u0, float v0, float u1, float v1, Tint color) {
+                         float u0, float v0, float u1, float v1, Tint color, std::uint64_t pictureRevision) {
     if (x + w <= clip.x || y + h <= clip.y || x >= clip.x + clip.w || y >= clip.y + clip.h)
         return;
+    const std::uint32_t source=pictureRevision?1:0;
     const std::array<Vertex, 6> points{{
-        {x, y, u0, v0, color}, {x+w, y, u1, v0, color}, {x+w, y+h, u1, v1, color},
-        {x, y, u0, v0, color}, {x+w, y+h, u1, v1, color}, {x, y+h, u0, v1, color},
+        {x, y, u0, v0, color,source}, {x+w, y, u1, v0, color,source}, {x+w, y+h, u1, v1, color,source},
+        {x, y, u0, v0, color,source}, {x+w, y+h, u1, v1, color,source}, {x, y+h, u0, v1, color,source},
     }};
-    add(clip, points.data(), points.size());
+    add(clip, points.data(), points.size(),pictureRevision);
 }
 
 Canvas::Canvas(SDL_Window* window) : impl(std::make_unique<Impl>(window)) {
@@ -1138,6 +1259,7 @@ void Canvas::begin(float width, float height) {
     state.scale = drawableHeight > 0 ? std::clamp(drawableHeight / state.logicalHeight, 0.25f, 8.0f) : 1;
     state.vertices.clear();
     state.batches.clear();
+    state.depthSection=state.depthSerial=0;
     state.clips.clear();
     state.clips.push_back({0, 0, state.logicalWidth, state.logicalHeight});
     if (state.atlasFull) state.resetAtlas();
@@ -1169,6 +1291,43 @@ void Canvas::triangle(float ax, float ay, float bx, float by, float cx, float cy
                                        {bx, by, whiteUV, whiteUV, color},
                                        {cx, cy, whiteUV, whiteUV, color}}};
     impl->add(impl->clips.back(), points.data(), points.size());
+}
+
+void Canvas::beginDepth() { impl->depthSection=++impl->depthSerial; }
+
+void Canvas::endDepth() { impl->depthSection=0; }
+
+void Canvas::triangleDepth(float ax,float ay,float az,float bx,float by,float bz,float cx,float cy,float cz,Color c) {
+    if (impl->clips.empty() || !impl->depthSection) return;
+    const auto color=tint(c);
+    const std::array<Vertex,3> points{{{ax,ay,whiteUV,whiteUV,color,0,az},
+                                       {bx,by,whiteUV,whiteUV,color,0,bz},
+                                       {cx,cy,whiteUV,whiteUV,color,0,cz}}};
+    impl->add(impl->clips.back(),points.data(),points.size());
+}
+
+void Canvas::image(float x,float y,float w,float h,int sourceWidth,int sourceHeight,
+                   std::span<const unsigned char> rgba,std::uint64_t revision) {
+    auto& state=*impl;
+    if (state.clips.empty() || !(w>0 && h>0) ||
+        !(std::isfinite(x) && std::isfinite(y) && std::isfinite(w) && std::isfinite(h))) return;
+    if (revision!=state.pictureRevision || sourceWidth!=state.pictureColumns || sourceHeight!=state.pictureRows) {
+        state.pictureRevision=revision;
+        state.pictureColumns=state.pictureRows=0;
+        ++state.pictureGeneration;
+        if (sourceWidth<=0 || sourceHeight<=0 || sourceWidth>pictureWidth || sourceHeight>pictureHeight ||
+            rgba.size()!=std::size_t(sourceWidth)*sourceHeight*4) return;
+        for (int row=0;row<sourceHeight;++row)
+            std::memcpy(state.picturePixels.data()+std::size_t(row)*pictureWidth*4,
+                        rgba.data()+std::size_t(row)*sourceWidth*4,std::size_t(sourceWidth)*4);
+        state.pictureColumns=sourceWidth;
+        state.pictureRows=sourceHeight;
+        state.pictureDirty=true;
+    }
+    if (!state.pictureColumns || !state.pictureRows) return;
+    state.quad(state.clips.back(),x,y,w,h,0.5f/pictureWidth,0.5f/pictureHeight,
+               (sourceWidth-0.5f)/pictureWidth,(sourceHeight-0.5f)/pictureHeight,
+               tint(0xffffff),state.pictureGeneration);
 }
 
 void Canvas::text(float x, float y, float px, std::string_view value, Color c, float width) {

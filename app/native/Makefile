@@ -32,7 +32,7 @@ GAME_CFLAGS ?= $(shell $(PKG_CONFIG) --cflags $(GAME_MODULES))
 GAME_LIBS ?= $(shell $(PKG_CONFIG) --libs $(GAME_MODULES))
 GAME_DIR = dist/.studio
 GAME_DEPS = $(wildcard native/studio/*.hpp) $(GAME_DIR)/studio.vert.inc $(GAME_DIR)/studio.frag.inc
-GAME_OBJECTS = $(GAME_DIR)/main.o $(GAME_DIR)/world.o $(GAME_DIR)/renderer.o
+GAME_OBJECTS = $(GAME_DIR)/avatar.o $(GAME_DIR)/main.o $(GAME_DIR)/world.o $(GAME_DIR)/renderer.o
 
 .PHONY: game
 game: dist/clanker-game

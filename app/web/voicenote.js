@@ -133,7 +133,7 @@ function clipTime(value, duration) {
 let active
 
 /** Load WAV only for playback, seek within it and release the object URL on disposal. */
-export function voicePlayer({duration, peaks, load, onRemove}) {
+export function voicePlayer({duration, peaks, load, onRemove, sync}) {
   const section = document.createElement("div")
   section.className = "voice-note"
   section.innerHTML = '<button type="button" class="voice-play"></button><label class="voice-track"><span aria-hidden="true"></span><input type="range" min="0" step="0.01" aria-label="Seek voice message"></label><output class="voice-time"></output>'
@@ -184,6 +184,10 @@ export function voicePlayer({duration, peaks, load, onRemove}) {
         audio = new Audio(objectURL)
         audio.preload = "metadata"
         audio.ontimeupdate = () => { position = Math.min(duration, audio.currentTime); draw() }
+        if(sync) {
+          audio.onplaying=()=>sync(true,audio.currentTime)
+          audio.onpause=()=>sync(false,audio.currentTime)
+        }
         audio.onended = () => { position = duration; pause() }
         audio.onerror = playbackError
       } catch {
@@ -206,6 +210,8 @@ export function voicePlayer({duration, peaks, load, onRemove}) {
   }
   function releaseAudio() {
     if (!audio) return
+    if(!audio.paused)sync?.(false,0)
+    audio.onplaying = audio.onpause = null
     audio.ontimeupdate = audio.onended = audio.onerror = null
     audio.removeAttribute("src")
     audio.load()

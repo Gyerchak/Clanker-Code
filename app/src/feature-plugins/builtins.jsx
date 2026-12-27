@@ -1,4 +1,5 @@
 import { testingPlugin } from "./testing"
+import { helpRef } from "../component/hover-help"
 // Built-in features implemented on the plugin API, like opencode's packages/tui/src/feature-plugins.
 import { createSignal, For, Show } from "solid-js"
 import { useTerminalDimensions } from "@opentui/solid"
@@ -86,11 +87,11 @@ function HomeFooter() {
 
 const tips = [
   ["preset","Choose a starter setup","Start minimal or add REA, Anti-slop and coding preferences."],
+  ["setup-tools","Check local tools","Checking is local. Sending an optional setup prompt uses model tokens."],
   ["models","Find a model","Search by provider or model name, or jump to a group."],
   ["features","Explore features","Expand any topic to see how to use it."],
   ["shortcuts","Keyboard shortcuts","Release Ctrl+X, then press Right for the next tab. Ctrl+Shift+1–9 selects a tab."],
   ["hints","Show or hide key labels","The keys keep working when labels are hidden."],
-  ["setup-tools","Check local tools","Checking is local. Sending an optional setup prompt uses model tokens."],
   ["grok","Wonder why Grok isn't in the harness?",""],
 ]
 
@@ -113,18 +114,19 @@ function HomeTips(props) {
   const fits=()=>size().height>=35 && room()>=56
   const open=()=>expanded() && fits()
   const click=action=>event=>{ if (event.button===0) { event.stopPropagation();action() } }
-  return <Show when={!props.hidden() && size().height>=17 && room()>=27}>
-    <box width="100%" maxWidth={75} flexShrink={0} marginTop={1}>
-      <box flexDirection="row" gap={2} height={1}>
-        <text fg={theme.warning} flexShrink={0} onMouseUp={click(()=>fits()?setExpanded(!open()):showTips())}>{open()?"▾ Tips":"▸ Tips"}</text>
-        <text fg={theme.primary} wrapMode="none" truncate onMouseUp={click(()=>tipAction("preset"))}>
-          /preset<span style={{fg:theme.textMuted}}>{room()>=46?"  Choose a starter setup":""}</span>
-        </text>
+  return <Show when={!props.hidden() && size().height>=12 && room()>=10}>
+    <box width="100%" maxWidth={75} flexShrink={0}>
+      <box width="100%" height={1} flexShrink={0}
+        ref={helpRef("Getting started", "Open the tips for setup, models, shortcuts and other commands.")}
+        onMouseUp={click(()=>fits()?setExpanded(!open()):showTips())}>
+        <text fg={theme.warning} selectable={false}>{open()?"▾ Tips":"▸ Tips"}</text>
       </box>
       <Show when={open()}>
-        <box paddingLeft={2} marginTop={1}>
-          <For each={tips.slice(1)}>{([key,title,detail]) =>
-            <box flexDirection="row" gap={1} height={1} onMouseUp={click(()=>tipAction(key))}>
+        <box paddingLeft={2}>
+          <For each={tips}>{([key,title,detail]) =>
+            <box flexDirection="row" gap={1} height={1}
+              ref={helpRef(title, detail || "Open the explanation of Grok availability.")}
+              onMouseUp={click(()=>tipAction(key))}>
               <text fg={key==="grok"?theme.textMuted:theme.secondary} width={13} wrapMode="none">/{key}</text>
               <text fg={theme.textMuted} wrapMode="none" truncate flexShrink={1}>
                 {key==="shortcuts" && shortcutHints() ? "Ctrl+X then Right · next tab. Browse all keys." : title}

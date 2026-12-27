@@ -72,10 +72,7 @@
         </header>
         <section id="chat" class="chat">
           <div id="empty" class="empty">
-            <div class="hello"><img src="icon.svg" width="52" height="52" alt=""><h1>What are we building?</h1>
-              <div id="workspace-name" class="muted"></div>
-              <button id="setup-tools" hidden><code>/setup-tools</code> <span></span></button>
-            </div>
+            <div class="hello"><h1>Clanker<span>Code</span></h1></div>
           </div>
           <div id="messages" class="messages"></div>
         </section>
@@ -112,16 +109,12 @@
             </div>
             <button id="status-limits" class="hidden" title="View usage and reset times" aria-controls="usage"></button>
           </div>
-          <div class="quick">
-            <button type="button" data-command="preset"><b>/preset</b> Starter setups</button>
-            <button data-command="agents"><span data-icon="agents"></span> Agents</button>
-            <button data-command="connect"><span data-icon="plug"></span> Providers</button>
-            <button data-command="harness"><span data-icon="terminal"></span> Harness</button>
-            <button data-command="access"><span data-icon="lock"></span> Access</button>
-          </div>
-          <details class="start-tips">
-            <summary>Getting started</summary>
+          <div class="hint" id="hint">Enter to send · Shift+Enter for a new line</div>
+        </footer>
+        <details class="start-tips">
+            <summary data-dwell-detail="Expand the list for setup, presets, models and shortcuts.">Tips</summary>
             <div class="tip-rows">
+              <button id="setup-tools" type="button"><code>/setup-tools</code><span>Check and set up local tools</span></button>
               <button type="button" data-command="preset"><code>/preset</code>Choose a starter setup</button>
               <button type="button" data-command="models"><code>/models</code>Find a model or effort level</button>
               <button type="button" data-command="features"><code>/features</code>Explore all features</button>
@@ -129,9 +122,7 @@
               <button type="button" data-command="hints"><code>/hints</code>Show or hide shortcut labels</button>
               <button id="record-hint" type="button"><code>/grok</code>Wonder why Grok isn't in the harness?</button>
             </div>
-          </details>
-          <div class="hint" id="hint">Enter to send · Shift+Enter for a new line</div>
-        </footer>
+        </details>
       </main>
 
       <!-- Chats sidebar (collapsible, like chat.deepseek.com's) -->

@@ -9,9 +9,9 @@ const topics = [
   ["tab new sessions close reopen rename", "Each tab has a conversation, a draft and an active model. The colored tab is where you type. Ctrl+Shift+1 through 9 focuses a numbered tab. Closing a tab leaves its conversation in the session list."],
   ["prompts queue", "Use the prompt queue to review waiting messages and merge compatible ones. Send now asks the adapter to steer an active turn. A separate turn is still waiting. If the adapter cannot confirm delivery, check the chat before resending."],
   ["pause breaknow resume resumeat schedules stopat send-at autoresume", "A manual break holds new prompts until you resume. A timed break ends at its scheduled time. Open /schedules to review this tab’s planned actions before adding a new one."],
-  ["game game-visualisation game-visualization", "Open the native Vulkan game on a Linux desktop. Walk with WASD or arrows, E inspects a desk, F finds a session and C asks your guide. Collect gold cells to finish a round. /game-compact keeps browsing inside Clanker-Code. No model calls."],
+  ["game game-visualisation game-visualization", "Open the native Vulkan game on a Linux desktop. Right-click to walk. Left-click a named robot for local questions or a computer for messages and screenshots. F finds a session. C asks your guide. Collect gold cells to finish a round. /game-compact keeps browsing inside Clanker-Code. No model calls."],
   ["cleanprojekt cleanprojekts", "Review stale scratch files in one work folder or all of them here. The app and each box have separate work roots. AI review sends only a draft list after you choose Send. Check the selection before moving files to Trash."],
-  ["speaker", "Turn on a setup’s animated speaker from the sidebar. Right-click for character, voice, playback and personality. Local excerpts need no model. Haiku summaries are optional and use tokens on supported tabs."],
+  ["talk talk-settings speaker", "Talk opens a small 3D companion window with audio-driven speech. Right-click Talk to choose a voice, personality and character. Local reading uses no model. Advanced can request a speakable opening from your current agent or a separate Haiku summary. Both options use tokens."],
   ["cleanvoice", "Delete recorded and spoken audio after review while retaining chat text. In /voice, Voice retention controls the monthly sweep. It defaults to the 6th and keeps the current month."],
   ["workflow tasks workers background-tasks", "Open Timeline for the selected session. Choose a window in minutes and scrub the bottom slider. Expand a worker to see its calls, then select a task for its details. Missing timestamps are kept separate."],
   ["worker-profiles agents", "Choose a role or working mode and inspect the instructions it supplies. Worker availability, supported models and effort levels depend on the active harness. Check the workflow map for reported assignments."],
@@ -24,7 +24,7 @@ const topics = [
   ["studio creative video-creator animation render-check continuity", "Select the output and workflow. /render-check verifies available renderers. For video, review the shot plan and inspect continuity before committing to a full render."],
   ["rea rea-animation references testing", "Choose which authorized files to inspect and what checks should run. Review findings against the actual source. A report can be incomplete, especially for formats the inspector cannot parse."],
   ["blood bloodshot", "Create a project in a new directory. Check compiler or renderer availability first. Review any source before allowing it to run, then verify the resulting build or handoff."],
-  ["speak talk voice hush read-replies vocal-expressions", "Record creates a playable draft with editable text. /speak uses the dictation destination in /voice. Choose whether replies are read aloud. /hush stops playback."],
+  ["speak voice hush read-replies vocal-expressions", "Record creates a playable draft with editable text. /speak uses the dictation destination in /voice. Choose whether replies are read aloud. /hush stops playback."],
   ["prompt-history editor stash", "Recall text from this session or edit the current draft. Recalled text is added without sending. The draft stays with its tab while you move between conversations."],
   ["copy export export-json", "Copy the latest answer or save the loaded conversation to its working folder. Existing exports get numbered filenames. Check transcripts for private text and shell output before sharing."],
   ["fork undo redo compact", "Fork to experiment in another conversation. Undo and redo change the active branch on supported adapters. Compaction summarizes context and does not reset accumulated usage."],
@@ -35,6 +35,8 @@ const topics = [
   ["live update reload restart exit", "Use /live to check pending builds. Running tools, active turns or unsaved drafts can delay a reload. Save your work before restarting or closing a session."],
 ]
 const notes = new Map(topics.flatMap(([names,text])=>names.split(" ").map(name=>[name,text])))
+
+export const featureNote = (slash) => notes.get(slash)
 
 export function commandGuide(commands, keys, shortcutsOnly = false) {
   const pages = []

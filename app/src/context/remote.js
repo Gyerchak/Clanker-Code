@@ -51,6 +51,7 @@ import { limits as planLimits, liveWindow as planWindow, onSessionEvent } from "
 import { machine, vc, whisperPython, speak, voice } from "./voice"
 import { announceSpeaker, speakerProfile, speakerSlots, speakerState } from "./companion.js"
 import { gameLines } from "../../phone/workflowworld.js"
+import { beginSpeech, wavLevels, needsSpeechLevels } from "./speechmotion.js"
 import * as auth from "./remoteauth"
 
 // ---------------------------------------------------------------------------
@@ -2071,6 +2072,7 @@ export function setWebShutdown(fn) {
   webShutdown = fn
 }
 
+let webReplay
 async function webApi(request, response, url, parts, who) {
   const { app, closeTab, tabCloseWarning, focusTab, openSession, refreshSessions, active } = await import("./tabs")
   const what = parts[2]
@@ -2164,6 +2166,25 @@ async function webApi(request, response, url, parts, who) {
       return json(response, 200, Number(url.searchParams.get("have")) === now.id ? { id: now.id, same: true } : now)
     }
     return json(response, 404, { error: "unknown" })
+  }
+  if (what === "talk-playback") {
+    if(request.method!=="POST"||parts.length!==3||!who.local||!request.headers.authorization||
+        !/^application\/json(?:$|;)/i.test(request.headers["content-type"]??""))
+      return json(response,403,{error:"Local playback only"})
+    const {tab,sessionId,id,index,playing,offset}=await readBody(request,2048)
+    const s=findSession(tab)?.store
+    if(!s||s.sessionID!==sessionId||activeTab()?.store!==s||!speakerSlots(sessionId)||
+       !Number.isInteger(index)||index<0||index>=10000||!Number.isFinite(offset)||offset<0||
+       !s.messages.some(m=>m.id===id&&m.type==="assistant"))return json(response,409,{error:"Voice clip unavailable"})
+    if(playing===true && needsSpeechLevels()) {
+      const file=messageWav(s.messages,id,String(index))
+      if(!file)return json(response,404,{error:"Missing voice clip"})
+      webReplay={id,index,stop:beginSpeech(wavLevels(file),offset)}
+    }else if(webReplay?.id===id && webReplay.index===index){
+      webReplay.stop()
+      webReplay=undefined
+    }
+    return json(response,200,{ok:true})
   }
   if (what === "game-open") {
     if (request.method!=="POST" || parts.length!==3 || !who.local || !request.headers.authorization ||

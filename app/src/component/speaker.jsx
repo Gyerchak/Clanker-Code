@@ -1,6 +1,8 @@
 import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js"
+import { playVoiceNote } from "../context/voicenote.js"
 import { active } from "../context/tabs"
-import { onSessionEvent, orchestrator } from "../context/session"
+import { launchTalk, closeTalk, talkWindow } from "../context/nativegame.js"
+import { onSessionEvent, orchestrator, registerPromptPart } from "../context/session"
 import { companionSpeaksOnRead, announceSpeaker, modifySpeaker, portraits, speakerExcerpt, speakerProfile, speakerSlots, speakerState } from "../context/companion.js"
 import { claudeAvailable } from "../context/claudesdk"
 import { isRemoteLinkInput } from "../context/filelinks.js"
@@ -10,39 +12,69 @@ import { condense, setVc, singers, speak, speechExcerpt, stopSpeaking, vc, voice
 import { dialog, DialogPrompt, DialogSelect } from "../ui/dialog"
 import { toast } from "../ui/toast"
 
-let serial=0
+let serial=0, stopReplay
+const stopAudio=()=>{stopReplay?.();stopReplay=undefined;stopSpeaking()}
 const ids = new WeakMap()
 const eligible = tab => !tab.store.engine && claudeAvailable()
 function change(tab, patch) {
   if (isRemoteLinkInput() || tab!==active()) return
   serial++
-  if (patch.enabled===false) stopSpeaking()
+  if (patch.enabled===false) stopAudio()
   if (patch.enabled && !vc().enabled) setVc({enabled:true})
   modifySpeaker(tab.store.sessionID,patch)
-  if ("enabled" in patch) tab.refreshProfile()
+  if (["enabled","connected","trait","instructions","ai"].some(key=>key in patch)) tab.refreshProfile()
 }
 export function toggleSpeaker() {
   const tab=active()
   change(tab,{enabled:!speakerSlots(tab.store.sessionID)})
 }
 export function watchSpeaker() {
+  let desired=false
+  createEffect(()=>{
+    const tab=active()
+    const enabled=Boolean(tab && speakerSlots(tab.store.sessionID))
+    if(enabled===desired)return
+    desired=enabled
+    if(!enabled)return closeTalk()
+    void launchTalk({
+      closed:()=>{if(desired && active())change(active(),{enabled:false})},
+      read:()=>{if(active())void readAloud(active(),true)},
+      settings:openSpeaker,
+      hush:stopAudio,
+    }).catch(error=>toast.show({variant:"warning",message:"Talk window unavailable · "+error.message}))
+  })
+  const disconnect=registerPromptPart("talk",({session,sessionId})=>{
+    if(!session || !speakerSlots(sessionId))return
+    const actor=speakerProfile(sessionId)
+    if(!actor.connected)return
+    return "Talk is connected. Start each answer with one short, speakable sentence in the user's language. Keep code, links and long details after it. Voice style: "+actor.trait+". "+(actor.instructions||"")
+  })
   const off=onSessionEvent(e=>{
     if (e.type==="idle" && !e.error && e.session===active() && companionSpeaksOnRead(e.session.store.sessionID))
       void readAloud(e.session,false)
   })
-  onCleanup(()=>{ serial++;off() })
+  onCleanup(()=>{ serial++;disconnect();off();desired=false;closeTalk() })
 }
 async function readAloud(tab,manual) {
   const sid=tab.store.sessionID
   const p=speakerProfile(sid)
   const turn=tab.store.messages.findLast(row=>row.type==="assistant" && !row.localSpeech && !row.fromChain && row.end!=null)
   if (!turn || !sid || !speakerSlots(sid)) {
-    if (manual) toast.show({variant:"info",message:"Enable the speaker and wait for a finished reply."})
+    if (manual) toast.show({variant:"info",message:"Enable Talk and wait for a finished reply."})
+    return
+  }
+  if (manual && turn.voiceNotes?.length) {
+    stopAudio()
+    stopReplay=playVoiceNote(turn.voiceNotes.at(-1).file,0,error=>{
+      stopReplay=undefined
+      if(error)toast.show({variant:"warning",message:"Recording unavailable. Check /cleanvoice."})
+    },true)
     return
   }
   if (!manual && ids.get(tab)===turn.id) return
   const words=turn.parts.filter(part=>part.type==="text"&&!part.plan&&!part.progress).map(part=>part.text).join(" ")
-  const short=speakerExcerpt(speechExcerpt(words),p)
+  const excerpt=speechExcerpt(words)
+  const short=p.connected ? excerpt.split(/(?<=[.!?。！？])\s+/)[0] : speakerExcerpt(excerpt,p)
   if (!short) return
   const generation=++serial
   ids.set(tab,turn.id)
@@ -61,7 +93,7 @@ async function readAloud(tab,manual) {
 
 export function SpeakerPanel() {
   const sid=()=>active().store.sessionID
-  const who=createMemo(()=>speakerState(sid()))
+  const who=createMemo(()=>!talkWindow() && speakerState(sid()))
   const [pose,setPose]=createSignal(0)
   createEffect(()=>{
     if (!who()?.animated || !who()?.speaking || process.env.CLANKER_REDUCED_MOTION==="1") return
@@ -111,7 +143,7 @@ function SpeakerMenu(props) {
     const actor=p(), audio=output(), rule=orchestrator(tab.store.engine)
     const seat=rule.enabled && rule.maxAtOnce ? "1 of "+rule.maxAtOnce+" slots" : "1 agent slot"
     return [
-      {title:"Speaker",value:"enabled",description:seat+" · setup "+actor.setup,footer:speakerSlots(sid())?"On":"Off"},
+      {title:"Talk",value:"enabled",description:seat+" · setup "+actor.setup,footer:speakerSlots(sid())?"On":"Off"},
       {title:"Character",value:"character",description:actor.name,footer:actor.trait},
       {title:"Voice",value:"voice",description:audio.engine==="openutau"?audio.utauSinger?.split("/").at(-1):audio.kokoroVoice,footer:audio.engine||"kokoro"},
       {title:"Read last reply",value:"read",description:actor.ai&&eligible(tab)?"Haiku · uses tokens":"Local excerpt · no tokens"},
@@ -122,22 +154,24 @@ function SpeakerMenu(props) {
         {title:"Name",value:"name",footer:actor.name,category:"Character"},
         {title:"Personality",value:"trait",footer:actor.trait,category:"Character"},
         {title:"Phrasing",value:"info",description:actor.description,category:"Character"},
-        {title:"AI summary · uses tokens",value:"ai",footer:actor.ai&&eligible(tab)?"On":"Off",description:eligible(tab)?"Send up to 1,800 characters to Haiku":"Requires a direct Claude tab",category:"Optional AI"},
-        {title:"AI directions",value:"instructions",description:actor.instructions||"Used only for Haiku summaries",category:"Optional AI"},
+        {title:"Connect current agent",value:"connected",footer:actor.connected?"On":"Off",description:"Adds a short voice instruction to subsequent prompts · uses context tokens",category:"Advanced agent"},
+        {title:"Connect Haiku · uses tokens",value:"ai",footer:actor.ai&&eligible(tab)?"On":"Off",description:eligible(tab)?"Send up to 1,800 characters to Haiku":"Requires a direct Claude tab",category:"Advanced agent"},
+        {title:"AI directions",value:"instructions",description:actor.instructions||"Only shared with a connected agent",category:"Advanced agent"},
         ...["speed","volume"].map(id=>({title:id==="speed"?"Speed":"Volume",value:id,footer:(audio[id]??100)+"%",category:"Voice"})),
         {title:"Full voice settings",value:"settings",description:"Banks, styles and dictation",category:"Voice"},
         {title:"Clean recordings",value:"clean",description:"Local storage and monthly schedule",category:"Voice"},
       ])
     ]
   }
-  return <DialogSelect localOnly title="Speaker · current setup" options={menu()} onSelect={({value})=>{
+  return <DialogSelect localOnly title="Talk · current setup" options={menu()} onSelect={({value})=>{
     if (active()!==tab || isRemoteLinkInput()) return
     if (value==="enabled") return toggleSpeaker()
     if (value==="more") return setAdvanced(v=>!v)
     if (value==="auto"||value==="animated") return patch({[value]:!p()[value]})
+    if (value==="connected") return patch({connected:!p().connected,ai:false})
     if (value==="ai") {
       if (!eligible(tab)) return toast.show({variant:"warning",message:"Requires a direct Claude tab. Local excerpts remain available."})
-      return patch({ai:!p().ai})
+      return patch({ai:!p().ai,connected:false})
     }
     if (value==="name"||value==="instructions") return edit(value,value==="name"?"Character name":"AI style directions",value==="name"?24:180)
     if (value==="read") return void readAloud(tab,true)

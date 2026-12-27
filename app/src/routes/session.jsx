@@ -1,3 +1,4 @@
+import { helpRef } from "../component/hover-help"
 import { VoiceNotePlayer } from "../component/voicenote"
 import { IncidentLog } from "../component/incidentlog"
 import { agentIdentity } from "../../phone/tree.js"
@@ -684,6 +685,7 @@ function UserMessageView(props                          ) {
                     <text fg={theme.success}>Next · separate turn</text>
                   </Show>
                   <text bg={theme.primary} fg={theme.selectedListItemText}
+                      ref={helpRef("Send waiting prompt", "Ask the harness to send this waiting prompt now. Some turns must wait for the current one to finish.")}
                       onMouseDown={e=>{sendPressed=e.button===0 && !e.modifiers?.ctrl}}
                       onMouseDrag={()=>{sendPressed=false}}
                       onMouseUp={e=>{
@@ -698,11 +700,11 @@ function UserMessageView(props                          ) {
                   <Show when={selectedPrompt(active(),props.message.id)}>
                     <text fg={theme.success}>Selected for merge · /prompts</text>
                   </Show>
-                  <text fg={theme.primary} onMouseDown={e=>{if(e.button===0)draggingPrompt={tab:active(),id:props.message.id}}}
+                  <text fg={theme.primary} ref={helpRef("Reorder waiting prompt", "Drag this handle to another waiting prompt to move it in the queue.")} onMouseDown={e=>{if(e.button===0)draggingPrompt={tab:active(),id:props.message.id}}}
                     onMouseUp={e=>{if(draggingPrompt?.tab===active())active().changeWaiting(draggingPrompt.id,"move",props.message.id);draggingPrompt=undefined}}>≡</text>
                   <text fg={theme.primary} onMouseUp={e=>{if(!e.button)movePrompt(active(),props.message.id,e.modifiers?.ctrl?"first":-1)}}>↑</text>
                   <text fg={theme.primary} onMouseUp={e=>{if(!e.button)movePrompt(active(),props.message.id,e.modifiers?.ctrl?"last":1)}}>↓</text>
-                  <text fg={theme.primary} onMouseUp={e=>{if(!e.button)promptActions(active(),props.message.id)}}>Edit / remove</text>
+                  <text fg={theme.primary} ref={helpRef("Edit waiting prompt", "Review text, timing and removal options before the prompt is sent.")} onMouseUp={e=>{if(!e.button)promptActions(active(),props.message.id)}}>Edit / remove</text>
                 </box>
               </Show>
               <For each={props.message.files}>
@@ -754,7 +756,7 @@ function AssistantView(props                               ) {
     <>
       <For each={history()}>
         {item => typeof item === "number" ? (
-          <box marginTop={1} flexShrink={0} paddingLeft={3} onMouseUp={() => setExpanded(true)}>
+          <box marginTop={1} flexShrink={0} paddingLeft={3} ref={helpRef("Earlier steps", "Show the older steps in this reply that were folded to keep the view responsive.")} onMouseUp={() => setExpanded(true)}>
             <text fg={theme.textMuted}>▲ {item} earlier step{item === 1 ? "" : "s"} in this reply · click to show</text>
           </box>
         ) : (
@@ -804,7 +806,7 @@ function AssistantView(props                               ) {
         <Show when={props.message.voiceNotes?.length}>
           <box paddingLeft={3} marginTop={1} flexShrink={0}>
             <text fg={theme.textMuted}>Spoken reply</text>
-            <For each={props.message.voiceNotes}>{note => <VoiceNotePlayer note={note} />}</For>
+            <For each={props.message.voiceNotes}>{note => <VoiceNotePlayer note={note} reply />}</For>
           </box>
         </Show>
         <box marginTop={1} flexShrink={0}>
@@ -830,7 +832,7 @@ function ActivityRow(props) {
     return [...counts].map(([name, count]) => (count > 1 ? `${name} ×${count}` : name)).join(" · ")
   })
   return (
-    <box paddingLeft={3} flexDirection="row" gap={1} onMouseUp={(event) => {
+    <box paddingLeft={3} flexDirection="row" gap={1} ref={helpRef("Tool activity", "Expand or collapse the adjoining completed tool steps in this reply.")} onMouseUp={(event) => {
       if (event.button === 0 && !renderer.getSelection()?.getSelectedText()) props.onToggle()
     }}>
       <text fg={theme.textMuted}>{props.open ? "▾" : "▸"}</text>

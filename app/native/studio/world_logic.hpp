@@ -17,25 +17,46 @@ inline float length(Point a, Point b) {
   return std::hypot(b.x - a.x, b.y - a.y);
 }
 
-inline constexpr float firstX = 91, firstY = 108, pitchX = 124, pitchY = 95;
-inline constexpr float deskHalf = 29, deskBack = 31, deskFront = 6, radius = 4;
-inline constexpr Point start = {153, 150};
+inline constexpr float firstX = 108, firstY = 133, pitchX = 170, pitchY = 122;
+inline constexpr float roomHalf = 65, roomBack = 59, roomFront = 38, wallDepth = 4, doorHalf = 14;
+inline constexpr float deskHalf = 45, deskBack = 20, deskFront = 5, radius = 4;
+inline constexpr float apron = 18, hallway = 52, sideWalk = 54;
+inline constexpr Point start = {193, 184};
+inline constexpr Point lobbyComputer = {75, 59};
+
+inline Point agentPosition(Point desk, int i, int count) {
+  return {desk.x + (i-(count-1)*.5F)*33, desk.y-23};
+}
+
+inline Point projectComputer(Point desk) {
+  return {desk.x+52, desk.y-31};
+}
+
+inline bool projectComputerHit(Point point, Point desk) {
+  const auto screen=projectComputer(desk);
+  return std::abs(point.x-screen.x)<=9 && point.y>=screen.y-10 && point.y<=screen.y+11;
+}
+
+inline bool lobbyHit(Point point) {
+  return std::abs(point.x-lobbyComputer.x) <= 23 &&
+    point.y >= lobbyComputer.y-14 && point.y <= lobbyComputer.y+11;
+}
 
 struct Floor {
   int columns = 3;
   int rows = 2;
   std::vector<int> slots;
 
-  float width() const { return firstX + (columns - 1) * pitchX + 80; }
-  float height() const { return firstY + (rows - 1) * pitchY + 62; }
+  float width() const { return firstX + (columns - 1) * pitchX + 96; }
+  float height() const { return firstY + (rows - 1) * pitchY + 77; }
   Point center(int slot) const {
     return {firstX + (slot % columns) * pitchX, firstY + (slot / columns) * pitchY};
   }
   Point door(int slot) const {
     const auto p = center(slot);
-    return {p.x, p.y + 17};
+    return {p.x, p.y + apron};
   }
-  int row(float y) const { return static_cast<int>(std::floor((y - firstY) / pitchY + .5F)); }
+  int row(float y) const { return static_cast<int>(std::floor((y - firstY + roomBack + radius + 1) / pitchY)); }
   int column(float x) const { return static_cast<int>(std::floor((x - firstX) / pitchX + .5F)); }
 
   int room(int slot) const {
@@ -47,15 +68,37 @@ struct Floor {
     return {std::clamp(p.x, 15.F, width() - 15), std::clamp(p.y, 48.F, height() - 12)};
   }
 
+  int slotAt(Point p) const {
+    const auto col = column(p.x), level = row(p.y);
+    return col < 0 || col >= columns || level < 0 || level >= rows ? -1 : level * columns + col;
+  }
+
   bool solid(Point p) const {
     if (p != constrain(p)) return true;
-    const auto col = column(p.x), level = row(p.y);
-    if (col < 0 || col >= columns || level < 0 || level >= rows) return false;
-    const int slot = level * columns + col;
+    if (std::abs(p.x-lobbyComputer.x) < 17+radius &&
+        p.y > lobbyComputer.y-11-radius && p.y < lobbyComputer.y+3+radius) return true;
+    const int slot = slotAt(p);
     if (room(slot) < 0 && !scenery(slot)) return false;
     const auto desk = center(slot);
-    return std::abs(p.x - desk.x) < deskHalf + radius &&
-      p.y > desk.y - deskBack - radius && p.y < desk.y + deskFront + radius;
+    const float x = std::abs(p.x-desk.x), y = p.y-desk.y;
+    if (x < deskHalf+radius && y > -deskBack-radius && y < deskFront+radius) return true;
+    if (room(slot) < 0 || x >= roomHalf+radius || y <= -roomBack-radius || y >= roomFront+radius) return false;
+    return y < -roomBack+wallDepth+radius || x > roomHalf-wallDepth-radius ||
+      (y > roomFront-wallDepth-radius && x > doorHalf-radius);
+  }
+
+  int enclosure(Point p) const {
+    const auto slot = slotAt(p);
+    if (room(slot)<0) return -1;
+    const auto c=center(slot);
+    return std::abs(p.x-c.x) < roomHalf && p.y >= c.y-roomBack && p.y < c.y+roomFront+radius ? slot : -1;
+  }
+
+  int stationAt(Point p) const {
+    const auto slot = slotAt(p);
+    if (room(slot)<0) return -1;
+    const auto c=center(slot);
+    return std::abs(p.x-c.x)<=roomHalf && p.y>=c.y-roomBack-2 && p.y<=c.y+roomFront ? room(slot) : -1;
   }
 
   Point walk(Point p, Point delta) const {
@@ -81,9 +124,13 @@ struct Floor {
   Point nearestOpen(Point p) const {
     p = constrain(p);
     if (!solid(p)) return p;
+    if (lobbyHit(p)) return {lobbyComputer.x, lobbyComputer.y+10};
     const Point c = center(std::clamp(row(p.y), 0, rows - 1) * columns + std::clamp(column(p.x), 0, columns - 1));
-    std::array<Point, 4> edges = {{{c.x - deskHalf - radius, p.y}, {c.x + deskHalf + radius, p.y},
-      {p.x, c.y - deskBack - radius}, {p.x, c.y + deskFront + radius}}};
+    std::array<Point, 12> edges = {{{c.x-deskHalf-radius,p.y}, {c.x+deskHalf+radius,p.y},
+      {p.x,c.y-deskBack-radius}, {p.x,c.y+deskFront+radius},
+      {c.x-roomHalf-radius,p.y}, {c.x+roomHalf+radius,p.y},
+      {c.x-sideWalk,p.y}, {c.x+sideWalk,p.y}, {p.x,c.y-roomBack-radius},
+      {p.x,c.y-roomBack+wallDepth+radius}, {p.x,c.y+roomFront+radius}, {c.x,c.y+apron}}};
     float closest = width() + height();
     Point open = start;
     for (auto edge : edges) {
@@ -102,8 +149,8 @@ struct Floor {
     if (columnIndex < 0 || columnIndex >= columns || rowIndex < 0 || rowIndex >= rows) return -1;
     const int slot = rowIndex * columns + columnIndex;
     const Point desk = center(slot);
-    if (std::abs(p.x - desk.x) > (apron ? 32.F : 36.F) ||
-        p.y < desk.y + (apron ? 4.F : -deskBack - 7) || p.y > desk.y + (apron ? 33.F : 30.F)) return -1;
+    if (std::abs(p.x - desk.x) > (apron ? 37.F : roomHalf) ||
+        p.y < desk.y + (apron ? 5.F : -roomBack) || p.y > desk.y + (apron ? 34.F : roomFront)) return -1;
     return room(slot);
   }
 
@@ -118,11 +165,41 @@ struct Floor {
       }
       if (clear) return {to};
     }
-    const float left = rail(from.x), right = rail(to.x);
-    const float aisle = firstY + std::clamp(row(to.y), 0, rows - 1) * pitchY + 38;
     std::vector<Point> result;
-    for (auto p : std::array<Point, 5>{{{left,from.y}, {left,aisle}, {right,aisle}, {right,to.y}, to}}) {
+    const auto add = [&](Point p) {
       if (length(result.empty() ? from : result.back(), p) > .05F) result.push_back(p);
+    };
+    const auto startRoom = enclosure(from), endRoom = enclosure(to);
+    const auto egress = [](Point p, Point c) {
+      const auto side = c.x + (p.x < c.x ? -sideWalk : sideWalk);
+      return p.y < c.y+deskFront+radius ?
+        std::vector<Point>{{side,p.y},{side,c.y+apron},{c.x,c.y+apron}} :
+        std::vector<Point>{{p.x,c.y+apron},{c.x,c.y+apron}};
+    };
+    if (startRoom>=0) {
+      const auto c=center(startRoom);
+      for (auto p : egress(from,c)) add(p);
+      if (startRoom!=endRoom) add({c.x,c.y+hallway});
+    }
+    Point entry=to;
+    if (endRoom>=0) {
+      const auto c=center(endRoom);
+      entry={c.x,c.y+hallway};
+    }
+    if (startRoom<0 || startRoom!=endRoom) {
+      const auto origin=result.empty()?from:result.back();
+      const float left=rail(origin.x), right=rail(entry.x);
+      const float aisle=firstY+std::clamp(row(entry.y),0,rows-1)*pitchY+hallway;
+      add({left,origin.y});
+      add({left,aisle});
+      add({right,aisle});
+      add({right,entry.y});
+      add(entry);
+    }
+    if (endRoom>=0) {
+      const auto backwards=egress(to,center(endRoom));
+      for (auto i=backwards.rbegin();i!=backwards.rend();++i) add(*i);
+      add(to);
     }
     return result;
   }

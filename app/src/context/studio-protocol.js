@@ -18,7 +18,10 @@ export function studioIndex() {
         byId.set(item.id,handle)
         byNumber.set(handle,item.id)
         const workers=(item.tasks??[]).filter(t=>t.worker || ["remote","subagent","agent"].includes(t.kind)).length
-        lines.push(row("R",handle,clean(item.title,120)||"Untitled session",clean(item.status,32),workers))
+        const fields=["R",handle,clean(item.title,120)||"Untitled session",clean(item.status,32),workers]
+        if(item.project)fields.push(clean(item.project,64))
+        lines.push(row(...fields))
+        for(const agent of (item.agents??[]).slice(0,6))lines.push(row("N",handle,clean(agent,32)))
       }
       handles=byId;sessionIds=byNumber
       lines.push("END\n")
@@ -26,8 +29,9 @@ export function studioIndex() {
     },
   }
 }
-export function studioDetails(handle,result) {
-  const parts=[row("D",handle)]
+export function studioDetails(handle,result,screens=[]) {
+  const parts=[result?.project ? row("D",handle,clean(result.project,64)) : row("D",handle)]
+  for(const item of screens.slice(0,8))parts.push(row("S",clean(item.name,96)))
   for(const item of (result?.tasks??[]).slice(0,300)) {
     const label=[item.worker?"Worker":item.kind,item.status].filter(Boolean).join(" · ")
     parts.push(row("T",clean(label,54),clean(item.title,128),clean(item.detail,360)))
@@ -48,7 +52,11 @@ export function studioBuddy(actor,language) {
     clean(actor?.line,240),Number(!!actor?.enabled),language==="pl"?"pl":"en")
 }
 export function studioAction(line) {
-  if(line==="READY" || line==="REFRESH")return {type:line}
+  if(["READY","REFRESH","REPLAY","SETTINGS","HUSH"].includes(line))return {type:line}
+  const image=/^IMAGE\t([1-9][0-9]{0,9})\t([0-7])$/.exec(line)
+  if(image)return {type:"IMAGE",key:image[1],index:Number(image[2])}
+  const question=/^ASK\t([1-9][0-9]{0,9})\t([0-5])\t([0-2])$/.exec(line)
+  if(question)return {type:"ASK",key:question[1],agent:Number(question[2]),index:Number(question[3])}
   const match=/^(INSPECT|TIP)\t([0-9]{1,10})$/.exec(line)
   if(!match || (match[1]==="TIP"?!/^[012]$/.test(match[2]):!Number(match[2])))return
   return {type:match[1],key:match[2]}

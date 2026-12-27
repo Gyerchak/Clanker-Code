@@ -1,10 +1,26 @@
-import { spawn } from "node:child_process"
+import { createSignal } from "solid-js"
+import { followSpeech } from "./speechmotion.js"
+import { screenSources, thumbnail } from "./studio-image.js"
+import { execFileSync, spawn } from "node:child_process"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { existsSync } from "node:fs"
 import { studioAction, studioBuddy, studioDetails, studioIndex } from "./studio-protocol.js"
 
-let instance
+let instance, avatar
+const [talkWindow, setTalkWindow] = createSignal(false)
+export { talkWindow }
+
+function anchor() {
+  const id=process.env.ALACRITTY_WINDOW_ID || process.env.WINDOWID
+  if(!process.env.DISPLAY || !/^(?:0x[a-f0-9]{1,10}|[0-9]{1,12})$/i.test(id??""))return
+  try {
+    const raw=execFileSync("/usr/bin/xdotool",["getwindowgeometry","--shell",id],{timeout:500,encoding:"utf8",stdio:["ignore","pipe","ignore"]})
+    const d=Object.fromEntries([...raw.matchAll(/^(X|Y|WIDTH|HEIGHT)=(-?\d+)$/gm)].map(([,k,v])=>[k,Number(v)]))
+    const coords=[d.X,d.Y,d.WIDTH,d.HEIGHT]
+    if(coords.every(v=>Number.isInteger(v)&&Math.abs(v)<65536) && d.WIDTH>0&&d.HEIGHT>0)return coords.join(",")
+  } catch {}
+}
 export function gameAvailable() {
   return process.platform==="linux" && !!(process.env.DISPLAY||process.env.WAYLAND_DISPLAY)
 }
@@ -16,6 +32,9 @@ function gameEnvironment() {
     "DBUS_SESSION_BUS_ADDRESS","SDL_VIDEODRIVER","XDG_CURRENT_DESKTOP","__NV_PRIME_RENDER_OFFLOAD","DRI_PRIME"]) {
     if(process.env[key])env[key]=process.env[key]
   }
+  const terminal=anchor()
+  if(terminal)env.CLANKER_ANCHOR=terminal
+  if(env.DISPLAY && !env.SDL_VIDEODRIVER)env.SDL_VIDEODRIVER="x11"
   return env
 }
 
@@ -28,59 +47,121 @@ export function studioRunning() { return !!instance }
 
 export function closeStudio() {
   instance?.close()
+  closeTalk()
 }
 
-export async function launchStudio() {
+export function closeTalk() {
+  avatar?.close()
+}
+export function launchTalk(hooks) {
+  return launchWindow(hooks)
+}
+
+export function launchStudio() {return launchWindow()}
+async function launchWindow(hooks) {
+  const portraitOnly=!!hooks
   if(!gameAvailable()) return false
-  if(instance) {
-    instance.focus()
-    return instance.ready
+  const existing=portraitOnly?avatar:instance
+  if(existing) {
+    existing.focus()
+    return existing.ready
   }
   // Resolve only the source and packaged launcher locations. Never search
   // a project's current directory or use a backend-provided executable.
   const exe=["../bin/clanker-game","../../bin/clanker-game"].map(rel=>fileURLToPath(new URL(rel,import.meta.url))).find(existsSync)
   if(!exe)return false
-  const args=["--session-pipe"]
+  const args=["--session-pipe",...(portraitOnly?["--talk"]:[])]
   if (process.env.ACODE_REDUCED_MOTION==="1")args.push("--reduced-motion")
   const child=spawn(exe,args,{cwd:path.dirname(exe),stdio:["pipe","pipe","pipe"],env:gameEnvironment(),windowsHide:true})
   const index=studioIndex()
   const {promise,resolve,reject}=Promise.withResolvers()
   const ended=Promise.withResolvers()
   let started=false,closed=false,working=false,err="",inbox="",previous="",lastActor="",timer,deadline,identity=0,lastTip=0
-  const stop=error=>{
+  let unfollow, screenJob, room, lastSpoken=0
+  const stop=(error,byUser=false)=>{
     if(closed)return
     closed=true
     clearTimeout(deadline)
     clearInterval(timer)
+    unfollow?.()
+    screenJob?.abort()
     child.stdin.destroy()
     if(child.exitCode===null && !child.killed)child.kill("SIGTERM")
     if(instance===session)instance=undefined
+    if(avatar===session) {
+      avatar=undefined
+      setTalkWindow(false)
+      if(started && byUser)hooks.closed?.()
+    }
     ended.resolve()
     if(!started)reject(error || new Error(err.trim().split("\n").at(-1)?.slice(0,180) || "Window closed before Vulkan was ready."))
   }
   const write=payload=>{
     if(!closed && child.stdin.writable)child.stdin.write(payload)
   }
-  const session=instance={
+  const session={
     ready:promise, ended:ended.promise,
     focus:()=>{if(started)write("FOCUS\n")},
     close:()=>stop(),
   }
+  if(portraitOnly)avatar=session
+  else instance=session
   const modules=Promise.all([import("./gameoffice.js"),import("./companion.js"),import("./tabs"),import("./voice")])
   const controls=async action=>{
     const [{officeCatalog,inspectRoom},{speakerSlots,speakerProfile,speakerState,announceSpeaker},{active,tabs},{voice,speak,vc}]=await modules
     if(closed)return
     const sid=tabs().length ? active().store.sessionID : undefined
+    if(portraitOnly){
+      if(action.type==="SETTINGS"){hooks.settings?.();return}
+      if(action.type==="HUSH"){hooks.hush?.();return}
+      if(action.type==="REPLAY"){
+        if(Date.now()-lastSpoken>=1500 && !voice.thinking && !voice.speaking) {
+          lastSpoken=Date.now()
+          hooks.read?.()
+        }
+        return
+      }
+      if(!["READY","PULSE","LIVE"].includes(action.type))return
+    }
+    if(action.type==="IMAGE"){
+      if(action.key!==room?.key || index.session(action.key)!==room.id)return
+      const request=room
+      screenJob?.abort()
+      const job=screenJob=new AbortController()
+      const bytes=await thumbnail(room.images[action.index],job.signal).catch(()=>undefined)
+      if(closed || job.signal.aborted || room!==request)return
+      const header=Buffer.from(["PIX",action.key,action.index,bytes?.length||0].join("\t")+"\n")
+      write(bytes?Buffer.concat([header,bytes]):header)
+      return
+    }
     if(action.type==="INSPECT"){
       const id=index.session(action.key)
       const serial=++identity
       if(!id)return write(studioDetails(action.key))
-      const data=await inspectRoom(id)
-      if(!closed&&serial===identity&&index.session(action.key)===id)write(studioDetails(action.key,data))
+      const data=await inspectRoom(id,true,true)
+      if(!closed&&serial===identity&&index.session(action.key)===id){
+        const images=data?.[screenSources]??[]
+        if(room?.id!==id)screenJob?.abort()
+        room={key:action.key,id,data,images}
+        write(studioDetails(action.key,data,images))
+      }
       return
     }
     const actor=speakerProfile(sid)
     const language=actor.output?.language || vc().language
+    if(action.type==="ASK"){
+      if(action.key!==room?.key || !room?.data || index.session(action.key)!==room.id ||
+        !speakerSlots(sid)||voice.speaking||voice.thinking||voice.recording||Date.now()-lastSpoken<1200)return
+      const item=room.data.tasks.filter(t=>t.worker)[Math.max(0,action.agent-1)] ?? room.data.tasks[0]
+      const text=[item?.title,item?.detail,room.data.messages.findLast(m=>m.role==="assistant")?.text][action.index]
+      if(text){
+        lastSpoken=Date.now()
+        const short=text.slice(0,260)
+        announceSpeaker(sid,short)
+        void speak(short,undefined,{output:actor.output})
+      }
+      return
+    }
     if(action.type==="TIP"){
       if(!speakerSlots(sid)||voice.speaking||voice.thinking||voice.recording||Date.now()-lastTip<1800)return
       lastTip=Date.now()
@@ -97,9 +178,9 @@ export async function launchStudio() {
       void speak(text,undefined,{output:actor.output})
       return
     }
-    const portrait=studioBuddy(speakerState(sid),language)
+    const portrait=studioBuddy(speakerSlots(sid)?speakerState(sid):undefined,language)
     if(portrait!==lastActor){write(portrait);lastActor=portrait}
-    if(action.type==="PULSE"||working||child.stdin.writableNeedDrain)return
+    if(portraitOnly || action.type==="PULSE"||working||child.stdin.writableNeedDrain)return
     working=true
     try {
       const snapshot=await officeCatalog(action.type!=="LIVE")
@@ -125,6 +206,8 @@ export async function launchStudio() {
       if(action.type==="READY"){
         if(started)continue
         started=true;clearTimeout(deadline);resolve(true)
+        if(portraitOnly)setTalkWindow(true)
+        unfollow=followSpeech(level=>{ if(!child.stdin.writableNeedDrain)write("L\t"+level+"\n") })
         timer=setInterval(()=>dispatch({type:++ticks%12===0?"LIVE":"PULSE"}),250)
         timer.unref()
       }
@@ -132,7 +215,7 @@ export async function launchStudio() {
     }
   })
   child.once("error",stop)
-  child.once("close",()=>stop())
+  child.once("close",code=>stop(undefined,code===0))
   child.stdin.on("error",()=>stop())
   deadline=setTimeout(()=>stop(new Error("The game window did not finish starting.")),45000)
   deadline.unref()

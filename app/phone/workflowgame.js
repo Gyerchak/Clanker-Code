@@ -246,13 +246,20 @@ export function createWorkflowGame(container, access) {
       y: camera.y + (event.clientY - box.top) * frame.height / box.height,
     }
   }
+  frame.oncontextmenu = event => {
+    const at = point(event)
+    if (!at) return
+    event.preventDefault()
+    frame.focus({ preventScroll: true })
+    go(at.x, at.y)
+  }
   frame.onclick = event => {
     const at = point(event)
     if (!at) return
     const room = closestRoom(world, at.x, at.y, 35)
     frame.focus({ preventScroll: true })
     if (room) travel(room)
-    else go(at.x, at.y)
+    else if (event.pointerType !== "mouse") go(at.x, at.y)
   }
   frame.onpointermove = event => {
     if (event.pointerType !== "mouse") return

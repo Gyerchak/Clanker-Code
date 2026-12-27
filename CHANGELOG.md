@@ -1,5 +1,12 @@
 # Changelog
 
+## v6.4.0 — 2026-12-27
+
+- Open **Talk** with `/talk` for a small 3D companion on Linux. Click to replay a spoken reply and right-click for voice and agent settings. The avatar follows playback, pauses and seeks. The current agent and Haiku options are opt-in and explain their token use. Use `/speak` to dictate.
+- Explore project rooms with `/game`. Right-click to walk. Left-click a named robot for recorded updates or a workstation for screenshots and messages. The same companion walks with you. Browsing stays local and sends no model requests.
+- The studio requests space to the left of the terminal and Talk uses the upper right when the desktop allows placement. Keyboard navigation, reduced motion and compact views remain available.
+- Home shows the ClankerCode wordmark and a clickable Tips row at the bottom. Expand it for `/setup-tools` and `/preset` (also `/present`). Supported controls display help after nine seconds of stationary hover. Voice cues, shown as Tone on narrow screens, replaces the FX label.
+
 ## v6.3.0 — 2026-12-27
 
 - `/game` opens Session studio in a separate Linux window. The C++23 game uses Vulkan 1.1, with a walkable office, animated workers, a companion and collectible energy cells. New rounds start with R. Use WASD to move, E to inspect, F to find a session and P for pause and motion settings.

@@ -648,7 +648,7 @@ export const voicePlugin         = (api) => {
     commands: [
       { name: "voice.menu", title: "Voice settings", category: "Voice", slashName: "voice", run: () => dialog.replace(() => <DialogVoice />) },
       { name: "voice.studio", title: "OpenUtau offline voice studio", category: "Voice", slashName: "openutau", run: () => dialog.replace(() => <DialogVoiceStudio />) },
-      { name: "voice.talk", title: "Speak (microphone dictation)", category: "Voice", slashName: "speak", slashAliases: ["talk"], run: () => void toggleTalk() },
+      { name: "voice.talk", title: "Speak (microphone dictation)", category: "Voice", slashName: "speak", run: () => void toggleTalk() },
       { name: "voice.read", title: "Toggle reading replies aloud", category: "Voice", slashName: "read-replies", run: toggleRead },
       { name: "voice.expressions", title: "Toggle Vocal Expressions", category: "Voice", slashName: "vocal-expressions", run: toggleExpressions },
       { name: "voice.stop", title: "Stop speaking", category: "Voice", slashName: "hush", run: hush },

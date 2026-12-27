@@ -8,7 +8,7 @@ import { active, newSession } from "../context/tabs"
 import { configRevision } from "../context/config"
 import { harnessModel } from "../context/providers"
 import { copyText } from "../context/clipboard"
-import { refreshTools, scanError, setupMissing, watchSetup } from "../context/setup-tools"
+import { refreshTools, scanError, watchSetup } from "../context/setup-tools"
 import { theme } from "../context/theme"
 import { useLayer } from "../context/keymap"
 import { dialog, dialogWidth, mirrorPanel, truncate } from "../ui/dialog"
@@ -20,19 +20,6 @@ const kinds=["install","setup"]
 export function openToolSetup(feature, newChat) {
   const tab=active()
   dialog.replace(()=> <ToolSetup tab={tab} feature={feature} newChat={newChat}/>,undefined,"xlarge")
-}
-
-export function SetupHint() {
-  onMount(()=>void refreshTools())
-  const dimensions=useTerminalDimensions()
-  return <Show when={setupMissing()}>
-    <box paddingLeft={1} paddingRight={1} flexShrink={0} marginTop={1} onMouseUp={e=>{if(e.button===0)openToolSetup()}}>
-      <text wrapMode="word" fg={theme.textMuted}>
-        <span style={{fg:theme.primary}}><b>/setup-tools</b></span>
-        {dimensions().width < 86 ? "  Choose missing tools to set up" : "  Choose missing tools and preview a setup prompt"}
-      </text>
-    </box>
-  </Show>
 }
 
 function ToolSetup(props) {

@@ -6,12 +6,13 @@ import { botControl } from "../context/botstatus"
 import { quotaNote, quotaReset } from "../../phone/quota.js"
 import { thinkingText } from "../context/usagebreakdown.js"
 import { recentWork, workCounts } from "../context/tasklist"
-import { ControlHint, PlanRow } from "../component/control-row"
+import { PlanRow } from "../component/control-row"
+import { commandHelp, helpRef } from "../component/hover-help"
 import { RGBA, TextAttributes } from "@opentui/core"
 import { accessControl, harnessControl, followupControl, scheduleControls, showFableControls } from "../context/controls"
 import os from "node:os"
 import { useTerminalDimensions } from "@opentui/solid"
-import { createMemo, createSignal, For, Index, Match, onCleanup, Show, Switch, useContext } from "solid-js"
+import { createMemo, createSignal, For, Index, Match, onCleanup, Show, Switch } from "solid-js"
 import { catalog, planTitle } from "../context/catalog"
 import { providerKind } from "../context/providers"
 import { fableFallback, fableUpgrade, limits, liveWindow, orchestrator, subagentRouting } from "../context/session"
@@ -113,7 +114,7 @@ export function ContextSection() {
   return (
     <Show when={view()}>
       {data => (
-        <box onMouseUp={(event) => { if (event.button === 0) runCommand("session.spend") }}>
+        <box ref={commandHelp("session.spend", "Session totals")} onMouseUp={(event) => { if (event.button === 0) runCommand("session.spend") }}>
           <UsageTable item={data().total} title={"Session total" + (data().others.length ? "" : " · " + data().current.label) + " ›"} />
           <Show when={data().others.length}>
             <UsageTable current item={data().current} title={data().current.label + " · current"} />
@@ -126,7 +127,7 @@ export function ContextSection() {
 }
 
 function HistoryButton() {
-  return <text fg={theme.primary} onMouseUp={() => runCommand("usage.history")}>History ›</text>
+  return <text fg={theme.primary} ref={commandHelp("usage.history", "Usage history")} onMouseUp={() => runCommand("usage.history")}>History ›</text>
 }
 
 function Meter(props                                             ) {
@@ -145,7 +146,7 @@ function Meter(props                                             ) {
   return (
     <Show when={props.window}>
       {(w                       ) => (
-        <box onMouseUp={event => {
+        <box ref={helpRef(label, "Open usage history for this quota window and review recorded changes.")} onMouseUp={event => {
           if (event.button !== 0) return
           const tab = active()
           const meter = historyId(props.engine ?? store.engine, w(), props.slot)
@@ -176,7 +177,7 @@ export function UsageSection() {
   return (
     <Switch fallback={<Section title="Usage" right={<HistoryButton />} />}>
       <Match when={!store.engine && kind() === "anthropic" && limits.available && (limits.fiveHour || limits.week)}>
-        <Section title="Usage" right={<text fg={theme.textMuted} onMouseUp={() => runCommand("usage.history")}>{catalog.plan ? planTitle() + " ›" : "History ›"}</text>}>
+        <Section title="Usage" right={<text fg={theme.textMuted} ref={commandHelp("usage.history", "Usage history")} onMouseUp={() => runCommand("usage.history")}>{catalog.plan ? planTitle() + " ›" : "History ›"}</text>}>
           <Show when={limits.rolling !== false}>
             <Meter engine="claude" slot="fiveHour" label="5-hour " window={liveWindow(limits.fiveHour, "fiveHour")} />
           </Show>
@@ -193,13 +194,13 @@ export function UsageSection() {
             )}
           </For>
           <Show when={limits.offer && limits.rolling !== false}>
-            <text fg={theme.warning} onMouseUp={() => runCommand("usage.reset")}>
+            <text fg={theme.warning} ref={commandHelp("usage.reset", "Quota reset")} onMouseUp={() => runCommand("usage.reset")}>
               ↻ {limits.offer.label} available{limits.offer.weekly ? " (counts toward weekly)" : ""}
             </text>
           </Show>
           <Show when={limits.extra}>
             {(extra                                        ) => (
-              <text fg={theme.textMuted} onMouseUp={() => runCommand("usage.extra")}>
+              <text fg={theme.textMuted} ref={commandHelp("usage.extra", "Extra usage")} onMouseUp={() => runCommand("usage.extra")}>
                 Extra usage{" "}
                 <span style={{ fg: extra().enabled ? theme.warning : theme.textMuted }}>{extra().enabled ? "on" : "off"}</span>
                 <Show when={extra().used > 0 || extra().enabled}>
@@ -226,7 +227,7 @@ export function UsageSection() {
       </Match>
       <Match when={kind() === "local"}>
         <Section title="Usage" right={<HistoryButton />}>
-          <text fg={theme.textMuted} onMouseUp={() => runCommand("usage.history")}>Local model · free, no limits</text>
+          <text fg={theme.textMuted} ref={commandHelp("usage.history", "Usage history")} onMouseUp={() => runCommand("usage.history")}>Local model · free, no limits</text>
         </Section>
       </Match>
     </Switch>
@@ -298,7 +299,7 @@ export function TasksSection(props) {
               </Show>
               <Index each={group().items}>
                 {(entry) => (
-                  <box flexShrink={0} onMouseUp={() => actions.task(entry())}>
+                  <box flexShrink={0} ref={helpRef("Work details", "Open the recorded activity and result for this task.")} onMouseUp={() => actions.task(entry())}>
                     <box flexDirection="row" gap={1}>
                       <Show when={entry().running} fallback={<text flexShrink={0} fg={entry().failed ? theme.error : theme.textMuted}>{entry().failed ? "✗" : entry().indexed && !entry().end ? "◇" : "✓"}</text>}>
                         <Spinner color={entry().kind === "subagent" || entry().kind === "remote" ? theme.secondary : theme.textMuted} />
@@ -320,7 +321,7 @@ export function TasksSection(props) {
           )}
         </Index>
         <Show when={visible().length < entries().length}>
-          <text fg={theme.primary} onMouseUp={() => runCommand("tasks.all")}>View all work ›</text>
+          <text fg={theme.primary} ref={commandHelp("tasks.all", "All work")} onMouseUp={() => runCommand("tasks.all")}>View all work ›</text>
         </Show>
       </Section>
     </Show>
@@ -430,7 +431,7 @@ export function PluginsSection() {
         </For>
         <For each={external()}>
           {(plugin) => (
-            <text fg={theme.text} wrapMode="none" truncate onMouseUp={() => runCommand("plugins.list")}>
+            <text fg={theme.text} wrapMode="none" truncate ref={commandHelp("plugins.list", "Plugins")} onMouseUp={() => runCommand("plugins.list")}>
               <span style={{ fg: plugin.active ? theme.success : plugin.enabled ? theme.error : theme.textMuted }}>•</span> {plugin.id}
               <span style={{ fg: theme.textMuted }}> Clanker-Code</span>
             </text>
@@ -576,9 +577,6 @@ function FollowupRow(props) {
   const width = () => sidebarLayout(dimensions().width).content
   const [hover, setHover] = createSignal(false)
   const together = () => props.row.together
-  const hints = useContext(ControlHint)
-  const hint = () => "Send queued together · " + (together() ? "Yes" : "No")
-  onCleanup(() => hints?.clear(hint))
   return (
     <box flexDirection="row" flexShrink={0} gap={1}>
       <box flexGrow={1} flexShrink={1} minWidth={0}>
@@ -586,8 +584,9 @@ function FollowupRow(props) {
           label={width() < 34 ? props.row.label.replace(" · ", " ") : props.row.label} />
       </box>
       <box flexShrink={0} backgroundColor={hover() ? theme.backgroundElement : theme.backgroundPanel}
-        onMouseOver={() => { setHover(true); hints?.show(hint) }}
-        onMouseOut={() => { setHover(false); hints?.clear(hint) }}
+        ref={helpRef("Send queued prompts together", "Click to switch between combined and separate turns. Right-click for queue settings.")}
+        onMouseOver={() => setHover(true)}
+        onMouseOut={() => setHover(false)}
         onMouseUp={event => {
           if (event.button === 0) runCommand("codex.queue.together")
           if (event.button === 2) runCommand("codex.queue")
@@ -601,10 +600,7 @@ function FollowupRow(props) {
 }
 
 function ThinkingRow() {
-  const hints = useContext(ControlHint)
   const [hover, setHover] = createSignal(false)
-  const hint = () => thinkingOpen() ? "Collapse summaries by default" : "Expand summaries by default"
-  onCleanup(() => hints?.clear(hint))
   return (
     <box flexDirection="row" gap={1} flexShrink={0}>
       <box flexGrow={1}>
@@ -613,8 +609,10 @@ function ThinkingRow() {
           action={showThinking() ? "Hide thinking summaries" : "Show thinking summaries"} />
       </box>
       <box flexShrink={0} backgroundColor={hover() ? theme.backgroundElement : theme.backgroundPanel}
-        onMouseOver={() => { setHover(true); hints?.show(hint) }}
-        onMouseOut={() => { setHover(false); hints?.clear(hint) }}
+        ref={helpRef(() => thinkingOpen() ? "Collapse summaries by default" : "Expand summaries by default",
+          "Choose whether available thinking summaries start expanded in the conversation.")}
+        onMouseOver={() => setHover(true)}
+        onMouseOut={() => setHover(false)}
         onMouseUp={event => {
           if (event.button === 0 || event.button === 2) runCommand("session.expand.thinking")
         }}>
@@ -693,16 +691,10 @@ function WorkspaceControls(props) {
 }
 
 function Footer(props) {
-  const [hint, setHint] = createSignal()
-  const hints = {
-    show: read => setHint(() => read),
-    clear: read => setHint(current => current === read ? undefined : current),
-  }
   return (
-    <ControlHint.Provider value={props.scrolling ? undefined : hints}>
       <box flexShrink={0} paddingTop={1}>
-        <text fg={hint() ? theme.primary : theme.text} wrapMode="none" truncate>
-          <b>{hint()?.() || (props.workspace ? "Connections" : "Session controls")}</b>
+        <text fg={theme.text} wrapMode="none" truncate>
+          <b>{props.workspace ? "Connections" : "Session controls"}</b>
         </text>
         <Show when={!props.workspace}>
           <Slot name="sidebar_footer" mode="single_winner" session_id={store.sessionID ?? ""}>
@@ -719,7 +711,6 @@ function Footer(props) {
           <WorkspaceControls split={props.split} />
         </Show>
       </box>
-    </ControlHint.Provider>
   )
 }
 
@@ -737,7 +728,7 @@ function SideTabs(props) {
     <box flexShrink={0} flexDirection="row" gap={1} paddingBottom={props.compact ? 0 : 1}>
       <For each={SIDE_TABS}>
         {(tab) => (
-          <box paddingLeft={1} paddingRight={1} backgroundColor={sideTab() === tab.id ? theme.backgroundElement : undefined} onMouseUp={() => setSideTab(tab.id)}>
+          <box paddingLeft={1} paddingRight={1} backgroundColor={sideTab() === tab.id ? theme.backgroundElement : undefined} ref={helpRef("Sidebar tab", "Switch which group of session information is visible in this panel.")} onMouseUp={() => setSideTab(tab.id)}>
             <text fg={sideTab() === tab.id ? theme.text : theme.textMuted} attributes={sideTab() === tab.id ? TextAttributes.BOLD : undefined}>
               {tab.title}{tab.id === "work" && props.running ? " " + props.running : ""}
             </text>
@@ -754,7 +745,7 @@ function WorkflowButton(props) {
     <box flexDirection="row" gap={1} paddingLeft={1} paddingRight={1} flexShrink={0}
       backgroundColor={hover() ? theme.border : theme.backgroundElement}
       onMouseOver={() => setHover(true)} onMouseOut={() => setHover(false)}
-      onMouseUp={e => { if (e.button === 0) runCommand(props.command) }}>
+      ref={commandHelp(() => props.command)} onMouseUp={e => { if (e.button === 0) runCommand(props.command) }}>
       <text fg={theme.primary} flexGrow={1} wrapMode="none" truncate>{props.label}</text>
       <text fg={props.running ? theme.secondary : theme.textMuted} flexShrink={0}>
         {props.running ? props.running + " live  ›" : "›"}
@@ -774,7 +765,7 @@ function WorkspaceHeader(props) {
       <text fg={theme.text} attributes={TextAttributes.BOLD}>Workspace</text>
       <text fg={theme.textMuted} wrapMode="none" truncate>{location()}</text>
       <box flexDirection="row" gap={1} paddingLeft={1} paddingRight={1} backgroundColor={theme.backgroundElement}
-        onMouseUp={() => runCommand("setup.list")}>
+        ref={commandHelp("setup.list", "Setups")} onMouseUp={() => runCommand("setup.list")}>
         <text fg={theme.primary} flexShrink={0}>◇  Setups</text>
         <text fg={theme.textMuted} flexGrow={1} wrapMode="none" truncate textAlign="right">{setup()}</text>
         <text fg={theme.textMuted} flexShrink={0}>›</text>
@@ -798,7 +789,7 @@ function SessionHeader(props) {
       <WorkflowButton command="usage.history" label="▥  Usage history" />
       <Show when={currentPlan()}>
         {plan => <box flexDirection="row" gap={1} paddingLeft={1} paddingRight={1} backgroundColor={theme.backgroundElement}
-          onMouseUp={e => { if (e.button === 0) openPlan() }}>
+          ref={helpRef("Current plan", "Open the session’s plan and review its steps and progress.")} onMouseUp={e => { if (e.button === 0) openPlan() }}>
           <text fg={theme.primary} flexGrow={1} wrapMode="none" truncate>☑  Plan</text>
           <text fg={theme.secondary} wrapMode="none" truncate>{planProgress(plan())}  ›</text>
         </box>}
@@ -813,7 +804,7 @@ function SessionDetails() {
   const context = createMemo(() => showDetails() ? shownContext(store) : undefined)
   function Detail(props) {
     return (
-      <box flexDirection="row" gap={1} flexShrink={0} onMouseUp={() => runCommand(props.command)}>
+      <box flexDirection="row" gap={1} flexShrink={0} ref={commandHelp(() => props.command, () => props.label)} onMouseUp={() => runCommand(props.command)}>
         <text fg={theme.textMuted} width={8}>{props.label}</text>
         <text fg={props.color ?? theme.text} wrapMode="none" truncate flexGrow={1} textAlign="right">{props.value}</text>
       </box>

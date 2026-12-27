@@ -1,5 +1,5 @@
 import { exportTranscript } from "./context/transcriptexport.js"
-import { SetupHint } from "./component/tool-setup"
+import { HoverHelp, useHoverHelp } from "./component/hover-help"
 import { refreshTools } from "./context/setup-tools"
 import { agentIdentity } from "../phone/tree.js"
 import { WorkingModes } from "./component/working-modes"
@@ -4181,7 +4181,7 @@ function Home() {
         <box flexGrow={1} alignItems="center" paddingLeft={dimensions().width < 44 ? 1 : 2} paddingRight={dimensions().width < 44 ? 1 : 2}>
           <box flexGrow={1} minHeight={0} />
           <box height={3} minHeight={0} flexShrink={1} />
-          <Show when={dimensions().height >= (columns() < 54 ? 24 : 19)}>
+          <Show when={dimensions().height >= 15 && columns() >= 14}>
             <box flexShrink={0}>
               <Slot name="home_logo" mode="replace">
                 <Logo />
@@ -4196,13 +4196,14 @@ function Home() {
               <ModStatus />
             </Slot>
           </box>
-          <Show when={(configRevision(),config.optionalGuidance!==false)}><SetupHint /></Show>
-          <Slot name="home_bottom" />
           <box flexGrow={1} minHeight={0} />
         </box>
         <Show when={dimensions().height >= 14 && dimensions().width >= 44}>
           <Slot name="home_footer" mode="single_winner" />
         </Show>
+        <box flexShrink={0} alignItems="center" paddingLeft={1} paddingRight={1}>
+          <Slot name="home_bottom" />
+        </box>
       </box>
     </Sidebars>
   )
@@ -4216,6 +4217,7 @@ export function App() {
   const renderer = useRenderer()
   appRenderer = renderer
   const dimensions = useTerminalDimensions()
+  const hoverHelp = useHoverHelp(renderer, () => [active(), route(), pluginRoute()])
 
   onMount(() => {
     void refreshTools()
@@ -4239,7 +4241,10 @@ export function App() {
       1500,
     )
   })
-  useKeyboard((event          ) => dispatchKey(event))
+  useKeyboard((event) => {
+    hoverHelp.clear()
+    dispatchKey(event)
+  })
   actions.task = entry => {
     if (entry.part) {
       dialog.clear()
@@ -4569,8 +4574,8 @@ export function App() {
     { id: "session.child.next", title: "Next subagent", category: "Session", palette: false, enabled: () => !!store.child && !dialog.open, run: () => cycleChild(1) },
     { id: "session.child.prev", title: "Previous subagent", category: "Session", palette: false, enabled: () => !!store.child && !dialog.open, run: () => cycleChild(-1) },
     { id: "session.parent", title: "Go to parent session", category: "Session", palette: false, enabled: () => !!store.child && !dialog.open, run: () => openChild(undefined) },
-    { id:"speaker.toggle",title:"Toggle the speaking companion",category:"Voice",run:toggleSpeaker },
-    { id:"speaker.settings",title:"Speaker · voice, face and personality",category:"Voice",slash:"speaker",slashAliases:["companion-voice"],run:openSpeaker },
+    { id:"speaker.toggle",title:"Talk · toggle the animated voice window",category:"Voice",slash:"talk",run:toggleSpeaker },
+    { id:"speaker.settings",title:"Talk · character, voice and agent",category:"Voice",slash:"talk-settings",slashAliases:["speaker","companion-voice"],run:openSpeaker },
     { id:"work.clean",title:"Clean one project’s temporary work",category:"Session",slash:"cleanprojekt",run:()=>openWorkCleanup(false) },
     { id:"work.cleanAll",title:"Clean all projects in this workspace",category:"Session",slash:"cleanprojekts",run:()=>openWorkCleanup(true) },
     { id:"tasks.game",title:"Session studio · experimental Vulkan game",slash:"game",slashAliases:["game-visualisation","game-visualization"],category:"Session",
@@ -5088,7 +5093,8 @@ export function App() {
   })
 
   return (
-    <box width={dimensions().width} height={dimensions().height} backgroundColor={theme.background} onMouseUp={onMouseUp}>
+    <box width={dimensions().width} height={dimensions().height} backgroundColor={theme.background}
+      onMouse={hoverHelp.pointer} onMouseUp={onMouseUp}>
       <Show when={tabBarVisible()}>
         <TabBar />
       </Show>
@@ -5121,6 +5127,7 @@ export function App() {
         </box>
       </Show>
       <BotPanel />
+      <HoverHelp hint={hoverHelp.hint()} />
       <DialogHost />
       <ProviderAlert />
       <ToastHost />

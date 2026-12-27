@@ -1,3 +1,4 @@
+import { helpRef } from "../component/hover-help"
 import { SpeakerPanel } from "../component/speaker"
 import { speakerSlots } from "../context/companion"
 import { openBlood } from "../component/blood"
@@ -974,15 +975,15 @@ export function AgentsSection() {
       <CreativeRows mix={mix()} />
       <CommunicationControls mix={mix} updateMix={(k,v)=>{sidebarScope();updateMix(k,v)}} onClose={applyChanges}/>
       <box flexDirection="row" gap={1} paddingLeft={panelWidth() >= 30 ? 1 : 0} flexShrink={0}>
-        <text wrapMode="none" truncate fg={voiceOptions().expressions?theme.success:theme.textMuted} onMouseUp={e=>runCommand(e.button===2?"voice.menu":"voice.expressions")}>{panelWidth() >= 35 ? "Expressions" : "FX"}</text>
-        <text flexShrink={0} wrapMode="none" fg={voice.recording?theme.warning:theme.primary} onMouseUp={e=>runCommand(e.button===2?"voice.menu":"voice.talk")}>{voice.recording?"Stop":"Speak"}</text>
-        <text flexShrink={0} wrapMode="none" fg={voiceOptions().readReplies?theme.success:theme.textMuted}
+        <text ref={helpRef("Voice cues","Detect pace, energy and pauses from microphone input locally. This can add a short note to your transcript. Right-click for Voice settings.")} wrapMode="none" truncate fg={voiceOptions().expressions?theme.success:theme.textMuted} onMouseUp={e=>runCommand(e.button===2?"voice.menu":"voice.expressions")}>{panelWidth() >= 35 ? "Voice cues" : "Tone"}</text>
+        <text ref={helpRef("Speak · microphone","Click to dictate, then click again to finish. Right-click to choose a language and where to put the transcript.")} flexShrink={0} wrapMode="none" fg={voice.recording?theme.warning:theme.primary} onMouseUp={e=>runCommand(e.button===2?"voice.menu":"voice.talk")}>{voice.recording?"Stop":"Speak"}</text>
+        <text ref={helpRef("Read replies","Read finished messages from the active tab aloud and save local clips for replay. Right-click to choose the voice.")} flexShrink={0} wrapMode="none" fg={voiceOptions().readReplies?theme.success:theme.textMuted}
           attributes={voiceOptions().readReplies && panelWidth() < 29 ? TextAttributes.UNDERLINE : 0}
           onMouseUp={e=>runCommand(e.button===2?"voice.menu":"voice.read")}>
           {voiceOptions().readReplies && panelWidth() >= 29 ? "Read ✓" : "Read"}
         </text>
-        <text fg={speakerSlots(sessionId())?theme.success:theme.primary} flexShrink={0} wrapMode="none"
-          onMouseUp={e=>runCommand(e.button===2?"speaker.settings":"speaker.toggle")}>Speaker</text>
+        <text ref={helpRef("Talk · animated companion","Open a small character window that moves with spoken replies and follows you inside the game. Right-click for voice, character and optional agent settings.")} fg={speakerSlots(sessionId())?theme.success:theme.primary} flexShrink={0} wrapMode="none"
+          onMouseUp={e=>runCommand(e.button===2?"speaker.settings":"speaker.toggle")}>Talk</text>
       </box>
       <SpeakerPanel />
       <PlanRow icon="◈" label="Testing" extra={" · "+testingSummary()} click="testing.open" right="testing.open"/>
@@ -1194,7 +1195,7 @@ export const agentsPlugin         = (api) => {
       { name:"rea-animation.toggle", title:"Toggle REA-Animation", category:"Tools", run:toggleReaAnimation },
       { name:"rea-animation.settings", title:"REA-Animation · inspect a video or configure", category:"Tools", slashName:"rea-animation", run:openReaAnimation },
       { name:"setup.list", title:"Saved setups", category:"Agent", slashName:"setups",run:openSetups },
-      { name:"setup.preset", title:"Choose an onboarding preset", category:"Agent", slashName:"preset", run:openPreset },
+      { name:"setup.preset", title:"Choose an onboarding preset", category:"Agent", slashName:"preset", slashAliases:["present"], run:openPreset },
       { name:"setup.restore", title:"Restore hidden built-ins", category:"Agent", slashName:"restore", run:()=>restoreBuiltIns(false) },
       { name:"setup.restoreall", title:"Restore built-in originals with backup", category:"Agent", slashName:"restoreall", run:()=>restoreBuiltIns(true) },
       { name:"setup.cycle", title:"Next setup",category:"Agent",keybind:"shift+tab",run:cycleSetup },

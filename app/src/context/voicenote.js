@@ -1,3 +1,4 @@
+import { beginSpeech, speechLevels, needsSpeechLevels } from "./speechmotion.js"
 import { execFile, spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import {
@@ -152,13 +153,14 @@ export function storeVoicePCM(pcm) {
 const exec = promisify(execFile)
 
 /** Normalize an owned synthesis WAV to the same local format as a voice note. */
-export async function storeRenderedVoiceNote(wav) {
+export async function storeRenderedVoiceNote(wav, onPCM) {
   const ffmpeg = findBinary("ffmpeg")
   if (!ffmpeg) throw new Error("FFmpeg is needed to save a spoken reply for replay.")
   const { stdout } = await exec(ffmpeg, [
     "-nostdin", "-v", "error", "-f", "wav", "-protocol_whitelist", "file,pipe", "-i", path.resolve(wav),
     "-map", "0:a:0", "-ac", "1", "-ar", String(rate), "-t", String(maxSeconds + 1), "-f", "s16le", "pipe:1",
   ], { encoding: "buffer", maxBuffer: maxBytes + rate * 2, timeout: 30000, windowsHide: true })
+  onPCM?.(stdout)
   return storeVoicePCM(stdout)
 }
 
@@ -319,11 +321,13 @@ export async function transcribeVoiceNote(file) {
   return transcribeVoiceFile(note.file)
 }
 
-export function playVoiceNote(file, fromSecs = 0, onEnd) {
+export function playVoiceNote(file, fromSecs = 0, onEnd, isReply=false) {
+  let finishMotion
   let stopped = false
   let child
   let timeout
   function done(error) {
+    finishMotion?.()
     clearTimeout(timeout)
     queueMicrotask(() => {
       if (stopped) return
@@ -345,6 +349,10 @@ export function playVoiceNote(file, fromSecs = 0, onEnd) {
       ], "No audio player is available (pw-play, paplay, aplay, or ffplay)")
       child = spawn(bin, args, { stdio: ["pipe", "ignore", "pipe"], windowsHide: true })
       const describe = diagnostic(child)
+      if (isReply && needsSpeechLevels()) {
+        const levels=speechLevels(pcm,rate)
+        child.once("spawn",()=>{ if (!stopped) finishMotion=beginSpeech(levels,start) })
+      }
       child.once("error", done)
       child.once("close", (code) => done(code === 0 ? undefined : new Error(describe() || `Voice playback exited (${code})`)))
       child.stdin.on("error", () => {})
@@ -358,6 +366,7 @@ export function playVoiceNote(file, fromSecs = 0, onEnd) {
   return () => {
     if (stopped) return
     stopped = true
+    finishMotion?.()
     clearTimeout(timeout)
     child?.kill()
   }

@@ -4,9 +4,10 @@ Open `/voice` to choose an engine and enable **Voice**. Preparing the workers do
 
 | Control | Behavior |
 | --- | --- |
-| **Speak** · `/speak`, `/talk` or Ctrl+X then V | Start recording. Use it again to finish and transcribe locally with faster-whisper. |
+| **Speak** · `/speak` or Ctrl+X then V | Start recording. Use it again to finish and transcribe locally with faster-whisper. |
+| **Talk** · `/talk` | Toggle the companion for this setup. Right-click it or use `/talk-settings` to configure the voice, character and agent. |
 | **Speak sends dictation to** | Default to a local draft. Choosing the current tab submits text as a user message. On supported direct Claude tabs, choosing Haiku sends text and session context to the talking agent. |
-| **Vocal Expressions** · `/vocal-expressions` | Estimate delivery from microphone audio locally. Off by default. |
+| **Voice cues** (or **Tone** in narrow sidebars) · `/vocal-expressions` | Estimate delivery from microphone audio locally. Off by default. |
 | **Read replies aloud** · `/read-replies` | Read a short local excerpt of the focused tab's finished replies and keep the spoken audio with the reply. Turning it off stops playback. A direct Claude tab can optionally use a Haiku summary, which sends reply text to that model. |
 | **Stop speaking** · `/hush` | Stop playback and discard queued speech. Turn off Voice to cancel an active local microphone recording. |
 
@@ -20,9 +21,11 @@ The spoken preview uses eSpeak NG. The editable track starts at one pitch, so sa
 
 ## Speaking companion
 
-The sidebar has three controls. **Speak** (`/speak`, alias `/talk`) starts microphone dictation. **Read** voices finished replies. **Speaker** enables an animated local companion for the selected working setup. Right-click Speaker or enter `/speaker` to choose a character and engine. Choose **Advanced** to edit the name, personality, playback speed, volume, automatic reading and movement. Select the installed singer under **Voice** to use an OpenUtau bank. The animated portraits are original characters.
+**Speak** starts microphone dictation. **Read** voices finished replies. **Talk** opens a small 3D character window on Linux desktops with Vulkan. On other setups the portrait stays in the sidebar. The mouth follows the audio level during speech and assistant replay, including after a seek. Click the avatar or press Space to replay or stop. Esc closes it.
 
-By default the companion reads short local excerpts. **AI summary** is a separate opt-in for direct Claude sessions. It sends up to 1,800 characters of the answer and speech instructions to Haiku, which uses tokens. While the speaker is active, it uses one slot from configured orchestrator limits. Claude tool hooks enforce the reduced worker budget. External harnesses receive the requested limits and retain control over scheduling.
+Right-click **Talk** or the avatar, or enter `/talk-settings` (alias `/speaker`) to choose a character and engine. Choose **Advanced** to edit the name, personality, playback speed, volume, automatic reading and movement. Select the installed singer under **Voice** to use an OpenUtau bank. The animated portraits are original characters.
+
+By default Talk reads short local excerpts without making a model request. In **Advanced**, **Connect current agent** adds a brief request for a speakable opening to subsequent prompts. This uses context tokens. **Connect Haiku** is an alternative for direct Claude sessions. It sends up to 1,800 characters of the answer and speech instructions to Haiku, which uses tokens. While Talk is active, it uses one slot from configured orchestrator limits. Claude tool hooks enforce the reduced worker budget. External harnesses receive the requested limits and retain control over scheduling.
 
 The game follows the same setup. Its guide uses a fixed local list of navigation tips. It can speak through the selected local engine. The game itself never calls Haiku. Browser animations respect reduced motion. You can also switch animation off under **Advanced**.
 
@@ -35,7 +38,7 @@ The game follows the same setup. Its guide uses a fixed local list of navigation
 
 The model receives the submitted text and any ordinary attachments. Clanker-Code keeps the recording in its local data directory under `voice-notes/`. The local browser sends samples to the desktop process for transcription and discards the temporary copy afterward. Clanker-Code does not offer these recordings through the paired web or phone API. The text follows ordinary chat history and sharing settings. Deleting a session in Clanker-Code removes its linked recordings. Treat local recordings and backups as private.
 
-Terminal recording uses PipeWire, PulseAudio or ALSA on Linux and FFmpeg on macOS. Terminal playback can also use FFplay. On Windows, use the local web app to record. Allow microphone access in that browser. Switching away during capture cancels the recording. **Speak** still provides dictation with its own destination setting, and `/talk` remains an alias.
+Terminal recording uses PipeWire, PulseAudio or ALSA on Linux and FFmpeg on macOS. Terminal playback can also use FFplay. On Windows, use the local web app to record. Allow microphone access in that browser. Switching away during capture cancels the recording. Use **Speak** or `/speak` for dictation. Use `/talk` to show the companion.
 
 ### Replay and retention
 

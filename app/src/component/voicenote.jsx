@@ -9,7 +9,7 @@ export function VoiceNotePlayer(props) {
   const [state, setState] = createSignal({elapsed: 0, playing: false, failed: false})
   const [columns, setColumns] = createSignal(0)
   let track
-  const player = voiceNotePlayback(playVoiceNote, setState)
+  const player = voiceNotePlayback((file,offset,done)=>playVoiceNote(file,offset,done,props.reply), setState)
   const total = () => props.note.duration
   createEffect(on(() => [props.note.file, total()], ([file, duration]) => player.load(file, duration)))
   createEffect(on(() => state().playing, playing => {

@@ -91,11 +91,11 @@ Run `clanker --version` and `clanker --doctor`. The latter checks local files an
 
 ## Game and session tools
 
-Open [Session studio](app/docs/workspace.md#session-studio) with `/game`. On Linux desktops this starts a native Vulkan window. Walk with WASD, inspect with E, find sessions with F, and collect the gold cells. Use `clanker --game` for saved sessions, `clanker-game` for practice or `/game-compact` for the inline view. **Workflow map** and **Usage history** remain directly below it. The Year view includes daily totals and the quota graph separates estimates by workspace. See [workspace tools](app/docs/workspace.md#review-temporary-files) for project cleanup and [voice settings](app/docs/voice.md#speaking-companion) for the speaker and replayable answers.
+Open [Session studio](app/docs/workspace.md#session-studio) with `/game`. On Linux desktops this starts a native Vulkan window. Right-click to walk, left-click a workstation to see images and messages, or choose a robot for recorded updates. You can also use WASD, E and F. Use `clanker --game` for saved sessions, `clanker-game` for practice or `/game-compact` for the inline view. **Workflow map** and **Usage history** remain directly below it. The Year view includes daily totals and the quota graph separates estimates by workspace. See [workspace tools](app/docs/workspace.md#review-temporary-files) for project cleanup and [voice settings](app/docs/voice.md#speaking-companion) to open `/talk` and replay spoken answers.
 
 ## Starting small
 
-Fresh profiles start with automatic follow-ups and optional prompt guidance off. Expand **Tips** or choose `/preset` to apply Minimal, Coding or Investigation to one conversation or to future ones. `/restore` brings back hidden built-ins. `/restoreall` backs up local changes and restores the original built-ins. Neither command sends a model request. [Profiles and model shortcuts](app/docs/workspace.md#choose-a-starting-profile)
+Fresh profiles start with automatic follow-ups and optional prompt guidance off. Expand **Tips** at the bottom of Home to find `/setup-tools` and `/preset`. Choose `/preset` to apply Minimal, Coding or Investigation to one conversation or to future ones. `/restore` brings back hidden built-ins. `/restoreall` backs up local changes and restores the original built-ins. Neither command sends a model request. [Profiles and model shortcuts](app/docs/workspace.md#choose-a-starting-profile)
 
 In `/models`, combine provider and model terms in any order. Use **Ctrl+G** to choose a group, **Alt+Left** or **Alt+Right** to switch groups, **Ctrl+E** for effort and **Ctrl+R** to refresh. The web composer has a **Find** dialog.
 

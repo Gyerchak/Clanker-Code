@@ -1,3 +1,4 @@
+import { commandHelp, helpRef } from "./hover-help"
 import { TextAttributes } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createMemo, createSignal, For, Show } from "solid-js"
@@ -132,7 +133,10 @@ export function TabBar() {
               paddingRight={1}
               gap={1}
               backgroundColor={slot() ? theme.background : dragging() === session ? theme.backgroundElement : focused() ? theme.backgroundElement : undefined}
-              ref={(r) => boxes.set(session, r)}
+              ref={(r) => {
+                boxes.set(session, r)
+                helpRef(() => "Session tab " + index(), "Click to switch to this conversation. Drag to reorder the tabs.")(r)
+              }}
               onMouseDown={(event) => {
                 pressedClose = undefined
                 dragged = false
@@ -187,6 +191,7 @@ export function TabBar() {
               </text>
               {/* The ✕ cell always exists, so moving onto it never collapses the tab under the pointer. */}
               <text
+                ref={helpRef("Close tab", "Close this tab and keep its conversation in the session list. Running work or a draft may need confirmation.")}
                 fg={ink(hovered() ? theme.error : theme.textMuted)}
                 onMouseOver={over}
                 onMouseDown={(event) => {
@@ -232,11 +237,12 @@ export function TabBar() {
         </box>
       </Show>
       <Show when={hidden() > 0}>
-        <text selectable={false} fg={theme.textMuted} onMouseUp={() => runCommand("session.list")}>
+        <text selectable={false} fg={theme.textMuted} ref={commandHelp("session.list", "More sessions")} onMouseUp={() => runCommand("session.list")}>
           {" "}+{hidden()} more
         </text>
       </Show>
       <box
+        ref={helpRef("New tab", "Start a new conversation in this workspace without closing the current one.")}
         paddingLeft={1}
         paddingRight={1}
         backgroundColor={hover() === "+" ? theme.backgroundElement : undefined}
@@ -251,6 +257,7 @@ export function TabBar() {
         <text selectable={false} fg={theme.textMuted}>{nextHint()}</text>
       </Show>
       <box
+        ref={helpRef("Sidebars", "Click to toggle the left sidebar, or right-click to toggle the right sidebar.")}
         flexShrink={0}
         paddingLeft={1}
         paddingRight={1}
@@ -266,6 +273,7 @@ export function TabBar() {
         </text>
       </box>
       <box
+        ref={commandHelp("session.list", "Sessions")}
         paddingLeft={1}
         paddingRight={1}
         backgroundColor={hover() === "sessions" ? theme.backgroundElement : undefined}

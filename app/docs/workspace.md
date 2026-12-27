@@ -2,17 +2,18 @@
 
 ## Session studio
 
-Choose **Game** above **Workflow map**, type `/game`, or press **G** in the terminal’s live map. On a Linux desktop, Clanker-Code opens a resizable C++23 game with a Vulkan renderer. A second launch focuses the same game window. You can keep working in the chat.
+Choose **Game** above **Workflow map**, type `/game`, or press **G** in the terminal’s live map. On a Linux desktop, Clanker-Code opens a resizable C++23 game with a Vulkan renderer. The game asks to open to the left of the terminal. Talk uses the upper right. Exact placement depends on available space, terminal window information and the desktop compositor. A second launch focuses the same game window. You can keep working in the chat.
 
-- **WASD** or **arrows** move your character. Click a floor tile to walk to it. Collect the gold energy cells around the office. **R** starts another round.
+- **WASD** or **arrows** move your character. Right-click a floor tile to walk to it. Collect the gold energy cells around the office. **R** starts another round.
+- **Left-click** a project computer to browse screenshots alongside recent messages. Left-click a named robot to ask about assignments, progress or the last response. These answers come from the saved session. They leave the conversation unchanged.
 - **E** or **Space** inspects a nearby desk. **F** searches the session list. Select a result with Enter or click a desk to walk there. A lift takes you closer to distant rooms.
 - **Tab** cycles between Tasks, Messages and Work while inspecting a session. Click a row for details. Scroll with the wheel or Page Up and Page Down. **Esc** returns to the list.
-- **C** asks your companion for a local tip. The voice chosen under `/speaker` can read it aloud. The game uses a fixed list of tips and makes no model requests.
+- **C** asks your companion for a local tip. The character chosen under `/talk-settings` can follow you and read the tip aloud. The game uses a fixed list of tips and makes no model requests.
 - **P** pauses play and opens the menu. Use **M** there for reduced motion. **Ctrl+Q** closes only the game. Your agents continue working. **F5** requests a fresh session list.
 
 Run `clanker --game` from a project folder to open its saved session index without starting an agent. The separate `clanker-game` executable is a practice floor with fictional sessions. It can run independently. Use `clanker-game --self-test` to check the game logic without opening a display.
 
-The native client receives display text and metadata from Clanker-Code through private pipes. It can request a numbered room, refresh the list or select a built-in tip. It cannot run session commands, open project files or submit chat messages. The session view shows up to 180 recent messages and 300 tasks from the last 500 transcript entries, prioritizing live work. Suggested work folders are matched against recent references and show file metadata only.
+The native client receives display text, metadata and local thumbnails through private pipes. It can request a numbered room, image or recorded answer, refresh the list or select a built-in tip. It cannot run session commands, open project files or submit chat messages. The session view shows up to 180 recent messages and 300 tasks from the last 500 transcript entries, prioritizing live work. Recent references identify matching work folders. The computer offers up to eight images from sent chat attachments and those folders. Local FFmpeg decodes previews of PNG, JPEG and WebP files up to 12 MiB. The game never captures the desktop.
 
 ### Graphics and other clients
 
@@ -42,7 +43,7 @@ Drag a file or several files onto the chat. The native Linux desktop accepts loc
 
 A new profile starts with optional instructions and automatic follow-ups off. Your agent may still add its own instructions. Opening the picker, applying a preset or restoring built-ins works locally. Normal requests and added context can use model tokens.
 
-Open `/preset` from **Tips**. Choose **This conversation** to try a setup in one tab or **New conversations** to set a default. Other sessions keep their own choices. Profiles that write to a shared instructions file can switch to **System prompt** in `/mix` first.
+Click the **Tips** row at the bottom of Home for `/setup-tools` and `/preset` (also `/present`). Hold the pointer still over a supported control for nine seconds to see a short label and an explanation. Moving the pointer dismisses help. Choose **This conversation** to try a setup in one tab or **New conversations** to set a default. Other sessions keep their own choices. Profiles that write to a shared instructions file can switch to **System prompt** in `/mix` first.
 
 | Preset | What it adds |
 | --- | --- |

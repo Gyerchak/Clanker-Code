@@ -1,3 +1,4 @@
+import { commandHelp, helpRef } from "./hover-help"
 import { isRemoteLinkInput } from "../context/filelinks.js"
 import { VoiceNotePlayer } from "./voicenote"
 import { voiceTime } from "../context/voicenote-player.js"
@@ -61,6 +62,7 @@ function WorkLink(props) {
     <text
       fg={hover() ? theme.primary : props.running ? theme.secondary : theme.textMuted}
       attributes={hover() ? TextAttributes.UNDERLINE : 0} wrapMode="none" flexShrink={0}
+      ref={commandHelp(() => props.command)}
       onMouseOver={() => setHover(true)} onMouseOut={() => setHover(false)}
       onMouseUp={event => {
         if (event.button === 0) runCommand(props.command)
@@ -1172,6 +1174,7 @@ export function Prompt(props                                         ) {
               }}
               ref={(r                    ) => {
                 input = r
+                helpRef("Message composer", "Enter sends the draft. Type / for commands or @ to find files. Drafts stay with their tabs.")(r)
                 refs.prompt = r
                 promptOwners.set(r,session)
                 refs.promptCopy = selected => {
@@ -1190,13 +1193,13 @@ export function Prompt(props                                         ) {
             <box flexDirection="row" flexShrink={0} paddingTop={1} gap={1} width="100%">
               <box flexDirection="row" flexGrow={1} flexShrink={1} minWidth={0} overflow="hidden" gap={1}>
                 {/* Click the agent, model or effort to change it. */}
-                <box flexShrink={0} onMouseUp={() => runCommand("agent.list")}>
+                <box flexShrink={0} ref={commandHelp("agent.list", "Working modes")} onMouseUp={() => runCommand("agent.list")}>
                   <text fg={highlight()} wrapMode="none">
                     {metadata().agent}
                   </text>
                 </box>
                 <Show when={promptMode() === "normal" && (rowWidth() || width()) >= 50}>
-                  <box flexShrink={0} onMouseUp={()=>runCommand("setup.list")}>
+                  <box flexShrink={0} ref={commandHelp("setup.list", "Setups")} onMouseUp={()=>runCommand("setup.list")}>
                     <text fg={theme.primary} wrapMode="none" truncate width={Math.min(setup().length+2,Math.max(7,Math.floor(width()*.23)))}>◇ {setup()}</text>
                   </box>
                 </Show>
@@ -1211,24 +1214,24 @@ export function Prompt(props                                         ) {
                     wrapMode="none"
                     truncate
                     fg={muted() ? theme.textMuted : theme.text}
-                    onMouseUp={() => runCommand("model.list")}
+                    ref={commandHelp("model.list", "Model selection")} onMouseUp={() => runCommand("model.list")}
                   >
                     {metadata().model}
                   </text>
                   <Show when={metadata().provider}>
-                    <text flexShrink={0} fg={theme.textMuted} onMouseUp={() => runCommand("model.list")}>
+                    <text flexShrink={0} fg={theme.textMuted} ref={commandHelp("model.list", "Model selection")} onMouseUp={() => runCommand("model.list")}>
                       {metadata().provider}
                     </text>
                   </Show>
                   <Show when={metadata().variant}>
                     <text fg={theme.textMuted}>·</text>
-                    <text flexShrink={0} wrapMode="none" fg={theme.warning} attributes={TextAttributes.BOLD} onMouseUp={() => runCommand("variant.list")}>
+                    <text flexShrink={0} wrapMode="none" fg={theme.warning} attributes={TextAttributes.BOLD} ref={commandHelp("variant.list", "Reasoning effort")} onMouseUp={() => runCommand("variant.list")}>
                       {metadata().variant}
                     </text>
                   </Show>
                   <Show when={!metadata().variant && metadata().variants && promptMode() === "normal" && !narrowFooter()}>
                     <text fg={theme.textMuted}>·</text>
-                    <text flexShrink={0} wrapMode="none" fg={theme.textMuted} onMouseUp={() => runCommand("variant.list")}>
+                    <text flexShrink={0} wrapMode="none" fg={theme.textMuted} ref={commandHelp("variant.list", "Reasoning effort")} onMouseUp={() => runCommand("variant.list")}>
                       default
                     </text>
                   </Show>
@@ -1246,7 +1249,7 @@ export function Prompt(props                                         ) {
               </box>
               <Show when={process.stdin.isTTY && !isWindows && promptMode() === "normal" && !["saving","transcribing"].includes(voice()?.phase)}>
                 <text fg={recording() ? theme.error : theme.primary} flexShrink={0} wrapMode="none"
-                  attributes={TextAttributes.BOLD} onMouseUp={toggleRecording}>
+                  attributes={TextAttributes.BOLD} ref={helpRef("Voice message", "Record locally, then stop to review the transcript before sending. The audio stays on this device.")} onMouseUp={toggleRecording}>
                   {recording() ? "■ Stop" : !voice() ? "● Record" : voice().phase === "failed" && !store_.text.trim() ? "Retry" : "↑ Send"}
                 </text>
               </Show>
@@ -1271,7 +1274,7 @@ export function Prompt(props                                         ) {
         >
           <box flexGrow={1} flexShrink={1} minWidth={leftReserve()} flexDirection="row" gap={2}>
             <Show when={resetOffer()}>
-              <box flexShrink={0} backgroundColor={theme.backgroundElement} onMouseUp={() => runCommand("usage.reset")}>
+              <box flexShrink={0} backgroundColor={theme.backgroundElement} ref={commandHelp("usage.reset", "Quota reset")} onMouseUp={() => runCommand("usage.reset")}>
                 <text fg={theme.warning} wrapMode="none">
                   {RESET_LABEL}
                 </text>
@@ -1333,13 +1336,13 @@ export function Prompt(props                                         ) {
                     onMouseUp={event=>{if(event.button===0)session.send("/grok",{manual:true})}}>{fit().record}</text>
                 </Show>
                 <Show when={fit().agents}>
-                  <text fg={theme.text} flexShrink={0} onMouseUp={() => runCommand("agent.list")}>
+                  <text fg={theme.text} flexShrink={0} ref={commandHelp("agent.list", "Working modes")} onMouseUp={() => runCommand("agent.list")}>
                     {shortcut("agent.cycle").replace("shift+tab", "tab")}{" "}
                     <span style={{ fg: theme.textMuted }}>agents</span>
                   </text>
                 </Show>
                 <Show when={fit().commands}>
-                  <text fg={theme.text} wrapMode="none" flexShrink={0} onMouseUp={() => runCommand("command.palette.show")}>
+                  <text fg={theme.text} wrapMode="none" flexShrink={0} ref={commandHelp("command.palette.show", "Command palette")} onMouseUp={() => runCommand("command.palette.show")}>
                     {shortcut("command.palette.show")} <span style={{ fg: theme.textMuted }}>commands</span>
                   </text>
                 </Show>
@@ -1352,17 +1355,17 @@ export function Prompt(props                                         ) {
                   </text>
                 </Show>
                 <Show when={visibleWarning()}>
-                  <text fg={warning().color} attributes={TextAttributes.BOLD} flexShrink={0} wrapMode="none" onMouseUp={()=>runCommand("setup.context")}>
+                  <text fg={warning().color} attributes={TextAttributes.BOLD} flexShrink={0} wrapMode="none" ref={commandHelp("setup.context", "Draft token estimate")} onMouseUp={()=>runCommand("setup.context")}>
                     {warning().text}
                   </text>
                 </Show>
                 <Show when={!props.home && (usage().length > 0 || cost())}>
                   <box flexDirection="row" flexShrink={0}>
                     <Show when={usage().length}>
-                      <text fg={theme.textMuted} wrapMode="none" onMouseUp={() => runCommand("context.limit")}>{usage().join(" · ")}</text>
+                      <text fg={theme.textMuted} wrapMode="none" ref={commandHelp("context.limit", "Context limit")} onMouseUp={() => runCommand("context.limit")}>{usage().join(" · ")}</text>
                     </Show>
                     <Show when={cost()}>
-                      <text fg={theme.textMuted} wrapMode="none" onMouseUp={() => runCommand("session.spend")}>{usage().length ? " · " : ""}{cost()}</text>
+                      <text fg={theme.textMuted} wrapMode="none" ref={commandHelp("session.spend", "Session spending")} onMouseUp={() => runCommand("session.spend")}>{usage().length ? " · " : ""}{cost()}</text>
                     </Show>
                   </box>
                 </Show>

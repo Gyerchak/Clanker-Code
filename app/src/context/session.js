@@ -2591,7 +2591,7 @@ export function createSession(seed             ) {
   // Claude's original prompt stays fixed until compaction. Deliver one change
   // with the next ordinary message, without interrupting or starting a turn.
   function refreshLiveProfile() {
-    const ids = ["acode-agents", "acode-memory", "acode-memory-tools", "acode-tools-prefer", "acode-testing", "rea", "rea-animation"]
+    const ids = ["acode-agents", "acode-memory", "acode-memory-tools", "acode-tools-prefer", "acode-testing", "rea", "rea-animation", "talk"]
     const parts = liveParts.filter((part) => !ids.includes(part.id))
     for (const id of ids) {
       try {
@@ -5614,7 +5614,7 @@ export function createSession(seed             ) {
     }
     // These local actions may be unavailable in a stripped-down client.
     // Never dispatch them to a provider, including a scheduled or restored prompt.
-    if (/^\/(?:preset|restore|restoreall|openutau|game|game-compact|game-visualisation|game-visualization|cleanvoice|cleanprojekts?|speaker|speak)$/i.test(text.trim())) {
+    if (/^\/(?:preset|present|restore|restoreall|openutau|game|game-compact|game-visualisation|game-visualization|cleanvoice|cleanprojekts?|talk|talk-settings|speaker|speak)$/i.test(text.trim())) {
       pushNotice("Open "+text.trim()+" in a local Clanker-Code window.", "info")
       return
     }
