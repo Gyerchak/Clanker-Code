@@ -5,6 +5,7 @@ import { sendNowButton, patchTranscript, sameSnapshot, originalButton } from "./
 import { quotaReset } from "./phone/quota.js"
 import { agentIdentity } from "./phone/tree.js"
 import { activityNote, createWorkflow, identityLine, quotaNote, quotaValue, renderSpend, sinceHitLabel, workerTitleParts } from "./phone/workflow.js"
+import { captureVoice, voicePlayer } from "./voicenote.js"
 // Agent Code web app: the browser side. It talks to an Agent Code window: the one on this computer (acode-web's
 // server on 127.0.0.1, with the launcher's one-time code in the address, #c=…), or any window's Remote server from
 // another device (signed in with a pairing code or a login; #pair=… / #user=… fill the sign-in in). Chats live in
@@ -20,6 +21,7 @@ if (!token) {
   if (token) tokenKind = "remote"
 }
 const onThisComputer = ["127.0.0.1", "localhost", "[::1]", "::1"].includes(location.hostname)
+const localVoice = () => tokenKind === "web" && onThisComputer
 // What /api/remote/info says about the server (its name, folder, how devices sign in, its certificate).
 let info
 
@@ -142,11 +144,12 @@ function showRemoteBadge() {
 const state = { boot: undefined, active: undefined, tab: undefined, sessions: [], files: [], openParts: new Map(), sending: false, composingNew: false }
 
 // ---------------------------------------------------------------------------------------------------- the server
-async function api(method, url, body) {
+async function api(method, url, body, signal) {
   const response = await fetch(url, {
     method,
     headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) },
     body: body ? JSON.stringify(body) : undefined,
+    signal,
   })
   if (response.status === 401) {
     const data = await response.json().catch(() => ({}))
@@ -158,7 +161,7 @@ async function api(method, url, body) {
   return data
 }
 const get = (path) => api("GET", `api/${path}`)
-const post = (path, body = {}) => api("POST", `api/${path}`, body)
+const post = (path, body = {}, signal) => api("POST", `api/${path}`, body, signal)
 
 function toast(text, ms = 3200) {
   const box = $("toast")
@@ -394,6 +397,7 @@ function renderMessages() {
   $("empty").classList.toggle("hidden", !!messages.length)
   const owner = JSON.stringify([state.active, tab?.sessionId])
   patchTranscript(box, $("chat"), owner, tab?.transcriptDetail, messages, renderMessage)
+  pruneVoicePlayers()
 }
 
 function renderMessage(message) {
@@ -406,6 +410,23 @@ function renderMessage(message) {
       label.className = "msg-file"
       if (!file.image) label.textContent = file.name
       div.append(label)
+    }
+    if (localVoice()) {
+      const tab = state.active
+      for (const [index, note] of (message.voiceNotes ?? []).entries()) {
+        if (!tab || !Number.isFinite(note.duration) || note.duration <= 0) continue
+        const player = voicePlayer({duration: note.duration, peaks: note.peaks, load: async signal => {
+          if (!localVoice() || state.active !== tab) throw Error("Voice message unavailable")
+          const query = new URLSearchParams({tab, voice: message.id, index: String(index)})
+          const response = await fetch("api/file?" + query, {
+            headers: {authorization: `Bearer ${token}`}, cache: "no-store", signal,
+          })
+          if (!response.ok) throw Error("Voice message unavailable")
+          return response.blob()
+        }})
+        sentVoicePlayers.add(player)
+        div.append(player.element)
+      }
     }
     if (message.time) {
       const when = document.createElement("span")
@@ -1249,13 +1270,15 @@ function renderCommands() {
 }
 
 function renderSend() {
+  renderVoice()
   const tab = state.tab
   const codex = tab?.engine === "codex" || tab?.modelValue?.startsWith("codex/")
   const delivery = tab?.followupMode?.value ?? tab?.followupMode
   const followup = tab?.status === "running" && codex ? delivery === "hold" ? "Hold until the next manual send"
-    : delivery === "steer" && tab.canSteer && !state.files.length ? "Steer the current turn" : "Queue for the next turn" : ""
-  const running = tab?.status === "running" && !$("input").value.trim() && !state.files.length
+    : delivery === "steer" && tab.canSteer && !state.files.length && !voiceDraft ? "Steer the current turn" : "Queue for the next turn" : ""
+  const running = tab?.status === "running" && !$("input").value.trim() && !state.files.length && !voiceDraft && !recording
   const send = $("send")
+  send.disabled = Boolean(recording || transcribing)
   if (send.running === running && send.followup === followup) return
   send.running = running
   send.followup = followup
@@ -1403,8 +1426,8 @@ function confirmTabClose(key, message) {
 }
 
 async function closeTab(key) {
-  const draft = key === state.active ? { text: $("input").value, files: state.files } : drafts.get(key)
-  if ((draft?.text || draft?.files?.length) && !await confirmTabClose(key, "Close this tab and discard its browser draft?")) return
+  const draft = key === state.active ? { text: $("input").value, files: state.files, voice: voiceDraft || recording } : drafts.get(key)
+  if ((draft?.text || draft?.files?.length || draft?.voice) && !await confirmTabClose(key, "Close this tab and discard its browser draft?")) return
   let result = await post("web/close", { key })
   if (result.warning && await confirmTabClose(key, result.warning)) result = await post("web/close", { key, confirmed: true })
   if (!result.ok) return
@@ -1437,8 +1460,12 @@ async function slashCommandId(text) {
 async function sendMessage() {
   if (state.sending) return
   if (state.uploads) return toast("Wait for the attachments to finish loading")
+  if (recording || transcribing) return
   const input = $("input")
   const text = input.value.trim()
+  const voice = voiceDraft
+  if (voice && !text) return toast("Add a transcript or message before sending the recording.")
+  if (voice && text.startsWith("/")) return toast("Send the voice message as text, or remove it to run a command.")
   if (["/workflow", "/workflows", "/map"].includes(text.toLowerCase()) && !state.files.length && state.tab) {
     input.value = ""
     autosize()
@@ -1452,12 +1479,14 @@ async function sendMessage() {
   const options = { model: $("model").value, agent: state.newAgent }
   const original = input.value
   const attachments = state.files.map((file) => ({ name: file.name, data: file.data }))
+  const body = voice ? {text, attachments, voicePCM: voice.pcm} : {text, attachments}
   input.value = ""
   state.files = []
+  voiceDraft = undefined
   renderFiles()
   autosize()
   try {
-    const slash = attachments.length ? undefined
+    const slash = attachments.length || voice ? undefined
       : text.toLowerCase() === "/setup-tools" ? "tools.setup"
       : /^\/anti-?slop$/i.test(text) ? "antislop.settings"
       : !destination ? await slashCommandId(text) : undefined
@@ -1475,27 +1504,150 @@ async function sendMessage() {
         // Draft text entered during web/new belongs to the new conversation.
         activate(destination, true)
       }
-      await post(`tabs/${destination}/send`, { text, attachments })
-    } else await post(`tabs/${destination}/send`, { text, attachments })
+      await post(`tabs/${destination}/send`, body)
+    } else await post(`tabs/${destination}/send`, body)
   } catch (error) {
     toast(error.message)
     const current = state.active === destination
-    const next = current ? { text: input.value, files: state.files } : drafts.get(destination)
-    const saved = { text: [original, next?.text].filter(Boolean).join("\n"), files: [...attachments, ...(next?.files ?? [])] }
+    const next = current ? { text: input.value, files: state.files, voice: voiceDraft } : drafts.get(destination)
+    const saved = { text: [original, next?.text].filter(Boolean).join("\n"), files: [...attachments, ...(next?.files ?? [])], voice: voice ?? next?.voice }
     if (current) {
       input.value = saved.text
       state.files = saved.files
+      voiceDraft = saved.voice
       renderFiles()
       autosize()
     } else drafts.set(destination, saved)
   } finally {
     state.sending = false
+    renderSend()
   }
   await refreshBoot().catch(() => {})
   await refreshTab()
   // A slash command may have opened one of the terminal's dialogs: it is drawn here.
   if (text.startsWith("/")) void refreshDialog()
   setTimeout(refreshSessions, 1500)
+}
+
+let voiceDraft, voiceDraftPlayer, recording, transcribing
+const sentVoicePlayers = new Set()
+
+function pruneVoicePlayers(all = false) {
+  for (const player of sentVoicePlayers) {
+    if (!all && player.element.isConnected) continue
+    player.dispose()
+    sentVoicePlayers.delete(player)
+  }
+}
+
+function cancelVoiceWork() {
+  if (recording) {
+    recording.capture?.cancel()
+    clearInterval(recording.timer)
+    recording = undefined
+  }
+  if (transcribing && voiceDraft) voiceDraft.transcriptionFailed = true
+  transcribing?.abort()
+  transcribing = undefined
+}
+
+function renderVoice() {
+  const record = $("record-voice")
+  const status = $("voice-status")
+  const draftBox = $("voice-draft")
+  record.hidden = !localVoice() || !navigator.mediaDevices?.getUserMedia || !globalThis.AudioContext
+  record.disabled = state.sending || Boolean(voiceDraft) || recording?.phase === "finishing"
+  const phase = recording?.phase ?? ""
+  record.dataset.phase = phase
+  const label = phase === "recording" ? "Stop recording" : phase === "opening" ? "Cancel microphone" : "Record voice message"
+  record.setAttribute("aria-label", label)
+  record.title = voiceDraft ? "Remove the current recording to record again" : label
+  record.querySelector("b").textContent = phase === "recording" ? "Stop" : phase === "opening" ? "Cancel" : "Record"
+  status.textContent = phase === "recording" ? `Recording · ${Math.floor((Date.now() - recording.started) / 1000)} / 120 s`
+    : phase === "opening" ? "Waiting for microphone permission…"
+    : phase === "finishing" ? "Preparing recording…"
+    : transcribing ? "Transcribing recording…"
+    : voiceDraft?.transcriptionFailed ? "Transcript unavailable. Type a message to send this recording." : ""
+  status.hidden = !status.textContent
+  if (draftBox.note === voiceDraft) return
+  voiceDraftPlayer?.dispose()
+  voiceDraftPlayer = undefined
+  draftBox.replaceChildren()
+  draftBox.note = voiceDraft
+  if (!voiceDraft || !localVoice()) return
+  document.querySelector(".slash-box")?.classList.add("hidden")
+  const note = voiceDraft
+  voiceDraftPlayer = voicePlayer({...note, load: () => note.blob, onRemove: () => {
+    cancelVoiceWork()
+    voiceDraft = undefined
+    renderSend()
+  }})
+  draftBox.append(voiceDraftPlayer.element)
+}
+
+async function finishRecording(job) {
+  if (job !== recording || job.phase !== "recording") return
+  job.phase = "finishing"
+  clearInterval(job.timer)
+  renderSend()
+  try {
+    const note = await job.capture.finish()
+    if (recording !== job) return
+    recording = undefined
+    voiceDraft = note
+    const request = new AbortController()
+    transcribing = request
+    renderSend()
+    try {
+      const {text} = await post("web/voice-transcript", {pcm: note.pcm}, request.signal)
+      if (transcribing !== request || voiceDraft !== note) return
+      if (typeof text !== "string" || !text.trim()) throw Error("No speech detected")
+      const input = $("input")
+      input.value += (input.value ? "\n\n" : "") + text.trim()
+      autosize()
+    } catch {
+      if (transcribing === request && voiceDraft === note) note.transcriptionFailed = true
+    } finally {
+      if (transcribing === request) {
+        transcribing = undefined
+        renderSend()
+      }
+    }
+  } catch (error) {
+    if (recording !== job) return
+    recording = undefined
+    renderSend()
+    toast(error.message)
+  }
+}
+
+async function toggleRecording() {
+  if (!localVoice() || voiceDraft || state.sending) return
+  if (recording?.phase === "recording") return finishRecording(recording)
+  if (recording?.phase === "opening") {
+    cancelVoiceWork()
+    renderSend()
+    return
+  }
+  if (recording) return
+  voiceDraftPlayer?.suspend()
+  for (const player of sentVoicePlayers) player.suspend()
+  const job = {phase: "opening"}
+  recording = job
+  renderSend()
+  try {
+    job.capture = captureVoice(() => void finishRecording(job))
+    if (!await job.capture.ready || recording !== job) return
+    job.phase = "recording"
+    job.started = Date.now()
+    job.timer = setInterval(renderVoice, 1000)
+    renderSend()
+  } catch (error) {
+    if (recording !== job) return
+    recording = undefined
+    renderSend()
+    toast(error.name === "NotAllowedError" ? "Microphone permission was denied." : "Could not start the microphone.")
+  }
 }
 
 function renderFiles() {
@@ -1706,6 +1858,7 @@ async function switchUser(name, create = false) {
   toast(`Switching to ${name}…`, 6000)
   try { await post("web/user", { name, action: create ? "new" : "switch" }) }
   catch (error) { return toast(error.message) }
+  clearVoiceDrafts()
   setTimeout(waitForRestart, 1200)
 }
 async function waitForRestart() {
@@ -1799,19 +1952,29 @@ function toggleTheme() {
 
 // Drafts and pending uploads are local to this page and tab, never browser storage.
 const drafts = new Map()
+function clearVoiceDrafts() {
+  cancelVoiceWork()
+  voiceDraft = undefined
+  for (const draft of drafts.values()) delete draft.voice
+  for (const player of sentVoicePlayers) player.suspend()
+  renderSend()
+}
 function activate(key, carryDraft = false) {
   if (state.active === key) return
+  cancelVoiceWork()
+  pruneVoicePlayers(true)
   $("worker-view").close()
   const input = $("input")
-  if (!carryDraft && (input.value || state.files.length)) drafts.set(state.active, { text: input.value, files: state.files })
+  if (!carryDraft && (input.value || state.files.length || voiceDraft)) drafts.set(state.active, { text: input.value, files: state.files, voice: voiceDraft })
   else drafts.delete(state.active)
-  const next = carryDraft ? { text: input.value, files: state.files } : drafts.get(key)
+  const next = carryDraft ? { text: input.value, files: state.files, voice: voiceDraft } : drafts.get(key)
   drafts.delete(key)
   state.active = key
   state.tab = undefined
   state.commands = undefined
   state.loadingCommands = undefined
   state.files = next?.files ?? []
+  voiceDraft = next?.voice
   input.value = next?.text ?? ""
   renderFiles()
   autosize()
@@ -1970,6 +2133,8 @@ function wire() {
     } catch (error) { toast(error.message) }
   }
   $("send").onclick = () => void sendMessage()
+  $("record-voice").onclick = () => void toggleRecording()
+  window.addEventListener("pagehide", clearVoiceDrafts)
   const input = $("input")
   // "/" at the start: the terminal's slash commands, as suggestions (a click, or Tab, puts one in).
   const slashBox = document.createElement("div")
@@ -1977,10 +2142,10 @@ function wire() {
   $("composer-wrap").prepend(slashBox)
   const showSlash = async () => {
     const text = input.value
-    if (!/^\/[^\s]*$/.test(text)) return slashBox.classList.add("hidden")
+    if (voiceDraft || !/^\/[^\s]*$/.test(text)) return slashBox.classList.add("hidden")
     const key = state.active
     const commands = await loadCommands()
-    if (key !== state.active || text !== input.value) return
+    if (voiceDraft || key !== state.active || text !== input.value) return
     const query = text.slice(1).toLowerCase()
     const hits = commands.filter((item) => item.slash && item.slash.toLowerCase().includes(query)).sort((a, b) => (b.slash.toLowerCase().startsWith(query) ? 1 : 0) - (a.slash.toLowerCase().startsWith(query) ? 1 : 0)).slice(0, 8)
     slashBox.innerHTML = hits.map((item) => `<div class="dlg-row" data-slash="${escape(item.slash)}"><b>/${escape(item.slash)}</b><span class="desc">${escape(item.title)}</span></div>`).join("")

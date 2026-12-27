@@ -15,7 +15,9 @@ import { pathToFileURL } from "node:url"
 import { acpTools } from "./acptools"
 import { AcodeClient } from "./acodeclient"
 import { mergeQuota, providerPercent, quotaChannel, quotaLogin, quotaWindows, watchQuotaExpiry } from "./quotasync"
-import { atomicText, linkConversation, memoryEnabled, migrateSelection, openMemories, readConversation, sessionChain, writeConversation } from "./conversations"
+import { createVoiceDraft } from "./voicedraft.js"
+import { discardVoiceNote, startVoiceRecording, transcribeVoiceNote } from "./voicenote.js"
+import { restoreVoiceLinks, saveVoiceLinks, atomicText, linkConversation, memoryEnabled, migrateSelection, openMemories, readConversation, sessionChain, writeConversation } from "./conversations"
 import { pendingMemory, resetMemoryContext, sessionStore } from "../feature-plugins/memorytools"
 import os from "node:os"
 import { findBinary } from "./platform"
@@ -2650,6 +2652,16 @@ export function createSession(seed             ) {
   }
   /** Prompt draft that survives switching tabs. */
   const draft = {
+    voice: createVoiceDraft({
+      start:startVoiceRecording, transcribe:transcribeVoiceNote, discard:discardVoiceNote,
+      read:() => draft.text,
+      write(text) {
+        draft.text = text
+        saveDraft(text)
+        emit("draft", {text, voice:true})
+      },
+      warn:text => emit("voiceError", {text}),
+    }),
     text: "",
     pastes: new Map                (),
     /** Files and clipboard images, by the placeholder the prompt shows for each. */
@@ -2773,6 +2785,7 @@ export function createSession(seed             ) {
         } catch {}
       }
       if (!messages?.length) continue
+      if (!messages.some(m => m.voiceNotes?.length)) restoreVoiceLinks(earlier, store.cwd, messages)
       before.push(...messages.map((m) => ({ ...m, fromChain: true, chainEngine: engine ?? "claude" })))
       before.push({ type: "notice", id: `chain:${earlier}`, text: `Continued with ${engineName(chain[index + 1] ?? id)} · the model has this conversation`, variant: "info", fromChain: "marker" })
     }
@@ -3231,6 +3244,7 @@ export function createSession(seed             ) {
     // holds the same conversation (a duplicate copy being dropped).
     const id = store.sessionID
     const shared = [...allSessions].some((other) => other !== self && !other.disposed && other.store.sessionID === id)
+    draft.voice.clear()
     if (!options.moved && id && store.resumeAt !== undefined && !shared) cancelAutoResume(api)
     stop()
     disposed = true
@@ -3595,7 +3609,7 @@ export function createSession(seed             ) {
           if (loaded?.sessionId && loaded.sessionId !== resume)
             throw new Error("The adapter returned a different session ID")
           learn(loaded)
-          const messages = replay.finish(cleanUserText)
+          const messages = restoreVoiceLinks(resume, store.cwd, replay.finish(cleanUserText))
           if (harness.id === "codex" && !messages.some(m => m.type === "user") &&
               (unsent.length || await restoreLocal()))
             throw new Error("Codex returned empty history")
@@ -4474,10 +4488,11 @@ export function createSession(seed             ) {
     if (queue) {
       // The adapter explicitly declined insertion. This message preceded
       // any prompts that arrived while its acknowledgement was pending.
-      ocQueue.unshift({ id, text, solo, pastes: extra.pastes, images: [], attachments: [] })
+      ocQueue.unshift({ id, text, solo, pastes: extra.pastes, voiceNotes: extra.voiceNotes, images: [], attachments: [] })
     }
     setStore("messages", (m) => m.id === id, { followup: queue ? undefined : state, unsent: !accepted && !queue, queued: queue, solo: queue && solo })
     saveUnsent()
+    if (accepted && extra.voiceNotes?.length) saveVoiceLinks(store.sessionID, store.cwd, unwrap(store.messages))
     if (accepted && ocPrompting) liveTokens(text.length, true)
     if (state === "unknown") pushNotice("Codex did not confirm delivery. Check the conversation before resending.", "warning")
     if (disconnecting || !oc || ocPrompting || !ocQueue.length) return
@@ -4522,7 +4537,7 @@ export function createSession(seed             ) {
     if (discard) setStore("messages", (list) => list.filter((m) => !ids.has(m.id)))
     else {
       for (const { id, text, extra } of items)
-        ocQueue.push({ id, text, merged: merge, pastes: extra.pastes, images: extra.images ?? [], attachments: extra.attachments ?? [] })
+        ocQueue.push({ id, text, merged: merge, pastes: extra.pastes, voiceNotes: extra.voiceNotes, images: extra.images ?? [], attachments: extra.attachments ?? [] })
       setStore("messages", (m) => ids.has(m.id), { unsent: false, queued: true, followup: undefined })
     }
     saveUnsent()
@@ -4567,6 +4582,7 @@ export function createSession(seed             ) {
           files,
           queued: running, solo: running && extra.solo,
           pastes: extra.pastes,
+          voiceNotes: extra.voiceNotes,
           time: Date.now(),
           attachments: extra.attachments?.length ? extra.attachments.map(attachmentMeta) : undefined,
         }                      ,
@@ -4576,7 +4592,7 @@ export function createSession(seed             ) {
       setStore("view", "session")
       if (!store.title) setStore("title", text.split("\n")[0].slice(0, 80))
     })
-    ocQueue.push({ id, text, solo:extra.solo, pastes: extra.pastes, images: extra.images ?? [], attachments: extra.attachments ?? [] })
+    ocQueue.push({ id, text, solo:extra.solo, pastes: extra.pastes, voiceNotes: extra.voiceNotes, images: extra.images ?? [], attachments: extra.attachments ?? [] })
     if (running) saveUnsent()
     emit("sent", { id })
     emit("status", { status: "running" })
@@ -4600,7 +4616,7 @@ export function createSession(seed             ) {
       }))
       if (auth) setStore("authRequired", true)
     })
-    for (const item of items) unsent.push({ id: item.id, text: item.text, solo:item.solo, followup: hold, extra: { pastes: item.pastes, images: item.images, attachments: item.attachments } })
+    for (const item of items) unsent.push({ id: item.id, text: item.text, solo:item.solo, followup: hold, extra: { pastes: item.pastes, voiceNotes: item.voiceNotes, images: item.images, attachments: item.attachments } })
     if (store.pause && unsent.length > items.length) {
       // Cancellation may acknowledge after the next paused submission.
       // Keep older queued prompts ahead of those new arrivals.
@@ -4844,6 +4860,7 @@ export function createSession(seed             ) {
     liveInput = liveOutput = 0
     liveBase = store.context?.tokens ?? 0
     const turn = ensureTurn(new Set(items.map((item) => item.id)))
+    if (items.some(item => item.voiceNotes?.length)) saveVoiceLinks(store.sessionID, store.cwd, unwrap(store.messages))
     let result
     let error
     let refused
@@ -4997,7 +5014,7 @@ export function createSession(seed             ) {
         store.revert || store.resumeAt !== undefined || store.routing || store.booting || !store.ready ||
         (!oc && !current) || dispatchBlocked(oc)) return false
     const { text } = item
-    const { images = [], attachments = [], pastes } = item.extra ?? item
+    const { images = [], attachments = [], pastes, voiceNotes } = item.extra ?? item
     if (text.trim() === "/compact" && (images.length || attachments.length || pastes?.length || store.compacting ||
         oc?.manualCompact || ocQueue.some(other => other !== item && other.text === "/compact") ||
         (oc && oc.harness !== "codex" && !store.commands.some(cmd => cmd.name === "compact")))) return false
@@ -5007,10 +5024,10 @@ export function createSession(seed             ) {
       !!text.trim() && !text.trimStart().startsWith("/")
     const source = ocQueue.includes(item) ? ocQueue : unsent
     source.splice(source.indexOf(item), 1)
-    if (steer) unsent.push({ id, text, solo: true, extra: { pastes }, followup: "steering" })
+    if (steer) unsent.push({ id, text, solo: true, extra: { pastes, voiceNotes }, followup: "steering" })
     else {
       const next = ocQueue.findIndex(entry => !entry.solo)
-      ocQueue.splice(next < 0 ? ocQueue.length : next, 0, { id, text, images, attachments, pastes, solo: true })
+      ocQueue.splice(next < 0 ? ocQueue.length : next, 0, { id, text, images, attachments, pastes, voiceNotes, solo: true })
     }
     saveUnsent()
     armScheduled()
@@ -5040,7 +5057,7 @@ export function createSession(seed             ) {
     if (!item || disposed || store.child || (before !== undefined && before !== item.text)) return false
     const index = ocQueue.indexOf(item)
     const source = index >= 0 ? ocQueue : unsent
-    const extra = index >= 0 ? {images:item.images, attachments:item.attachments, pastes:item.pastes} : item.extra
+    const extra = index >= 0 ? {images:item.images, attachments:item.attachments, pastes:item.pastes, voiceNotes:item.voiceNotes} : item.extra
     if (action === "merge") {
       const target = queuedItem(arg)
       if (!target || target === item || !source.includes(target) || [id,arg].includes(editingPrompt) ||
@@ -5062,7 +5079,7 @@ export function createSession(seed             ) {
       const files = pair.flatMap(row => row.files ?? [])
       const attachments = pair.flatMap(row => row.attachments ?? [])
       setStore("messages", list => list.filter(row => row.id !== second.id).map(row =>
-        row.id === first.id ? { ...row, queueRevision: (row.queueRevision ?? 0) + 1, text, files, attachments, pastes: payload.pastes } : row))
+        row.id === first.id ? { ...row, queueRevision: (row.queueRevision ?? 0) + 1, text, files, attachments, pastes: payload.pastes, voiceNotes:payload.voiceNotes } : row))
     } else if (action === "move") {
       const target = queuedItem(arg)
       if (!target || target === item) return false
@@ -5103,6 +5120,7 @@ export function createSession(seed             ) {
       setStore("messages",list=>list.filter(m=>m.id!==id))
       saveUnsent()
       if (action === "release") send(item.text,{...extra,manual:false})
+      else for (const note of extra.voiceNotes ?? []) discardVoiceNote(note.file)
     } else return false
     saveUnsent()
     armScheduled()
@@ -5141,13 +5159,13 @@ export function createSession(seed             ) {
     const all = { ...(config.sessionUnsent ?? {}) }
     if (unsent.length || ocQueue.length)
       all[id] = [...ocQueue, ...unsent].map(item => {
-        const { pastes, attachments = [], images } = item.extra ?? item
+        const { pastes, attachments = [], images, voiceNotes } = item.extra ?? item
         let followup = item.followup === "steering" ? "unknown" : item.followup
         if (!followup && !item.extra && store.engine === "acode") followup = "hold"
         // Never submit a partial request if clipboard bytes cannot be restored.
         if (followup !== "unknown" && (images?.length || attachments.some(file => !file.path))) followup = "incomplete"
         return {
-          id: item.id, text: item.text, pastes, at: item.at, followup, solo:item.solo,
+          id: item.id, text: item.text, pastes, voiceNotes, at: item.at, followup, solo:item.solo,
           attachments: attachments.filter(file => file.path).map(({ data, ...rest }) => rest),
         }
       })
@@ -5175,10 +5193,10 @@ export function createSession(seed             ) {
     for (const item of saved) {
       if (ocQueue.some(m => m.id === item.id)) continue
       if (!unsent.some((m) => m.id === item.id))
-        unsent.push({ id: item.id, text: item.text, followup: item.followup, at: item.at, restored:true, solo:item.solo, extra: { pastes: item.pastes, attachments: item.attachments ?? [] } })
+        unsent.push({ id: item.id, text: item.text, followup: item.followup, at: item.at, restored:true, solo:item.solo, extra: { pastes: item.pastes, voiceNotes: item.voiceNotes, attachments: item.attachments ?? [] } })
       if (!listed.has(item.id)) setStore("messages", (list) => [...list, {
         type: "user", id: item.id, text: item.text, files: [], unsent: true, followup: item.followup, scheduledAt: item.at,
-        pastes: item.pastes, attachments: item.attachments?.map(attachmentMeta), time: Date.now(),
+        pastes: item.pastes, voiceNotes: item.voiceNotes, attachments: item.attachments?.map(attachmentMeta), time: Date.now(),
       }])
     }
     armScheduled()
@@ -5223,6 +5241,7 @@ export function createSession(seed             ) {
           unsent: true,
           followup,
           pastes: extra.pastes,
+          voiceNotes: extra.voiceNotes,
           time: Date.now(),
           attachments: extra.attachments?.length ? extra.attachments.map(attachmentMeta) : undefined,
         },
@@ -5546,6 +5565,7 @@ export function createSession(seed             ) {
           files,
           queued: running,
           pastes: extra.pastes,
+          voiceNotes: extra.voiceNotes,
           time: Date.now(),
           attachments: extra.attachments?.length ? extra.attachments.map(attachmentMeta) : undefined,
         }                      ,
@@ -5556,7 +5576,7 @@ export function createSession(seed             ) {
       if (!store.title) setStore("title", text.split("\n")[0].slice(0, 80))
     })
     if (running) {
-      ocQueue.push({id, text, solo:extra.solo, pastes:extra.pastes, images:extra.images ?? [], attachments:extra.attachments ?? []})
+      ocQueue.push({id, text, solo:extra.solo, pastes:extra.pastes, voiceNotes:extra.voiceNotes, images:extra.images ?? [], attachments:extra.attachments ?? []})
       saveUnsent()
       emit("sent", { id })
       return
@@ -5594,6 +5614,7 @@ export function createSession(seed             ) {
       inline_pastes: extra.pastes?.length ? extra.pastes : undefined,
     })
     if (memory) memory.accept()
+    if (extra.voiceNotes?.length) saveVoiceLinks(store.sessionID, store.cwd, unwrap(store.messages))
     emit("sent", { id })
     emit("status", { status: "running" })
   }
@@ -6020,6 +6041,7 @@ export function createSession(seed             ) {
   // -------------------------------------------------------------------------
 
   function resetTranscript() {
+    draft.voice.clear()
     resetMemoryContext(api)
     indexedViews.clear()
     clearTimeout(scheduleTimer)
@@ -6138,7 +6160,7 @@ export function createSession(seed             ) {
     try {
       const history = await getSessionMessages(id, { dir: store.cwd, includeSystemMessages: true })
       if (disposed) return false
-      const messages = convertHistory(history)
+      const messages = restoreVoiceLinks(id, store.cwd, convertHistory(history))
       setStore("messages", messages.length ? messages : readConversation(id, store.cwd) ?? [])
       const used = savedModel(id, history         )
       if (used) setStore("model", used)
@@ -7931,7 +7953,7 @@ export function createSession(seed             ) {
       if (store.pause || store.resumeAt || store.authRequired || unsent.length) return "paused or unsent work"
       if (pending.size || store.permissions.length || store.questions.length || store.elicitations.length) return "pending input"
       if (Object.keys(store.tasks).length || store.subThinkingOpen?.length) return "background tasks"
-      if (draft.text || draft.attachments.size || draft.pastes.size) return "prompt drafts"
+      if (draft.text || draft.attachments.size || draft.pastes.size || draft.voice.state()) return "prompt drafts"
       if (store.messages.some((m) => m.type === "user" && (m.queued || m.unsent))) return "queued messages"
       if (!store.sessionID && store.messages.some((m) => m.type === "user")) return "the session to be saved"
     },

@@ -137,3 +137,29 @@ test("reference scans the picture, catches a hard cut and makes a sheet without 
   for(const args of [["--start","2","--seconds","1"],["--start","1"],["--seconds","0"],["--seconds","NaN"]])
     assert.throws(()=>inspect("reference",[file,"--out",join(dir,"bad"),...args]),/positive --seconds/)
 })
+
+test("session cost report ends with usage and the recorded models, including partial costs",()=>{
+  const base={
+    store:{context:{tokens:421005,max:800000}},parts:[{id:"Build",text:"Keep these instructions first."}],
+    pending:[],tools:[],draft:{text:"",pastes:new Map(),attachments:new Map()},queue:[],
+  }
+  const text=sessionCostReport({...base,usage:{
+    total:{tokens:12500000000,input:12470000000,cached:12000000000,write:350000000,output:30000000,total:5200.3750,subTokens:8200000000,partial:true},
+    current:{label:"OpenAI",tokens:2500000000,total:2100.1250,partial:true},
+    others:[{label:"Anthropic",tokens:10000000000,total:3100.2500}],
+    models:[{provider:"anthropic",model:"first",tokens:10000000000,total:3100.2500},{provider:"openai",model:"last",tokens:2500000000,total:2100.1250,partial:true}],
+  }})
+  const lines=text.split("\n\n")
+  assert.equal(lines[0],"# Session Token Costs .md")
+  const sections=lines.filter(line=>line.startsWith("## ")).map(line=>line.split(" · ")[0])
+  assert.deepEqual(sections,["## Local inventory","## Waiting prompts","## Active instructions","## Usage so far"])
+  assert.equal(lines[lines.indexOf("## Usage so far")-1],base.parts[0].text)
+  assert.ok(lines.includes("Context window · 421,005 / 800,000"))
+  assert.ok(lines.includes("All turns · 12,500,000,000 tokens · $5200.3750 estimated API value (partial)"))
+  assert.ok(lines.includes("Main 4,300,000,000 · workers 8,200,000,000 · workers included once."))
+  assert.ok(lines.indexOf("### Recorded models")>lines.indexOf("- Anthropic · 10,000,000,000 tokens · $3100.2500"))
+  assert.equal(lines.at(-1),"- openai / last · 2,500,000,000 tokens · $2100.1250 (partial)")
+  const empty=sessionCostReport({...base,parts:[],store:{}})
+  assert.ok(empty.endsWith("## Usage so far\n\nContext window · unreported\n\nNo usage records for this session yet."))
+  assert.ok(!empty.includes("### Recorded models"))
+})

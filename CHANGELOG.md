@@ -1,5 +1,15 @@
 # Changelog
 
+## v5.86.0 — 2026-12-27
+
+- Session Token Costs now ends with Usage so far and Recorded models. The local inventory, waiting prompts and active instructions come first. Totals and pricing are unchanged.
+- Choose Record at the right of the variant row in the terminal or local web app. Play, seek and edit the transcript in the draft, then send it as a normal prompt. Recordings stay local and remain playable when you reopen the conversation.
+- Open photos and evidence images full screen. Press 1 for source detail, + or − to zoom, arrows to pan and 0 to fit. Compatible terminals use native graphics. Other terminals resample the selected area of the original.
+- Ctrl+X H or /prompt-history searches text prompts in the current terminal session and appends the selection to the draft. The new key binding is prompt.history.search.
+- /export-json saves a structured snapshot with voice durations. Markdown and JSON exports guard against incomplete startup history and preserve earlier files.
+- A draft warning estimates whether the next message crosses a context or pricing threshold. The forecast includes expanded pastes and text attachments.
+- Long replies reuse existing transcript rows as new content arrives. Local diagnostics rotate at about 4 MiB and retain up to three previous logs.
+
 ## v5.85.0 — 2026-12-27
 
 - Manual pauses now hold new prompts and attachments until Resume. Sending a prompt leaves timed breaks in place and does not trigger automatic model selection while paused.

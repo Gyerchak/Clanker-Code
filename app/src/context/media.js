@@ -63,20 +63,20 @@ export function mediaSource(item) {
   return file
 }
 
-function run(command, args) {
+function run(command, args, signal) {
   return new Promise((resolve) => {
-    execFile(command, args, { encoding: "buffer", maxBuffer: 256 * 1024 * 1024, timeout: 30_000 }, (error, stdout) => {
-      if (error) log("media tool failed", path.basename(command), String(error).slice(0, 200))
+    execFile(command, args, { encoding: "buffer", maxBuffer: 256 * 1024 * 1024, timeout: 30_000, signal }, (error, stdout) => {
+      if (error && !signal?.aborted) log("media tool failed", path.basename(command), String(error).slice(0, 200))
       resolve(error ? undefined : stdout)
     })
   })
 }
 
 /** Size, duration, frame rate and streams of a media file. */
-export async function probe(file) {
+export async function probe(file, signal) {
   const ffprobe = tool("ffprobe")
   if (!ffprobe) return undefined
-  const out = await run(ffprobe, ["-v", "error", "-show_entries", "stream=index,codec_type,width,height,avg_frame_rate,nb_frames:stream_disposition=attached_pic:stream_side_data=rotation:format=duration", "-of", "json", file])
+  const out = await run(ffprobe, ["-v", "error", "-show_entries", "stream=index,codec_type,width,height,avg_frame_rate,nb_frames:stream_disposition=attached_pic:stream_side_data=rotation:format=duration", "-of", "json", file], signal)
   try {
     const json = JSON.parse(String(out))
     const video = json.streams?.find((stream) => stream.codec_type === "video" && !stream.disposition?.attached_pic)
@@ -119,20 +119,21 @@ const RGBA_IN = "format=rgba,premultiply=inplace=1"
  * else its waveform (RGB). Scaled by plain area averaging: no sharpening and no blur, which drew bright halos
  * ("glow") around shapes and stacked on top of each other.
  */
-export async function stillFrame(file, info, columns, rows, { at, audio = false, crop, quadrants = false } = {}) {
+export async function stillFrame(file, info, columns, rows, { at, audio = false, crop, quadrants = false, pixelDetail = false, signal } = {}) {
   const ffmpeg = tool("ffmpeg")
   if (!ffmpeg) return undefined
   if (audio && !info?.hasCover) {
     const { w, h } = { w: Math.max(8, Math.floor(columns / 2) * 2), h: Math.max(4, Math.min(rows, 8) * 2) }
     const filter = `showwavespic=s=${w}x${h}:colors=0xfab283|0x5c9cf5:split_channels=0,format=rgb24`
-    const out = await run(ffmpeg, ["-v", "error", "-i", file, "-filter_complex", filter, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+    const out = await run(ffmpeg, ["-v", "error", "-i", file, "-filter_complex", filter, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], signal)
     return out?.length >= w * h * 3 ? { w, h, rgb: out } : undefined
   }
   const { w, h } = quadrants ? { w: columns * 2, h: rows * 2 } : fit(info?.width, info?.height, columns, rows)
   const region = crop && `crop=${crop.width}:${crop.height}:${crop.left}:${crop.top}:exact=1`
-  const filters = [region, RGBA_IN, `scale=${w}:${h}:flags=area`, "format=rgba"].filter(Boolean).join(",")
+  const kernel = pixelDetail && crop && w >= crop.width && h >= crop.height ? "neighbor" : "area"
+  const filters = [region, RGBA_IN, `scale=${w}:${h}:flags=${kernel}`, "format=rgba"].filter(Boolean).join(",")
   const seek = at !== undefined && info?.duration ? ["-ss", String(Math.min(at, Math.max(0, info.duration - 0.1)))] : []
-  const out = await run(ffmpeg, ["-v", "error", ...seek, "-i", file, "-map", "0:" + (info?.stream ?? "v:0"), "-frames:v", "1", "-vf", filters, "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+  const out = await run(ffmpeg, ["-v", "error", ...seek, "-i", file, "-map", "0:" + (info?.stream ?? "v:0"), "-frames:v", "1", "-vf", filters, "-f", "rawvideo", "-pix_fmt", "rgba", "-"], signal)
   return out?.length >= w * h * 4 ? { w, h, rgb: out.subarray(0, w * h * 4), channels: 4, alpha: "pre", quadrants } : undefined
 }
 

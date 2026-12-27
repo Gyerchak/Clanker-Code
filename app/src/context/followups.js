@@ -23,7 +23,9 @@ export function queuedText(items, policy) {
 
 // Local timers and the Claude SDK enter send() with a single payload.
 export function combineQueued(items, policy) {
+  const voiceNotes = items.flatMap(item => item.voiceNotes ?? [])
   return {
+    ...(voiceNotes.length ? {voiceNotes} : {}),
     text: queuedText(items, policy),
     images: items.flatMap(item => item.images ?? []),
     attachments: items.flatMap(item => item.attachments ?? []),
@@ -40,10 +42,12 @@ export function nextPromptBatch(queue, engine, isCommand, batch) {
   const command = item => !item.merged && isCommand(item.text)
   if (command(queue[0])) return { native: true, count: 1 }
   // An explicit Send now stays separate, even after a subsequent reorder.
-  if (queue[0].solo) return { native: false, count: 1 }
-  const boundary = item => item.solo || command(item)
+  // A voice clip needs an identifiable turn when the provider replays text.
+  const separate = item => item.solo || (item.extra ?? item).voiceNotes?.length
+  if (separate(queue[0])) return { native: false, count: 1 }
+  const boundary = item => separate(item) || command(item)
   if (!batchTogether(engine, batch)) {
-    const manual = queue.findIndex(item => !item.merged)
+    const manual = queue.findIndex(item => !item.merged || separate(item))
     if (manual < 0) return { native: false, count: queue.length }
     return { native: false, count: boundary(queue[manual]) ? manual : manual + 1 }
   }

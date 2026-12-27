@@ -1,25 +1,35 @@
 import { isSubagentTool } from "./tasklist.js"
-import { createMemo } from "solid-js"
+import { createMemo, mapArray } from "solid-js"
 
-// Keep text streams reactive inside their renderer. Rebuild the surrounding
-// list only when a part appears/disappears or the fallback is superseded.
+const VISIBLE = 1
+const HAS_SUMMARY = 2
+
+// Keep each part's visibility calculation while the turn grows. Solid
+// disposes it when that part leaves the list or the message view unmounts.
 export function visibleTranscriptParts(message, showThinking) {
-  const structure = createMemo(() => {
-    const summaries = []
-    const steps = message().parts.map(part => {
-      if (part.type === "text") return createMemo(() => /\S/.test(part.text ?? "") ? part : undefined)
-      if (part.type !== "reasoning") return part
-      summaries.push(createMemo(() => /\S/.test(part.text ?? "")))
-      return createMemo(() => showThinking() && (part.end === undefined ||
-        part.text?.replaceAll("[REDACTED]", "").trim()) ? part : undefined)
+  const hasFallback = createMemo(() => !!message().reasoningActivity)
+  const steps = mapArray(() => message().parts, part => {
+    const visibility = createMemo(() => {
+      if (part.type === "text") return /\S/.test(part.text ?? "") ? VISIBLE : 0
+      if (part.type !== "reasoning") return VISIBLE
+      if (!showThinking()) return 0
+      const text = part.text ?? ""
+      const summary = hasFallback() && /\S/.test(text) ? HAS_SUMMARY : 0
+      return part.end === undefined || text.replaceAll("[REDACTED]", "").trim()
+        ? summary | VISIBLE : summary
     })
-    return { steps, summaries }
+    return { part, visibility }
   })
   return createMemo(() => {
-    const { steps, summaries } = structure()
-    const visible = steps.map(step => typeof step === "function" ? step() : step).filter(Boolean)
+    const visible = []
+    let hasSummary = false
+    for (const { part, visibility } of steps()) {
+      const flags = visibility()
+      if (flags & VISIBLE) visible.push(part)
+      if (flags & HAS_SUMMARY) hasSummary = true
+    }
     const fallback = message().reasoningActivity
-    if (fallback && showThinking() && !summaries.some(hasText => hasText())) visible.unshift(fallback)
+    if (fallback && showThinking() && !hasSummary) visible.unshift(fallback)
     return visible
   })
 }

@@ -28,9 +28,11 @@ The same controls in `/agents` and `/setups` change the Tab and Shift+Tab cycles
 
 ## Understand context
 
-Open **Session Token Costs .md** on the right, one row below Harness settings, or use `/context-cost` or `/token-costs`. The report shows context occupancy, measured session usage by provider, cache reads and writes, worker usage and available API prices. A partial estimate indicates missing pricing or incomplete records. Worker tokens are included once in the total.
+Open **Session Token Costs .md** on the right, one row below Harness settings, or use `/context-cost` or `/token-costs`. The report starts with the local inventory, waiting prompts and active instructions. **Usage so far** and **Recorded models** come last, including context occupancy, provider totals, cache reads and writes, worker usage and available API prices. A partial estimate indicates missing pricing or incomplete records. Worker tokens are included once in the total.
 
 The local inventory estimates the size of active instructions, pending context, tools, expanded pastes, text attachments, the draft and waiting prompts. The estimate uses roughly four characters per token. These values overlap with context that an engine may already have and are displayed separately. Exact media, hidden instructions and provider-specific accounting can differ. Opening the preview makes no model request and never consumes a pending memory.
+
+A footer warning such as **next ≈93%** appears if the draft crosses 90% of the window or reaches capacity. **next ≈limit** marks a configured threshold or a model price tier. The calculation uses current context plus draft text, active pastes and text attachments. It excludes media and hidden provider instructions. It leaves submission, compaction and accounting unchanged.
 
 Auto-learn records project lessons in memory notes. Built-in modes, setups and creative defaults are fixed in the application source. A working profile is a separate copy. The memory tool rejects reserved settings names, directory traversal and redirected memory folders.
 

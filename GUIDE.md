@@ -163,8 +163,10 @@ manual memory edits send no prompt. Model inference and content sent with a futu
 - **Subagents**, **Tasks** and **All** below the prompt show running and total counts or open the combined list.
   Click a row to inspect a worker or a process. The down arrow opens a worker directly. The keyboard shortcut
   leaves draft editing and history navigation alone.
-- Click a picture to expand it. Choose **Zoom 2×** or **Zoom 4×**, pan with the arrows and choose **Fit**
-  to return. Native inline graphics depend on the terminal. Other terminals use two colours per cell.
+- Click a photo or **Inspect image** to open the full-screen viewer. Press **1** to examine source detail, **+** or **−** to zoom, the arrow keys to pan, **0** to fit and **Esc** to close. Kitty and Sixel graphics depend on the terminal. The text fallback resamples the original region. **Open original** uses your desktop viewer for file-backed images.
+- Select [Record](app/docs/voice.md#voice-messages) on the right of the model row. **Stop** puts a playable waveform above the prompt. Click it to seek, edit the transcript and press Enter to send. Click **×** to discard.
+- `/export` saves Markdown and `/export-json` saves a structured transcript in the session folder. Both wait for loaded history and preserve earlier exports with numbered filenames. JSON includes user text, file references, voice durations, replies, tool names and status, notices and shell output. Check the content before sharing.
+- In the terminal, **Ctrl+X H** or `/prompt-history` searches submitted text from this session. Enter appends a result to the draft, preserving any attached files. Queued prompts, commands and turns with attachments or collapsed pastes are excluded. The key binding is `prompt.history.search`.
 - Agent Code shares confirmed usage readings between windows and boxes using the same login and reset window.
   It keeps the precision supplied by the provider and displays up to two decimal places. A **~** marks a local estimate.
 - Click the arrow beside a tool, progress update or thinking summary to open or close it. In Settings,
@@ -300,7 +302,7 @@ manual memory edits send no prompt. Model inference and content sent with a futu
 - Open **3D & animation** with `/animation`. Choose Blender for editable 3D models and keyframes or C++23 with Vulkan for procedural animation on Linux. Use `/render-check` for a small local test.
 - Right-click **Creative mode** below Styles, or open [Video Creator](app/docs/creator.md) with `/video-creator`. Leave Creative mode off for an ordinary workflow. [REA](app/docs/rea.md) works independently. Below it, [REA-Animation](app/docs/rea-animation.md) inspects local videos. Right-click or use `/rea-animation` to change the analysis.
 - Open **Profiles** on the workflow map or use `/worker-profiles` to inherit the orchestrator's working instructions, match a task locally, or select a preset by role. Extra worker instructions start off.
-- Select **Session Token Costs .md** below Harness settings or open `/token-costs` for current usage and local estimates.
+- Select **Session Token Costs .md** below Harness settings or open `/token-costs`. Review the local inventory, waiting prompts and active instructions first. Scroll to the end for usage and the model breakdown. The footer estimates when draft text will cross 90% or 100% of the context window or a configured warning level.
 - Open **/testing** for **All** categories or one type of work. Choose **Always** at the top for every revision. Other approaches cover reproducibility, comparison, state changes and risk. **Default** adds no testing instruction.
 - Open **Studio workflows** in Preferences or type `/studio`. Search by tool or outcome.
   **Ctrl+O** shows a guide and local tools. **Enter** selects a workflow, **Ctrl+S** selects it

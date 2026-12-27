@@ -55,6 +55,7 @@ export const DEFAULT_KEYBINDS                         = {
   "prompt.paste": "ctrl+v",
   "prompt.history.previous": "up",
   "prompt.history.next": "down",
+  "prompt.history.search": "<leader>h",
   "dialog.select.prev": "up,ctrl+p",
   "dialog.select.next": "down,ctrl+n",
   "dialog.select.page_up": "pageup",

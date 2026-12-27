@@ -24,7 +24,9 @@ Run different coding agents in separate tabs. Follow their work in the terminal,
 - [Creative mode](app/docs/creator.md) · open `/animation` for Blender models, stills, turntables and video or C++23 animation with Vulkan. Test your renderer with `/render-check`.
 - [REA](app/docs/rea.md) · optional local file inspection from `/rea`.
 - [REA-Animation](app/docs/rea-animation.md) · shot timing, storyboards and local video breakdowns from `/rea-animation`.
-- **Session Token Costs .md** under Harness opens `/context-cost`. The report separates usage so far from pending text estimates.
+- **Session Token Costs .md** under Harness opens `/context-cost`. The inventory and instructions come first. **Usage so far** and **Recorded models** close the report.
+- [Voice messages](app/docs/voice.md#voice-messages) · click **Record** beside the model variant, stop to listen and edit, then send. Reopen the session to replay the clip.
+- **Ctrl+X H** searches submitted text in the active terminal chat and adds the selection to your draft.
 
 - [Usage history](GUIDE.md#working-across-harnesses) · click a usage bar or open `/usage` to compare Acode and Acode-box activity by time and session.
 - [Discord Bot and Companion](app/docs/bots.md) · local practice, four independent model roles, optional speech and two-way app sync. Both services start off.

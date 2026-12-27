@@ -1,3 +1,4 @@
+import { exportTranscript } from "./context/transcriptexport.js"
 import { SetupHint } from "./component/tool-setup"
 import { refreshTools } from "./context/setup-tools"
 import { agentIdentity } from "../phone/tree.js"
@@ -163,13 +164,14 @@ function lastAssistantText() {
 function transcript() {
   const lines           = [`# ${store.title ?? "Session"}`, ""]
   for (const message of store.messages) {
+    if (store.revert?.messageID && store.revert.messageID === message.id) break
     if (message.type === "user") lines.push(`## User`, "", textWithPaths(message.text, message.attachments), "")
     if (message.type === "assistant") {
       lines.push(`## Assistant (${message.model})`, "")
       for (const part of message.parts) {
         if (part.type === "text") lines.push(part.text, "")
         if (part.type === "compaction") lines.push(`> ${part.text}`, "")
-        if (part.type === "tool") lines.push(`> ${part.name} ${JSON.stringify(part.input).slice(0, 300)}`, "")
+        if (part.type === "tool") lines.push(`> ${part.name} ${JSON.stringify(part.input ?? {}).slice(0, 300)}`, "")
       }
     }
     if (message.type === "notice") lines.push(`> ${message.text}`, "")
@@ -4198,6 +4200,18 @@ export function App() {
 
   const page = () => Math.max(1, (refs.scroll?.viewport.height ?? dimensions().height) - 2)
 
+  async function saveTranscript(format) {
+    const owner = active()
+    try {
+      const {file, body} = await exportTranscript(owner.store, format, transcript, textWithPaths)
+      toast.show({variant:"success", message:"Exported to " + file})
+      if (format === "md" && owner === active() && (process.env.VISUAL || process.env.EDITOR))
+        await openEditor(renderer, body)
+    } catch (error) {
+      toast.show({variant:"error", message:error.message})
+    }
+  }
+
   const commands = ()            => [
     { id: "command.palette.show", title: "Show commands", category: "System", palette: false, run: () => dialog.replace(() => <DialogCommands />) },
     {
@@ -4312,16 +4326,19 @@ export function App() {
     },
     {
       id: "session.export",
-      title: "Export session transcript",
+      title: "Export session transcript as Markdown",
       category: "Session",
       slash: "export",
       enabled: () => store.messages.length > 0,
-      run: async () => {
-        const file = path.join(store.cwd, `session-${(store.sessionID ?? "new").slice(0, 8)}.md`)
-        writeFileSync(file, transcript())
-        if (process.env.VISUAL || process.env.EDITOR) await openEditor(renderer, transcript())
-        toast.show({ variant: "success", message: `Exported to ${file}` })
-      },
+      run: () => saveTranscript("md"),
+    },
+    {
+      id: "session.export.json",
+      title: "Export session transcript as JSON",
+      category: "Session",
+      slash: "export-json",
+      enabled: () => store.messages.length > 0,
+      run: () => saveTranscript("json"),
     },
     {
       id: "messages.copy",

@@ -1,3 +1,4 @@
+import { VoiceNotePlayer } from "../component/voicenote"
 import { IncidentLog } from "../component/incidentlog"
 import { agentIdentity } from "../../phone/tree.js"
 import { createTaskFeed } from "../context/taskfeed"
@@ -606,7 +607,7 @@ function UserMessageView(props                          ) {
   const [hover, setHover] = createSignal(false)
   const color = createMemo(() => agentColor(agentIndex(store.mode === "plan" ? "plan" : "build")))
   return (
-    <Show when={props.message.text.trim() || props.message.attachments?.length}>
+    <Show when={props.message.text.trim() || props.message.attachments?.length || props.message.voiceNotes?.length}>
       <box
         border={["left"]}
         borderColor={props.message.queued ? theme.border : color()}
@@ -638,6 +639,7 @@ function UserMessageView(props                          ) {
           backgroundColor={hover() ? theme.backgroundElement : theme.backgroundPanel}
           flexShrink={0}
         >
+          <For each={props.message.voiceNotes}>{note => <VoiceNotePlayer note={note} />}</For>
           <Show when={props.message.text.trim()}>
             <For each={pasteSegments(props.message.text, props.message.pastes)}>
               {(segment) => (

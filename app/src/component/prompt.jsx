@@ -1,8 +1,13 @@
+import { isRemoteLinkInput } from "../context/filelinks.js"
+import { VoiceNotePlayer } from "./voicenote"
+import { voiceTime } from "../context/voicenote-player.js"
+import { draftTokens, draftWarning } from "../context/draftbudget.js"
 import { localRecordCommand } from "../context/localrecord.js"
 import { alertProvider } from "../context/provideralerts.js"
 import { setupName } from "./setups"
 import { insertEditText } from "../context/editkeys.js"
 import { beforeCursor, completeMention, pasteMarks, replacePromptRange } from "../context/transcriptedit.js"
+import { appendPastPrompt, promptRecallOptions } from "../context/promptrecall.js"
 import { quotaValue, quotaReset } from "../../phone/quota.js"
 import { workLabels, workLayout } from "../context/footerlayout"
 import { shownContext } from "../context/meter-motion"
@@ -33,7 +38,7 @@ import { harnessById } from "../context/harnesses"
 import { attachmentToken, clipboardImage, pastedPaths, readAttachment, textWithPaths } from "../context/attachments"
 import { AttachmentChip } from "./attachment"
 import { EmptyBorder, SplitBorder } from "../ui/border"
-import { dialog } from "../ui/dialog"
+import { dialog, DialogSelect } from "../ui/dialog"
 import { toast } from "../ui/toast"
 import { Scanner } from "./spinner"
 
@@ -84,6 +89,25 @@ export function WorkSummary(props) {
 export function Prompt(props                                         ) {
   // The tab this prompt belongs to (the prompt remounts when the focused tab changes).
   const session = active()
+  const capture = session.draft.voice
+  const voice = capture.state
+  const recording = () => voice()?.phase === "recording"
+  const [recordingTime, setRecordingTime] = createSignal("0:00")
+  createEffect(() => {
+    if (!recording()) return
+    const started = voice().started
+    setRecordingTime("0:00")
+    const timer = setInterval(() => setRecordingTime(voiceTime((Date.now() - started) / 1000)), 250)
+    onCleanup(() => clearInterval(timer))
+  })
+  function toggleRecording(event) {
+    if (event.button !== 0 || dialog.open || session.disposed || active() !== session || store.child || isRemoteLinkInput()) return
+    event.stopPropagation()
+    if (recording()) capture.stop()
+    else if (voice()?.phase === "failed" && !input.plainText.trim()) void capture.retry()
+    else if (voice()?.note) submit()
+    else capture.begin()
+  }
   let input
   let anchor
   const dimensions = useTerminalDimensions()
@@ -151,6 +175,22 @@ export function Prompt(props                                         ) {
     draft.text = text
   }
 
+  function openPromptRecall() {
+    const conversation = session.store.sessionID
+    const options = promptRecallOptions(session.store.messages, session.store.revert?.messageID)
+    setAuto("visible", false)
+    dialog.replace(() => (
+      <DialogSelect terminalOnly title="Prompt history" placeholder="Search prompts in this session" options={options}
+        emptyText="No text prompts in this session" footer={<text fg={theme.textMuted}>Enter adds text to the draft</text>}
+        onSelect={option => {
+          dialog.clear()
+          if (active() !== session || session.store.sessionID !== conversation || !input || input.isDestroyed) return
+          setText(appendPastPrompt(input.plainText, option.value))
+          setStore("historyIndex", -1)
+        }} />
+    ), undefined, "large")
+  }
+
   function expandPastes(text        ) {
     const used           = []
     let out = text
@@ -197,8 +237,17 @@ export function Prompt(props                                         ) {
   }
 
   function submit() {
+    if (!input || input.isDestroyed || session !== active()) return
     const raw = input.plainText
     const trimmed = raw.trim()
+    if (voice()) {
+      if (recording()) return capture.stop()
+      if (["saving","transcribing"].includes(voice().phase))
+        return toast.show({variant:"info", message:"Review the transcript before sending."})
+      if (!trimmed) return toast.show({variant:"info", message:"Type the message to send with this recording."})
+      if (promptMode() !== "normal" || trimmed.startsWith("/"))
+        return toast.show({variant:"warning", message:"Send voice messages as chat text. Remove the recording to run a command."})
+    }
     if (!trimmed) return
     if (promptMode() === "shell") {
       void runShell(trimmed)
@@ -211,6 +260,11 @@ export function Prompt(props                                         ) {
       clearPastes()
       clearAttachments()
       session.send(trimmed, {manual:true})
+      return
+    }
+    if (trimmed.toLowerCase() === "/prompt-history") {
+      setText("")
+      openPromptRecall()
       return
     }
     // Like opencode: up to 200 prompts; past the newest 100 only those without attachments or pastes.
@@ -246,6 +300,7 @@ export function Prompt(props                                         ) {
     // "not sent yet"), brings its engine back and sends it. Refusing here left a dead tab dead for good.
     if (!store.ready) toast.show({ variant: "info", message: store.fatal ? `${engineName()} stopped: starting it again…` : `${engineName()} is starting: your message goes out when it is up`, duration: 3500 })
     const expanded = expandPastes(raw)
+    const voiceNotes = capture.take()
     const attachments = [...draft.attachments.entries()].filter(([token]) => raw.includes(token)).map(([token, item]) => ({ ...item, token }))
     setText("")
     clearPastes()
@@ -267,11 +322,11 @@ export function Prompt(props                                         ) {
             duration: 3000,
           })
         }
-        session.send(expanded.text, { manual: true, pastes: expanded.pastes, attachments })
+        session.send(expanded.text, { manual: true, pastes: expanded.pastes, attachments, voiceNotes })
       })
       return
     }
-    session.send(expanded.text, { manual: true, pastes: expanded.pastes, attachments })
+    session.send(expanded.text, { manual: true, pastes: expanded.pastes, attachments, voiceNotes })
   }
 
   function clearPastes() {
@@ -524,6 +579,14 @@ export function Prompt(props                                         ) {
     enabled: () => !dialog.open && !!input && input.focused && !store.permissions.length && !store.questions.length,
     commands: () => [
       {
+        id: "prompt.history.search",
+        title: "Search prompt history",
+        category: "Prompt",
+        palette: false,
+        enabled: () => promptMode() === "normal",
+        run: openPromptRecall,
+      },
+      {
         id: "prompt.select_all",
         title: "Select all prompt text",
         category: "Prompt",
@@ -539,7 +602,8 @@ export function Prompt(props                                         ) {
         category: "Prompt",
         palette: false,
         run: () => {
-          if (!input.plainText) return false
+          if (!input.plainText && !voice()) return false
+          capture.clear()
           setText("")
           clearPastes()
           clearAttachments()
@@ -594,7 +658,7 @@ export function Prompt(props                                         ) {
           return true
         }
       }
-      if (promptMode() === "normal" && event.sequence === "!" && input.plainText === "" && !event.ctrl) {
+      if (!voice() && promptMode() === "normal" && event.sequence === "!" && input.plainText === "" && !event.ctrl) {
         setPromptMode("shell")
         return true
       }
@@ -678,12 +742,15 @@ export function Prompt(props                                         ) {
 
   // A draft restored after this prompt was drawn (a harness tab, a session opened into this tab) shows up here.
   const offDraft = onSessionEvent((event) => {
-    if (event.type !== "draft" || event.session !== session || !input || input.isDestroyed || input.plainText) return
+    if (event.session !== session || !input || input.isDestroyed) return
+    if (event.type === "voiceError") return toast.show({variant:"warning",message:event.text})
+    if (event.type !== "draft" || (!event.voice && input.plainText)) return
     input.setText(event.text)
     input.gotoBufferEnd()
   })
   onCleanup(() => {
     offDraft()
+    capture.cancelRecording()
     if (refs.prompt === input) {
       refs.prompt = undefined
       refs.promptCopy = undefined
@@ -711,6 +778,14 @@ export function Prompt(props                                         ) {
     return parts
   })
 
+  const draftSize = createMemo(() => {
+    // Chip data lives in ordinary Maps. The lists change on add/remove.
+    store_.pasted
+    store_.attached
+    if (promptMode() !== "normal") return 0
+    return draftTokens(store_.text, draft.pastes, draft.attachments)
+  })
+
   // One warning per kind of model:
   //  - a price tier by prompt length (Claude Haiku 5.5: 5× above 100K): "!!!" near it, "!!! 5×" past it
   //  - otherwise the context window filling up (quality drops, compaction is near): "!! ctx"
@@ -719,6 +794,11 @@ export function Prompt(props                                         ) {
   const warning = createMemo(()                                            => {
     const tokens = store.context?.tokens ?? 0
     const meta = modelMeta(store.model, store.modelId)
+    const capacity = meta.kind === "local" ? local[store.model]?.context ?? store.context?.max
+      : store.context?.max ?? meta.effectiveContext ?? meta.context
+    const upcoming = draftWarning(tokens, draftSize(), capacity,
+      meta.kind === "local" ? undefined : config.contextWarnAt ?? meta.tiers?.[0]?.above)
+    if (upcoming) return { text:upcoming.text, color:upcoming.full ? theme.error : theme.warning, draft:true }
     if (meta.kind === "local") {
       const state = local[store.model]
       if (state?.vram !== undefined && state.vram < 0.97) return { text: `⚠ CPU ${Math.round((1 - state.vram) * 100)}%`, color: theme.warning }
@@ -740,6 +820,7 @@ export function Prompt(props                                         ) {
     if (tokens >= max * 0.9) return { text: "!! ctx", color: theme.error }
     return tokens >= max * 0.7 ? { text: "!! ctx", color: theme.warning } : undefined
   })
+  const visibleWarning = () => (!props.home || warning()?.draft) ? warning() : undefined
   // Local models: watch the loaded context and VRAM share while the tab is on one.
   createEffect(() => {
     if (kind() !== "local") return
@@ -822,7 +903,7 @@ export function Prompt(props                                         ) {
     const columns = rowWidth() || width()
     const shell = promptMode() === "shell"
     const usageText = props.home ? "" : [...usage(), cost()].filter(Boolean).join(" · ")
-    const fixed = [usageText, !props.home && warning()?.text, resumeText()].filter(Boolean)
+    const fixed = [usageText, visibleWarning()?.text, resumeText()].filter(Boolean)
     let left = columns - leftReserve() - gap - 1 - fixed.reduce((sum, text) => sum + text.length + gap, 0)
     const take = size => {
       if (size + gap > left) return false
@@ -877,7 +958,7 @@ export function Prompt(props                                         ) {
     return setupName((!config.agentMixFile||config.agentMixFile==="prompt") && config.sessionAgentMix?.[store.sessionID] || config.agentMix)
   })
   const metadata = createMemo(() => {
-    const narrow = dimensions().width < 44
+    const narrow = (rowWidth() || width()) < 63
     const model = modelLabel()
     return {
       agent: promptMode() === "shell" ? "Shell" : agent().name,
@@ -983,6 +1064,25 @@ export function Prompt(props                                         ) {
                 </For>
               </box>
             </Show>
+            <Show when={voice()}>
+              <box flexDirection="row" gap={1} width="100%" flexShrink={0} height={1}>
+                <Show when={voice()?.note} fallback={
+                  <box flexDirection="row" gap={1}>
+                    <text fg={theme.error}>{recording() ? "● Recording " + recordingTime() : "Saving recording…"}</text>
+                    <text fg={theme.textMuted} onMouseUp={e => { if (e.button === 0) capture.clear() }}>Cancel</text>
+                  </box>
+                }>
+                  <VoiceNotePlayer note={voice().note} onRemove={() => capture.clear()} />
+                  <Show when={voice()?.phase === "failed"}>
+                    <text flexShrink={1} truncate wrapMode="none" fg={theme.warning}
+                      onMouseUp={e => { if (e.button === 0) void capture.retry() }}>Retry transcript</text>
+                  </Show>
+                  <Show when={voice()?.phase === "transcribing"}>
+                    <text flexShrink={1} truncate wrapMode="none" fg={theme.textMuted}>Transcribing…</text>
+                  </Show>
+                </Show>
+              </box>
+            </Show>
             <textarea
               width="100%"
               initialValue={draft.text}
@@ -1061,60 +1161,68 @@ export function Prompt(props                                         ) {
                 }, 1)
               }}
             />
-            <box flexDirection="row" flexShrink={0} paddingTop={1} gap={1}>
-              {/* Click the agent, model or effort to change it. */}
-              <box flexShrink={0} onMouseUp={() => runCommand("agent.list")}>
-                <text fg={highlight()} wrapMode="none">
-                  {metadata().agent}
-                </text>
-              </box>
-              <Show when={promptMode() === "normal" && width() >= 40}>
-                <box flexShrink={0} onMouseUp={()=>runCommand("setup.list")}>
-                  <text fg={theme.primary} wrapMode="none" truncate width={Math.min(setup().length+2,Math.max(7,Math.floor(width()*.23)))}>◇ {setup()}</text>
+            <box flexDirection="row" flexShrink={0} paddingTop={1} gap={1} width="100%">
+              <box flexDirection="row" flexGrow={1} flexShrink={1} minWidth={0} overflow="hidden" gap={1}>
+                {/* Click the agent, model or effort to change it. */}
+                <box flexShrink={0} onMouseUp={() => runCommand("agent.list")}>
+                  <text fg={highlight()} wrapMode="none">
+                    {metadata().agent}
+                  </text>
                 </box>
-              </Show>
-              <Show when={promptMode() === "normal" && autoLabel()}>
-                <text fg={theme.textMuted}>{autoLabel()}</text>
-              </Show>
-              <Show when={metadata().model}>
-                <text fg={theme.textMuted}>·</text>
-                <text
-                  flexShrink={1}
-                  minWidth={0}
-                  wrapMode="none"
-                  truncate
-                  fg={muted() ? theme.textMuted : theme.text}
-                  onMouseUp={() => runCommand("model.list")}
-                >
-                  {metadata().model}
+                <Show when={promptMode() === "normal" && (rowWidth() || width()) >= 50}>
+                  <box flexShrink={0} onMouseUp={()=>runCommand("setup.list")}>
+                    <text fg={theme.primary} wrapMode="none" truncate width={Math.min(setup().length+2,Math.max(7,Math.floor(width()*.23)))}>◇ {setup()}</text>
+                  </box>
+                </Show>
+                <Show when={promptMode() === "normal" && autoLabel()}>
+                  <text fg={theme.textMuted}>{autoLabel()}</text>
+                </Show>
+                <Show when={metadata().model}>
+                  <text fg={theme.textMuted}>·</text>
+                  <text
+                    flexShrink={1}
+                    minWidth={0}
+                    wrapMode="none"
+                    truncate
+                    fg={muted() ? theme.textMuted : theme.text}
+                    onMouseUp={() => runCommand("model.list")}
+                  >
+                    {metadata().model}
+                  </text>
+                  <Show when={metadata().provider}>
+                    <text flexShrink={0} fg={theme.textMuted} onMouseUp={() => runCommand("model.list")}>
+                      {metadata().provider}
+                    </text>
+                  </Show>
+                  <Show when={metadata().variant}>
+                    <text fg={theme.textMuted}>·</text>
+                    <text flexShrink={0} wrapMode="none" fg={theme.warning} attributes={TextAttributes.BOLD} onMouseUp={() => runCommand("variant.list")}>
+                      {metadata().variant}
+                    </text>
+                  </Show>
+                  <Show when={!metadata().variant && metadata().variants && promptMode() === "normal" && !narrowFooter()}>
+                    <text fg={theme.textMuted}>·</text>
+                    <text flexShrink={0} wrapMode="none" fg={theme.textMuted} onMouseUp={() => runCommand("variant.list")}>
+                      default
+                    </text>
+                  </Show>
+                  <Show when={autoModelEligible(session) && promptMode() === "normal" && !session.store.messages.some((m) => m.type === "user")}>
+                    <text fg={theme.textMuted}>·</text>
+                    <text fg={theme.accent}>auto</text>
+                  </Show>
+                  <Show when={store.fast && promptMode() === "normal"}>
+                    <text fg={theme.textMuted}>·</text>
+                    <text fg={theme.primary} attributes={TextAttributes.BOLD}>
+                      fast
+                    </text>
+                  </Show>
+                </Show>
+              </box>
+              <Show when={process.stdin.isTTY && !isWindows && promptMode() === "normal" && !["saving","transcribing"].includes(voice()?.phase)}>
+                <text fg={recording() ? theme.error : theme.primary} flexShrink={0} wrapMode="none"
+                  attributes={TextAttributes.BOLD} onMouseUp={toggleRecording}>
+                  {recording() ? "■ Stop" : !voice() ? "● Record" : voice().phase === "failed" && !store_.text.trim() ? "Retry" : "↑ Send"}
                 </text>
-                <Show when={metadata().provider}>
-                  <text flexShrink={0} fg={theme.textMuted} onMouseUp={() => runCommand("model.list")}>
-                    {metadata().provider}
-                  </text>
-                </Show>
-                <Show when={metadata().variant}>
-                  <text fg={theme.textMuted}>·</text>
-                  <text fg={theme.warning} attributes={TextAttributes.BOLD} onMouseUp={() => runCommand("variant.list")}>
-                    {metadata().variant}
-                  </text>
-                </Show>
-                <Show when={!metadata().variant && metadata().variants && promptMode() === "normal" && !narrowFooter()}>
-                  <text fg={theme.textMuted}>·</text>
-                  <text fg={theme.textMuted} onMouseUp={() => runCommand("variant.list")}>
-                    default
-                  </text>
-                </Show>
-                <Show when={autoModelEligible(session) && promptMode() === "normal" && !session.store.messages.some((m) => m.type === "user")}>
-                  <text fg={theme.textMuted}>·</text>
-                  <text fg={theme.accent}>auto</text>
-                </Show>
-                <Show when={store.fast && promptMode() === "normal"}>
-                  <text fg={theme.textMuted}>·</text>
-                  <text fg={theme.primary} attributes={TextAttributes.BOLD}>
-                    fast
-                  </text>
-                </Show>
               </Show>
             </box>
           </box>
@@ -1217,9 +1325,9 @@ export function Prompt(props                                         ) {
                     {resumeText()}
                   </text>
                 </Show>
-                <Show when={!props.home && warning()}>
-                  <text fg={warning() .color} attributes={TextAttributes.BOLD} flexShrink={0} wrapMode="none">
-                    {warning() .text}
+                <Show when={visibleWarning()}>
+                  <text fg={warning().color} attributes={TextAttributes.BOLD} flexShrink={0} wrapMode="none" onMouseUp={()=>runCommand("setup.context")}>
+                    {warning().text}
                   </text>
                 </Show>
                 <Show when={!props.home && (usage().length > 0 || cost())}>

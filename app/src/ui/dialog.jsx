@@ -415,6 +415,10 @@ export function DialogSelect   (props
   })
   const mirrorKey = {}
   createEffect(() => {
+    if (props.terminalOnly) {
+      unmirror(mirrorKey)
+      return
+    }
     const options = flat()
     const byValue = (value) => options.find((option) => String(option.value) === String(value))
     mirror(

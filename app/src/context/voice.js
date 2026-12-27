@@ -1,4 +1,5 @@
 import { outputParameters } from "./voicedelivery.js"
+import { reserveVoiceCapture } from "./voicenote.js"
 import { findBinary } from "./platform"
 import { query } from "./claudesdk"
 import { execFileSync, spawn,                   } from "node:child_process"
@@ -551,7 +552,13 @@ export function startRecording() {
   const file = tmpWav("mic")
   const args =
     bin === "arecord" ? ["-q", "-f", "S16_LE", "-r", "16000", "-c", "1", file] : bin === "parecord" ? ["--rate=16000", "--channels=1", "--file-format=wav", file] : ["--rate", "16000", "--channels", "1", file]
-  const proc = spawn(bin, args, { stdio: "ignore" })
+  const release = reserveVoiceCapture()
+  let proc
+  try { proc = spawn(bin, args, { stdio: "ignore" }) } catch (error) {
+    release()
+    throw error
+  }
+  proc.once("close", release)
   rec = { proc, file }
   setVoice("delivery", undefined)
   const failed = () => {

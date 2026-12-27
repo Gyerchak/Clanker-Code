@@ -1,3 +1,5 @@
+import { discardVoiceNote, storeVoicePCM } from "./voicenote.js"
+import { decodeVoicePCM, messageWav, voicePreview } from "./voiceweb.js"
 import { setupMissing } from "./setup-tools"
 import { providerAlert } from "./provideralerts.js"
 import { localRecordCommand, privateExhibit, remoteNotice } from "./localrecord.js"
@@ -726,6 +728,7 @@ async function handleApi(request, response, url, who) {
     if (request.method === "GET" && parts[3] === "worker") return workerResponse(session, url, response)
     if (request.method === "GET" && !parts[3]) return json(response, 200, tabDetail(session))
     if (request.method !== "POST") return json(response, 405, { error: "method" })
+    const conversation = session.store.sessionID
     const body = await readBody(request)
     switch (parts[3]) {
       case "queue": {
@@ -761,6 +764,20 @@ async function handleApi(request, response, url, who) {
         return json(response, 200, { ok: true, ...change })
       }
       case "send": {
+        if (body.voicePCM !== undefined) {
+          if (!who.local || !request.headers.authorization) return json(response,403,{error:"Local desktop access required"})
+          const text = typeof body.text === "string" && body.text.trim()
+          const pcm = decodeVoicePCM(body.voicePCM)
+          if (!text || text.startsWith("/") || !pcm)
+            return json(response,400,{error:"Check the recording and enter a chat message."})
+          const attachments = await saveUploads(body.attachments)
+          if (findSession(parts[2]) !== session || conversation !== session.store.sessionID || session.disposed)
+            return json(response,409,{error:"Chat changed. Review the voice message before sending."})
+          const note = storeVoicePCM(pcm)
+          try { session.send(text, {manual:true, attachments, voiceNotes:[note]}) }
+          catch (error) { discardVoiceNote(note.file); throw error }
+          return json(response,200,{ok:true})
+        }
         if (localRecordCommand(body.text)) {
           session.send(body.text, {manual:true})
           return json(response, 200, {ok:true})
@@ -801,6 +818,14 @@ async function handleApi(request, response, url, who) {
     return json(response, 200, { key: session.key })
   }
   if (request.method === "GET" && parts[1] === "file") {
+    if (url.searchParams.has("voice")) {
+      if (!who.local || !request.headers.authorization) return json(response,403,{error:"Local desktop access required"})
+      const tab = findSession(url.searchParams.get("tab"))
+      const audio = messageWav(tab?.store.messages, url.searchParams.get("voice"), url.searchParams.get("index"))
+      if (!audio) return json(response,404,{error:"Voice message unavailable"})
+      response.writeHead(200,{"content-type":"audio/wav","content-length":audio.length,"cache-control":"private, no-store"})
+      return response.end(audio)
+    }
     if (!remoteSettings().files) return json(response, 403, { error: "file downloads are off in Agent Code (Remote server settings)" })
     const session = findSession(url.searchParams.get("tab") ?? "")
     if (url.searchParams.has("image")) {
@@ -1808,10 +1833,12 @@ const WEB_SETTINGS = [
   { key: "smallSessions", title: "Claude Code auto-compaction", fallback: true },
 ]
 
-function webMessages(session, messages) {
+function webMessages(session, messages, local = false) {
   return (messages ? messages.slice(-300) : recentMessages(session, 300)).filter((message) => !message.repeat).map((message) => {
     if (message.type === "user")
-      return { type: "user", id: message.id, time: message.time, text: message.text, ...queueFields(message, session), attachments: attachmentLinks(message) }
+      return { type: "user", id: message.id, time: message.time, text: message.text, ...queueFields(message, session),
+        voiceNotes: local ? message.voiceNotes?.map(note => ({duration:note.duration,peaks:note.peaks})) : undefined,
+        attachments: attachmentLinks(message) }
     if (message.type === "assistant")
       return {
         type: "assistant",
@@ -1904,7 +1931,7 @@ function webActivity(s) {
     queueOrganized: s.engine === "codex" && queueOrganized(s) }
 }
 
-function webTab(session, full) {
+function webTab(session, full, local = false) {
   const s = session.store
   const quota = webQuota(s)
   return {
@@ -1925,7 +1952,7 @@ function webTab(session, full) {
     ...(full
       ? {
           providerAlert: providerAlert(),
-          messages: webMessages(session),
+          messages: webMessages(session, undefined, local),
           plan: latestPlan(s.messages),
           setupMissing: setupMissing(),
           permissions: s.permissions.map((item) => ({ id: item.id, tool: item.tool, suppressOnce: item.suppressOnce, suppressAlways: item.suppressAlways, title: item.title ?? item.displayName ?? item.tool, detail: toolTitle({ input: item.input }) })),
@@ -2044,7 +2071,7 @@ async function webApi(request, response, url, parts, who) {
     }
     if (what === "tab") {
       const session = findSession(parts[3])
-      return session ? json(response, 200, webTab(session, true)) : json(response, 404, { error: "no such tab" })
+      return session ? json(response, 200, webTab(session, true, !!who.local)) : json(response, 404, { error: "no such tab" })
     }
     if (what === "alive") return json(response, 200, { pages: streams.size })
     // Everything the terminal's command list (ctrl+p) has, and the dialog open now (drawn by the page natively).
@@ -2056,6 +2083,18 @@ async function webApi(request, response, url, parts, who) {
       return json(response, 200, Number(url.searchParams.get("have")) === now.id ? { id: now.id, same: true } : now)
     }
     return json(response, 404, { error: "unknown" })
+  }
+  if (what === "voice-transcript") {
+    if (request.method !== "POST" || parts.length !== 3 || !who.local || !request.headers.authorization)
+      return json(response,403,{error:"Local desktop access required"})
+    const body = await readBody(request, 5 * MB)
+    const samples = decodeVoicePCM(body.pcm)
+    if (!samples) return json(response,400,{error:"Check the voice recording."})
+    try { return json(response,200,{text:await voicePreview(samples)}) }
+    catch (error) {
+      log("voice transcription", error)
+      return json(response,503,{error:"Local transcription unavailable. Type the message or check /voice."})
+    }
   }
   if (what === "file-link") {
     if (request.method !== "POST" || parts.length !== 3 || !who.local || !request.headers.authorization ||

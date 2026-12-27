@@ -1,3 +1,5 @@
+import { applyVoiceLinks, voiceLinks } from "./voicelinks.js"
+import { discardVoiceNote, validateVoiceNote } from "./voicenote.js"
 // A native thread is one segment of an Agent Code conversation. Each segment
 // keeps its own replay data, while all segments point at the same memory list.
 // The state directory belongs to the current installation or box.
@@ -117,6 +119,32 @@ export function forkConversation(source, id) {
   bump((n) => n + 1)
 }
 
+// Keep a small index for adapters which rebuild their own transcript and IDs.
+// No microphone data or additional copy of the user's text goes into the index.
+const voiceIndex = id => path.join(stateDir, "voice-messages", key(id) + ".json")
+
+function readVoiceLinks(id, cwd) {
+  try {
+    const saved = JSON.parse(readFileSync(voiceIndex(id), "utf8"))
+    if (saved.id === id && (!cwd || saved.cwd === path.resolve(cwd)) && Array.isArray(saved.links)) return saved.links
+  } catch {}
+  return []
+}
+
+export function saveVoiceLinks(id, cwd, messages) {
+  if (!id) return
+  try {
+    const links = voiceLinks(messages)
+    if (links.length) atomicText(voiceIndex(id), JSON.stringify({id, cwd:path.resolve(cwd), links}))
+  } catch (error) {
+    log("voice message links", error)
+  }
+}
+
+export function restoreVoiceLinks(id, cwd, messages) {
+  return applyVoiceLinks(messages, readVoiceLinks(id, cwd), validateVoiceNote)
+}
+
 export function readConversation(id, cwd) {
   if (!id) return
   try {
@@ -131,6 +159,7 @@ export function writeConversation(id, cwd, engine, messages) {
   try {
     const value = { version: 1, id, conversation: identity(id), cwd: path.resolve(cwd), engine: engine || "claude", messages }
     atomicText(history(id), JSON.stringify(value))
+    if (messages.some(row => row.voiceNotes?.length)) saveVoiceLinks(id, cwd, messages)
     // Keep /sessions local and cheap for adapters without a native DB reader.
     // Never launch all four agents or parse entire chats to list one folder.
     if (engine === "acode" || acpClient(engine)) {
@@ -170,6 +199,12 @@ export function forgetConversation(id) {
   }
   rmSync(indexFile(id), { force: true })
   rmSync(history(id), { force: true })
+  for (const link of readVoiceLinks(id)) {
+    if (Array.isArray(link?.notes)) for (const note of link.notes) discardVoiceNote(note?.file)
+  }
+  for (const item of config.sessionUnsent?.[id] ?? [])
+    for (const note of item.voiceNotes ?? []) discardVoiceNote(note?.file)
+  rmSync(voiceIndex(id), {force:true})
   const all = { ...config.sessionChains }
   delete all[id]
   const linked = Object.values(all).some((chain) => chain.includes(id))

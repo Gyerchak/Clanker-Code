@@ -10,6 +10,17 @@ Open `/voice` to choose an engine and enable **Voice**. Preparing the workers do
 | **Read replies aloud** · `/read-replies` | Read a short local excerpt of the focused tab's finished replies. Turning it off stops playback. A direct Claude tab can optionally use a Haiku summary, which sends reply text to that model. |
 | **Stop speaking** · `/hush` | Stop playback and discard queued speech. Turn off Voice to cancel an active local microphone recording. |
 
+## Voice messages
+
+1. Choose **Record** at the right of the model and variant line in the terminal or local desktop web app. Recording starts on that click. A clip can be up to two minutes long.
+2. Select **Stop**. In the terminal Enter also stops recording. A player appears in the draft while the local speech worker prepares the text. Play or pause the recording and click the waveform to seek.
+3. Edit the text before sending. If local transcription is unavailable, type what the agent should receive. Choose **×** to discard the clip.
+4. Send the prompt as usual. A paused session waits for **Resume**. The player stays on your message and can be used after you reopen the session.
+
+The model receives the submitted text and any ordinary attachments. Agent Code keeps the recording in its local data directory under `voice-notes/`. The local browser sends samples to the desktop process for transcription and discards the temporary copy afterward. Agent Code does not offer these recordings through the paired web or phone API. The text follows ordinary chat history and sharing settings. Deleting a session in Agent Code removes its linked recordings. Treat local recordings and backups as private.
+
+Terminal recording uses PipeWire, PulseAudio or ALSA on Linux and FFmpeg on macOS. Terminal playback can also use FFplay. On Windows, use the local web app to record. Allow microphone access in that browser. Switching away during capture cancels the recording. The older **Talk** shortcut still provides dictation with its own destination setting.
+
 ## Delivery cues
 
 Vocal Expressions measures approximate words per minute, pauses of at least 300 ms, pitch movement, relative level changes and recording level in dBFS. Short or noisy clips may omit some measurements. Microphone gain and background sounds affect the results. These are acoustic observations. They cannot establish someone's feelings or intentions.
