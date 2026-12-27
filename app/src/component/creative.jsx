@@ -58,6 +58,8 @@ export function CreatorDialog(props) {
     ...(!props.video ? [{title:"Video Creator…",value:"video", description:"Performance, camera, sound, output and review",footer:state().video ? "on" : "off"}] : []),
     {title:"Prepare references…",value:"references",description:"Chat attachments, local files and missing items"},
     {title:"3D & animation…",value:"production",description:"Blender models and video · C++23 with Vulkan",footer:state().renderer},
+    {title:"Bloodshot…",value:"blood.studio",description:"Editable motion graphics, rendering and picture checks"},
+    {title:"Continuity review…",value:"creative.continuity",description:"Check a cut, overlap or change of camera against a reference"},
     ...(props.video?[
       {title:"REA-Animation…",value:"rea-animation",description:"Inspect clips and paired studies",footer:reaAnimationControl().on?"on":"off"},
       {title:"REA…",value:"rea",description:"Inspect local source formats",footer:reaControl().on?"on":"off"},
@@ -77,6 +79,7 @@ export function CreatorDialog(props) {
     if(key==="enabled")return save(props.video ? toggleVideo(state()) : {enabled:!state().enabled})
     if(key==="video")return props.openVideo()
     if(key==="references")return runCommand("creative.references")
+    if(key==="blood.studio" || key==="creative.continuity")return runCommand(key)
     if(key==="production")return runCommand("creative.production")
     if(key==="drivers")return runCommand("creative.drivers")
     if(key==="renderer")return productionChoice(key,state,save,props.video)

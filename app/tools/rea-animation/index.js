@@ -1,10 +1,11 @@
 import { spawn } from "node:child_process"
 import { constants } from "node:fs"
 import { lstat, mkdir, mkdtemp, open, realpath, rename, rm } from "node:fs/promises"
-import { homedir, tmpdir } from "node:os"
+import { tmpdir } from "node:os"
 import { delimiter, extname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { pathToFileURL } from "node:url"
 import { toolRoot } from "../catalog.mjs"
+import { data, runtime } from "./runtime.js"
 import { isReaVideo } from "./formats.js"
 
 const modes = {
@@ -14,9 +15,6 @@ const modes = {
 }
 export const reaAnimationCapabilities = () => Object.entries(modes).map(([id, description]) => ({ id, description }))
 const windows = process.platform === "win32"
-const data = join(isAbsolute(process.env.XDG_DATA_HOME || "") ? process.env.XDG_DATA_HOME : join(homedir(), ".local/share"), "agent-code")
-const defaultPython = join(data, "tools/rea-animation/.venv", windows ? "Scripts/python.exe" : "bin/python")
-const runtime = options => options.pythonPath || process.env.ACODE_REA_ANIMATION_PYTHON || defaultPython
 const limit = 1024 ** 3
 
 // Keep the runtime independent of the working directory, its .env and provider credentials.
@@ -111,17 +109,30 @@ async function snapshot(file, dir, signal) {
   return name
 }
 
-function summarize(result, mode) {
+// Project each absolute boundary once. Rounding shot durations separately would
+// accumulate drift. The user's own timeline may still require an intentional retime.
+export function shotGuide(row, fps) {
+  const first = Math.round(row.start * fps)
+  const next = Math.round(row.end * fps)
+  if (next <= first) return "shorter than one output frame · review manually"
+  const marks = [...new Set((row.beats ?? []).map(t => Math.round(t * fps))
+    .filter(frame => frame > first && frame < next))]
+  return "frames " + first + "–" + (next-1) + (marks.length ? " · check " + marks.join(", ") : "")
+}
+
+function summarize(result, mode, guideFps) {
   const {width,height,fps,seconds,codec,audio,shots,timeline} = result
   const lines = [width+" × "+height+" · "+fps+" fps · "+seconds+" s · "+codec+" · "+(audio?"audio present":"silent")]
   if (mode !== "probe") {
     if (!Array.isArray(timeline) || !timeline.length) throw Error("No shots detected. Check the input video.")
     lines.push(shots+" detected shot"+(shots===1?"":"s")+" · verify cuts against playback")
     if (mode === "breakdown") lines.push("Production estimates need visual review. See VIDEO.md, report.html and storyboard.jpg.")
+    if (guideFps) lines.push("VideoCreator · estimated at " + guideFps + " fps, original speed, zero-based inclusive frames. Remap to the requested clock if different.")
     for (const row of timeline) {
       let line = "#"+row.index+"  "+row.start+"–"+row.end+" s · "+row.transition_in
       if (row.estimate) line += " · "+row.estimate.replaceAll("_"," ") + (Number.isFinite(row.confidence) ? " ("+Math.round(row.confidence*100)+"%)" : "")
       if (row.beats?.length) line += " · changes at "+row.beats.join(", ")+" s"
+      if (guideFps) line += " · " + shotGuide(row, guideFps)
       lines.push(line)
     }
   }
@@ -151,7 +162,7 @@ export async function runReaAnimation(id, file, options = {}) {
   try {
     const input = await snapshot(path, dir, signal)
     const result = await invoke(runtime(options), [id,input], dir, signal)
-    const summary = summarize(result,id)
+    const summary = summarize(result,id,options.guideFps)
     signal.throwIfAborted()
     if (save) {
       const reportDir = join(root,"report-"+dir.slice(-6))

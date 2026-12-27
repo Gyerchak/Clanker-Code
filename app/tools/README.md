@@ -10,6 +10,10 @@ Selections follow the same session scope, ordering, pause and strength rules as 
 
 [Web Research and TopQuality](../docs/research.md) cover primary sources, project guidance and delivery checks. From the application directory, use `node tools/studio.mjs instructions --help` for the project guidance command or `node tools/studio.mjs assets prepare --help` for the reference collection command.
 
+## Blood and Bloodshot
+
+Use [the integrated command guide](../docs/blood.md) for the local development and filmmaking menus, starter projects, frame inspection and portable project checks. Open `/continuity` to compare each side of a transition in a video or against a permitted reference clip.
+
 ## 3D and animation
 
 [VideoCreator rehearsal](../docs/creator.md#videocreator-rehearsal) includes paired renders, single-variable alternatives and shot checks. Run `node tools/studio.mjs rehearse --help` or `node tools/studio.mjs take-review --help` from the application directory. For the optional motion-guide kit, use `node tools/studio.mjs film guide --help`.

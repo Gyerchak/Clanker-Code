@@ -1,3 +1,4 @@
+import { openBlood } from "../component/blood"
 import { openReferences } from "../component/references"
 import { disposeRender, openProduction, inspectRenderers } from "../component/production"
 import { needsTools, setupOption } from "../context/setup-tools"
@@ -1033,6 +1034,9 @@ export const agentsPlugin         = (api) => {
   api.slots.register({ id: "acode-agents", order: 160, slots: { sidebar_workspace: () => <AgentsSection /> } })
   api.keymap.registerLayer({
     commands: [
+      { name:"blood.tools", title:"Blood · develop and test", category:"Tools", slashName:"blood", run:()=>openBlood("app",showProduction) },
+      { name:"blood.studio", title:"Bloodshot · film and media", category:"Tools", slashName:"bloodshot", run:()=>openBlood("film",showProduction) },
+      { name:"creative.continuity", title:"Review continuity", category:"Tools", slashName:"continuity", run:()=>openBlood("continuity",showProduction) },
       { name:"creative.references", title:"Prepare references", category:"Tools", slashName:"references", run:()=>openReferences(showProduction) },
       { name:"creative.production", title:"3D models and animation", category:"Tools", slashName:"animation", slashAliases:["3d"],
         run:()=>{ sidebarScope(); openProduction(scopeMix,editCreator,showProduction) } },

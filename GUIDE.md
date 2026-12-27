@@ -142,6 +142,10 @@ Use **Restart this engine** when idle for settings marked “next engine start�
 - **Claude Code** lets you configure prompt suggestions, subagent summaries and thinking summaries separately for each provider hosted through the Claude Agent SDK.
 - **OpenCode, DeepSeek Harness and Codex** can expose additional live settings through ACP. The menu shows supported choices and switches from the active adapter. Available settings vary by version, model and session.
 
+In the terminal or local desktop chat, left-click a local file link to open its folder. Right-click to open the file. Links to directories open the directory. Selecting text leaves files closed. Remote viewers cannot launch files on the host.
+
+Select **Cumulative** in usage history to see running token or API cost totals over the filtered time range. In the terminal press **G**. The graph starts at the beginning of that range and keeps Acode and Acode-box separate. Quota readings stay as percentages at each point in time.
+
 Use **Agents → Skills** for [Web Research and TopQuality](app/docs/research.md). Open `/references` to prepare a set of supplied materials before starting a project.
 
 In a Codex tab, open `/skills` to search by name, source or status. Enter opens details or inserts a `$skill` mention into the draft. Right-click a skill to confirm enabling or disabling that file. Ctrl+R refreshes the catalog. Codex stores these choices by path, so other clients and boxes sharing its configuration can see the change. Adapter-only entries have no verified configuration path. Existing tabs may need a restart. Some skills require separate tools, credentials or connectors. [OpenAI's skill guide](https://developers.openai.com/codex/skills/) covers installation.
@@ -435,7 +439,7 @@ You can also run `acode --background [folder]` by hand; stop it with `SIGTERM` (
 
 ## Pause
 
-Use **Break** or `Ctrl+X P` to pause a session. Claude can wait at a tool boundary. An adapter that only supports cancellation may interrupt and start another turn on resume. This can consume additional tokens. Configure weekly stops, breaks and resume times in `/schedules`.
+Use **Break** or `Ctrl+X P` to pause a session. New prompts and attachments stay queued until you select **Resume** or use `/resume`. Sending a prompt cannot shorten a timed break. Claude can wait at a tool boundary. An adapter that only supports cancellation may interrupt and start another turn on resume. This can consume additional tokens. Configure weekly stops, breaks and resume times in `/schedules`.
 
 ## Files
 

@@ -1,0 +1,5 @@
+Package {
+    name: "shotplan"
+    version: "0.1.0"
+    entry: "shotplan.main"
+}

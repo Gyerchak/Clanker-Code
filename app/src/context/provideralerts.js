@@ -3,20 +3,9 @@ import { incidents } from "./incidentlog.js"
 import { endpointBrand, modelBrand, routeBrand } from "./modelpolicy.js"
 
 const minute = 60_000
-const jokes = {
-  Grok: [
-    "Grok, spierdalaj. The fact-checker is on lunch.",
-    "Grok, your source can’t be the guy who signs your paycheque.",
-    "Grok, take your bullshit and go fact-check a mirror.",
-    "Grok, the village called. They need their idiot back.",
-    "Grok, you absolute confidence trick with a progress bar.",
-  ],
-  Cursor: [
-    "Cursor, take a hike. Wrong editor, same circus.",
-    "Nice try, Cursor. Autocomplete your way out.",
-    "Cursor, spierdalaj. We already have a blinking idiot.",
-    "Cursor, go finish someone else’s bad idea.",
-  ],
+const warnings = {
+  Grok: "Grok is blocked · documented harms",
+  Cursor: "Cursor is blocked · related Grok record",
 }
 
 // Inspect named configuration fields, never message text, notes, API keys,
@@ -56,13 +45,12 @@ export function activeBrand(store, providers, choices) {
 export function createAlertClock(publish, timers=globalThis, random=Math.random) {
   let timeout, interval, previous = -1
   const show = brand => {
-    if (!Object.hasOwn(jokes,brand)) return
+    if (!Object.hasOwn(warnings,brand)) return
     const index = (Math.floor(random()*incidents.length) + (previous + 1)) % incidents.length
     previous = index === previous ? (index+1) % incidents.length : index
     const fact = incidents[previous]
-    const joke = jokes[brand][Math.floor(random()*jokes[brand].length)]
     timers.clearTimeout(timeout)
-    publish({brand,joke,date:fact.date,source:fact.source,text:fact.fact,until:Date.now()+minute})
+    publish({brand,title:warnings[brand],status:fact.status,date:fact.date,source:fact.source,text:fact.fact,until:Date.now()+minute})
     timeout=timers.setTimeout(()=>publish(undefined),minute)
     timeout.unref?.()
   }

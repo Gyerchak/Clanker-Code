@@ -4,7 +4,7 @@ import { createSignal, onMount } from "solid-js"
 import { copyText } from "../context/clipboard"
 import { reaAnimationCapabilities, reaAnimationStatus, runReaAnimation } from "../../tools/rea-animation/index.js"
 import { config, configRevision, saveConfig } from "../context/config"
-import { reaAnimationInstructions } from "../context/rea-animation-policy.js"
+import { reaAnimationInstructions, videoInspection } from "../context/rea-animation-policy.js"
 import { setupOption } from "../context/setup-tools"
 import { active, tabs } from "../context/tabs"
 import { dialog, DialogPrompt, DialogSelect } from "../ui/dialog"
@@ -14,7 +14,8 @@ import { openToolSetup } from "./tool-setup"
 const actions = reaAnimationCapabilities()
 const reports = new WeakMap()
 const limits = [60, 120, 180, 300, 600]
-const enabled = () => (configRevision(), config.reaAnimation?.enabled === true)
+const policy = (tab = active()) => (configRevision(), videoInspection(config, tab?.store.sessionID))
+const enabled = tab => policy(tab).enabled === true
 const current = () => actions.find(a => a.id === config.reaAnimation?.analysis) ?? actions[0]
 const timeout = () => limits.includes(config.reaAnimation?.seconds) ? config.reaAnimation.seconds : 180
 const settings = () => ({ pythonPath:config.reaAnimation?.pythonPath, timeoutMs:timeout()*1000 })
@@ -22,38 +23,42 @@ let revision = 0
 let inspections = new AbortController()
 
 function save(change) {
-  const wasOn = enabled()
   revision++
   config.reaAnimation = { ...config.reaAnimation, ...change }
   saveConfig()
-  if (!enabled()) {
+  if (Object.hasOwn(change,"enabled") && !change.enabled) {
     inspections.abort()
     inspections = new AbortController()
   }
-  if (wasOn || enabled()) for (const tab of tabs()) tab.refreshProfile()
+  for (const tab of tabs()) tab.refreshProfile()
 }
 
 export const reaAnimationControl = () => ({
   id:"rea-animation", icon:enabled() ? "◉" : "○", on:enabled(), label:"REA-Animation",
-  extra:enabled() ? " · " + current().id : " · off",
+  extra:policy().automatic ? " · VideoCreator " + (enabled() ? current().id : "unavailable") : enabled() ? " · " + current().id : " · off",
   click:"rea-animation.toggle", right:"rea-animation.settings", action:"Toggle · Right settings",
 })
 
-export async function toggleReaAnimation() {
+export function toggleReaAnimation() {
   if (enabled()) return save({ enabled:false })
+  return activate(true)
+}
+
+async function activate(value) {
   const generation = ++revision
   const info = await reaAnimationStatus(settings())
   if (generation !== revision) return
-  if (info.available) return save({ enabled:true })
+  if (info.available) return save({ enabled:value })
   toast.show({variant:"warning",message:info.error || "Check the Python runtime or use /setup-tools."})
   openReaAnimation()
 }
 
 async function inspect(analysis, file, tab, signal, workspaceOnly = true) {
-  if (!enabled()) throw new Error("REA-Animation is off. Enable it from /rea-animation.")
+  const inspection = policy(tab)
+  if (!inspection.enabled) throw new Error("REA-Animation is off. Enable it from /rea-animation.")
   const cancellation = signal ? AbortSignal.any([inspections.signal, signal]) : inspections.signal
   const sessionId = tab.store.sessionID
-  const result = await runReaAnimation(analysis, file, { ...settings(), cwd:tab.store.cwd, workspaceOnly, signal:cancellation })
+  const result = await runReaAnimation(analysis, file, { ...settings(), guideFps:inspection.guideFps, cwd:tab.store.cwd, workspaceOnly, signal:cancellation })
   cancellation.throwIfAborted()
   if (result.reportDir && !tab.disposed && tab.store.sessionID === sessionId)
     lastReport(tab)[1]({sessionId, path:path.join(result.reportDir,"report.html")})
@@ -63,11 +68,14 @@ async function inspect(analysis, file, tab, signal, workspaceOnly = true) {
 
 // A paired study uses the mode shown at confirmation. A changed switch or
 // runtime invalidates that consent even if it is turned back on mid-render.
-export function pairedInspection() {
-  if(!enabled())return
+export function pairedInspection(tab) {
+  const initial = policy(tab)
+  if(!initial.enabled)return
+  const sessionId = tab.store.sessionID
   const generation=revision, mode=current().id
-  return {mode,run(file,tab,signal){
-    if(revision!==generation || !enabled() || current().id!==mode)throw Error("REA-Animation settings changed during the render. Inspect the finished clip from /rea-animation.")
+  return {mode,run(file,signal){
+    const live = policy(tab)
+    if(revision!==generation || tab.store.sessionID!==sessionId || !live.enabled || live.guideFps!==initial.guideFps || current().id!==mode)throw Error("REA-Animation settings changed during the render. Inspect the finished clip from /rea-animation.")
     return inspect(mode,file,tab,signal)
   }}
 }
@@ -107,7 +115,7 @@ function choosePython() {
 }
 
 function inspectLocal(tab) {
-  if (!enabled()) return toast.error("Turn on REA-Animation first")
+  if (!enabled(tab)) return toast.error("Turn on REA-Animation first")
   const id = current().id
   const controller = new AbortController()
   const [busy, setBusy] = createSignal(false)
@@ -137,7 +145,8 @@ function AnimationSettings(props) {
   const items = () => {
     configRevision()
     return [
-      { title:"REA-Animation", value:"enabled", footer:enabled()?"on":"off", description:"Share workspace video summaries with the agent" },
+      { title:"REA-Animation", value:"enabled", footer:policy(props.tab).automatic ? (enabled(props.tab)?"VideoCreator":"unavailable") : enabled(props.tab)?"on":"off", description:"Toggle for all sessions" },
+      { title:"Use setup default", value:"automatic", footer:config.reaAnimation?.enabled === undefined?"active":"", description:"Only VideoCreator with the local runtime and video inspection workflow" },
       { title:"Inspect a video…", value:"run", description:"Preview a local report without sending a prompt" },
       ...(report() ? [{title:"Copy last report path",value:"copy",description:path.basename(path.dirname(report()))+"/report.html"}] : []),
       { title:"Analysis", value:"analysis", footer:current().id, description:current().description },
@@ -152,6 +161,7 @@ function AnimationSettings(props) {
   const modes = actions.map(a=>({value:a.id,title:a.id,description:a.description}))
   return <DialogSelect title="REA-Animation · rea-video" options={items()} filter={false} onSelect={item=>{
     if (item.value==="enabled") return toggleReaAnimation()
+    if (item.value==="automatic") return activate(undefined)
     if (item.value==="run") return inspectLocal(props.tab)
     if (item.value==="copy" && report()) {
       if (!copyText(renderer,report())) return toast.error("Clipboard unavailable. Copy the path from the report preview.")
@@ -175,5 +185,5 @@ let showReport
 export function registerReaAnimation(api, registerToolPart, registerPromptPart, preview) {
   showReport = preview
   api.lifecycle.onDispose(registerToolPart("rea-animation",reaAnimationTools))
-  api.lifecycle.onDispose(registerPromptPart("rea-animation", context => reaAnimationInstructions(config.reaAnimation, context?.reaAnimationAvailable)))
+  api.lifecycle.onDispose(registerPromptPart("rea-animation", context => reaAnimationInstructions(videoInspection(config, context?.sessionId ?? context?.session?.store.sessionID), context?.reaAnimationAvailable)))
 }

@@ -30,6 +30,8 @@ import { ElicitationPrompt, PermissionPrompt, QuestionPrompt } from "./permissio
 import { Slot } from "../plugin/slots"
 import { CodeModeView } from "../component/codeterm"
 import { openCommand } from "../context/platform"
+import { isLocalFileHref } from "../../web/markdown.js"
+import { isRemoteLinkInput, openLinkedFile } from "../context/filelinks.js"
 
 const chatTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" })
 const chatWeekday = new Intl.DateTimeFormat(undefined, { weekday: "short" })
@@ -134,6 +136,16 @@ export function Session() {
   const windowStart = createMemo(() => Math.max(0, Math.min(pinnedStart() ?? Infinity, transcript().length - TRANSCRIPT_WINDOW)))
   const windowed = createMemo(() => transcript().slice(windowStart()))
   createEffect(on([() => store.child, () => store.sessionID], () => setPinnedStart(undefined), { defer: true }))
+  // Long local reports open on their first line. Only a new report moves the reader.
+  createEffect(on(()=>transcript().at(-1)?.id,id=>{
+    if(!id || transcript().at(-1)?.variant!=="local-record")return
+    const box=scroll
+    box?.afterLayout(()=>{
+      if(box.isDestroyed || scroll!==box || transcript().at(-1)?.id!==id)return
+      const row=box.getChildren().find(child=>child.id==="msg-"+id)
+      if(row)box.scrollTo(Math.max(0,box.scrollTop+row.y-box.viewport.y))
+    })
+  }))
   // Jumping to a message: draw history back to it first if it is older than the drawn window.
   actions.reveal = (id        , highlight = false) => {
     const index = transcript().findIndex((m) => m.id === id)
@@ -578,9 +590,12 @@ function LinkedText(props                  ) {
 }
 
 function openLink(url        ) {
+  if (!/^https?:\/\//i.test(url)) return
   try {
     const [command, args] = openCommand(url)
-    spawn(command, args, { detached: true, stdio: "ignore", windowsHide: true }).unref()
+    const child = spawn(command, args, { detached: true, stdio: "ignore", windowsHide: true })
+    child.on("error", () => {})
+    child.unref()
   } catch {}
 }
 
@@ -652,7 +667,7 @@ function UserMessageView(props                          ) {
               </Show>
               <Show when={props.message.unsent && !props.message.followup}>
                 <text fg={theme.background}>
-                  <span style={{ bg: theme.error, fg: theme.background, bold: true }}> {store.authRequired ? "NOT SENT · waiting for /login" : (props.message.unsentNote ?? "NOT SENT · reconnecting")} </span>
+                  <span style={{ bg: store.pause ? theme.warning : theme.error, fg: theme.background, bold: true }}> {store.pause ? "PAUSED · waiting for Resume" : store.authRequired ? "NOT SENT · waiting for /login" : (props.message.unsentNote ?? "NOT SENT · reconnecting")} </span>
                 </text>
               </Show>
               <Show when={props.message.queued}>
@@ -941,8 +956,34 @@ function ProgressView(props) {
 }
 
 function TextPartView(props                    ) {
+  const renderer = useRenderer()
+  let pressed
+  const linkAt = (event) => renderer.getLinkAt?.(event.x, event.y)
   return (
-    <box paddingLeft={3} flexShrink={0}>
+    <box paddingLeft={3} flexShrink={0}
+      onMouseDown={(event) => {
+        pressed = undefined
+        if (![0, 2].includes(event.button) || event.modifiers?.ctrl || event.modifiers?.shift || dialog.open || isRemoteLinkInput()) return
+        const href = linkAt(event)
+        if (href && (isLocalFileHref(href) || /^https?:\/\//i.test(href))) {
+          pressed = { href, button: event.button, x: event.x, y: event.y }
+        }
+      }}
+      onMouseDrag={() => { pressed = undefined }}
+      onMouseUp={(event) => {
+        const click = pressed
+        pressed = undefined
+        if (!click || click.button !== event.button || click.x !== event.x || click.y !== event.y ||
+          dialog.open || isRemoteLinkInput() || renderer.getSelection()?.getSelectedText() || click.href !== linkAt(event)) return
+        if (isLocalFileHref(click.href)) {
+          event.stopPropagation()
+          void openLinkedFile(click.href, store.cwd, event.button === 2 ? "file" : "directory")
+        } else if (event.button === 0) {
+          event.stopPropagation()
+          openLink(click.href)
+        }
+      }}
+    >
       <Show when={props.part.plan}>
         <text fg={theme.textMuted}>Proposed plan</text>
       </Show>

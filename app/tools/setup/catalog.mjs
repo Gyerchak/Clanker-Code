@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join } from "node:path"
 import { toolRoot } from "../catalog.mjs"
 import { acpClients } from "../../src/context/acpclients.js"
 import { inventoryRoot, localInventory } from "../../src/context/toolprofile.js"
-import { file, hasOllamaModel, json, names, probes, read } from "./probes.mjs"
+import { file, hasOllamaModel, json, names, probes, reaAnimationPackage, read } from "./probes.mjs"
 import { scanVoice } from "./voice.mjs"
 import { scanCreative } from "./creative.mjs"
 
@@ -19,17 +19,6 @@ function reaPackage(path) {
     const pkg = json(join(dirname(cli), "../package.json"))
     return pkg.name === "rea-agents" && pkg.version === "7.2.0"
   } catch { return false }
-}
-
-// The unrelated PyPI project shares this distribution name. Look for the
-// upstream module layout and base dependencies in the same isolated install.
-function reaAnimationPackage(python, local) {
-  if (!local.executable(python)) return false
-  return local.pythonLibraries(python, true).some(dir =>
-    file(join(dir, "rea_video-0.1.0.dist-info/METADATA")) &&
-    ["__main__", "pipeline", "cli", "videomd"].every(name => file(join(dir, "rea_video", name + ".py"))) &&
-    ["numpy", "cv2", "PIL", "yaml", "videomd", "onnxruntime"].every(name =>
-      file(join(dir, name, "__init__.py"), undefined, true) || file(join(dir, name + ".py"))))
 }
 
 export async function scanCatalog({ home = homedir(), env = process.env, hardware = {},

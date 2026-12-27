@@ -650,6 +650,14 @@ function recoveryWindow(t) {
         appendFileSync("requests", JSON.stringify(params)+"\\n")
         const text = params.prompt.at(-1).text
         appendFileSync("submitted",text+"\\n")
+        if (text.endsWith("pause-initial")) {
+          const timer = setInterval(()=>{
+            if(!existsSync("acknowledge-cancel"))return
+            clearInterval(timer)
+            send({id,result:{stopReason:"cancelled"}})
+          },10)
+          continue
+        }
         if (text.endsWith("initial")) continue
         result = {stopReason:"end_turn"}
       }
@@ -923,5 +931,159 @@ test("restarting an unused native tab does not try to resume its provisional pro
     assert.equal(tab.store.ready,true)
     assert.equal(readFileSync("opened","utf8"),"session/new fresh\\nsession/new fresh\\n")
     tab.dispose()
+  `)
+})
+
+test("manual pause keeps prompts and attachments local until explicit resume, then drains once", t => {
+  const isolated=fixture(t,directWindow)
+  isolated.check(acodeFixture+`
+    try {
+      await tab.start({})
+      tab.setAgent("chat")
+      tab.pause()
+      const since=tab.store.pause.since
+      const asset=path.resolve("note.txt")
+      writeFileSync(asset,"first attachment")
+      const message="wait here [File note.txt]"
+      tab.send(message,{manual:true,attachments:[{path:asset,kind:"text",token:"[File note.txt]",name:"note.txt",mime:"text/plain",text:"first attachment"}]})
+      await sleep(50)
+      assert.equal(tab.store.pause?.since,since)
+      assert.equal(calls.length,0)
+      const pending=tab.waitingItems()
+      assert.equal(pending.length,1)
+      assert.equal(pending[0].text,message)
+      assert.equal(pending[0].attachments[0].path,asset)
+      assert.equal(config.sessionPauses[tab.store.sessionID].reason,"user")
+      assert.equal(config.sessionUnsent[tab.store.sessionID].length,1)
+      assert.equal(tab.sendWaiting(pending[0].id),false)
+      queue.push({content:"released"})
+      tab.resume()
+      await waitFor(()=>calls.length===1 && tab.store.status==="idle")
+      assert.equal(tab.store.pause,undefined)
+      assert.equal(tab.waitingItems().length,0)
+      assert.ok(JSON.stringify(calls[0]).includes("wait here"))
+      assert.ok(JSON.stringify(calls[0]).includes("first attachment"))
+      tab.resume()
+      await sleep(30)
+      assert.equal(calls.length,1)
+    } finally {tab.dispose()}
+  `)
+})
+
+test("pausing before startup queues messages without starting a harness until Resume",t=>{
+  const isolated=fixture(t,directWindow)
+  isolated.check(acodeFixture+`
+    try {
+      tab.pause()
+      tab.send("waiting before startup",{manual:true})
+      await sleep(60)
+      assert.ok(tab.store.pause && !tab.store.booting)
+      assert.equal(tab.store.ready,false)
+      assert.equal(calls.length,0)
+      assert.equal(tab.waitingItems().length,1)
+      queue.push({content:"started"})
+      tab.resume()
+      await waitFor(()=>calls.length===1 && tab.store.status==="idle")
+      assert.equal(tab.waitingItems().length,0)
+      assert.ok(JSON.stringify(calls[0]).includes("waiting before startup"))
+    } finally {tab.dispose()}
+  `)
+})
+
+test("a prompt during an interrupted turn waits for Resume without a synthetic continuation",t=>{
+  const isolated=fixture(t,directWindow)
+  isolated.check(acodeFixture+`
+    try {
+      await tab.start({})
+      tab.setAgent("chat")
+      queue.push(({signal})=>new Promise((resolve,reject)=>signal.addEventListener("abort",()=>reject(signal.reason))))
+      tab.send("starting",{manual:true})
+      await waitFor(()=>calls.length===1)
+      tab.pause()
+      tab.send("follow-up while stopped",{manual:true})
+      await waitFor(()=>tab.store.status==="idle")
+      assert.equal(tab.store.pause?.reason,"user")
+      assert.equal(calls.length,1)
+      queue.push({content:"resumed"})
+      tab.resume()
+      await waitFor(()=>calls.length===2 && tab.store.status==="idle")
+      assert.ok(JSON.stringify(calls[1]).includes("follow-up while stopped"))
+      assert.equal(tab.waitingItems().length,0)
+    } finally {tab.dispose()}
+  `)
+})
+
+test("Codex cancellation cannot reorder an earlier queued prompt behind a paused arrival",t=>{
+  const check=recoveryWindow(t)
+  check(`
+    config.queueBatch="one"
+    config.codexQueue="queue"
+    const tab=make()
+    try {
+      await tab.start()
+      const submitted=()=>readFileSync("submitted","utf8").trim().split("\\n")
+      tab.send("pause-initial",{manual:true})
+      await until(()=>existsSync("submitted"))
+      tab.send("queued-earlier",{manual:true})
+      tab.pause()
+      tab.send("submitted-during-pause",{manual:true})
+      assert.equal(tab.store.pause?.reason,"user")
+      writeFileSync("acknowledge-cancel","ok")
+      await until(()=>tab.store.status==="idle")
+      assert.equal(submitted().at(-1),"pause-initial")
+      assert.deepEqual(config.sessionUnsent.fresh.map(row=>row.text),["queued-earlier","submitted-during-pause"])
+      tab.resume()
+      await until(()=>tab.store.status==="idle"&&submitted().at(-1)==="submitted-during-pause")
+      assert.deepEqual(submitted().slice(-3),["pause-initial","queued-earlier","submitted-during-pause"])
+      assert.equal(tab.waitingItems().length,0)
+    }finally{tab.dispose()}
+  `)
+})
+
+test("reopening a paused Codex tab holds old and new messages until the user resumes",t=>{
+  const check=recoveryWindow(t)
+  check(`
+    const tab=make()
+    config.queueBatch="one"
+    await tab.start()
+    tab.pause()
+    tab.send("before restart",{manual:true})
+    flushConfig()
+    assert.equal(existsSync("submitted"),false)
+  `)
+  check(`
+    const tab=make()
+    try {
+      assert.equal(await tab.load("fresh"),true)
+      await until(()=>tab.store.ready)
+      assert.equal(tab.store.pause?.reason,"user")
+      tab.send("after restart",{manual:true})
+      await sleep(120)
+      assert.equal(existsSync("submitted"),false)
+      assert.deepEqual(tab.waitingItems().map(r=>r.text),["before restart","after restart"])
+      tab.resume()
+      await until(()=>tab.store.status==="idle"&&existsSync("submitted"))
+      assert.deepEqual(readFileSync("submitted","utf8").trim().split("\\n").slice(-2),["before restart","after restart"])
+    }finally{tab.dispose()}
+  `)
+})
+
+test("submitting a prompt leaves a timed break and its original deadline intact",t=>{
+  const isolated=fixture(t,directWindow)
+  isolated.check(acodeFixture+`
+    try {
+      await tab.start({})
+      tab.setAgent("chat")
+      const until=Date.now()+60_000
+      tab.pause(until,"break")
+      tab.send("wait for the timer",{manual:true})
+      await sleep(80)
+      assert.equal(tab.store.pause.until,until)
+      assert.equal(tab.store.pause.reason,"break")
+      assert.equal(calls.length,0)
+      queue.push({content:"released"})
+      tab.resume()
+      await waitFor(()=>calls.length===1 && tab.store.status==="idle")
+    }finally{tab.dispose()}
   `)
 })

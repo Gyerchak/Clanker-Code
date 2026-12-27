@@ -1,0 +1,173 @@
+/// Signal Bloom. A drifting spore lights a dormant deep-sea colony.
+namespace bloodshot.signal_bloom
+
+priv const CONTACT_MS: u64 = 2350
+priv const BLOOM_MS: u64 = 1180
+priv const END_MS: u64 = 5000
+priv const ABYSS: ui.Color = ui.Color.srgb(7u8, 16u8, 34u8, 1.0)
+priv const WATER: ui.Color = ui.Color.srgb(13u8, 28u8, 49u8, 1.0)
+priv const REEF: ui.Color = ui.Color.srgb(23u8, 45u8, 63u8, 1.0)
+priv const SHELL: ui.Color = ui.Color.srgb(46u8, 77u8, 96u8, 1.0)
+priv const MINT: ui.Color = ui.Color.srgb(115u8, 241u8, 208u8, 1.0)
+priv const AMBER: ui.Color = ui.Color.srgb(255u8, 152u8, 86u8, 1.0)
+priv const WHITE: ui.Color = ui.Color.srgb(255u8, 240u8, 187u8, 1.0)
+
+@derive(Copy)
+priv struct Camera {
+    x: f32
+    y: f32
+    zoom: f32
+}
+
+@derive(Copy)
+priv struct Point { x: f32, y: f32 }
+
+@derive(Copy)
+priv struct Bloom {}
+
+priv fn smooth(u: f32) -> f32 { u * u * (3.0 - 2.0 * u) }
+
+priv fn camera_at(t: u64) -> Camera {
+    let glide = smooth(bloodshot.ramp(t, 0, bloodshot.ms(4200)))
+    let settle = smooth(bloodshot.ramp(t, bloodshot.ms(CONTACT_MS), bloodshot.ms(1600)))
+    Camera { x: 423.0 + 162.0 * glide, y: 242.0 + 19.0 * settle, zoom: 0.91 + 0.25 * glide }
+}
+
+priv fn disc(mut v: ui.View<bloodshot.PreviewMsg>, key: str, x: f32, y: f32, r: f32, ink: ui.Color) {
+    let box = ui.Rect.new(x - r, y - r, r * 2.0, r * 2.0)
+    let _ = bloodshot.draw_panel_spec(mut v, key, box, bloodshot.PanelSpec { radius: r, fill: ink })
+}
+
+priv fn dot(mut v: ui.View<bloodshot.PreviewMsg>, cam: Camera, key: str, x: f32, y: f32, r: f32, ink: ui.Color) {
+    disc(mut v, key, 480.0 + (x - cam.x) * cam.zoom, 270.0 + (y - cam.y) * cam.zoom, r * cam.zoom, ink)
+}
+
+priv fn spore(t: u64) -> Point {
+    let u = smooth(bloodshot.ramp(t, 0, bloodshot.ms(CONTACT_MS)))
+    Point { x: 195.0 + 406.0 * u, y: 139.0 + 110.0 * u - 76.0 * std.f32.sin(3.141593 * u) }
+}
+
+priv fn draw_water(mut v: ui.View<bloodshot.PreviewMsg>, cam: Camera, t: u64) {
+    let far = Camera { x: 480.0 + (cam.x - 480.0) * 0.26, y: 270.0, zoom: 1.0 }
+    disc(mut v, "water-a", 480.0, 98.0, 260.0, ui.Color.srgb(10u8, 22u8, 43u8, 1.0))
+    disc(mut v, "water-b", 480.0, 98.0, 170.0, ui.Color.srgb(11u8, 25u8, 45u8, 1.0))
+    for i in 0..7 {
+        let x = 109.0 + i.to_f32() * 120.0
+        let radius = 49.0 + ((i * 47) % 25).to_f32()
+        dot(mut v, far, "bank$i", x, 438.0 + ((i * 11) % 22).to_f32(), radius, WATER)
+    }
+    let elapsed = bloodshot.secs(t)
+    for i in 0..42 {
+        let x = 41.0 + ((i * 153) % 886).to_f32()
+        let y = 55.0 + ((i * 113) % 420).to_f32()
+        let drift = std.f32.sin(elapsed * 0.6 + i.to_f32()) * 6.0
+        let ink = bloodshot.mix_color(WATER, SHELL, 0.35 + (i % 5).to_f32() * 0.09)
+        dot(mut v, far, "mote$i", x + drift, y - elapsed * (1.0 + (i % 4).to_f32()), 0.7 + (i % 3).to_f32() * 0.6, ink)
+    }
+}
+
+priv fn draw_colony(mut v: ui.View<bloodshot.PreviewMsg>, cam: Camera, t: u64, open: f32) {
+    let wave = bloodshot.ramp(t, bloodshot.ms(CONTACT_MS), bloodshot.ms(1600))
+    for i in 0..5 {
+        let halo = 4 - i
+        let f = halo.to_f32()
+        let glow = bloodshot.mix_color(ABYSS, REEF, open * (0.50 - 0.075 * f))
+        dot(mut v, cam, "halo$i", 601.0, 249.0, 92.0 + 18.0 * f, ui.Color.srgb(35u8, 128u8, 136u8, 0.03 + 0.07 * open))
+        dot(mut v, cam, "base$i", 601.0, 401.0 + 4.0 * f, 34.0 + 10.0 * f, glow)
+    }
+
+    // Stacked forms taper into the colony and carry the traveling light.
+    for i in 0..19 {
+        let u = i.to_f32() / 18.0
+        let x = 601.0 + 31.0 * std.f32.sin(3.141593 * u) * u
+        let y = 249.0 + 170.0 * u
+        let light = ui.clamp01(1.0 - 4.0 * std.f32.abs(u - wave)) * open
+        let ink = bloodshot.mix_color(REEF, MINT, 0.55 * light)
+        dot(mut v, cam, "stem$i", x, y, 7.0 + 13.0 * u, ink)
+    }
+
+    // Each petal is a line of overlapping circles. The outer tip takes the light.
+    for i in 0..9 {
+        let angle = i.to_f32() * 0.698132 - 1.57 + open * 0.34
+        let length = 20.0 + open * (66.0 + (i % 3).to_f32() * 12.0)
+        for j in 0..8 {
+            let u = (j + 1).to_f32() / 8.0
+            let bend = angle + open * 0.7 * u * u
+            let x = 601.0 + std.f32.cos(bend) * length * u
+            let y = 249.0 + std.f32.sin(bend) * length * u * 0.82
+            let ink = bloodshot.mix_color(SHELL, MINT, open * (0.23 + u * 0.76))
+            dot(mut v, cam, "petal${i}_$j", x, y, 7.0 + 9.0 * open * std.f32.sin(3.141593 * u) - 3.0 * u, ink)
+        }
+    }
+
+    dot(mut v, cam, "rim", 601.0, 249.0, 20.0 + 3.0 * open, bloodshot.mix_color(SHELL, AMBER, open))
+    dot(mut v, cam, "well", 601.0, 249.0, 15.0, REEF)
+    dot(mut v, cam, "heart", 601.0, 249.0, 7.0 + 3.0 * open, bloodshot.mix_color(SHELL, WHITE, open))
+}
+
+priv fn draw_spore(mut v: ui.View<bloodshot.PreviewMsg>, cam: Camera, t: u64) {
+    let contact = bloodshot.ms(CONTACT_MS)
+    let visible = 1.0 - smooth(bloodshot.ramp(t, contact, bloodshot.ms(150)))
+    for i in 0..13 {
+        let age = bloodshot.ms((13 - i) * 22)
+        let delayed = if t > age { t - age } else { 0 }
+        let p = spore(delayed)
+        let f = i.to_f32() / 13.0
+        let arrival = bloodshot.ramp(t, age, bloodshot.ms(85))
+        dot(mut v, cam, "trail$i", p.x, p.y, 1.0 + f * 3.0, ui.Color.srgb(255u8, 151u8, 68u8, f * f * visible * arrival))
+    }
+    let p = spore(t)
+    dot(mut v, cam, "spore-glow", p.x, p.y, 21.0, ui.Color.srgb(255u8, 151u8, 68u8, 0.13 * visible))
+    dot(mut v, cam, "spore-rim", p.x, p.y, 9.0, ui.Color.srgb(255u8, 151u8, 68u8, visible))
+    dot(mut v, cam, "spore-core", p.x, p.y, 5.0, ui.Color.srgb(255u8, 240u8, 187u8, visible))
+
+    // Keep primitives in the scene before contact so their light can ramp in.
+    let ignition = smooth(bloodshot.ramp(t, contact, bloodshot.ms(100)))
+    for i in 0..24 {
+        let angle = i.to_f32() * 2.399963
+        let u = bloodshot.ramp(t, contact, bloodshot.ms(1650 + (i % 4) * 210))
+        let distance = 21.0 + (92.0 + ((i * 17) % 62).to_f32()) * u
+        let alpha = ignition * (1.0 - u) * (1.0 - u)
+        let x = 601.0 + distance * std.f32.cos(angle)
+        let y = 249.0 + distance * std.f32.sin(angle) * 0.72 - 30.0 * u
+        dot(mut v, cam, "spark$i", x, y, 1.5 + (i % 4).to_f32() * 0.36, ui.Color.srgb(255u8, 201u8, 112u8, alpha))
+    }
+}
+
+impl bloodshot.Painter for Bloom {
+    fn draw(_rig: Bloom, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        let t = sample.t_ns
+        let cam = camera_at(t)
+        let open = smooth(bloodshot.ramp(t, bloodshot.ms(CONTACT_MS), bloodshot.ms(BLOOM_MS)))
+        let bg = v.style(ui.Style { bg: .Some(ABYSS) })
+        v.stack("ocean", ui.Box { style: bg, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade { vignette: 0.21 })
+            draw_water(mut v, cam, t)
+            draw_colony(mut v, cam, t, open)
+            draw_spore(mut v, cam, t)
+        }
+    }
+}
+
+priv fn film() -> bloodshot.Scene<Bloom> fails { bloodshot.Error } {
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Drift")
+    seq.seek(bloodshot.ms(CONTACT_MS))
+    let _ = seq.beat("Contact")
+    seq.seek(bloodshot.ms(CONTACT_MS + BLOOM_MS))
+    let _ = seq.beat("Bloom")
+    seq.seek(bloodshot.ms(END_MS))
+    bloodshot.Scene<Bloom> {
+        title: "Signal Bloom", duration_ns: bloodshot.ms(END_MS), tl: seq.compile_timeline()?
+        spec: bloodshot.CanvasSpec { shutter_samples: bloodshot.SubSamples(4u8), ..bloodshot.CanvasSpec.hd1080p60() }
+        rig: Bloom {}, audio: []
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        try { bloodshot.run_cli(film()?) } catch {
+            e => { std.sys.Stdio.eprintln("Signal Bloom: ${e.detail}"); 1u8 }
+        }
+    }
+}

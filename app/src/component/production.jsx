@@ -91,7 +91,7 @@ function start(job,tab,out,args,inspect) {
       job.status="Inspecting motion…"
       changed()
       try {
-        inspection=await inspect.run(join(out,"final","take.mp4"),tab,task.inspection.signal)
+        inspection=await inspect.run(join(out,"final","take.mp4"),task.inspection.signal)
         job.status="Finished"
       } catch(error) {
         inspection=error.message
@@ -124,7 +124,7 @@ export function openProduction(mix,change,show) {
     const dir=resolve(tab.store.cwd,"Studio-"+(blender()?"Blender":"Vulkan")+"-"+randomUUID().slice(0,8))
     const source=usesFile()?job.source:undefined
     const args=renderCommand(state(),{out:dir,draft,pass,paired,source,demo:!source})
-    const inspect=paired && pairedInspection()
+    const inspect=paired && pairedInspection(tab)
     const message=[
       source?"Trusted local input · "+source:"Included exercise · "+(blender()?"Meridian orrery":"Exchange pendulum"),
       blender()?"Blender runs locally with auto-run disabled. Linked files remain accessible.":"The bundled C++23 host and shader will compile and run locally.",

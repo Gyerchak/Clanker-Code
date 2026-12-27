@@ -52,5 +52,5 @@ export function startupModel(requested) {
 // a provider or ACP prompt to it, including while its tab is starting.
 export function autoModelEligible(session) {
   const { model, engine } = session.store
-  return !!config.autoModel && !engine && !!model && !model.includes("/") && !routeExcluded(model, config.providers) && claudeAvailable()
+  return !!config.autoModel && !session.store.pause && !engine && !!model && !model.includes("/") && !routeExcluded(model, config.providers) && claudeAvailable()
 }

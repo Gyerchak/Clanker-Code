@@ -98,6 +98,16 @@ export function scanCreative({ home, env, manager, platform, arch, hardware, sys
       "Check import numpy, cv2, PIL in that environment. Run its Python with -B tools/replacement/test_replace.py.",
       { kind: "setup", depends: ["python", "ffmpeg"], recommended: false })
   }
+  if(!which("blood") && !executable(env.ACODE_BLOOD || join(home, ".local/bin/blood")) && !executable(join(home, ".blood/bin/blood")))
+    add("blood","Development",["development","blood"],"Blood compiler","Optional development and test toolchain",
+      ["Check for a trusted existing compiler in ~/.blood/bin or set ACODE_BLOOD to the absolute binary. Use the official anomalyco/blood release for the correct OS and CPU. Verify its digest before installing. Keep the matching std-store and required native compiler."],
+      "Check blood --version and run blood test and blood check in a new copy of the Studio app starter.",
+      {...optional,source:"https://github.com/anomalyco/blood/releases"})
+  if(!which("bloodshot") && !executable(env.ACODE_BLOODSHOT || join(home, ".local/bin/bloodshot")))
+    add("bloodshot",visual,["creator","blood"],"Bloodshot","Optional local film and media tools",
+      ["Use the official anomalyco/bloodshot release for a supported host. Check the release digest and signature and match its FFmpeg library versions. Reuse an existing installation when available. Linux project rendering may require the matching project_render host and BLOODSHOT_PROJECT_RENDER. Do not replace system libraries."],
+      "Run bloodshot --version. Validate the Studio film starter, then check a rendered still if a renderer is available. Report missing capabilities.",
+      {...optional,source:"https://github.com/anomalyco/bloodshot/releases"})
   scanRender({home, env, arch, platform, system, which, executable, manager, add, program}, visual)
   const mp = env.ACODE_MEDIAPIPE_HOME || join(home, "ai-tools/mediapipe")
   const mpPython = env.ACODE_MEDIAPIPE_PYTHON || join(mp, "bin/python")

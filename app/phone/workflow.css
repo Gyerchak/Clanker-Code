@@ -236,6 +236,11 @@ button.send-now:disabled { opacity: .6; cursor: wait; }
 .local-record b { color: var(--text); }
 .local-record small { margin-right: .75rem; font-variant-numeric: tabular-nums; }
 .local-record a { color: var(--secondary, var(--blue)); font-size: .92em; }
-.local-record figure { margin: 1rem 0; }
-.local-record img { background: white; max-width: 100%; height: auto; padding: 6px; box-sizing: border-box; }
+.local-record figure { margin: 1rem 0; overflow-x: auto; }
+.local-record img { display: block; max-width: 100%; height: auto; cursor: zoom-in; }
+.local-record img.actual-size { max-width: none; cursor: zoom-out; }
+.local-record .record-chat { margin: 1.25rem 0; }
+.local-record .record-chat img { border-radius: 6px; }
+.local-record section { border-left: 2px solid var(--border); padding-left: 1rem; }
+.local-record section small { display: block; margin-bottom: .28rem; color: var(--muted); }
 .local-record footer { border-top: 1px solid var(--border); padding-top: 12px; color: var(--text); }

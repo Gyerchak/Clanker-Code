@@ -1,3 +1,4 @@
+
 import test from "node:test"
 import assert from "node:assert/strict"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs"
@@ -5,7 +6,7 @@ import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { configuredBrand, activeBrand, createAlertClock } from "../src/context/provideralerts.js"
 import { incidents, sections } from "../src/context/incidentlog.js"
-import { records, localChat, localRecordCommand, recordNotice, remoteNotice } from "../src/context/localrecord.js"
+import { privateExhibit, records, localChat, localRecordCommand, recordNotice, remoteNotice } from "../src/context/localrecord.js"
 import { modelBrand, modelChoices, discoveredModels, routeBrand, routeExcluded } from "../src/context/modelpolicy.js"
 
 test("route warnings are based on selected identities, never on a conversation or an API key",()=>{
@@ -49,10 +50,10 @@ test("one startup scan, one per hour, separate one-minute warnings and cleanup",
   let count=0,name="Grok"
   const stop=clock.start(()=>{count++;return name})
   assert.equal(count,1)
-  assert.match(state.at(-1).joke,/Grok/)
+  assert.match(state.at(-1).title,/Grok/)
   assert.deepEqual([...timers.keys()].map(row=>row.ms).sort((a,b)=>a-b),[60000,3600000])
   clock.show("Cursor")
-  assert.match(state.at(-1).joke,/Cursor/)
+  assert.match(state.at(-1).title,/Cursor/)
   assert.notEqual(state.at(-1).text,state[0].text)
   assert.equal(timers.size,2)
   fire("timeout")
@@ -88,6 +89,17 @@ test("local reading list has attributed facts, selected public excerpts and a ma
   writeFileSync(join(local,"title.txt"),"Personal title\n")
   writeFileSync(join(local,"chat.png"),readFileSync(records()[0].path))
   assert.equal(localChat(dir).title,"Personal title")
+  writeFileSync(join(local,"source.txt"),"javascript:invalid")
+  const visible=[{...notice,id:"xyz"}]
+  const image=privateExhibit(dir,true,visible,"xyz")
+  assert.equal(image.title,"Personal title")
+  assert.equal(image.href,undefined)
+  assert.deepEqual(Buffer.from(image.png,"base64"),readFileSync(records()[0].path))
+  assert.equal(privateExhibit(dir,false,visible,"xyz"),undefined)
+  assert.equal(privateExhibit(dir,true,visible,"wrong"),undefined)
+  assert.equal(privateExhibit(dir,true,[{type:"user",id:"xyz",variant:"local-record"}],"xyz"),undefined)
+  assert.ok(sections.flatMap(s=>s.entries).every(e=>e.status))
+  assert.equal(sections.flatMap(s=>s.entries).filter(e=>incidents.includes(e)).length,incidents.length)
   const sent=remoteNotice({...notice,private:localChat(dir)})
   assert.equal(sent.excerpts.length,2)
   assert.ok(!JSON.stringify(sent).includes("Personal title"))

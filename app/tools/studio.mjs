@@ -32,6 +32,9 @@ const help = `Agent Code Studio · all file arguments are relative to your worki
   setup-tools [--list | --json | --only ID,ID | --all] [--feature voice]
   anti-slop [check | preview] [--level balanced --only prose,code] FILE …
   compact-log [FILE | -]
+  blood status | new app|film --out FRESH | check|test|lint --trusted-project DIR
+  blood probe|landmarks|compare|qa|validate|render|package|verify-package INPUT … --out FRESH
+  continuity VIDEO --out FRESH [--at S,S,…] [--reference VIDEO --reference-at S,S,…]
   reference VIDEO --out NEW_FOLDER [--samples 12 | --direction SESSION.json] [--start SEC --seconds SEC]
   review PROJECT [--candidate VIDEO] [--reference VIDEO] [--out NEW_FOLDER]
   diagnose --style SLUG --candidate FILE [--candidate SECOND] --out NEW_FOLDER
@@ -65,6 +68,16 @@ function launch(cmd,file,args) {
 }
 
 async function run([command,...args]) {
+  if(command==="blood" || command==="bloodshot"){
+    const {bloodCommand}=await import("./blood/index.mjs")
+    const result=await bloodCommand(args)
+    if(result?.ok===false)process.exitCode=1
+    return console.log(typeof result==="string"?result:JSON.stringify(result,null,2))
+  }
+  if(command==="continuity"){
+    const {continuity}=await import("./studio/continuity.mjs")
+    return console.log(continuity(args))
+  }
   if(command==="reference" || command==="review"){
     const {inspect}=await import("./studio/review.mjs")
     const result=inspect(command,args)

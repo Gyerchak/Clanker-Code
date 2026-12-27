@@ -1,5 +1,14 @@
 # Changelog
 
+## v5.85.0 — 2026-12-27
+
+- Manual pauses now hold new prompts and attachments until Resume. Sending a prompt leaves timed breaks in place and does not trigger automatic model selection while paused.
+- Blue local file links now open the containing directory on left click and the file on right click in the terminal and local desktop chat. Dragging to select text leaves the file closed.
+- The Cumulative option in usage history adds running token and API cost totals in the terminal, browser and phone. Press G to switch in the terminal. Quota percentages remain point-in-time readings.
+- VideoCreator uses REA-Animation when installed and enabled by the setup. Explicit off takes priority. Open /continuity to inspect motion, lighting and identity through cuts, overlaps and reframing.
+- New /blood and /bloodshot menus support trusted compiler checks, editable starter projects, silent rendering, media inspection, comparison and packaging. External tools are installed separately.
+- Local reports now open at the first line with expanded evidence images and a full-size offline reader. Personal screenshots stay on the host.
+
 ## v5.84.0 — 2026-12-26
 
 - VideoCreator now starts with an empty style selection, C++23/Vulkan, a six-second study at 24 fps and 1080p, 16 final samples, stronger visual tests and silent output. The ordinary workflow stays unchanged.

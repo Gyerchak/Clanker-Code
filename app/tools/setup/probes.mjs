@@ -114,3 +114,14 @@ export function hasOllamaModel(roots) {
   }
   return roots.some(base => ["manifests", "manifests-v2"].some(name => visit(base, join(base, name), 4)))
 }
+
+// The unrelated PyPI project shares this distribution name. Look for the
+// upstream module layout and base dependencies in the same isolated install.
+export function reaAnimationPackage(python, local) {
+  if (!local.executable(python)) return false
+  return local.pythonLibraries(python, true).some(dir =>
+    file(join(dir, "rea_video-0.1.0.dist-info/METADATA")) &&
+    ["__main__", "pipeline", "cli", "videomd"].every(name => file(join(dir, "rea_video", name + ".py"))) &&
+    ["numpy", "cv2", "PIL", "yaml", "videomd", "onnxruntime"].every(name =>
+      file(join(dir, name, "__init__.py"), undefined, true) || file(join(dir, name + ".py"))))
+}

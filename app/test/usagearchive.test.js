@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { usageArchive, sessionKey } from "../src/context/usagearchive.js"
+import { usageBins } from "../phone/usagebins.js"
 import { importUsage, savedUsageSessions } from "../src/context/usageimport.js"
 
 const minute = 60000
@@ -193,5 +194,60 @@ test("provider selection spans billing routes, while quota stays specific to a c
     const filtered = app.read({ ...plan, ...patch }, now)
     assert.equal(filtered.meter, "")
     assert.equal(filtered.bins.at(-1).quota, null)
+  }
+})
+
+test("cumulative activity carries each source and incomplete prices across empty intervals", t => {
+  const { app, box } = fixture(t)
+  const at = i => now - (6 - i) * 10 * minute
+  app.record({ id: "desktop", engine: "codex", rows: [
+    row("before", at(-1)), row("unknown", at(1), { amount: undefined }),
+    row("paid", at(3)), row("after", at(6)),
+  ] })
+  box.record({ id: "sandbox", engine: "codex", rows: [
+    row("free", at(0), { amount: 0 }), row("box", at(2), { amount: .5, tokens: 200 }),
+  ] })
+  app.observe("codex", window(at(1), 50, { resetsAt: at(4) }))
+  app.observe("codex", window(at(4), 2))
+  const query = { range: "custom", from: at(0), to: now, bins: 6, meter: "codex/300" }
+  const data = app.read(query, now)
+  const original = structuredClone(data.bins)
+  const bins = usageBins(data.bins, "amount", true)
+  assert.deepEqual(bins.map(b => b.acode.amount), [0, 0, 0, .125, .125, .125])
+  assert.deepEqual(bins.map(b => b.acode.partial), [false, true, true, true, true, true])
+  assert.deepEqual(bins.map(b => b.box.amount), [0, 0, .5, .5, .5, .5])
+  assert.ok(bins.every(b => !b.box.partial))
+  assert.deepEqual(bins.map(b => b.box.tokens), [100, 100, 300, 300, 300, 300])
+  assert.deepEqual(bins.map(b => b.acode.tokens), [0, 100, 100, 200, 200, 200])
+  assert.deepEqual(bins.map(b => b.quota), [null, 50, null, null, 2, null])
+  assert.equal(bins[4].reset, true)
+  assert.deepEqual(bins.map(b => [b.start, b.end]), data.bins.map(b => [b.start, b.end]))
+  assert.equal(usageBins(data.bins, "quota", true), data.bins)
+  assert.equal(usageBins(data.bins, "tokens", false), data.bins)
+  assert.deepEqual(data.bins, original)
+  const previous = app.read({ ...query, offset: 1 }, now)
+  assert.deepEqual(usageBins(previous.bins, "tokens", true).map(b => b.acode.tokens), [0, 0, 0, 0, 0, 100])
+})
+
+test("running totals are scoped to provider, harness, model, source and focused session", t => {
+  const { app, box } = fixture(t)
+  const time = now - minute
+  app.record({ id: "first", engine: "acode", rows: [
+    row("one", time), row("two", time, { provider: "local" }), row("three", time, { model: "other" }),
+  ] })
+  app.record({ id: "second", engine: "codex", rows: [row("four", time)] })
+  box.record({ id: "third", engine: "acode", rows: [row("five", time)] })
+  const scoped = { provider: "openai", engine: "acode", model: "test" }
+  for (const [filters, desktop, sandbox] of [
+    [{}, 400, 100], [{ provider: "openai" }, 300, 100], [{ engine: "codex" }, 100, 0],
+    [scoped, 100, 100], [{ ...scoped, source: "box" }, 0, 100],
+    [{ ...scoped, session: sessionKey("acode", "first") }, 100, 0], [{ provider: "missing" }, 0, 0],
+  ]) {
+    const data = app.read({ ...filters, range: "1h", bins: 6 }, now)
+    const last = usageBins(data.bins, "tokens", true).at(-1)
+    assert.deepEqual([last.acode.tokens, last.box.tokens], [desktop, sandbox])
+    assert.equal(last.acode.amount + last.box.amount, data.total.amount)
+    assert.equal(last.acode.tokens + last.box.tokens, data.total.tokens)
+    if (filters.session) assert.equal(data.sessions.length, 2)
   }
 })

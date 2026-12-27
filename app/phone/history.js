@@ -1,4 +1,6 @@
 // The same read-only report runs in the browser sidebar and the phone workflow.
+import { usageBins } from "./usagebins.js"
+
 const ranges = ["1h", "5h", "24h", "7d", "30d", "all"]
 const sources = { acode: "Acode", box: "Acode-box" }
 const metrics = { quota: "Quota", tokens: "Tokens", amount: "API value" }
@@ -26,8 +28,9 @@ function append(parent, tag, text, className) {
 }
 
 // Keep missing readings blank. Each point is the last reading in its interval.
-function draw(root, data, metric) {
-  const { bins, start, end } = data
+function draw(root, data, metric, cumulative, selected) {
+  const { start, end } = data
+  const bins = usageBins(data.bins, metric, cumulative)
   const quota = metric === "quota"
   const peak = quota ? 100 : Math.max(0, ...bins.map(b => b.acode[metric] + b.box[metric]))
   const scale = n => quota ? n + "%" : metric === "tokens" ? short.format(n) : "$" + (n && n < 1 ? Number(n.toPrecision(2)) : short.format(n))
@@ -80,7 +83,9 @@ function draw(root, data, metric) {
     const b = bins[index]
     readout.replaceChildren()
     const sameDay = new Date(b.end).toDateString() === new Date(b.start).toDateString()
-    const stamp = b.end - b.start < 60000
+    const stamp = cumulative ? "Total to " + (b.end - b.start < 60000
+      ? day.format(b.end) + " · " + seconds.format(b.end) : fullDate.format(b.end))
+      : b.end - b.start < 60000
       ? day.format(b.start) + " · " + seconds.format(b.start) + " – " + seconds.format(b.end)
       : date.format(b.start) + " – " + (sameDay ? time : date).format(b.end)
     append(readout, "span", stamp)
@@ -96,7 +101,7 @@ function draw(root, data, metric) {
     if (event.pointerType === "mouse" && !event.buttons)
       inspect(Math.min(bins.length - 1, Math.max(0, Math.floor(event.offsetX * bins.length / cursor.clientWidth))))
   }
-  inspect(latest < 0 ? bins.length - 1 : latest)
+  inspect(selected ?? (latest < 0 ? bins.length - 1 : latest))
 }
 
 export function openUsageHistory(get, meter = "") {
@@ -127,6 +132,7 @@ export function openUsageHistory(get, meter = "") {
       <div role="status"></div>
       <div class="uh-result" hidden>
         <div class="uh-metrics"></div>
+        <label class="uh-cumulative"><input type="checkbox"> Cumulative</label>
         <div class="uh-chart"></div>
         <div class="uh-readout"></div>
         <small class="uh-note"></small>
@@ -151,7 +157,9 @@ export function openUsageHistory(get, meter = "") {
   const query = { range: "24h", offset: 0, meter, provider: "", engine: "", model: "", source: "all", session: "", bins: 48 }
   let metric = meter ? "quota" : "tokens", request = 0, data, sessionName
   const buttons = {}
-  function updateChart() {
+  const toggle = find(".uh-cumulative input")
+  toggle.onchange = () => updateChart(find(".uh-chart input").valueAsNumber)
+  function updateChart(selected) {
     buttons.quota.hidden = !query.meter && !data.meters.length
     buttons.quota.title = query.meter ? "Last account reading in this period" : "Show the first available quota window"
     if (!query.meter && metric === "quota") metric = "tokens"
@@ -162,7 +170,8 @@ export function openUsageHistory(get, meter = "") {
       append(buttons[key], "b", key === "quota" ? reading ? percent(reading) : "—" :
         key === "amount" ? price(data.total) : number(data.total.tokens))
     }
-    draw(dialog, data, metric)
+    toggle.parentElement.hidden = metric === "quota"
+    draw(dialog, data, metric, metric !== "quota" && toggle.checked, selected)
   }
   for (const [key, label] of Object.entries(metrics)) {
     buttons[key] = append(find(".uh-metrics"), "button", label)

@@ -1,6 +1,10 @@
 # REA-Animation
 
-Click **REA-Animation** under **REA** to turn video inspection on or off. Right-click the row or use `/rea-animation` to choose a mode, inspect a local clip, set a time limit or check the runtime. The two switches are independent. On a new installation video inspection starts off.
+Click **REA-Animation** under **REA** to turn video inspection on or off. Right-click the row or use `/rea-animation` to choose a mode, inspect a local clip, set a time limit or check the runtime. The two switches are independent. Ordinary sessions start with video inspection off.
+
+The built-in **VideoCreator** setup uses the installed local runtime by default for authorized workspace video and confirmed paired studies. Choosing it checks installation metadata without running Python or inspecting files. The setup adds no permissions. The default applies only while Video Creator and its REA-Animation workflow are active and preferences are unpaused. Older saved mixes stay as they were. Select a fresh VideoCreator setup to use the new workflow.
+
+An explicit global on or off takes precedence. Choose **Use setup default** in `/rea-animation` to clear that override after checking the runtime. The analysis mode, time limit and Python path stay unchanged.
 
 **Inspect a video** works locally without sending a prompt. Paste a path relative to the workspace or an absolute path. Press Esc during analysis to cancel. After a breakdown, **Copy last report path** copies the HTML report location for this tab.
 

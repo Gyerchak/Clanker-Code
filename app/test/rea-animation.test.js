@@ -4,9 +4,51 @@ import { mkdtemp, readdir, rm, stat, symlink, writeFile } from "node:fs/promises
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { execFileSync } from "node:child_process"
-import { reaAnimationCapabilities, reaAnimationStatus, runReaAnimation } from "../tools/rea-animation/index.js"
-import { reaAnimationInstructions } from "../src/context/rea-animation-policy.js"
+import { reaAnimationInstalled } from "../tools/rea-animation/runtime.js"
+import { reaAnimationCapabilities, reaAnimationStatus, runReaAnimation, shotGuide } from "../tools/rea-animation/index.js"
+import { readWorkflows, toolRoot, workflowPrompt } from "../tools/catalog.mjs"
+import { coreSetups, useSetup } from "../src/context/setupchoices.js"
+import { reaAnimationInstructions, videoInspection } from "../src/context/rea-animation-policy.js"
 import { inspectionReminders } from "../src/context/rea-policy.js"
+
+const video = useSetup({},coreSetups.find(row => row.id === "video"))
+
+test("VideoCreator uses the installed local runtime only in the active setup and never changes the global switch", () => {
+  const config = {reaAnimation:{analysis:"timing"},sessionAgentMix:{one:video}}
+  const original = structuredClone(config)
+  const cards = readWorkflows([join(toolRoot,"workflows")],video.toolWorkflows)
+  const videoCard=cards.find(card=>card.slug==="rea-animation")
+  assert.ok(videoCard && workflowPrompt(cards).includes(videoCard.summary))
+  assert.ok(videoCard.summary.length<=64)
+  assert.ok(cards.find(card=>card.slug==="bloodshot"))
+  const on = videoInspection(config,"one",()=>true)
+  assert.deepEqual(on,{analysis:"timing",enabled:true,automatic:true,guideFps:24})
+  assert.match(reaAnimationInstructions(on),/rea_animation_inspect.*timing/)
+  const missing = videoInspection(config,"one",()=>false)
+  assert.equal(missing.enabled,false)
+  assert.match(reaAnimationInstructions(missing),/could not detect/)
+  assert.equal(reaAnimationInstalled({pythonPath:"relative"}),false)
+  const never = () => assert.fail("unrelated profiles must not probe")
+  for(const override of [{preferencesPaused:true},{creative:{enabled:false}},{creative:{video:false}},
+      {creative:{enabled:true,renderer:"Blender",output:"still"}},{handwritten:"custom"},
+      {setupId:"mine"},{setupId:undefined},{toolWorkflows:video.toolWorkflows.filter(c=>c!=="rea-animation")}]) {
+    const other = {agentMix:{...video,...override}}
+    assert.equal(videoInspection(other,"two",never).enabled,undefined)
+  }
+  assert.equal(videoInspection(config,"two",never).enabled,undefined)
+  assert.deepEqual(config,original)
+  for(const enabled of [false,true]) {
+    const explicit = {...config,reaAnimation:{enabled}}
+    assert.equal(videoInspection(explicit,"one",never).enabled,enabled)
+    assert.equal(videoInspection(explicit,"two",never).enabled,enabled)
+  }
+})
+
+test("project shot times onto a shared clock, excluding duplicate changes and the next shot", () => {
+  assert.equal(shotGuide({start:0.333,end:0.667,beats:[0.334,0.5,0.504,0.66]},24),"frames 8–15 · check 12")
+  assert.equal(shotGuide({start:0.667,end:1},24),"frames 16–23")
+  assert.match(shotGuide({start:0.5,end:0.501},30),/review manually/)
+})
 
 async function setup(t) {
   const cwd = await mkdtemp(join(tmpdir(),"rea video "))
@@ -99,11 +141,21 @@ test("real rea-video probes, times and writes a validated local breakdown", {ski
   const status = await reaAnimationStatus(options)
   assert.ok(status.available,status.error)
   assert.match((await runReaAnimation("probe",file,options)).output,/320 × 180 · 24 fps · 3 s/)
-  const timing = await runReaAnimation("timing",file,options)
+  const config = {sessionAgentMix:{test:video}}
+  const inspection = videoInspection(config,"test")
+  assert.equal(inspection.enabled,true)
+  const reminder = reaAnimationInstructions(inspection)
+  const parts = [{id:"rea-animation",text:reminder}]
+  assert.deepEqual(inspectionReminders(config,parts,undefined,"test"),[reminder])
+  assert.deepEqual(inspectionReminders(config,parts,undefined,"other"),[])
+  const timing = await runReaAnimation("timing",file,{...options,guideFps:inspection.guideFps})
+  assert.match(timing.output,/frames 0–35/)
+  assert.match(timing.output,/frames 36–71/)
   assert.match(timing.output,/2 detected shots/)
   assert.match(timing.output,/#2  1\.5–3 s/)
   const {reportDir,output} = await runReaAnimation("breakdown",file,options)
   assert.match(output,/2 detected shots/)
+  assert.doesNotMatch(output,/VideoCreator/)
   for (const name of ["report.html","VIDEO.md","storyboard.jpg","video/timeline.md"])
     assert.ok((await stat(join(reportDir,name))).size)
   execFileSync(status.pythonPath,["-I","-m","rea_video","videomd",reportDir,"--check"],{cwd:options.cwd,env:{PATH:process.env.PATH,HOME:options.cwd}})

@@ -1,0 +1,66 @@
+namespace shotplan
+
+priv const MAX_FPS: u64 = 240
+priv const MAX_FRAMES: u64 = 1000000000
+
+/// Format a sequence of positive shot lengths as half-open frame ranges.
+pub fn plan(args: Vec<str>) -> Option<str> {
+    if args.len() < 2 { return .None }
+    let fps = std.num.parse_u64(args[0]) ?? 0
+    if fps == 0 || fps > MAX_FPS { return .None }
+
+    let text: str = "Shot    Frames [in,out)\n"
+    let start: u64 = 0
+    for i in 1..args.len() {
+        let frames = std.num.parse_u64(args[i]) ?? 0
+        if frames == 0 || frames > MAX_FRAMES - start { return .None }
+        let end = start + frames
+        text.push("$i       [$start,$end)\n")
+        start = end
+    }
+
+    // Round the total once so fractional frame durations do not accumulate drift.
+    let ms = (start * 1000 + fps / 2) / fps
+    text.push("$start frames at $fps fps, $ms ms\n")
+    .Some(move text)
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
+        std.sys.Stdio.write_out("Usage: shotplan FPS FRAMES [FRAMES ...]\n")?
+        return 0u8
+    }
+    match plan(args) {
+        .Some(text) => {
+            std.sys.Stdio.write_out(text)?
+            0u8
+        }
+        .None => {
+            std.sys.Stdio.eprintln("Usage: shotplan FPS FRAMES [FRAMES ...]")
+            std.sys.Stdio.eprintln("Use integer FPS 1–240 and positive shot lengths totaling at most 1000000000 frames.")
+            2u8
+        }
+    }
+}
+
+test "adjacent ranges share one boundary" {
+    let text = plan(["24", "48", "36"]) ?? ""
+    assert text == "Shot    Frames [in,out)\n1       [0,48)\n2       [48,84)\n84 frames at 24 fps, 3500 ms\n"
+}
+
+test "round total duration after adding frames" {
+    let text = plan(["24", "1", "1", "1"]) ?? ""
+    assert text.ends_with("3 frames at 24 fps, 125 ms\n")
+}
+
+test "reject missing, malformed and oversized inputs" {
+    assert plan(["24"]) is .None
+    assert plan(["0", "10"]) is .None
+    assert plan(["241", "10"]) is .None
+    assert plan(["24", "0"]) is .None
+    assert plan(["24", "-5"]) is .None
+    assert plan(["24", "2.5"]) is .None
+    assert plan(["24", "1000000000", "1"]) is .None
+    assert plan(["24", "18446744073709551616"]) is .None
+}

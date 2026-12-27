@@ -1,6 +1,7 @@
 import { TextAttributes } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { batch, createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
+import { usageBins } from "../../phone/usagebins.js"
 import { useLayer } from "../context/keymap"
 import { theme } from "../context/theme"
 import { readUsageHistory, usageSessionId } from "../context/usagehistory"
@@ -25,11 +26,12 @@ function money(row, short = false) {
   if (amount && amount < .0001) return prefix + "<$0.0001"
   return prefix + "$" + (short && amount >= 1000 ? compact.format(amount) : amount.toFixed(short && amount >= 1 ? 2 : 4))
 }
-function stamp(time, date, clock, year = false) {
+function stamp(time, date, clock, year = false, seconds = false) {
   const d = new Date(time)
   const pad = x => String(x).padStart(2, "0")
   const day = (year ? d.getFullYear() + "/" : "") + pad(d.getMonth() + 1) + "/" + pad(d.getDate())
-  return [date && day, clock && pad(d.getHours()) + ":" + pad(d.getMinutes())].filter(Boolean).join(" ")
+  const hour = pad(d.getHours()) + ":" + pad(d.getMinutes()) + (seconds ? ":" + pad(d.getSeconds()) : "")
+  return [date && day, clock && hour].filter(Boolean).join(" ")
 }
 
 const localMinute = time => stamp(time, true, true, true).replaceAll("/", "-")
@@ -81,7 +83,7 @@ function column(value, peak, height) {
 
 function Chart(props) {
   const quota = () => props.metric === "quota"
-  const bins = () => props.data.bins
+  const bins = createMemo(() => usageBins(props.data.bins, props.metric, props.cumulative))
   const peak = createMemo(() => quota() ? 100 : Math.max(0, ...bins().map(b => Math.max(b.acode[props.metric], b.box[props.metric]))))
   const axis = () => {
     const label = n => (props.metric === "amount" ? "$" : "") + (n && n < .001 ? n.toExponential(0) : compact.format(n)) + (quota() ? "%" : "")
@@ -107,8 +109,10 @@ function Chart(props) {
     if (!b) return ""
     const dayChanged = new Date(b.start).toDateString() !== new Date(b.end).toDateString()
     const year = props.data.end - props.data.start >= 365 * 86400000
-    const prefix = stamp(b.start, dayChanged || !["1h", "5h"].includes(props.data.range), true, year) + "–" +
-      stamp(b.end, dayChanged, true, year) + "  "
+    const seconds = b.end - b.start < 60000
+    const prefix = props.cumulative ? "Total to " + stamp(b.end, true, true, year, seconds) + "  " :
+      stamp(b.start, dayChanged || !["1h", "5h"].includes(props.data.range), true, year, seconds) + "–" +
+      stamp(b.end, dayChanged, true, year, seconds) + "  "
     if (quota()) return prefix + (b.quota == null ? "No reading" : (b.estimated ? "~" : "") + b.quota + "% used") + (b.reset ? " · reset" : "")
     const format = row => props.metric === "amount" ? money(row) : tokens(row.tokens)
     return prefix + (props.width < 65 ? format(b.acode) + " / " + format(b.box) :
@@ -152,6 +156,10 @@ export function UsageHistory(props) {
   const capacity = () => Math.max(1, Math.min(15, budget() - height() - 12))
   const [filters, setFilters] = createSignal({ ...allActivity, range: "24h", offset: 0, meter: props.meter || "", source: "all", session: "" })
   const [metric, setMetric] = createSignal(props.meter ? "quota" : "tokens")
+  const [cumulative, setCumulative] = createSignal(false)
+  const toggleCumulative = () => setCumulative(value => !value)
+  const toggleLabel = () => width() < 45 ? " Σ (g)" : " Cumulative (g)"
+  const meterWidth = () => Math.max(8, width() - 23 - (metric() === "quota" ? 0 : toggleLabel().length + 5))
   const [editor, setEditor] = createSignal()
   const [picker, setPicker] = createSignal()
   const edit = () => {
@@ -275,6 +283,7 @@ export function UsageHistory(props) {
       else if (e.name === "pageup") move(-capacity())
       else if (e.name === "enter" || e.name === "return") inspect(selected())
       else if (e.name === "tab") chooseMetric(next(data()?.meters.length ? Object.keys(metrics) : ["tokens", "amount"], metric()))
+      else if (e.name === "g" && metric() !== "quota") toggleCumulative()
       else if (e.name === "c") edit()
       else if (e.name === "m") cycleMeter()
       else if (e.name === "s") changeSource()
@@ -312,8 +321,13 @@ export function UsageHistory(props) {
     <Show when={!editor() && !picker()}>
     <box flexDirection="row" gap={2}>
       <text fg={theme.primary} attributes={TextAttributes.BOLD} flexGrow={1} wrapMode="none" truncate>Usage history</text>
+      <Show when={metric() !== "quota"}>
+        <text fg={cumulative() ? theme.primary : theme.secondary} flexShrink={0} onMouseUp={toggleCumulative}>
+          {cumulative() ? "[x]" : "[ ]"}{toggleLabel()}
+        </text>
+      </Show>
       <Show when={filters().meter || data()?.meters.length}>
-        <text fg={theme.secondary} onMouseUp={cycleMeter} wrapMode="none" truncate>{truncate(meter(), Math.max(8, width() - 23))} ▾</text>
+        <text fg={theme.secondary} onMouseUp={cycleMeter} wrapMode="none" truncate>{truncate(meter(), meterWidth())} ▾</text>
       </Show>
       <text fg={theme.textMuted} onMouseUp={() => dialog.pop()}>esc</text>
     </box>
@@ -371,7 +385,7 @@ export function UsageHistory(props) {
               </Show>
             </Show>
           </text>
-          <Chart data={d()} index={index()} select={setCursor} height={height()} width={width()} metric={metric()} />
+          <Chart data={d()} cumulative={metric() !== "quota" && cumulative()} index={index()} select={setCursor} height={height()} width={width()} metric={metric()} />
           <box flexDirection="row">
             <text fg={theme.textMuted} flexGrow={1} wrapMode="none" truncate>
               Sessions {rows().length ? current() + 1 + "/" + rows().length : "· none in this period"}

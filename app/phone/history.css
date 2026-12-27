@@ -41,6 +41,8 @@
 .uh-dates button { min-width: 36px; min-height: 44px; font-size: 22px; }
 .uh-metrics button { color: var(--hint); font-size: 13px; }
 .uh-metrics b { display: block; color: var(--text); font-size: clamp(14px, 3.8vw, 19px); }
+.uh-cumulative:not([hidden]) { display: flex; align-items: center; gap: 6px; min-height: 36px; width: fit-content; cursor: pointer; font-size: 13px; }
+.uh-cumulative input { accent-color: var(--wf-blue); width: 16px; height: 16px; }
 .uh-chart { position: relative; margin: 24px 6px 32px 55px; height: clamp(124px, 22vh, 194px); }
 .uh-grid { position: absolute; width: 100%; border-top: 1px solid var(--border); }
 .uh-grid span { position: absolute; right: calc(100% + 6px); transform: translateY(-50%); color: var(--hint); font-size: 11px; }

@@ -15,9 +15,14 @@ export const coreSetups = [
   {id:"video",name:"VideoCreator",folder:"Video creation",keywords:"video film animate animation scene movie shot storyboard previs C++",
     mix:{workflow:["video-creator","source-first"],creativeStyle:[],creative:videoQuality,preferenceIntensity:"possible",
       toolSkills:["motion-planning"],
-      toolWorkflows:[...videoCards,"cpp-animation","rea","topquality","web-research","evidence-review"],
+      toolWorkflows:[...videoCards,"cpp-animation","rea","rea-animation","bloodshot","topquality","web-research","evidence-review"],
       sidebar:{testingPreferences:{video:"always",photo:"compare",sound:"full"},
         antiSlop:{on:true,auto:true,guidance:true,agent:false,level:"strict",enabled:["evidence","design","motion"]}}}},
+  {id:"blood-app",name:"Blood · development",folder:"Engineering",keywords:"blood programming language compiler test",mix:{
+    workflow:[],toolSkills:["blood"],toolWorkflows:["build-test","evidence-review"],preferenceIntensity:"possible"}},
+  {id:"blood-film",name:"Bloodshot · motion graphics",folder:"Video creation",keywords:"bloodshot film edit composition",mix:{
+    workflow:video,toolSkills:["bloodshot","motion-planning"],toolWorkflows:[...videoCards,"evidence-review"],creativeStyle:[],
+    creative:{...defaults,enabled:true,video:true,output:"animation",review:"strict",samples:24},preferenceIntensity:"possible"}},
   {id:"model3d",name:"Blender · 3D model",folder:"Video creation",keywords:"3d model modelling modeling mesh glb blender",mix:{
     workflow:[],toolWorkflows:["assets","blender"],creative:{...defaults,enabled:true,video:false,renderer:"Blender",output:"model"},preferenceIntensity:"possible"}},
   {id:"blender-film",name:"Blender · animation",folder:"Video creation",keywords:"blender animation rig keyframe turntable",mix:{

@@ -1,3 +1,4 @@
+import { escape, markdown } from "./markdown.js"
 import { renderRecord, renderProviderAlert } from "./phone/transcript.js"
 import { openUsageHistory } from "./phone/history.js"
 import { sendNowButton, patchTranscript, sameSnapshot, originalButton } from "./phone/transcript.js"
@@ -167,75 +168,6 @@ function toast(text, ms = 3200) {
   toast.timer = setTimeout(() => box.classList.add("hidden"), ms)
 }
 
-// ---------------------------------------------------------------------------------------------------- markdown
-const escape = (text) => String(text ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c])
-function inline(text) {
-  // Code spans first, kept aside: emphasis and links apply only outside them (`*args, **kwargs` stays as typed).
-  const spans = []
-  const marked = escape(text).replace(/`([^`]+)`/g, (_, code) => `\u0000${spans.push(code) - 1}\u0000`)
-  return marked
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
-    .replace(/\u0000(\d+)\u0000/g, (_, index) => `<code>${spans[Number(index)]}</code>`)
-}
-function markdown(source) {
-  const out = []
-  const lines = String(source ?? "").replace(/\r/g, "").split("\n")
-  let i = 0
-  let list
-  const closeList = () => {
-    if (list) out.push(`</${list}>`)
-    list = undefined
-  }
-  while (i < lines.length) {
-    const line = lines[i]
-    const fence = line.match(/^```(\w*)/)
-    if (fence) {
-      closeList()
-      const code = []
-      i++
-      while (i < lines.length && !/^```/.test(lines[i])) code.push(lines[i++])
-      i++
-      out.push(`<pre><button class="copy">copy</button><code data-lang="${escape(fence[1])}">${escape(code.join("\n"))}</code></pre>`)
-      continue
-    }
-    const heading = line.match(/^(#{1,4})\s+(.*)/)
-    if (heading) {
-      closeList()
-      out.push(`<h${heading[1].length}>${inline(heading[2])}</h${heading[1].length}>`)
-    } else if (/^\s*[-*]\s+/.test(line) || /^\s*\d+[.)]\s+/.test(line)) {
-      const kind = /^\s*\d/.test(line) ? "ol" : "ul"
-      if (list !== kind) {
-        closeList()
-        out.push(`<${kind}>`)
-        list = kind
-      }
-      out.push(`<li>${inline(line.replace(/^\s*([-*]|\d+[.)])\s+/, ""))}</li>`)
-    } else if (/^>\s?/.test(line)) {
-      closeList()
-      out.push(`<blockquote>${inline(line.replace(/^>\s?/, ""))}</blockquote>`)
-    } else if (/^\|.*\|\s*$/.test(line)) {
-      closeList()
-      const rows = []
-      while (i < lines.length && /^\|.*\|\s*$/.test(lines[i])) rows.push(lines[i++])
-      const cells = (row) => row.trim().replace(/^\||\|$/g, "").split("|").map((cell) => cell.trim())
-      const body = rows.filter((row) => !/^\|[\s:|-]+\|$/.test(row.trim()))
-      out.push(`<table>${body.map((row, index) => `<tr>${cells(row).map((cell) => (index ? `<td>${inline(cell)}</td>` : `<th>${inline(cell)}</th>`)).join("")}</tr>`).join("")}</table>`)
-      continue
-    } else if (!line.trim()) closeList()
-    else {
-      closeList()
-      const para = [line]
-      while (i + 1 < lines.length && lines[i + 1].trim() && !/^(```|#{1,4}\s|\s*[-*]\s|\s*\d+[.)]\s|>|\|)/.test(lines[i + 1])) para.push(lines[++i])
-      out.push(`<p>${inline(para.join("\n")).replace(/\n/g, "<br>")}</p>`)
-    }
-    i++
-  }
-  closeList()
-  return out.join("")
-}
-
 // ---------------------------------------------------------------------------------------------------- sidebar
 const ago = (ms) => {
   const minutes = Math.round((Date.now() - ms) / 60000)
@@ -326,7 +258,7 @@ function keepOpen(box, key, expanded = false) {
   return box
 }
 
-function renderPart(part, key, level) {
+function renderPart(part, key, level, fileContext) {
   if (part.type === "compaction") {
     const div = document.createElement("div")
     div.className = "compaction"
@@ -336,7 +268,22 @@ function renderPart(part, key, level) {
   if (part.type === "text") {
     const div = document.createElement("div")
     div.className = "md"
-    div.innerHTML = (part.plan ? '<div class="foot">Proposed plan</div>' : "") + markdown(part.text)
+    const fileLink = fileContext && ((href, label) =>
+      `<a href="#" data-file-link="${escape(href)}" title="Left click opens the folder. Right click opens the file.">${label}</a>`)
+    div.innerHTML = (part.plan ? '<div class="foot">Proposed plan</div>' : "") + markdown(part.text, fileLink)
+    if (fileContext) {
+      const open = async (event, kind) => {
+        const link = event.target.closest("a[data-file-link]")
+        if (!link || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || !window.getSelection()?.isCollapsed) return
+        event.preventDefault()
+        try {
+          await post("web/file-link", { ...fileContext, href: link.dataset.fileLink, kind })
+        } catch (error) { toast(error.message) }
+      }
+      div.onclick = (event) => { if (event.button === 0) void open(event, "directory") }
+      div.oncontextmenu = (event) => { if (event.button === 2) void open(event, "file") }
+      div.onauxclick = (event) => { if (event.target.closest("a[data-file-link]")) event.preventDefault() }
+    }
     if (part.progress === true) {
       const box = document.createElement("details")
       box.className = "thought update"
@@ -410,7 +357,10 @@ function renderParts(message, worker) {
       run.push({ part, key })
     else {
       flush()
-      rows.push(renderPart(part, key, level))
+      const fileContext = !worker && tokenKind === "web" && onThisComputer
+        ? { key: state.active, sessionId: state.tab?.sessionId, message: message.id, part: index }
+        : undefined
+      rows.push(renderPart(part, key, level, fileContext))
     }
   }
   flush()
@@ -515,7 +465,10 @@ function renderMessage(message) {
     const div = document.createElement("div")
     div.className = `msg-notice ${message.variant ?? ""}`
     div.hidden = !message.text?.trim()
-    if (message.variant==="local-record") renderRecord(div,message)
+    if (message.variant==="local-record") {
+      const local=tokenKind==="web" && onThisComputer && state.active
+      renderRecord(div,message,local ? get("web/record-image?"+new URLSearchParams({tab:state.active,id:message.id})) : undefined)
+    }
     else div.textContent = message.text ?? ""
     return div
   }
@@ -2005,6 +1958,17 @@ function wire() {
     $("input").focus()
   }
   $("search").oninput = renderSessions
+  $("record-hint").onclick = async () => {
+    try {
+      if (!state.active) {
+        const made=await post("web/new",{model:$("model").value,agent:state.newAgent})
+        state.composingNew=false
+        activate(made.key,true)
+      }
+      await post(`tabs/${state.active}/send`,{text:"/grok"})
+      await refreshTab()
+    } catch (error) { toast(error.message) }
+  }
   $("send").onclick = () => void sendMessage()
   const input = $("input")
   // "/" at the start: the terminal's slash commands, as suggestions (a click, or Tab, puts one in).

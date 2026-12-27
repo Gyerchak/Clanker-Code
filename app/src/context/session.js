@@ -1,3 +1,4 @@
+import { videoInspection } from "./rea-animation-policy.js"
 import { inspectionReminders } from "./rea-policy.js"
 import { antiPolicy } from "./anti-slop"
 import { activeBrand, alertProvider, configuredBrand } from "./provideralerts.js"
@@ -1071,7 +1072,7 @@ function checkSchedules() {
         // Like a stop: a time this far past was missed while the tab was closed, it doesn't resume today's pause.
         if (now - entry.at > 120_000) continue
         const pause = session.store.pause
-        if (!pause || (entry.group && pause.group !== entry.group) || (entry.weekly && pause.reason === "break")) continue
+        if (!pause || (pause.reason === "user" && !pause.until) || (entry.group && pause.group !== entry.group) || (entry.weekly && pause.reason === "break")) continue
         // A limit not reset yet: a planned resume can't come earlier than the limit allows.
         if (pause.reason === "limit" && pause.until && pause.until > now) continue
         session.resume()
@@ -1453,6 +1454,14 @@ async function fireAutoResume(session         ) {
   try {
     if (session.store.fatal && session.store.sessionID) await session.start({ resume: session.store.sessionID })
     else await session.ensureStarted()
+    // A user can pause while the adapter is starting. Retain the pending
+    // retry, including its type, until the pause is explicitly released.
+    if (session.store.pause && session.store.pause.reason !== "limit") {
+      resumingNow.delete(session)
+      setResumeAt(session, Date.now())
+      waitingResume.add(session)
+      return
+    }
     const network = networkWait.has(session)
     networkWait.delete(session)
     session.send(network ? NETWORK_PROMPT : RESUME_PROMPT)
@@ -3346,7 +3355,7 @@ export function createSession(seed             ) {
     const toolEnabled = name => {
       if (gen !== generation) return false
       if (name === "rea_inspect") return config.rea?.enabled === true
-      if (name === "rea_animation_inspect") return config.reaAnimation?.enabled === true
+      if (name === "rea_animation_inspect") return videoInspection(config, store.sessionID).enabled === true
       if (name === "anti_slop") return antiPolicy(store).on && antiPolicy(store).agent
       if (name === "todowrite") return config.planning
       if (name === "human_review") return accessFor(store).runTests
@@ -4592,6 +4601,12 @@ export function createSession(seed             ) {
       if (auth) setStore("authRequired", true)
     })
     for (const item of items) unsent.push({ id: item.id, text: item.text, solo:item.solo, followup: hold, extra: { pastes: item.pastes, images: item.images, attachments: item.attachments } })
+    if (store.pause && unsent.length > items.length) {
+      // Cancellation may acknowledge after the next paused submission.
+      // Keep older queued prompts ahead of those new arrivals.
+      const order=new Map(store.messages.map((row,index)=>[row.id,index]))
+      unsent.sort((a,b)=>(order.get(a.id)??Infinity)-(order.get(b.id)??Infinity))
+    }
     saveUnsent()
     if (auth) pushNotice(harnessLoginHint(harnessById(oc?.harness ?? store.engine) ?? { id: store.engine, name: store.engine }), "warning")
   }
@@ -4754,7 +4769,7 @@ export function createSession(seed             ) {
   async function promptOpencode() {
     const session = oc
     if (!session || ocPrompting || session.applyingSettings || !ocQueue.length) return
-    if (store.permissionBlocked) {
+    if (store.permissionBlocked || store.pause) {
       holdRefused(ocQueue.splice(0),false)
       finishTurn({})
       return
@@ -4811,7 +4826,7 @@ export function createSession(seed             ) {
     const profileRevision = session.profileRevision
     const { parts, note } = native || session.harness === "acode" ? {} : harnessInstructions(session)
     const queued = native ? 0 : session.contextQueue.length
-    const instructions = [note, ...inspectionReminders(config, parts, note), ...session.contextQueue.slice(0, queued)].filter(Boolean).join("\n\n")
+    const instructions = [note, ...inspectionReminders(config, parts, note, store.sessionID), ...session.contextQueue.slice(0, queued)].filter(Boolean).join("\n\n")
     if (instructions) prompt.push({ type: "text", text: HARNESS_INSTRUCTIONS_START + "\n\n" + instructions + "\n\n" + HARNESS_INSTRUCTIONS_END })
     const memory = !native && promptParts.has("acode-memory-tools") && pendingMemory(api)
     if (memory) prompt.push({ type: "text", text: memory.text })
@@ -5194,6 +5209,7 @@ export function createSession(seed             ) {
       rememberSessionEngine(local, store.engine)
       rememberSessionModel(local, store.model)
       rememberSessionEffort(local, store.effort)
+      if (store.pause) rememberPause()
     }
     const id = randomUUID()
     batch(() => {
@@ -5315,7 +5331,7 @@ export function createSession(seed             ) {
 
   /** Let a paused turn go on (or, for a harness that was stopped, continue it with one short message). */
   /** `auto`: the pause's own end (its time, a limit's reset), not the user nor a planned resume. */
-  function resume(auto = false, sending = false) {
+  function resume(auto = false) {
     clearTimeout(pauseTimer)
     const was = store.pause
     if (!was) return
@@ -5340,8 +5356,15 @@ export function createSession(seed             ) {
     }
     for (const release of pauseWaiters.splice(0)) release()
     emit("pause", { resumed: true })
-    if ((oc || current) && unsent.some((item) => !item.followup)) flushUnsent()
-    else if (!sending && was.interrupted && oc && !ocQueue.length) {
+    armScheduled()
+    if (unsent.some((item) => !item.followup)) {
+      if (!store.authRequired && !store.permissionBlocked && !store.booting && ((!oc && !current) || store.fatal)) {
+        // A dormant or cancelled adapter has no process to flush to. Its
+        // normal startup path delivers the pending rows once it is ready.
+        if (store.engine) void reviveHarness()
+        else void revive()
+      } else flushUnsent()
+    } else if (was.interrupted && oc && !ocQueue.length) {
       if (oc.harness === "acode") pushNotice("Acode is ready. Send a message to continue the interrupted task.", "info")
       else send("Continue where you stopped.")
     }
@@ -5460,18 +5483,22 @@ export function createSession(seed             ) {
       pushNotice("Prompt held. Confirm native permissions in /access before sending.", "warning")
       return holdUnsent(text, extra, true)
     }
-    if (deferFollowup(text, extra)) return
     const compact = text.trim() === "/compact"
     if (compact && (extra.images?.length || extra.attachments?.length || extra.pastes?.length))
       return pushNotice("Send files or pasted content separately from /compact.", "warning")
     if (compact && store.pause) return pushNotice("Resume this session before compacting it.", "info")
+    // Hold before Codex steering, changing a revert, or starting a provider.
+    // Local commands remain usable and the original pause timer stays armed.
+    if (store.pause) {
+      if (!extra.manual && [NETWORK_PROMPT, RESUME_PROMPT, FABLE_RESUME_PROMPT, "Continue where you stopped."].includes(text)) return
+      return holdUnsent(text, extra, true)
+    }
+    if (deferFollowup(text, extra)) return
     // A message from the user: orchestrator mode's per-message count starts again.
     if (!compact && text !== "Continue where you stopped." && text !== RESUME_PROMPT && text !== NETWORK_PROMPT) {
       agentLimits.userMessage()
       if (compactFailed) compactRequested = compactFailed = false
     }
-    // Writing to a paused tab means: go on.
-    if (store.pause && !(store.pause.interrupted && text === "Continue where you stopped.")) resume(false, true)
     // Like opencode: a new prompt deletes the reverted messages for good.
     if (store.revert) {
       void commitRevert().then(() => send(text, extra))
@@ -5545,7 +5572,7 @@ export function createSession(seed             ) {
     const ordinary = !compact && !/^\/[\w-]+(?:\s|$)/.test(text)
     if (ordinary) prepareAutomatic(text)
     if (ordinary && profileDirty) refreshLiveProfile()
-    const rea = ordinary && inspectionReminders(config, liveParts).join("\n\n")
+    const rea = ordinary && inspectionReminders(config, liveParts, undefined, store.sessionID).join("\n\n")
     if (rea)
       content.push({type:"text", text: HARNESS_INSTRUCTIONS_START + "\n\n" + rea + "\n\n" + HARNESS_INSTRUCTIONS_END})
     const memory = ordinary && promptParts.has("acode-memory-tools") && pendingMemory(api)

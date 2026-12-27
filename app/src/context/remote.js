@@ -1,10 +1,11 @@
 import { setupMissing } from "./setup-tools"
 import { providerAlert } from "./provideralerts.js"
-import { localRecordCommand, remoteNotice } from "./localrecord.js"
+import { localRecordCommand, privateExhibit, remoteNotice } from "./localrecord.js"
 import { latestPlan } from "./current-plan.js"
 import { sidebarChoice } from "./setupchoices.js"
 import { mainProfile } from "./workerprofiles.js"
 import { imageAvailable, openChatImage } from "./originalimage.js"
+import { hasRenderedFileLink, openLinkedFile, withRemoteLinkInput } from "./filelinks.js"
 import { claudeAvailable } from "./claudesdk"
 import { currentClaudeModels, modelOrder } from "./modelpicker"
 import { transcriptParts } from "./transcriptparts"
@@ -24,7 +25,7 @@ import { readAttachment } from "./attachments"
 import { config, saveConfig } from "./config"
 import { log } from "./log"
 import { liveBuild, replacingEngine } from "./live"
-import { stateDir } from "./paths"
+import { dataDir, stateDir } from "./paths"
 import { findBinary, openCommand, spawnOptions } from "./platform"
 // tabs before session: tabs.js has to load first (it imports session.js, which reaches back to it).
 import { active as activeTab, focusTab, newSession, tabs } from "./tabs"
@@ -288,7 +289,8 @@ function phoneToolFile(file) {
 function queueFields(message, session) {
   return {
     queued: !!message.queued, unsent: !!message.unsent,
-    followup: message.solo ? "Next · separate turn" : followupNotes[message.followup],
+    followup: session.store.pause && message.unsent && !message.followup ? "Paused · waiting for Resume"
+      : message.solo ? "Next · separate turn" : followupNotes[message.followup],
     sendRevision: !session.store.child && !message.solo && waitingPrompt(message) ? message.queueRevision ?? 0 : undefined,
   }
 }
@@ -638,7 +640,7 @@ function mouseBytes(body, x, y) {
 }
 function inject(bytes) {
   if (!bytes || !source?.input) return false
-  source.input(Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes, "utf8"))
+  withRemoteLinkInput(() => source.input(Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes, "utf8")))
   return true
 }
 
@@ -1980,6 +1982,14 @@ async function webApi(request, response, url, parts, who) {
   const { app, closeTab, tabCloseWarning, focusTab, openSession, refreshSessions, active } = await import("./tabs")
   const what = parts[2]
   if (request.method === "GET") {
+    if (what === "record-image") {
+      if (!who.local || !request.headers.authorization || parts.length!==3)
+        return json(response,403,{error:"Local desktop access required"})
+      const tab=findSession(url.searchParams.get("tab"))
+      const image=privateExhibit(dataDir,who.local,tab?.store.messages,url.searchParams.get("id"))
+      response.setHeader("Cache-Control","private, no-store")
+      return json(response,200,{image})
+    }
     if (what === "workflow") return workflowResponse(findSession(url.searchParams.get("tab")), url, response)
     if (what === "worker") return workerResponse(findSession(url.searchParams.get("tab")), url, response)
     // The plan meters alone (the page asks every few seconds while it is open): readings plus the live estimate.
@@ -2046,6 +2056,22 @@ async function webApi(request, response, url, parts, who) {
       return json(response, 200, Number(url.searchParams.get("have")) === now.id ? { id: now.id, same: true } : now)
     }
     return json(response, 404, { error: "unknown" })
+  }
+  if (what === "file-link") {
+    if (request.method !== "POST" || parts.length !== 3 || !who.local || !request.headers.authorization ||
+      !/^application\/json(?:$|;)/i.test(request.headers["content-type"] ?? "")) return json(response, 403, { error: "Local desktop access required" })
+    const body = await readBody(request, 16 * KB)
+    const session = typeof body?.key === "string" && findSession(body.key)
+    if (!session || body.sessionId !== session.store.sessionID || typeof body.href !== "string" || body.href.length > 4096 ||
+      !["file", "directory"].includes(body.kind) || !Number.isInteger(body.part) || body.part < 0 ||
+      typeof body.message !== "string") return json(response, 404, { error: "File link unavailable" })
+    const message = webMessages(session).find((item) => item.type === "assistant" && item.id === body.message)
+    const part = message?.parts[body.part]
+    if (part?.type !== "text" || !hasRenderedFileLink(part.text, body.href))
+      return json(response, 404, { error: "File link unavailable" })
+    if (!await openLinkedFile(body.href, session.store.cwd, body.kind))
+      return json(response, 409, { error: "Could not open this local path" })
+    return json(response, 200, { ok: true })
   }
   const body = await readBody(request, MB)
   const session = body.key ? findSession(body.key) : undefined

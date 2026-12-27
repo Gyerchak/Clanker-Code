@@ -27,14 +27,14 @@ From **Video Creator** open **3D & animation**, or type `/animation`. Choose **V
 
 ![Matching guide and final at frames 0 and 10 of the Exchange exercise](motion-passes.jpg)
 
-**REA** inspects supported file structures. **REA-Animation** examines local video. Both can be configured from Video Creator. With REA-Animation enabled, the paired-study confirmation names the selected inspection. After both renders, the app inspects the finished study locally. Changing its configuration during rendering skips that inspection. When inspection fails, both movies and the comparison remain available. Use `/rea-animation` to inspect another authorized clip. Check estimated cuts in playback. A production estimate cannot establish which software an artist used.
+**REA** inspects supported file structures. **REA-Animation** examines local video. Both can be configured from Video Creator. The built-in setup uses [REA-Animation](rea-animation.md) when installed unless you explicitly switched it off. This leaves other setups and the separate REA switch alone. With REA-Animation enabled, the paired-study confirmation names the selected inspection. After both renders, the app inspects the finished study locally. Changing its configuration during rendering skips that inspection. When inspection fails, both movies and the comparison remain available. Use `/rea-animation` to inspect another authorized clip. In VideoCreator, timing and breakdown summaries include estimated shot ranges and change frames at the selected study fps. Ranges count from zero and include both endpoints. For example, a cut at 1.5 seconds at 24 fps puts frame 35 before the cut and 36 after it. Check estimated cuts in playback. If the brief changes speed or frame rate, recalculate marks from the times in seconds. A production estimate cannot establish which software an artist used.
 
 ### From reference to motion
 
 1. Inspect a representative moment and the hardest reveal, grip or change of direction. Mark source times and record what the picture actually establishes. Check captions separately. Keep the approved character and location views separate from the movement guide.
-2. Write the action in whole frames. For each cut, note what the audience learns, what must stay fixed, the last frame before a reveal and the first visible frame. Check silhouette and screen direction before moving on to materials.
+2. Write the action in whole frames. For each change, note what the audience learns, the incoming and outgoing pose, the supporting foot or prop, and the direction of movement. Mark a silhouette or costume detail that carries across locations. Plan the key light, contact shadow and separate depth planes in each setting.
 3. Render a silent guide. Hold the performance fixed for the camera comparison. Then hold the view fixed and vary the action speed. Preserve the approved pose and camera between passes. A second view checks whether the design has real depth.
-4. Inspect the exported movie at speed. Review contact and both sides of each cut. Fix a late reaction in the motion plan. For an isolated surface error, protect the surrounding picture and verify neighboring frames after the repair.
+4. Inspect the exported movie at speed and use [Continuity review](#continuity-review) on the hardest changes. Fix a late reaction in the motion plan. For an isolated surface error, protect the surrounding picture and verify neighboring frames after the repair.
 
 This workflow draws on the [C++ tutorial](https://www.youtube.com/watch?v=ezoixH2YtUQ&t=271s) and its [published shot and guide process](https://github.com/cth9191/cpp-motion-guide/blob/main/WORKFLOW.md), the [staging sequence](https://www.youtube.com/watch?v=6DOYYY76xL4&t=240s) and [asset views](https://www.youtube.com/watch?v=6DOYYY76xL4&t=507s) from Jad M.H, and the [localized correction discussion](https://www.youtube.com/watch?v=UYVDOcW9WvE&t=738s) from RoboNuggets. Durations and angles belong to each production.
 
@@ -52,6 +52,17 @@ node tools/studio.mjs take-review Overhead/guide/take.mp4 Overhead/final/take.mp
 A C++ plan includes an editable `shots.json` with a single opening shot. Fill in the actual cuts and marks. Set `start` inclusive and the following shot's start exclusive. Use absolute, zero-based frame numbers for `hero`, `check` and each `beats[].frame`. A shot list describes your intent. Rendering `--demo` always shows the exercise. For your own subject, author or edit the C++ and shader sources in a new copy. To compare that trusted edit, use `rehearse --trusted-scene DIR` instead of `--demo`. This compiles and runs the selected native code. Inspect the sources first.
 
 Each paired folder contains `guide/take.mp4`, `final/take.mp4` and `review/pairs.png` with Markdown and JSON reports. For other movies use `take-review` directly. Both inputs need matching constant fps, start time, timestamps and frame count, up to 7,200 frames. The sheet includes neighbors around up to twelve explicit marks or a sample of the plan. The JSON keeps every shot's checks. For an excerpt, give `--at` relative to the excerpt's first frame. A change in the edge distribution or a repeated thumbnail is a reason to check the original picture. It cannot prove a particular contact or pose is correct.
+
+### Continuity review
+
+Run from the application directory with authorized local videos and a fresh output folder. Use your own marks in seconds.
+
+```sh
+node tools/studio.mjs continuity final.mp4 --at 1.5,3.8 --out Continuity01
+node tools/studio.mjs continuity final.mp4 --at 1.5,3.8 --reference reference.mp4 --reference-at 2.4,6.1 --out Continuity02
+```
+
+Omit either mark list to use that video’s sampled picture-change candidates. The two inputs have independent clocks. Open `continuity.md` for six-frame strips and `continuity.json` for decoded timestamps. Check the adjacent pair and the context frames in playback. Label each transition as a hard cut, overlap, same-shot camera change or uncertain. Check hands and feet, where the viewer’s eye lands, changes in pose and direction, and how the light and depth carry across the change. The tool extracts picture evidence for review.
 
 ### Optional C++ motion-guide kit
 
