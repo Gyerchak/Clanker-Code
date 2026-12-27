@@ -8,12 +8,12 @@ import { fileURLToPath } from "node:url"
 import { transformSolidSource, resolveNodeSolidRuntimeImport } from "../node_modules/@opentui/solid/scripts/solid-transform.js"
 
 const startupSources = ["scripts/start.mjs", "scripts/renderer-ffi.cjs"]
-const nativeSources = ["native/Makefile", "native/launcher.cpp", "native/desktop.cpp", "native/transcripts.cpp", "native/spend.hpp"]
+const nativeSources = ["native/Makefile", "native/studio/main.cpp", "native/studio/feed.hpp", "native/studio/world.cpp", "native/studio/renderer.cpp", "native/studio/renderer.hpp", "native/studio/world.hpp", "native/studio/world_logic.hpp", "native/studio/world_scene.hpp", "native/studio/studio.vert", "native/studio/studio.frag", "native/launcher.cpp", "native/desktop.cpp", "native/transcripts.cpp", "native/spend.hpp"]
 const sharedViews = ["web/voicenote.js", "web/markdown.js", "phone/transcript.js", "phone/quota.js", "phone/tree.js", "phone/workflow.js", "phone/attachments.js", "phone/workflowgame.js", "phone/workflowworld.js", "phone/workflowgame.css", "phone/workflowtime.js", "phone/workflow.css", "phone/history.js", "phone/usagebins.js", "phone/history.css"]
 async function rebuildNative() {
   if (process.platform !== "linux" || process.env.ACODE_NATIVE === "0") return
   const targets = []
-  for (const file of ["dist/clanker", "dist/clanker-app", "dist/transcripts.node"]) {
+  for (const file of ["dist/clanker", "dist/clanker-app", "dist/transcripts.node", "dist/clanker-game"]) {
     if (await stat(file).catch(() => undefined)) targets.push(file)
   }
   if (!targets.length) return

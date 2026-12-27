@@ -2,6 +2,8 @@
 
 Run the terminal client with bundled Node.js, Git, ripgrep and OpenCode. Use Docker Engine on Linux or Docker Desktop in Linux container mode on macOS and Windows. The host needs no Node.js installation.
 
+The container includes the Linux game executable from the portable archive. It runs headless by default, so `/game` opens the compact terminal view. The optional native window needs a display, SDL2, a Vulkan loader and compatible driver, FreeType, Fontconfig and a DejaVu Sans font.
+
 ## Load a release
 
 Download the container archive from [GitHub Releases](https://github.com/Gyerchak/Clanker-Code/releases/latest). Choose `x64` for Intel or AMD and `arm64` for Apple silicon or other ARM64 hosts. In the download folder, run these commands, substituting `arm64` if needed.

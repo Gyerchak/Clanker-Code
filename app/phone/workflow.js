@@ -697,7 +697,7 @@ export function createWorkflow(button, inspect, loadAll, get, profiles, game) {
     fullscreen(false)
   }
   dialog.querySelector(".wf-close").onclick = () => dialog.close()
-  pages.forEach(node => node.onclick = () => select(node.dataset.page))
+  pages.forEach(node => node.onclick = () => node.dataset.page==="game" && game?.launch ? game.launch() : select(node.dataset.page))
   report.oncontextmenu = event => {
     const target = event.target.closest(".wf-card, [data-entry]")
     if (!target) return

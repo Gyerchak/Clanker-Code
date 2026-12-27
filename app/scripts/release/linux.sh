@@ -15,7 +15,7 @@ if [[ $out/ == "$stage/"* ]]; then
   exit 2
 fi
 
-commands=(clanker clanker-web clanker-connect clanker-window clanker-box)
+commands=(clanker clanker-web clanker-connect clanker-window clanker-box clanker-game)
 if [[ -e $stage/bin/clanker-app ]]; then commands+=(clanker-app); fi
 for file in runtime/node "${commands[@]/#/bin/}"; do
   if [[ ! -f $stage/$file || ! -x $stage/$file ]]; then
@@ -64,13 +64,13 @@ rpm:
 overrides:
   deb:
     depends: [bash, "libc6 (>= 2.35)", libstdc++6, libatomic1]
-    suggests: [libgtk-3-0, libvte-2.91-0]
+    suggests: [libgtk-3-0, libvte-2.91-0, libsdl2-2.0-0, libvulkan1, libfreetype6, libfontconfig1, fonts-dejavu-core]
   rpm:
     depends: [bash, "glibc >= 2.35", libstdc++, libatomic]
-    suggests: [gtk3, vte291]
+    suggests: [gtk3, vte291, SDL2, vulkan-loader, freetype, fontconfig, dejavu-sans-fonts]
   archlinux:
     depends: [bash, "glibc>=2.35", libstdc++, libatomic]
-    suggests: [gtk3, vte3]
+    suggests: [gtk3, vte3, sdl2-compat, vulkan-icd-loader, freetype2, fontconfig, ttf-dejavu]
 contents:
   - src: payload/
     dst: /opt/clanker-code

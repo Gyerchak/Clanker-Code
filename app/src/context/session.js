@@ -5614,7 +5614,7 @@ export function createSession(seed             ) {
     }
     // These local actions may be unavailable in a stripped-down client.
     // Never dispatch them to a provider, including a scheduled or restored prompt.
-    if (/^\/(?:preset|restore|restoreall|openutau|game|game-visualisation|cleanvoice|cleanprojekts?|speaker|speak)$/i.test(text.trim())) {
+    if (/^\/(?:preset|restore|restoreall|openutau|game|game-compact|game-visualisation|game-visualization|cleanvoice|cleanprojekts?|speaker|speak)$/i.test(text.trim())) {
       pushNotice("Open "+text.trim()+" in a local Clanker-Code window.", "info")
       return
     }

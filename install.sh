@@ -39,7 +39,7 @@ if [ -L "$app" ] || { [ -e "$app" ] && ! "$NODE" -e 'process.exit(require(proces
   fail "Another app occupies $app. Choose an empty CLANKER_HOME."
 fi
 commands="clanker clanker-connect clanker-web"
-if [ "$(uname -s)" = Linux ]; then commands="$commands clanker-app clanker-window clanker-box"; fi
+if [ "$(uname -s)" = Linux ]; then commands="$commands clanker-app clanker-window clanker-box clanker-game"; fi
 for cmd in $commands; do
   target="$BIN_DIR/$cmd"
   if [ -e "$target" ] || [ -L "$target" ]; then

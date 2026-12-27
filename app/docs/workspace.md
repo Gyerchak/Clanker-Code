@@ -2,13 +2,23 @@
 
 ## Session studio
 
-Look above **Workflow map** for **Game** or use `/game`. The Game tab comes first inside the workflow window. Opening `/map` still takes you straight to the live map.
+Choose **Game** above **Workflow map**, type `/game`, or press **G** in the terminal’s live map. On a Linux desktop, Clanker-Code opens a resizable C++23 game with a Vulkan renderer. A second launch focuses the same game window. You can keep working in the chat.
 
-This experimental view reads the workspace’s session list, task records, chat text and matching folders in `work/`. It never starts a model turn, opens an inactive agent or spends inference tokens. A local web window can browse saved sessions within the current workspace. A paired viewer can explore the session already visible on their device. The terminal limits its view to the active chat when the remote server is running.
+- **WASD** or **arrows** move your character. Click a floor tile to walk to it. Collect the gold energy cells around the office. **R** starts another round.
+- **E** or **Space** inspects a nearby desk. **F** searches the session list. Select a result with Enter or click a desk to walk there. A lift takes you closer to distant rooms.
+- **Tab** cycles between Tasks, Messages and Work while inspecting a session. Click a row for details. Scroll with the wheel or Page Up and Page Down. **Esc** returns to the list.
+- **C** asks your companion for a local tip. The voice chosen under `/speaker` can read it aloud. The game uses a fixed list of tips and makes no model requests.
+- **P** pauses play and opens the menu. Use **M** there for reduced motion. **Ctrl+Q** closes only the game. Your agents continue working. **F5** requests a fresh session list.
 
-- In `clanker-web`, walk with the arrow keys or WASD, select a room with a click or touch and press Enter next to a door. Use **Sessions** to find a room directly. The color strip and label mark each studio. Select a worker to see its recorded assignment. **C** asks the companion for a local navigation tip.
-- In the terminal, use arrows to move, **F** to find a session, **Tab** to change views, **PgUp/PgDn** to scroll, **R** to refresh and **M** to return to the map. The terminal uses a compact room grid.
-- Room details show recent activity. Each snapshot considers the last 500 transcript entries and shows up to 180 messages and 300 tasks. Work suggestions use references in recent messages, titles and the current folder. A match displays file metadata and never opens a file. Use the regular session picker for the entire transcript.
+Run `clanker --game` from a project folder to open its saved session index without starting an agent. The separate `clanker-game` executable is a practice floor with fictional sessions. It can run independently. Use `clanker-game --self-test` to check the game logic without opening a display.
+
+The native client receives display text and metadata from Clanker-Code through private pipes. It can request a numbered room, refresh the list or select a built-in tip. It cannot run session commands, open project files or submit chat messages. The session view shows up to 180 recent messages and 300 tasks from the last 500 transcript entries, prioritizing live work. Suggested work folders are matched against recent references and show file metadata only.
+
+### Graphics and other clients
+
+Linux x64 and arm64 packages include the game. A desktop session, Vulkan 1.1 driver and loader, SDL2, FreeType, Fontconfig and a system font such as DejaVu Sans are needed to play. Building from source also needs a C++23 compiler, their development headers, pkg-config, make and glslangValidator. Run `make -f native/Makefile game` from the directory with the app’s package.json.
+
+On a local desktop, the web app can also open the native window. `/game-compact` keeps the map in the browser or opens the keyboard-friendly terminal grid. Remote clients, headless setups and systems without native game support keep these views. A paired viewer can explore only the session already visible on their device. The native window remains local. The app waits for it to close before a live update.
 
 ## Daily usage and shared quotas
 

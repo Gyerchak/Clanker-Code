@@ -1,0 +1,548 @@
+// Clanker-Code's local session studio. All game state is ephemeral.
+// Session previews travel only over a pair of inherited anonymous pipes.
+#include "feed.hpp"
+#include <SDL.h>
+#include <SDL_vulkan.h>
+#include <chrono>
+#include <cmath>
+#include <csignal>
+#include <filesystem>
+#include <optional>
+
+namespace studio {
+namespace {
+constexpr Color ink=0x0d1523, paper=0xeaf0f6, muted=0x9fb3ca, mint=0x81e6bf,
+  peach=0xffc994, violet=0xc6b5fb, line=0x2a394f, well=0x172437, raised=0x22334b;
+constexpr float top=64, foot=56, rowHeight=62;
+constexpr const char* sections[]={"Tasks","Messages","Work"};
+using Clock=std::chrono::steady_clock;
+using std::string;
+Color lamp(const string& s) {
+  if(s.find("Running")!=s.npos||s=="Working")return mint;
+  if(s=="Paused"||s=="Failed")return peach;
+  if(s=="Saved")return violet;
+  return muted;
+}
+string fold(string text){
+  for(char& c:text)if(c>='A'&&c<='Z')c+='a'-'A';
+  return text;
+}
+void popUtf8(string& s) {
+  if(s.empty())return;
+  auto i=s.size()-1;
+  while(i>0&&(static_cast<unsigned char>(s[i])&192)==128)--i;
+  s.resize(i);
+}
+bool hit(View b,float x,float y){return x>=b.x&&x<b.x+b.w&&y>=b.y&&y<b.y+b.h;}
+void chip(Canvas& c,float x,float y,Color color){
+  c.rect(x+3,y,9,15,color);
+  c.rect(x,y+3,15,9,color);
+  c.rect(x+4,y+3,7,9,0x765034);
+  c.rect(x+6,y+5,3,5,0xffedb5);
+  c.rect(x+3,y,6,2,paper);
+}
+void droid(Canvas& c,float x,float y,const Buddy& b,bool speaking,double t) {
+  const Color shell=b.look=="violet"?violet:b.look=="amber"?peach:mint;
+  const int bob=b.animated?int(std::sin(t*3)*1.5):0;
+  y+=bob;
+  c.rect(x+3,y+1,25,24,shell);
+  c.rect(x,y+5,31,16,shell);
+  if(b.look=="sky"){c.rect(x+14,y-6,3,9,shell);c.rect(x+12,y-8,7,4,shell);}
+  else {c.rect(x+2,y-4,5,10,shell);c.rect(x+24,y-4,5,10,shell);}
+  c.rect(x+5,y+5,21,15,ink);
+  const float eye=b.animated && std::fmod(t,4.0)<0.12 ? 2:5;
+  c.rect(x+9,y+8,3,eye,shell);
+  c.rect(x+19,y+8,3,eye,shell);
+  c.rect(x+13,y+15,5,speaking && b.animated && int(t*8)%2?4:2,shell);
+}
+void box(Canvas& c,View v,Color inside,Color edge) {
+  c.rect(v.x+2,v.y,v.w-4,v.h,edge);
+  c.rect(v.x,v.y+2,v.w,v.h-4,edge);
+  c.rect(v.x+2,v.y+1,v.w-4,v.h-2,inside);
+  c.rect(v.x+1,v.y+2,v.w-2,v.h-4,inside);
+}
+std::vector<string> linesOf(Canvas& c,std::string_view text,float width) {
+  std::vector<string> result;
+  string line;
+  float used=0;
+  while(!text.empty()&&result.size()<180){
+    const auto end=text.find_first_of(" \n");
+    const auto word=text.substr(0,end);
+    const auto piece=string(line.empty()?"":" ")+string(word);
+    const float advance=c.measure(16,piece);
+    if(used+advance<=width){line+=piece;used+=advance;}
+    else {
+      if(!line.empty())result.push_back(line);
+      line.clear();used=0;
+      for(std::size_t i=0;i<word.size();){
+        std::size_t j=i+1;
+        while(j<word.size()&&(static_cast<unsigned char>(word[j])&192)==128)++j;
+        const auto glyph=word.substr(i,j-i);
+        const auto glyphWidth=c.measure(16,glyph);
+        if(used+glyphWidth>width){result.push_back(line);line.clear();used=0;}
+        line+=glyph;used+=glyphWidth;i=j;
+      }
+    }
+    if(end==text.npos)break;
+    if(text[end]=='\n'){result.push_back(line);line.clear();used=0;}
+    text.remove_prefix(end+1);
+  }
+  if(!line.empty())result.push_back(line);
+  return result;
+}
+
+class Game {
+  Canvas& c;
+  Feed& feed;
+  World world;
+  float w=0,h=0,side=0,left=0,mx=-1,my=-1;
+  int row=0,first=0,page=0,round=1,score=0,tip=0;
+  bool paused=false,reduced=false,searching=false,hideRail=false,won=false;
+  string filter,selected,notice;
+  std::vector<int> matches;
+  std::optional<Card> reading;
+  std::vector<string> wrapped;
+  int readingTop=0;
+  double now=0,noticeUntil=0,roundStart=0,roundEnd=0,nextRefresh=0;
+  std::uint64_t revision=0,cardRevision=0;
+  const Room* room(int index) const {
+    return index>=0&&index<int(feed.rooms.size())?&feed.rooms[index]:nullptr;
+  }
+  const Room* chosen() const {
+    if(selected.empty())return nullptr;
+    auto it=std::find_if(feed.rooms.begin(),feed.rooms.end(),[&](const Room& r){return r.id==selected;});
+    return it==feed.rooms.end()?nullptr:&*it;
+  }
+  View searchBox() const { return {left+16,top+49,side-32,36}; }
+  float listY() const {return top+(selected.empty()?99:113);}
+  int visibleRows() const {return std::max(1,int((h-foot-listY()-8)/rowHeight));}
+  int count() const {
+    if(selected.empty())return int(matches.size());
+    return feed.detailId==selected?int(feed.cards[page].size()):0;
+  }
+  void clampRows() {
+    row=std::clamp(row,0,std::max(0,count()-1));
+    first=std::clamp(first,std::max(0,row-visibleRows()+1),row);
+    first=std::min(first,std::max(0,count()-visibleRows()));
+  }
+  void resize() {
+    side=hideRail?0:std::clamp(std::floor(w*.275f),286.f,364.f);
+    left=w-side;
+    world.resize({0,top,left,h-top-foot});
+    clampRows();
+    if(reading) wrap();
+  }
+  void refilter() {
+    matches.clear();
+    auto key=fold(filter);
+    for(int i=0;i<int(feed.rooms.size());++i) {
+      auto& room=feed.rooms[i];
+      if(key.empty()||fold(room.title+" "+room.status).find(key)!=string::npos)matches.push_back(i);
+    }
+    clampRows();
+  }
+  void search(bool on) {
+    searching=on;
+    if(on) SDL_StartTextInput();else SDL_StopTextInput();
+  }
+  void flash(string message,double seconds=3) {notice=std::move(message);noticeUntil=now+seconds;}
+  void showList(bool find=false) {
+    auto from=selected;
+    selected.clear();page=0;first=0;row=0;
+    reading.reset();
+    if(hideRail){hideRail=false;resize();}
+    refilter();
+    for(int i=0;i<int(matches.size());++i)if(feed.rooms[matches[i]].id==from)row=i;
+    clampRows();search(find);
+  }
+  void open(int index,bool travel) {
+    const auto* entry=room(index);
+    if(!entry) {flash("Approach a desk, or press F to find a session.");return;}
+    search(false);
+    if(hideRail){hideRail=false;resize();}
+    if(travel)world.walkTo(index);
+    selected=entry->id;
+    page=first=row=0;
+    nextRefresh=now+5;
+    feed.inspect(*entry);
+  }
+  void wrap(){
+    wrapped=linesOf(c,reading->detail.empty()?reading->title:reading->detail,std::min(w-132,650.f));
+    readingTop=0;
+  }
+  void activate(int i){
+    if(i<0||i>=count())return;
+    if(selected.empty())open(matches[i],true);
+    else {reading=feed.cards[page][i];wrap();}
+  }
+  void changePage(int n) {page=(n+3)%3;first=row=0;}
+  void newRound(){
+    world.newRound();++round;score=0;won=paused=false;roundStart=now;
+    flash("New route. Find every energy cell.");
+  }
+  void say(){
+    static const char* tips[]={
+      "Use WASD or the arrow keys to walk. Press E at a desk.",
+      "Gather the gold cells to finish the round. R starts another.",
+      "Press F to find a session. Select it to walk there."};
+    static const char* pl[]={
+      "Poruszaj się klawiszami WASD lub strzałkami. Przy biurku naciśnij E.",
+      "Zbierz wszystkie złote ogniwa. Klawisz R rozpoczyna nową rundę.",
+      "Naciśnij F i wybierz sesję, by dojść do biurka."};
+    const int i=tip++%3;
+    flash(feed.polish?pl[i]:tips[i],6);
+    if(feed.enabled)feed.command("TIP",std::to_string(i));
+  }
+  void pause() {paused=!paused;search(false);}
+  void toggleRail() {hideRail=!hideRail;search(false);resize();}
+  void textInput(const char* raw) {
+    if(!searching || paused || reading)return;
+    for(const unsigned char* p=(const unsigned char*)raw;*p;++p)
+      if(*p>=32 && *p!=127 && filter.size()<256)filter+=char(*p);
+    first=row=0;refilter();
+  }
+  void key(SDL_Keycode k,bool held) {
+    if(reading) {
+      if(k==SDLK_ESCAPE||k==SDLK_RETURN){reading.reset();return;}
+      if(k==SDLK_UP||k==SDLK_DOWN||k==SDLK_PAGEUP||k==SDLK_PAGEDOWN)
+        readingTop+=k==SDLK_UP?-1:k==SDLK_DOWN?1:k==SDLK_PAGEUP?-10:10;
+      return;
+    }
+    if(paused){
+      if(held)return;
+      if(k==SDLK_ESCAPE||k==SDLK_RETURN||k==SDLK_p)pause();
+      if(k==SDLK_q)feed.quit=true;
+      if(k==SDLK_m){reduced=!reduced;world.setReducedMotion(reduced);}
+      if(k==SDLK_r)newRound();
+      return;
+    }
+    if(searching){
+      if(k==SDLK_ESCAPE){filter.clear();search(false);refilter();}
+      else if(k==SDLK_BACKSPACE){popUtf8(filter);refilter();}
+      else if(k==SDLK_RETURN||k==SDLK_KP_ENTER){if(!held)activate(row);}
+      else if(k==SDLK_DOWN||k==SDLK_UP){row+=k==SDLK_DOWN?1:-1;clampRows();}
+      return;
+    }
+    if(held&&k!=SDLK_PAGEUP&&k!=SDLK_PAGEDOWN)return;
+    switch(k) {
+    case SDLK_ESCAPE: if(!selected.empty())showList();else pause();break;
+    case SDLK_p: pause();break;
+    case SDLK_c: say();break;
+    case SDLK_f: case SDLK_SLASH: showList(true);break;
+    case SDLK_r: newRound();break;
+    case SDLK_F5: feed.command("REFRESH");flash(feed.linked?"Refreshing session list…":"Practice floor");break;
+    case SDLK_TAB: if(!selected.empty())changePage(page+1);else toggleRail();break;
+    case SDLK_e: case SDLK_SPACE: open(world.nearby(),false);break;
+    case SDLK_RETURN: case SDLK_KP_ENTER:
+      if(!selected.empty())activate(row);
+      else if(world.nearby()>=0)open(world.nearby(),false);
+      else activate(row);
+      break;
+    case SDLK_PAGEUP: case SDLK_PAGEDOWN:
+      row+=k==SDLK_PAGEUP?-1:1;clampRows();break;
+    default:break;
+    }
+  }
+  void click(float x,float y) {
+    if(reading){reading.reset();return;}
+    if(paused){
+      if(hit({w/2-145,h/2+5,290,38},x,y)){reduced=!reduced;world.setReducedMotion(reduced);}
+      else if(hit({w/2-145,h/2+51,290,42},x,y))pause();
+      else if(hit({w/2-145,h/2+100,290,30},x,y))feed.quit=true;
+      return;
+    }
+    if(y<top){
+      if(x>w-72)pause();
+      else if(x>w-174)toggleRail();
+      return;
+    }
+    if(y>=h-foot){say();return;}
+    if(x>=left&&!hideRail){
+      if(selected.empty()&&hit(searchBox(),x,y)){search(true);return;}
+      if(!selected.empty()&&y<top+40){showList();return;}
+      if(!selected.empty()&&y>=top+65&&y<top+105){
+        changePage(std::clamp(int(3*(x-left-14)/(side-28)),0,2));return;
+      }
+      if(y>=listY()){
+        int i=first+int((y-listY())/rowHeight);
+        if(i<first+visibleRows()&&i<count()){row=i;activate(row);}
+      }
+      return;
+    }
+    search(false);
+    if(won && hit({left/2-147,top+20,294,62},x,y)){newRound();return;}
+    world.click(x,y);
+    int target=world.target();
+    if(target>=0)open(target,false);
+  }
+  void rail() {
+    if(hideRail)return;
+    c.rect(left,top,side,h-top-foot,0x111d2c);
+    c.rect(left,top,1,h-top-foot,line);
+    const float x=left+16;
+    const auto* current=chosen();
+    if(!current) {
+      c.text(x,top+18,18,"Sessions",paper);
+      string total=std::to_string(matches.size());
+      c.text(w-17-c.measure(15,total),top+20,15,total,muted);
+      const auto q=searchBox();
+      box(c,q,ink,searching?mint:line);
+      c.text(x+12,top+59,15,filter.empty()?(searching?"Type to filter…":"Find a session"):filter,filter.empty()?muted:paper,side-82);
+      c.text(w-46,top+59,14,searching?"Esc":"F",mint);
+    } else {
+      c.text(x,top+13,14,"‹   All sessions",mint);
+      c.text(x,top+40,18,current->title,paper,side-32);
+      for(int i=0;i<3;i++){
+        float width=(side-28)/3, start=left+14+i*width;
+        if(page==i)c.rect(start,top+99,width-4,2,mint);
+        c.text(start+(width-c.measure(14,sections[i]))/2,top+74,14,sections[i],page==i?mint:muted);
+      }
+    }
+    if(!count()) {
+      c.text(x,listY()+20,15,current?(feed.detailId==selected?"No items recorded":"Reading session…"):"No matching sessions",muted,side-32);
+      return;
+    }
+    for(int i=first;i<count()&&i<first+visibleRows();++i){
+      const float y=listY()+(i-first)*rowHeight;
+      const View bounds{left+9,y,side-18,rowHeight-4};
+      bool hover=hit(bounds,mx,my),marked=i==row;
+      if(marked||hover)box(c,bounds,marked?raised:well,marked?0x3c566d:line);
+      string title,label;
+      Color mark;
+      if(!current){
+        const Room& entry=feed.rooms[matches[i]];
+        title=entry.title;label=entry.status;
+        if(entry.workers)label+="   ·   "+std::to_string(entry.workers)+(entry.workers==1?" worker":" workers");
+        mark=lamp(entry.status);
+      } else {
+        const auto& card=feed.cards[page][i];
+        title=card.title;label=card.kind;mark=page==0?lamp(card.kind):page==1?mint:peach;
+      }
+      c.rect(x+4,y+18,7,7,mark);
+      c.text(x+22,y+10,16,title,paper,side-75);
+      c.text(x+22,y+33,13,label,muted,side-70);
+      if(hover||marked)c.text(w-31,y+16,19,"›",mint);
+    }
+    if(count()>visibleRows()){
+      const float range=visibleRows()*rowHeight;
+      c.rect(w-6,listY()+range*first/count(),3,std::max(6.f,range*visibleRows()/count()),0x58728a);
+    }
+  }
+  void overlay(){
+    if(!reading && !paused)return;
+    c.rect(0,0,w,h,0x050a12,.8f);
+    if(paused){
+      const float x=w/2-145,y=h/2;
+      box(c,{x-34,y-150,358,308},well,line);
+      c.text(x,y-121,24,"Shift paused",paper);
+      c.text(x,y-75,15,"WASD   Move     E   Inspect     C   Guide",muted);
+      c.text(x,y-48,15,"F   Search       R   New round",muted);
+      box(c,{x,y+5,290,38},ink,line);
+      c.text(x+13,y+15,15,reduced?"M   Reduced motion · On":"M   Reduced motion · Off",paper);
+      box(c,{x,y+51,290,42},mint,mint);
+      c.text(x+13,y+64,16,"Enter   Resume",ink);
+      c.text(x+13,y+107,15,"Q   Close game",muted);
+      return;
+    }
+    const float width=std::min(w-76,706.f),x=(w-width)/2;
+    const int shown=std::max(1,std::min(int(wrapped.size()),int((h-208)/23)));
+    readingTop=std::clamp(readingTop,0,std::max(0,int(wrapped.size())-shown));
+    const float height=143+shown*23,y=(h-height)/2;
+    box(c,{x,y,width,height},well,0x425979);
+    c.text(x+27,y+21,15,reading->kind,mint,width-140);
+    c.text(x+width-111,y+21,14,"Esc   Close",muted);
+    c.text(x+27,y+55,20,reading->title,paper,width-54);
+    for(int i=0;i<shown && readingTop+i<int(wrapped.size());++i)
+      c.text(x+27,y+97+23*i,16,wrapped[readingTop+i],paper,width-54);
+    if(shown<int(wrapped.size()))
+      c.text(x+27,y+height-29,13,"Scroll     "+std::to_string(readingTop+1)+" / "+std::to_string(wrapped.size()),muted);
+  }
+public:
+  Game(Canvas& canvas,Feed& live,bool calm):c(canvas),feed(live),reduced(calm) {world.setReducedMotion(reduced);}
+  void event(const SDL_Event& e) {
+    switch(e.type){
+    case SDL_QUIT: feed.quit=true;break;
+    case SDL_KEYDOWN:
+      if((e.key.keysym.mod&KMOD_CTRL) && e.key.keysym.sym==SDLK_q)feed.quit=true;
+      else key(e.key.keysym.sym,e.key.repeat!=0);
+      break;
+    case SDL_TEXTINPUT: textInput(e.text.text);break;
+    case SDL_MOUSEMOTION: mx=e.motion.x;my=e.motion.y;break;
+    case SDL_MOUSEBUTTONDOWN:
+      if(e.button.button==SDL_BUTTON_LEFT)click(e.button.x,e.button.y);
+      else if(e.button.button==SDL_BUTTON_RIGHT)key(SDLK_ESCAPE,false);
+      break;
+    case SDL_MOUSEWHEEL:
+      if(reading)readingTop-=3*e.wheel.y;
+      else if(!paused){row-=2*e.wheel.y;clampRows();}
+      break;
+    case SDL_WINDOWEVENT:
+      if(e.window.event==SDL_WINDOWEVENT_FOCUS_LOST)search(false);
+      if(e.window.event==SDL_WINDOWEVENT_LEAVE)mx=my=-1;
+      break;
+    }
+  }
+  void advance(float dt,int width,int height,bool focused){
+    if(w!=width||h!=height){w=width;h=height;resize();}
+    if(feed.revision!=revision){
+      revision=feed.revision;
+      world.updateRooms(feed.rooms);
+      refilter();
+      if(!selected.empty()&&!chosen())showList();
+    }
+    if(cardRevision!=feed.cardRevision){cardRevision=feed.cardRevision;clampRows();}
+    Buddy bot=feed.buddy;
+    bot.speaking=bot.speaking||now<noticeUntil;
+    bot.animated=bot.animated&&!reduced;
+    world.setBuddy(bot);
+    if(paused || reading || !focused)return;
+    now+=dt;
+    if(!selected.empty()&&now>nextRefresh&&feed.linked){
+      nextRefresh=now+5;
+      const auto* entry=chosen();
+      if(entry&&entry->status=="Running")feed.inspect(*entry);
+    }
+    auto keys=SDL_GetKeyboardState(nullptr);
+    auto down=[&](SDL_Scancode key, SDL_Scancode alt){return !searching && (keys[key]||keys[alt]);};
+    float x=down(SDL_SCANCODE_D,SDL_SCANCODE_RIGHT)-down(SDL_SCANCODE_A,SDL_SCANCODE_LEFT);
+    float y=down(SDL_SCANCODE_S,SDL_SCANCODE_DOWN)-down(SDL_SCANCODE_W,SDL_SCANCODE_UP);
+    world.step(dt,x,y);
+    int current=world.collected();
+    if(current>score)flash("Energy cell collected    "+std::to_string(current)+" / "+std::to_string(world.goal()),1.35);
+    score=current;
+    if(!won&&world.goal()>0&&score>=world.goal()){won=true;roundEnd=now;}
+  }
+  void draw(const std::string& capture){
+    c.begin(w,h);
+    c.rect(0,0,w,h,ink);
+    c.clip({0,top,left,h-top-foot});
+    world.draw(c);
+    c.unclip();
+    c.rect(0,0,w,top,ink);c.rect(0,top-1,w,1,line);
+    // Compact app mark with a bracket and paired status pixels.
+    c.rect(22,16,26,5,peach);c.rect(17,21,5,21,peach);c.rect(22,42,26,5,peach);
+    c.rect(27,27,6,8,mint);c.rect(37,27,6,8,mint);
+    c.text(64,10,20,"Session studio",paper);
+    c.text(64,36,13,feed.linked?feed.workspace:"Practice   /   Open /game for your own sessions",muted,w-558);
+    const float x=w-443;
+    c.text(x,22,15,"Round "+std::to_string(round),muted);
+    chip(c,x+104,23,peach);
+    c.text(x+128,21,16,std::to_string(score)+" / "+std::to_string(world.goal()),peach);
+    int seconds=int((won?roundEnd:now)-roundStart);
+    c.text(x+197,23,14,std::to_string(seconds/60)+":"+(seconds%60<10?"0":"")+std::to_string(seconds%60),paper);
+    box(c,{w-171,14,92,35},well,line);
+    c.text(w-157,24,14,hideRail?"Sessions":"Hide list",paper);
+    box(c,{w-67,14,50,35},well,line);c.rect(w-48,25,4,13,mint);c.rect(w-40,25,4,13,mint);
+    rail();
+    if(won){
+      const float half=left/2;
+      box(c,{half-147,top+20,294,62},ink,mint);
+      c.text(half-126,top+29,17,"All cells collected!",mint);
+      c.text(half-126,top+53,14,"R   Start a new round",paper);
+    }
+    const auto* near=room(world.nearby());
+    const auto* destination=room(world.target());
+    if(!won && (near||destination)){
+      const string text=destination?"Walking to   "+destination->title:"E   Inspect   "+near->title;
+      const float width=std::min(left-40,c.measure(15,text)+28);
+      box(c,{(left-width)/2,h-foot-49,width,36},ink,mint);
+      c.text((left-width)/2+14,h-foot-39,15,text,paper,width-28);
+    }
+    c.rect(0,h-foot,w,foot,ink);c.rect(0,h-foot,w,1,line);
+    droid(c,20,h-39,feed.buddy,feed.buddy.speaking||now<noticeUntil,reduced?1:now);
+    c.text(65,h-47,14,feed.buddy.name+"    ·    C  Guide",mint,285);
+    const string hint=noticeUntil>now ? notice : feed.buddy.speaking&&!feed.bubble.empty()?feed.bubble:
+      "WASD  Walk    E  Inspect    F  Find    Tab  View    Esc  Pause";
+    c.text(65,h-26,14,hint,paper,w-270);
+    const std::string_view badge=feed.linked?"Local  /  Read only":"Vulkan  /  Practice";
+    c.text(w-c.measure(14,badge)-20,h-37,14,badge,muted);
+    overlay();
+    c.end(capture);
+  }
+};
+
+void selfTest(){
+  Feed feed;
+  feed.consume("C	Shelves");feed.consume("R	1	Próba	Running	2");
+  if(!feed.rooms.empty())throw std::runtime_error("Partial snapshot escaped");
+  feed.consume("END");
+  if(feed.rooms.size()!=1||feed.rooms[0].workers!=2||feed.rooms[0].title!="Próba")
+    throw std::runtime_error("Studio catalogue failed");
+  feed.consume("D	1");feed.consume("M	You	Hi	From this room");feed.consume("DONE");
+  if(feed.detailId!="1"||feed.cards[1].size()!=1)throw std::runtime_error("Room detail failed");
+  World::selfTest();
+  std::cout<<"Clanker-Code game self-test passed\n";
+}
+}
+}
+
+int main(int argc,char** argv){
+  using namespace studio;
+  bool connected=false,reduced=false,smoke=false;
+  std::string capture;
+  for(int i=1;i<argc;++i){
+    const std::string_view arg=argv[i];
+    if(arg=="--help"||arg=="-h"){
+      std::cout<<"Clanker-Code · Session studio\nUsage: clanker-game [--demo] [--reduced-motion] [--self-test]\n"
+                 "Run /game from Clanker-Code to connect your sessions.\n"
+                 "WASD or arrows to walk, E to inspect, C for tips, F to find a room, Esc to pause.\n";
+      return 0;
+    }
+    if(arg=="--self-test")smoke=true;
+    else if(arg=="--demo")continue;
+    else if(arg=="--session-pipe")connected=true;
+    else if(arg=="--reduced-motion")reduced=true;
+    else if(arg=="--preview"&&i+1<argc)capture=argv[++i];
+    else {std::cerr<<"Unknown option. See clanker-game --help.\n";return 2;}
+  }
+  try {
+    if(smoke){selfTest();return 0;}
+    if(!capture.empty()&&(connected||std::filesystem::exists(capture)))throw std::runtime_error("Preview requires a new file in practice mode");
+    std::signal(SIGPIPE,SIG_IGN);
+    Feed feed;
+    if(connected)feed.connect();else feed.practice();
+    SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR,"0");
+    if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_EVENTS|SDL_INIT_TIMER)!=0)throw std::runtime_error(SDL_GetError());
+    struct ExitSDL { ~ExitSDL(){SDL_Quit();} } exitSDL;
+    std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(SDL_CreateWindow(
+        "Clanker-Code · Session studio",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,1240,756,
+        SDL_WINDOW_ALLOW_HIGHDPI|SDL_WINDOW_RESIZABLE|SDL_WINDOW_VULKAN),SDL_DestroyWindow);
+    if(!window)throw std::runtime_error(SDL_GetError());
+    SDL_SetWindowMinimumSize(window.get(),880,550);
+    SDL_StopTextInput();
+    Canvas canvas(window.get());
+    Game game(canvas,feed,reduced);
+    auto previous=Clock::now();
+    if(connected)feed.command("READY");
+    else std::cerr<<"Clanker-Code · Vulkan: "<<canvas.device()<<"\n";
+    int frames=0;
+    while(!feed.quit){
+      auto started=Clock::now();
+      float dt=std::clamp(std::chrono::duration<float>(started-previous).count(),0.f,0.06f);
+      previous=started;
+      feed.poll();
+      if(feed.focus){
+        SDL_RestoreWindow(window.get());SDL_RaiseWindow(window.get());feed.focus=false;
+      }
+      SDL_Event event;
+      while(SDL_PollEvent(&event))game.event(event);
+      if(feed.quit)break;
+      int width=0,height=0,px=0,py=0;
+      SDL_GetWindowSize(window.get(),&width,&height);
+      SDL_Vulkan_GetDrawableSize(window.get(),&px,&py);
+      const auto flags=SDL_GetWindowFlags(window.get());
+      if((flags&SDL_WINDOW_MINIMIZED)||px<=0||py<=0){SDL_Delay(80);continue;}
+      const bool focused=(flags&SDL_WINDOW_INPUT_FOCUS)!=0;
+      game.advance(dt,width,height,focused);
+      bool shot=!capture.empty()&&frames>=8;
+      game.draw(shot?capture:std::string{});
+      if(shot && std::filesystem::exists(capture))break;
+      if(shot && frames>150)throw std::runtime_error("Vulkan did not return a preview frame");
+      ++frames;
+      const int spent=int(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-started).count());
+      const int budget=focused?16:80;
+      if(spent<budget)SDL_Delay(budget-spent);
+    }
+    return 0;
+  } catch(const std::exception& e){std::cerr<<"Session studio: "<<e.what()<<"\n";return 1;}
+}

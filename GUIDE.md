@@ -91,7 +91,7 @@ Run `clanker --version` and `clanker --doctor`. The latter checks local files an
 
 ## Game and session tools
 
-Open the experimental [session studio](app/docs/workspace.md#session-studio) with `/game`. **Workflow map** and **Usage history** remain directly below it. The Year view includes daily totals and the quota graph separates estimates by workspace. See [workspace tools](app/docs/workspace.md#review-temporary-files) for project cleanup and [voice settings](app/docs/voice.md#speaking-companion) for the speaker and replayable answers.
+Open [Session studio](app/docs/workspace.md#session-studio) with `/game`. On Linux desktops this starts a native Vulkan window. Walk with WASD, inspect with E, find sessions with F, and collect the gold cells. Use `clanker --game` for saved sessions, `clanker-game` for practice or `/game-compact` for the inline view. **Workflow map** and **Usage history** remain directly below it. The Year view includes daily totals and the quota graph separates estimates by workspace. See [workspace tools](app/docs/workspace.md#review-temporary-files) for project cleanup and [voice settings](app/docs/voice.md#speaking-companion) for the speaker and replayable answers.
 
 ## Starting small
 

@@ -47,7 +47,7 @@ export function localRooms(withHistory=true) {
     if (!item.sessionId || rows.has(item.sessionId)) continue
     rows.set(item.sessionId,{id:item.sessionId,title:nameOf(item),time:stamp(item.lastModified),status:"Saved"})
   }
-  return {folder:label(),sessions:[...rows.values()],companion:speakerState(active()?.store.sessionID) ?? {name:"Mote",look:"sky",guide:true}}
+  return {folder:label(),sessions:[...rows.values()],companion:speakerState(tabs().length ? active().store.sessionID : undefined) ?? {name:"Mote",look:"sky",guide:true}}
 }
 let refreshed=0
 export async function officeCatalog(refresh=true) {
@@ -75,6 +75,6 @@ export async function inspectRoom(id, withHistory=true) {
   const inventory=withHistory ? await listWork(work()).catch(()=>[]) : []
   const matches=inventory.filter(row=>workHint(row,hints,s?.cwd)).slice(0,18)
   const files=(await Promise.all(matches.slice(0,6).map(row=>projectFiles(row,16)))).flat()
-  return {tasks,messages:rows,companion:speakerState(active()?.store.sessionID),
+  return {tasks,messages:rows,companion:speakerState(tabs().length ? active().store.sessionID : undefined),
     work:[...matches.map(({name,mtime})=>({name:name+"/",mtime})),...files]}
 }

@@ -19,6 +19,7 @@ import { setExitHandler } from "./context/app"
 import { log } from "./context/log"
 import { config, flushConfig } from "./context/config"
 import { active, adoptTabs, app, continueLast, flushTabs, handoffTabs, initTabs, disposeAll, openSession, refreshSessions, restoreHandoff, restoreTabs, setApp, startFresh, tabs } from "./context/tabs"
+import { studioRunning, closeStudio } from "./context/nativegame.js"
 import { takeHandoff, watchBuilds } from "./context/live"
 import { dialog } from "./ui/dialog"
 import { toast } from "./ui/toast"
@@ -48,6 +49,7 @@ function parseArgs(argv          ) {
       } else args.resume = true
     } else if (arg === "-m" || arg === "--model") args.model = argv[++i]?.replace(/^(?:clanker|ccode)\//,"acode/")
     else if (arg === "-p" || arg === "--prompt") args.prompt = argv[++i]
+    else if (arg === "--game") args.game = true
     else if (arg === "--background") args.background = true
     else if (arg === "--pair") args.pair = true
     else if (arg === "-h" || arg === "--help") args.help = true
@@ -88,6 +90,17 @@ if (args.help || args.version) {
 }
 
 setApp("cwd", process.cwd())
+// The saved-session game never boots an adapter or restores the live tabs.
+if (args.game) {
+  try {
+    const { playSavedStudio } = await import("./context/nativegame.js")
+    await playSavedStudio()
+    process.exit(0)
+  } catch(error) {
+    console.error("Clanker-Code · "+error.message)
+    process.exit(1)
+  }
+}
 if (args.model) setApp("defaultModel", args.model)
 if (handoff?.defaultModel) setApp("defaultModel", handoff.defaultModel)
 initTabs()
@@ -151,6 +164,7 @@ let lastActivity = Date.now()
 renderer.stdin.on("data", () => { lastActivity = Date.now() })
 
 function updateBlocker() {
+  if (studioRunning()) return "the session studio to close"
   if (exiting || renderer.isDestroyed || renderer.controlState === "explicit_suspended") return "the terminal"
   if (dialog.open) return "the open dialog"
   if (voice.recording || voice.thinking || voice.speaking) return "voice activity"
@@ -384,6 +398,7 @@ createRoot(async () => {
   }
   // Tabs from other windows are taken in only once this window's own start is done (no tab twice).
   watchWindows((list, where) => void adoptTabs(list, where))
+  process.once("exit",closeStudio)
   watchBuilds({
     enabled: () => config.liveUpdates !== false,
     blocked: updateBlocker,

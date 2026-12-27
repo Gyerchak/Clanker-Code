@@ -42,7 +42,7 @@ for (const name of ["dist/index.js","dist/live.json","dist/web/index.html","dist
   copy(join(root,name),name)
 if (platform === "linux") {
   for (const name of ["clanker-window","clanker-box"]) copy(join(root,"bin",name),"bin/"+name,true)
-  copy(join(root,"dist/clanker-app"),"bin/clanker-app",true)
+  for (const name of ["clanker-app","clanker-game"]) copy(join(root,"dist",name),"bin/"+name,true)
 }
 copy(process.execPath,"runtime/"+binary,true)
 const license = [join(dirname(process.execPath),"../LICENSE"),join(dirname(process.execPath),"LICENSE")]

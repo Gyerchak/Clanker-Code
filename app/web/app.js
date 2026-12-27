@@ -559,11 +559,24 @@ const span = (ms) => {
 const workflow = createWorkflow($("workflow"), showWorker, tab =>
   get("web/workflow?" + new URLSearchParams({ tab: tab.key, session: tab.sessionId ?? "" })), get, () => runCommandId("workers.profiles"), {
     local:localBoxes,
+    launch:openStudio,
     load:({signal,live})=>api("GET","api/web/game"+(live?"?live=1":""),undefined,signal),
     inspect:(id,{signal})=>api("GET","api/web/game?"+new URLSearchParams({id}),undefined,signal),
     speak:index=>post("web/game-speak",{index,tab:state.active,sessionId:state.tab?.sessionId}),
   })
-$("game").onclick = $("open-game").onclick = () => workflow.open("game")
+async function openStudio() {
+  const tab=state.active,sessionId=state.tab?.sessionId
+  if(localBoxes() && tab){
+    try {
+      const answer=await post("web/game-open",{tab,sessionId})
+      if(answer.opened)return
+      if(answer.unavailable)toast("Vulkan window unavailable. Opening the browser studio.")
+    }catch(error){toast(error.message)}
+    if(tab!==state.active||sessionId!==state.tab?.sessionId)return
+  }
+  workflow.open("game")
+}
+$("game").onclick = $("open-game").onclick = openStudio
 $("speaker-card").onclick=()=>runCommandId("speaker.settings")
 $("speaker-card").oncontextmenu=event=>{event.preventDefault();void runCommandId("speaker.settings")}
 $("usage-history").onclick = () => openUsageHistory(get)
@@ -919,7 +932,8 @@ function renderControls() {
 async function runCommandId(id) {
   if (id === "boxes.manage") return openBoxSettings()
   if (id === "tasks.workflow") return workflow.open()
-  if (id === "tasks.game") return workflow.open("game")
+  if (id === "tasks.game") return openStudio()
+  if (id === "tasks.compactGame") return workflow.open("game")
   if (id === "usage.history") return openUsageHistory(get)
   if (id === "tab.close") return state.active ? closeTab(state.active) : toast("Select an open tab first.")
   if (!id) return
@@ -1641,10 +1655,12 @@ async function sendMessage() {
     autosize()
     return openBoxSettings()
   }
-  if (["/game","/game-visualisation","/game-visualization","/workflow", "/workflows", "/map"].includes(text.toLowerCase()) && !state.files.length && state.tab) {
+  if (["/game","/game-compact","/game-visualisation","/game-visualization","/workflow", "/workflows", "/map"].includes(text.toLowerCase()) && !state.files.length && state.tab) {
     input.value = ""
     autosize()
-    workflow.open(text.toLowerCase().startsWith("/game")?"game":"map")
+    if(text.toLowerCase()==="/game-compact")workflow.open("game")
+    else if(text.toLowerCase().startsWith("/game"))void openStudio()
+    else workflow.open("map")
     return
   }
   if (state.tab?.status === "running" && !text && !state.files.length) return void post(`tabs/${state.active}/interrupt`)

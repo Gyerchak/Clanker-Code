@@ -1,4 +1,11 @@
 .wf-dialog.wf-game-dialog {
+  color-scheme: dark;
+  --panel: #18263b;
+  --text: #e4eee9;
+  --border: #354c65;
+  --wf-muted: #b6c8d6;
+  --wf-blue: #a4c7ff;
+  --wf-accent: #9decbc;
   width: min(96vw, 1060px);
   height: min(91vh, 810px);
   height: min(91dvh, 810px);
@@ -9,7 +16,7 @@
   --wg-panel: #1a2a3e;
   --wg-line: #354c65;
   --wg-text: #e4eee9;
-  --wg-muted: #a5b8c5;
+  --wg-muted: #b6c8d6;
   --wg-accent: #9decbc;
   --wg-tint: #88e7ec;
   color: var(--wg-text);
@@ -116,6 +123,11 @@
 .wg-desk[data-running=true]::before { border-color: var(--wg-accent); background: #345b54; }
 .wf-dialog .wg-desk:hover { border-color: var(--wg-accent); }
 @media (max-width: 660px) {
+  .wg-location {
+    position: static; max-width: 100%; padding: 5px 8px; border: 0;
+    border-top: 1px solid var(--wg-line); background: var(--wg-panel);
+  }
+  .wf-dialog .wg-pad button, .wf-dialog .wg-small { min-height: 38px; }
   .wg-content { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .wg-panel { min-height: 160px; max-height: none; }
   .wg-records { max-height: min(42vh, 360px); }

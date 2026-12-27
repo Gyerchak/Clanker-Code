@@ -20,6 +20,7 @@ run_image --entrypoint sh "$image" -ec '
     test "$(id -u)" -ne 0
     test "$PWD" = /workspace
     test -s /opt/clanker-code/OPENCODE-LICENSE
+    test -x /opt/clanker-code/bin/clanker-game
     node --version
     opencode --version
     opencode acp --help >/dev/null 2>&1

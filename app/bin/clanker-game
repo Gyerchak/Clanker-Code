@@ -1,0 +1,16 @@
+#!/bin/sh
+# A direct launch opens the practice office. /game uses private pipes.
+set -eu
+root="$(dirname "$(readlink -f "$0")")/.."
+if [ "$(uname -s)" != Linux ]; then
+  echo 'The native studio needs Linux and Vulkan. Open /game in clanker-web on this system.' >&2
+  exit 1
+fi
+if [ ! -x "$root/dist/clanker-game" ] || [ "$root/native/Makefile" -nt "$root/dist/clanker-game" ] ||
+   [ -n "$(find "$root/native/studio" -type f -newer "$root/dist/clanker-game" -print -quit)" ]; then
+  make -s -C "$root" -f native/Makefile game >&2 || {
+    echo 'clanker-game needs C++23, Vulkan, SDL2, FreeType, Fontconfig and glslangValidator.' >&2
+    exit 1
+  }
+fi
+exec "$root/dist/clanker-game" "$@"

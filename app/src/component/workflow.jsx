@@ -1,3 +1,5 @@
+import { launchStudio } from "../context/nativegame.js"
+import { toast } from "../ui/toast"
 import { GameOffice } from "./game-office"
 import { agentIdentity, compactAgentModel, liveTree } from "../../phone/tree.js"
 import { defaultHistoryMinutes, historyBar, historyMinutes, historyRanges, historyRows, historyWindow } from "../../phone/workflowtime.js"
@@ -412,6 +414,16 @@ function WorkflowInstructions(props) {
   </box>
 }
 
+export function openStudio(fallback) {
+  if(isRemoteLinkInput())return fallback()
+  const owner=active(), opened=dialog.top
+  const alternate=()=>{if(owner===active() && dialog.top===opened)fallback()}
+  void launchStudio().then(shown=>{ if(!shown)alternate() }).catch(error=>{
+    toast.show({variant:"warning",message:"Vulkan window unavailable · "+error.message,duration:7500})
+    alternate()
+  })
+}
+
 export function Workflow(props) {
   const owner = active()
   const dialogKey = dialog.top
@@ -421,7 +433,11 @@ export function Workflow(props) {
   if (dialogKey) workflowPanels.set(dialogKey, saved)
   const [view, setView] = createSignal(saved.view)
   const [all, setAll] = createSignal(saved.all)
-  const show = next => { saved.view = next; setView(next) }
+  const show = next => {
+    const choose=()=>{saved.view=next;setView(next)}
+    if(next==="game")openStudio(choose)
+    else choose()
+  }
   const toggle = () => { saved.all = !all(); setAll(saved.all) }
   const sameSession = () => active() === saved.owner && saved.owner?.store.sessionID === saved.sessionId
   createEffect(() => { if (!sameSession() && dialog.top === dialogKey) dialog.pop() })

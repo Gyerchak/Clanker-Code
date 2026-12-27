@@ -55,11 +55,12 @@ jobs:
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: ${{ matrix.arch }}
-      - name: Prepare Linux desktop client
+      - name: Build Linux desktop and game launchers
         if: runner.os == 'Linux'
         run: |
           echo "CXX=g++-12" >> "$GITHUB_ENV"
           CXX=g++-12 bash scripts/release/desktop.sh
+          CXX=g++-12 bash scripts/release/game.sh build "$RUNNER_TEMP/clanker-game-sysroot"
       - name: Build, relocate and exercise the native launcher
         run: |
           npm ci --include=dev --include=optional --no-audit --no-fund --ignore-scripts
@@ -75,6 +76,13 @@ jobs:
           else
             COPYFILE_DISABLE=1 tar -czf "../out/clanker-code-$TARGET-$ARCH.tar.gz" clanker-code
           fi
+      - name: Exercise packaged game without graphics
+        if: runner.os == 'Linux'
+        run: |
+          extracted=$(mktemp -d "$RUNNER_TEMP/clanker-game-check.XXXXXXXX")
+          trap 'rm -rf -- "$extracted"' EXIT
+          tar -xzf "../out/clanker-code-linux-$ARCH.tar.gz" -C "$extracted" clanker-code/bin/clanker-game
+          bash scripts/release/game.sh check "$RUNNER_TEMP/clanker-game-sysroot" "$extracted/clanker-code/bin/clanker-game"
       - name: Native Linux packages
         if: runner.os == 'Linux'
         run: bash scripts/release/linux.sh ../payload/clanker-code "$VERSION" "$ARCH" ../out

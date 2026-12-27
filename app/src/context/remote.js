@@ -2165,6 +2165,21 @@ async function webApi(request, response, url, parts, who) {
     }
     return json(response, 404, { error: "unknown" })
   }
+  if (what === "game-open") {
+    if (request.method!=="POST" || parts.length!==3 || !who.local || !request.headers.authorization ||
+        !/^application\/json(?:$|;)/i.test(request.headers["content-type"]??""))
+      return json(response,403,{error:"Local desktop access required"})
+    const body=await readBody(request,2048)
+    const s=findSession(body?.tab)?.store
+    if(!s || s.sessionID!==body.sessionId)return json(response,409,{error:"Session changed. Reopen Game."})
+    try {
+      const { launchStudio }=await import("./nativegame.js")
+      return json(response,200,{opened:await launchStudio()})
+    } catch (error) {
+      log("session studio",error)
+      return json(response,200,{opened:false,unavailable:true})
+    }
+  }
   if (what === "game-speak") {
     if (request.method!=="POST" || parts.length!==3 || !who.local || !request.headers.authorization ||
         !/^application\/json(?:$|;)/i.test(request.headers["content-type"]??""))

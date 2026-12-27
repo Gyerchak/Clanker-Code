@@ -1,5 +1,12 @@
 # Changelog
 
+## v6.3.0 — 2026-12-27
+
+- `/game` opens Session studio in a separate Linux window. The C++23 game uses Vulkan 1.1, with a walkable office, animated workers, a companion and collectible energy cells. New rounds start with R. Use WASD to move, E to inspect, F to find a session and P for pause and motion settings.
+- Explore live or saved tasks, recent messages and related work without submitting prompts. The game receives bounded summaries over private pipes. Closing it leaves the chat running.
+- `clanker --game` opens saved sessions without starting an agent. `clanker-game` opens a standalone practice floor. The native game is included in Linux x64 and arm64 releases and needs SDL2, Vulkan, FreeType, Fontconfig and a display.
+- `/game-compact` keeps the inline game or terminal grid. Browser studios use clearer status text and larger touch controls. On narrow screens the location label sits below the map.
+
 ## v6.2.0 — 2026-12-27
 
 - Explore sessions in the experimental Game view above Workflow map. Open `/game` in the browser to walk between studios, find sessions and inspect worker desks, messages and related work. The terminal has a compact room grid. Browsing uses no model tokens.

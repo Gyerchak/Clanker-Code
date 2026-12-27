@@ -17,7 +17,7 @@ import { isRemoteLinkInput } from "./context/filelinks.js"
 import { rememberedServers } from "./remote/client.js"
 import { showBoxDialog } from "./component/box-dialog"
 import { renameUsage } from "./context/usagehistory"
-import { Workflow } from "./component/workflow"
+import { openStudio, Workflow } from "./component/workflow"
 import { openSpeaker, toggleSpeaker, watchSpeaker } from "./component/speaker"
 import { openWorkCleanup } from "./component/work-cleanup"
 import { openWorkerProfiles, profileSummary } from "./component/workerprofiles"
@@ -4573,7 +4573,9 @@ export function App() {
     { id:"speaker.settings",title:"Speaker · voice, face and personality",category:"Voice",slash:"speaker",slashAliases:["companion-voice"],run:openSpeaker },
     { id:"work.clean",title:"Clean one project’s temporary work",category:"Session",slash:"cleanprojekt",run:()=>openWorkCleanup(false) },
     { id:"work.cleanAll",title:"Clean all projects in this workspace",category:"Session",slash:"cleanprojekts",run:()=>openWorkCleanup(true) },
-    { id:"tasks.game",title:"Game visualisation · experimental session explorer",slash:"game",slashAliases:["game-visualisation","game-visualization"],category:"Session",
+    { id:"tasks.game",title:"Session studio · experimental Vulkan game",slash:"game",slashAliases:["game-visualisation","game-visualization"],category:"Session",
+      run:()=>openStudio(()=>runCommand("tasks.compactGame")) },
+    { id:"tasks.compactGame",title:"Browse sessions in the compact game view",slash:"game-compact",category:"Session",
       run:()=>dialog.replace(()=><Workflow initial="game" entries={taskEntries()} profiles={workerProfiles} engine={store.engine}
         preview={entry=>active()?.workerPreview(entry)} privateAllowed={()=>!remoteState().running}
         main={{...mapContext(),model:modelLabel(),modelValue:store.model,variant:(store.engine && store.nativeEffort)||store.effort}}/>,undefined,"xlarge") },

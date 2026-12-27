@@ -10,7 +10,7 @@ mkdir -p "$stage"/{bin,runtime,node_modules/.bin}
 chmod 700 "$stage"
 printf '#!/bin/sh\necho fixture\n' > "$stage/runtime/node"
 chmod 755 "$stage/runtime/node"
-for name in clanker clanker-connect clanker-web clanker-window clanker-box; do
+for name in clanker clanker-connect clanker-web clanker-window clanker-box clanker-game; do
   cp "$stage/runtime/node" "$stage/bin/$name"
 done
 ln -s ../../bin/clanker "$stage/node_modules/.bin/test"
@@ -35,7 +35,7 @@ smoke() {
           pacman -Qip *arm64.pkg.tar.zst | grep -q aarch64
           pacman -U --noconfirm *x64.pkg.tar.zst ;;
       esac
-      for name in clanker clanker-app clanker-web clanker-connect clanker-window clanker-box; do
+      for name in clanker clanker-app clanker-web clanker-connect clanker-window clanker-box clanker-game; do
         test "$(readlink -f "/usr/bin/$name")" = "/opt/clanker-code/bin/$name"
         test "$("/usr/bin/$name")" = fixture
       done
@@ -47,6 +47,7 @@ smoke() {
         arch) pacman -R --noconfirm clanker-code ;;
       esac
       test ! -L /usr/bin/clanker
+      test ! -L /usr/bin/clanker-game
       test ! -e /opt/clanker-code
     ' sh "$2"
 }
