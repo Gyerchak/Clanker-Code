@@ -31,6 +31,7 @@ const runtimeFiles = [
   "LICENSE", "OPENCODE-LICENSE", "NOTICE", "scripts/start.mjs", "scripts/doctor.mjs",
   "scripts/renderer-ffi.cjs", "scripts/window-size.mjs", "src/context/help.js",
   "src/context/acpclients.js", "src/context/toolprofile.js", "src/context/sidebar-layout.js", "src/context/sdk-loader.js",
+  "src/context/boxidentity.js", "src/context/boxdesktop.js",
 ]
 for (const name of tracked) {
   if (/(^|\/)(node_modules|personal|\.git|\.env|__pycache__)(\/|$)/.test(name) || name.startsWith("tools/inputs/")) continue

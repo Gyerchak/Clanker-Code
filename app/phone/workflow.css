@@ -35,7 +35,72 @@
 .wf-nav button[data-page="agents"] { flex: 1.5; }
 .wf-nav button[data-page="tasks"] { flex: 1.25; }
 .wf-nav button[aria-pressed=true] { border-color: var(--wf-accent); color: var(--wf-accent); font-weight: 600; }
-.wf-scroll { padding: 16px 20px 22px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.wf-scroll { min-height: 0; padding: 16px 20px 22px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.wf-dialog.wf-temporal { height: min(86vh, 780px); height: min(86dvh, 780px); }
+.wf-temporal .wf-scroll { flex: 1; }
+.wf-time-intro { display: flex; padding: 10px 12px; background: var(--element); border-radius: 9px; }
+.wf-time-axis, .wf-time-entry { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.wf-time-axis { margin-block: 14px 5px; padding-inline: 8px; color: var(--wf-muted); font-size: 11px; }
+.wf-time-axis > span:last-child { display: flex; justify-content: space-between; gap: 5px; flex-wrap: wrap; }
+.wf-time-row { --wf-indent: calc(12px + var(--depth) * 11px); position: relative; }
+.wf-time-row:not(.wf-time-worker)::before {
+  content: ""; position: absolute; inset: 0 auto 0 var(--wf-indent); width: 7px; pointer-events: none;
+  background: linear-gradient(var(--border), var(--border)) left / 1px 100% no-repeat,
+    linear-gradient(var(--border), var(--border)) left center / 100% 1px no-repeat;
+}
+.wf-dialog .wf-time-entry { width: 100%; min-height: 42px; align-items: center; padding: 5px 8px; text-align: left; border-radius: 6px; }
+.wf-time-entry:hover, .wf-time-entry:focus-visible { background: var(--element); }
+.wf-time-active .wf-time-entry { background: color-mix(in srgb, var(--wf-blue) 11%, transparent); }
+.wf-time-caption { min-width: 0; padding-left: var(--wf-indent); }
+.wf-time-worker .wf-time-caption { padding-left: calc(var(--wf-indent) + 18px); }
+.wf-time-caption b, .wf-time-caption small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wf-time-caption small { color: var(--wf-muted); font-size: 11px; }
+.wf-time-track {
+  position: relative; display: block; min-width: 0; height: 23px; border-radius: 4px;
+  background: repeating-linear-gradient(90deg, var(--border) 0 1px, transparent 1px 100%) 0 / 25% 100%,
+    var(--bg);
+}
+.wf-time-track::after {
+  content: ""; position: absolute; inset: 0 auto 0 var(--cursor); width: 1px;
+  background: var(--wf-accent); z-index: 1; pointer-events: none;
+}
+.wf-time-track i { position: absolute; top: 8px; height: 7px; min-width: 3px; border-radius: 4px; background: var(--wf-muted); }
+.wf-time-worker .wf-time-track i { background: var(--wf-accent); }
+.wf-time-active .wf-time-track i { background: var(--wf-blue); height: 9px; top: 7px; }
+.wf-dialog .wf-time-branch {
+  position: absolute; z-index: 2; top: 0; bottom: 0; left: calc(var(--wf-indent) - 5px);
+  width: 24px; color: var(--wf-blue); border-radius: 5px;
+}
+.wf-time-branch:hover { background: var(--element); }
+.wf-time-controls { flex: none; padding: 8px 20px 12px; border-top: 1px solid var(--border); background: var(--panel); }
+.wf-time-controls[hidden], .wf-time-custom[hidden] { display: none; }
+.wf-time-options, .wf-time-custom, .wf-time-scrub { display: flex; gap: 6px; align-items: center; }
+.wf-time-options { flex-wrap: wrap; }
+.wf-time-custom { margin-top: 6px; flex-wrap: wrap; }
+.wf-time-custom input { width: 7ch; }
+.wf-time-options select, .wf-time-custom input {
+  min-height: 32px; border: 1px solid var(--border); border-radius: 6px;
+  color: var(--text); background: var(--bg); font: inherit;
+}
+.wf-dialog .wf-time-controls button {
+  padding: 3px 8px; min-height: 32px; border: 1px solid var(--border); border-radius: 6px;
+}
+.wf-dialog .wf-time-controls button[aria-pressed=true] {
+  color: var(--wf-blue); border-color: var(--wf-blue); background: var(--element);
+}
+.wf-time-controls button:disabled { opacity: .6; }
+.wf-time-custom small { color: var(--wf-error); }
+.wf-time-scrub { align-items: end; margin-top: 8px; }
+.wf-time-scrub label { min-width: 0; flex: 1; font-size: 12px; color: var(--wf-muted); }
+.wf-time-scrub output { margin-left: .5em; color: var(--text); }
+.wf-time-scrub input { display: block; width: 100%; min-height: 25px; margin: 0; accent-color: var(--wf-blue); }
+@media (max-width: 470px) {
+  .wf-scroll { padding-inline: 10px; }
+  .wf-time-controls { padding-inline: 10px; }
+  .wf-time-row { --wf-indent: calc(4px + var(--depth) * 5px); }
+  .wf-time-axis, .wf-time-entry { gap: 6px; }
+  .wf-time-axis > span:last-child { font-size: 10px; }
+}
 .wf-origin, .wf-axis, .wf-state { display: flex; align-items: center; gap: 8px; }
 .wf-origin > span:first-child { color: var(--wf-accent); }
 .wf-axis span:last-child, .wf-state span { margin-left: auto; }

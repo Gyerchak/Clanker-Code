@@ -159,7 +159,3 @@ Open `sheet.png` for the print sheet. Load `height.tif`, `relief.tif` and `conto
 ## Local workspace
 
 Run `npm run workspace` in the source directory to link **Projekt**, **assets**, **work**, **sessions**, **memory** and **knowledge** to private storage under the Agent Code data directory. The older **knowladge** spelling continues to work. Existing files and directories are left alone. Boxes use their own folders. Treat the links as entrances to real data, including when removing files through them. Keep project plans private if they contain local paths or production notes.
-
-## Arena interface
-
-Open [Fourfold](arena/index.html) locally to try the elemental menu and a timed duel with keyboard or touch controls. The [arena workflow](workflows/arena-interface.md) walks through adapting the HUD, checking cooldowns and testing narrow layouts.

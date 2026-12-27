@@ -2,7 +2,8 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { taskEntries, taskOutput, workCounts } from "../src/context/tasklist.js"
 import { liveTree, packedTree } from "../phone/tree.js"
-import { overview, processMap, timelineSegment, workflowSnapshot } from "../src/context/workflow.js"
+import { overview, processMap, timelineSegment, workflowHistory, workflowSnapshot } from "../src/context/workflow.js"
+import { historyBar, historyMinutes, historyRows, historyWindow } from "../phone/workflowtime.js"
 
 const tool = (id, name, fields) => ({ id, type: "tool", name, status: "running", ...fields })
 const message = (...parts) => ({ type: "assistant", parts })
@@ -25,6 +26,56 @@ test("orphaned records and parent cycles appear once without trapping navigation
   assert.equal(nodes.length, 3)
   assert.equal(nodes[0].parent, null)
   for (const [i,node] of nodes.entries()) if (node.parent) assert(nodes.slice(0,i).some(n => n.key === node.parent))
+})
+
+test("timeline scrubs anchored custom windows and clips left-to-right intervals", () => {
+  const minute = 60_000
+  const base = Date.UTC(2026, 11, 27, 8)
+  const at = n => base + n * minute
+  const entries = [
+    { key: "main", title: "Main call", kind: "tool", start: at(0), end: at(3) },
+    worker("parent", at(10), at(50)),
+    worker("child", at(17), at(30), "parent"),
+    { key: "inside", title: "Child call", kind: "tool", owner: "child", start: at(21), end: at(24) },
+    { key: "running", title: "Main running", kind: "shell", start: at(55), running: true },
+  ]
+  const history = workflowHistory(entries, workflowSnapshot(entries, at(60)), at(60))
+  const latest = historyWindow(history, 10, undefined)
+  assert.deepEqual([latest.start, latest.end, latest.at], [at(50), at(60), at(60)])
+  assert.equal(historyBar(history.items.get("running"), latest).active, true)
+  const custom = historyWindow(history, historyMinutes(" 12 "), at(23))
+  assert.deepEqual([custom.start, custom.end, custom.at], [at(17), at(29), at(23)])
+  assert.deepEqual(historyBar(history.items.get("parent"), custom), { start: 0, end: 1, active: true })
+  assert.deepEqual(historyBar(history.items.get("inside"), custom), { start: 1 / 3, end: 7 / 12, active: true })
+  assert.equal(historyBar(history.items.get("main"), custom), undefined)
+  assert.equal(historyWindow(history, 30, at(23), at(65)).at, at(23))
+  assert.equal(historyWindow(history, 60, undefined, at(65)).at, at(65))
+  for (const invalid of ["", "0", "-2", "1.5", "all", "9007199254740991"]) assert.equal(historyMinutes(invalid), undefined)
+})
+
+test("timeline keeps nested completed calls, chronological siblings, filters, and untimed records inspectable", () => {
+  const entries = [
+    { key: "after", title: "Later main", kind: "tool", start: 40, end: 41 },
+    worker("root", 10, 13),
+    worker("nested", 11, 15, "root"),
+    { key: "nested-call", title: "Nested completion", kind: "tool", owner: "nested", start: 24, end: 28 },
+    { key: "before", title: "Earlier main", kind: "tool", start: 1, end: 2 },
+    { key: "unknown", title: "Untimed call", kind: "tool", owner: "missing" },
+  ]
+  const history = workflowHistory(entries, workflowSnapshot(entries, 50), 50)
+  const window = historyWindow(history, 30, undefined)
+  const all = historyRows(history, window)
+  assert.deepEqual(all.map(row => [row.key, row.depth]), [
+    ["before", 0], ["root", 0], ["nested", 1], ["nested-call", 2], ["after", 0], ["unknown", 0],
+  ])
+  assert.equal(all.at(-1).unlinked, true)
+  assert.equal(historyBar(all.at(-1), window), undefined)
+  assert.deepEqual(historyRows(history, window, "workers").map(row => row.key), ["root", "nested"])
+  assert.deepEqual(historyRows(history, window, "tasks").filter(row => row.context).map(row => row.key), ["root", "nested"])
+  const folded = historyRows(history, window, "all", new Set(["root"]))
+  assert.equal(folded.find(row => row.key === "root").collapsed, true)
+  assert(!folded.some(row => row.key === "nested-call"))
+  assert(historyRows(history, window).some(row => row.key === "nested-call"))
 })
 
 for (const engine of [undefined, "codex", "dsh", "opencode"]) {

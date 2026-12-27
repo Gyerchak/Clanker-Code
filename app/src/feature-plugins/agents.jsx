@@ -46,7 +46,9 @@ import { openReaAnimation, registerReaAnimation, toggleReaAnimation } from "../c
 import { active, tabs } from "../context/tabs"
 import { syntax, theme } from "../context/theme"
 
-import { dialog, DialogSelect, mirrorPreview } from "../ui/dialog"
+import { dialog, DialogSelect, DialogText, mirrorPreview } from "../ui/dialog"
+import { atomicText } from "../context/conversations"
+import { isRemoteLinkInput } from "../context/filelinks.js"
 import { toast } from "../ui/toast"
 
 
@@ -83,7 +85,7 @@ function parse(file        )         {
   const slug = path.basename(file, ".md").replace(/^\d+-/, "")
   const body = (match ? text.slice(match[0].length) : text).trim()
   const summary = (meta.summary ?? "").replace(/[:…\s]+$/, "")
-  return { slug, production: meta.production, category: meta.category, title: meta.title || slug.replace(/-/g, " "), summary: summary.length > 64 ? summary.slice(0, 63).trimEnd() + "…" : summary, body }
+  return { slug, filename:path.basename(file), production: meta.production, category: meta.category, title: meta.title || slug.replace(/-/g, " "), summary: summary.length > 64 ? summary.slice(0, 63).trimEnd() + "…" : summary, body }
 }
 
 /** Options of a layer; files in ~/.config/agent-code/agents override the bundled ones by name. */
@@ -617,6 +619,37 @@ function StudioPicker({ state }) {
     ]} footer={<text fg={theme.text}>enter <span style={{fg:theme.textMuted}}>toggle</span></text>} />
 }
 
+// A personal override uses the existing layer lookup. Nothing is written
+// to the installation and the choice stays optional in every profile.
+function editPreference(layer,item) {
+  if (isRemoteLinkInput()) return
+  if (!item) return toast.show({variant:"info",message:"Select a technical preference to edit."})
+  const file=path.join(configDir,"agents",layer.id,item.filename)
+  let original
+  try { original = existsSync(file) ? readFileSync(file,"utf8") : undefined }
+  catch(error) { return toast.error(error) }
+  const header = original?.match(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/)?.[0]
+    ?? "---\ntitle: "+item.title+"\nsummary: "+item.summary+"\n---\n"
+  dialog.push(() => <DialogText title={item.title+" · edit local copy"} value={item.body} confirmLabel="Save preference"
+    onConfirm={text=>{
+      if (isRemoteLinkInput()) return
+      if (!text.trim()) return toast.show({variant:"warning",message:"Write a preference or press Esc to cancel."})
+      try {
+        if ((existsSync(file) ? readFileSync(file,"utf8") : undefined)!==original)
+          throw new Error("The preference changed in another window. Reopen it before saving.")
+        atomicText(file,header.trimEnd()+"\n\n"+text.trim()+"\n")
+        setVersion(value=>value+1)
+        if (target()!=="prompt") syncFiles()
+        for (const tab of tabs()) {
+          const mix=config.sessionAgentMix?.[tab.store.sessionID] ?? config.agentMix
+          if (mix?.preferences?.includes(item.slug)) tab.refreshProfile({sharedFile:target()!=="prompt"})
+        }
+        dialog.pop()
+        toast.show({variant:"success",message:"Saved local preference · "+item.title})
+      } catch(error) {toast.error(error)}
+    }}/>,undefined,"large")
+}
+
 function DialogLayer(props) {
   const browser = props.browser
   const all = browser ? undefined : options(props.layer)
@@ -729,6 +762,7 @@ function DialogLayer(props) {
         toggle(props.layer, option.value)
       }}
       actions={[
+        ...(preferences ? [{keybind:"ctrl+e",label:"edit local copy",run:option=>editPreference(props.layer,all.find(item=>item.slug===option.value))}] : []),
         ...(preferences || styles ? [{ keybind: "ctrl+t", label: "workflows", run: option => {
           const slug = preferences && !option.value.startsWith(":") ? option.value : undefined
           dialog.push(layerDialog(studioLayer, undefined, undefined, slug && options(studioLayer).some(row => row.technical.includes(slug)) ? slug : undefined))

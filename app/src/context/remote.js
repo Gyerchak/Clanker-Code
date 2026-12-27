@@ -1,3 +1,4 @@
+import { lanInterfaces } from "./lan.js"
 import { discardVoiceNote, storeVoicePCM } from "./voicenote.js"
 import { decodeVoicePCM, messageWav, voicePreview } from "./voiceweb.js"
 import { setupMissing } from "./setup-tools"
@@ -28,7 +29,7 @@ import { config, saveConfig } from "./config"
 import { log } from "./log"
 import { liveBuild, replacingEngine } from "./live"
 import { dataDir, stateDir } from "./paths"
-import { findBinary, openCommand, spawnOptions } from "./platform"
+import { findBinary, openCommand } from "./platform"
 // tabs before session: tabs.js has to load first (it imports session.js, which reaches back to it).
 import { active as activeTab, focusTab, newSession, tabs } from "./tabs"
 import { displayQuota, indexedChildren } from "./codexusage"
@@ -40,7 +41,8 @@ import { modelVariants } from "./variants"
 import { isSolInstant } from "./solinstant"
 import { controlRows } from "./controls"
 import { catalog } from "./catalog"
-import { historyId, readUsageHistory } from "./usagehistory"
+import { historyId, historyPeers, readUsageHistory } from "./usagehistory"
+import { answerHistory, portableAppearance } from "./historysync.js"
 import { allCommands, runCommand } from "./keymap"
 import { dialog as dialogStack, dialogMirror, mirrorAct } from "../ui/dialog"
 import { createEffect, createRoot, createSignal } from "solid-js"
@@ -127,11 +129,9 @@ export const setRemoteUsers = (names) => auth.setRemoteUsers(names)
 export const resetRemoteUserPassword = (name) => auth.resetRemoteUserPassword(name)
 export const setSinglePassword = (user, password) => auth.setSinglePassword(user, password)
 
-/** This machine's first non-internal IPv4 address (what devices on the same network reach). */
+export const lanChoices = () => lanInterfaces(os.networkInterfaces())
 export function lanAddress() {
-  for (const list of Object.values(os.networkInterfaces()))
-    for (const item of list ?? []) if (item.family === "IPv4" && !item.internal) return item.address
-  return "127.0.0.1"
+  return lanChoices()[0]?.address ?? "127.0.0.1"
 }
 
 function bindHost(host) {
@@ -789,7 +789,8 @@ async function handleApi(request, response, url, who) {
         const command = !attachments.length && slashCommand(text)
         if (command) {
           focusSession(session)
-          runCommand(command.id)
+          if (who.local) runCommand(command.id)
+          else withRemoteLinkInput(() => runCommand(command.id))
           return json(response, 200, { ok: true, command: command.id })
         }
         session.send(text, { manual: true, attachments })
@@ -975,6 +976,21 @@ function remoteInfo() {
 
 async function remoteApi(request, response, url, parts, who, token) {
   const what = parts[2]
+  if (what === "usage-sync") {
+    const allowed = () => who.mode === "remote" && request.socket.encrypted && who.device?.id &&
+      request.headers.authorization && auth.listDevices().some(d=>d.id===who.device.id && d.usageSync && d.remember && d.expires>Date.now())
+    if (request.method !== "POST" || parts.length!==3 || !allowed()) return json(response,403,{error:"Usage sync needs a trusted device over HTTPS."})
+    const body = await readBody(request,4*MB)
+    if (!allowed()) return json(response,403,{error:"Device access changed."})
+    if (body?.version===1 && body.appearance===true)
+      return json(response,200,{machine:historyPeers().machine(),appearance:portableAppearance(config)})
+    try { return json(response,200,answerHistory(historyPeers(),body)) }
+    catch (error) {
+      if (error instanceof RangeError) return json(response,400,{error:"Invalid usage page or computer."})
+      log("Usage sync unavailable",error.code)
+      return json(response,503,{error:"Local usage history unavailable."})
+    }
+  }
   if (request.method === "GET" && what === "screen") {
     const frame = captureFrame()
     if (!frame) return json(response, 503, { error: "this window's screen is not available" })
@@ -2009,6 +2025,11 @@ async function webApi(request, response, url, parts, who) {
   const { app, closeTab, tabCloseWarning, focusTab, openSession, refreshSessions, active } = await import("./tabs")
   const what = parts[2]
   if (request.method === "GET") {
+    if (what === "boxes") {
+      if (!who.local || !request.headers.authorization) return json(response,403,{error:"Local desktop access required"})
+      const {listBoxes} = await import("./boxidentity.js")
+      return json(response,200,listBoxes().map(({id,name,dir})=>({id,name,dir})))
+    }
     if (what === "record-image") {
       if (!who.local || !request.headers.authorization || parts.length!==3)
         return json(response,403,{error:"Local desktop access required"})
@@ -2217,25 +2238,18 @@ async function webApi(request, response, url, parts, who) {
       return webRelaunch({ user: name, create: body.action === "new" })
     }
     case "box": {
-      // A new acode-box in the given folder (the same as the acode-box command).
-      const where = path.resolve(String(body.dir || app.cwd).replace(/^~(?=$|\/)/, os.homedir()))
-      if (!existsSync(where) || !statSync(where).isDirectory()) return json(response, 400, { error: `No such folder: ${where}` })
-      const tool = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "acode-box")
-      // Not spawnSync: the server (events, the screen, the launcher's checks) keeps answering meanwhile.
-      const result = await new Promise((resolve) => {
-        let stdout = ""
-        let stderr = ""
-        const child = spawn(tool, [], { cwd: where, ...spawnOptions(tool) })
-        const timer = setTimeout(() => child.kill(), 60_000)
-        child.stdout?.on("data", (data) => (stdout += data))
-        child.stderr?.on("data", (data) => (stderr += data))
-        child.on("error", (error) => (clearTimeout(timer), resolve({ status: 1, stdout, stderr: `${stderr}${error.message}` })))
-        child.on("close", (status) => (clearTimeout(timer), resolve({ status, stdout, stderr })))
-      })
-      const dir = path.join(where, "acode-box")
-      const output = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim().slice(-1500)
-      if (result.status !== 0) return json(response, 500, { error: output || "acode-box failed" })
-      return json(response, 200, { ok: true, output, dir, open: path.join(dir, "box", "scripts", "acode-box.sh") + " web" })
+      if (!who.local || !request.headers.authorization) return json(response,403,{error:"Local desktop access required"})
+      const { createBox, refreshBox, launchBox } = await import("./box")
+      try {
+        if (body.action === "open") {
+          await launchBox(body.id)
+          return json(response,200,{ok:true})
+        }
+        const where = path.resolve(app.cwd, String(body.dir || ".").replace(/^~(?=$|\/)/, os.homedir()))
+        if (!existsSync(where) || !statSync(where).isDirectory()) return json(response,400,{error:"Select an existing folder."})
+        const box = body.action==="register" ? await refreshBox(where) : await createBox(String(body.name ?? "acode-box").trim(),where)
+        return json(response,200,{ok:true,id:box.id,name:box.name,dir:box.dir})
+      } catch (error) { return json(response,400,{error:error.message}) }
     }
     case "command": {
       if (body.id === "tools.setup" && body.newChat === true) {
@@ -2247,14 +2261,15 @@ async function webApi(request, response, url, parts, who) {
       if ((body.id === "tab.close" || body.id === "tab.close.right") && !session)
         return json(response, 409, { error: "Select an open tab first." })
       focusSession(session)
-      const ok = runCommand(String(body.id ?? ""))
+      const invoke = () => runCommand(String(body.id ?? ""))
+      const ok = who.local ? invoke() : withRemoteLinkInput(invoke)
       return json(response, ok ? 200 : 404, ok ? { ok: true } : { error: "no such command here" })
     }
     case "dialog": {
       const op = String(body.op ?? "")
       const setup = dialogMirror()?.kind === "toolsetup"
       if (setup && body.seq === undefined) return json(response,409,{ error:"Refresh the setup picker." })
-      let done = await mirrorAct(op, body)
+      let done = await (who.local ? mirrorAct(op,body) : withRemoteLinkInput(() => mirrorAct(op,body)))
       if (setup && done !== true && op === "action" && body.keybind === "run")
         return json(response,409,{error:"The setup or destination changed. Review the current selection."})
       // A dialog the mirror can't read still closes.

@@ -11,6 +11,7 @@ import { statSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { execFile, spawnSync } from "node:child_process"
 import { App } from "./app"
+import { startHistorySync } from "./context/historyconnect.js"
 import { refreshCatalog } from "./context/catalog"
 import { closeWindow, registerWindow, watchWindows, windowStarted } from "./context/windows"
 import { refreshProviders } from "./context/providers"
@@ -284,6 +285,7 @@ const remoteScreen = memory
     }
   : { kind: "terminal", revision, capture: screenCapture, input: screenInput }
 remoteFn("setRemoteScreen")?.(remoteScreen)
+startHistorySync()
 
 function serveWebWindow() {
   remoteFn("setWebShutdown")?.(shutdown)

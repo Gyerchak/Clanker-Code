@@ -192,14 +192,19 @@
             <button id="reset-user" class="danger">Factory reset this user's settings</button>
           </div>
         </div>
-        <div class="sheet-section">
-          <div class="panel-title">acode-box</div>
-          <p class="muted">A box: a folder with its own memory, knowledge and rules (the same as the acode-box command).</p>
-          <div class="row-buttons">
-            <input id="box-dir" placeholder="Folder (empty: this one)" />
-            <button id="make-box">Make a box here</button>
-          </div>
-          <pre id="box-out" class="muted small"></pre>
+        <div class="sheet-section" id="box-section" hidden>
+          <div class="panel-title">Boxes</div>
+          <form id="box-create-form" class="row-buttons box-form">
+            <label>Box name<input id="box-name" /></label>
+            <label>Parent folder<input id="box-dir" placeholder="Current folder" /></label>
+            <button id="make-box" type="submit">Create box</button>
+          </form>
+          <form id="box-register-form" class="row-buttons box-form">
+            <label>Existing or moved box folder<input id="box-existing" /></label>
+            <button id="register-box" type="submit">Register existing</button>
+          </form>
+          <p id="box-out" role="status" class="muted small"></p>
+          <div id="box-list" class="row-buttons" role="group" aria-label="Registered boxes"></div>
         </div>
         <div id="remote-section" class="sheet-section hidden">
           <div class="panel-title">This device</div>

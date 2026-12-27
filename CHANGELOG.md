@@ -1,5 +1,13 @@
 # Changelog
 
+## v5.87.0 — 2026-12-27
+
+- Create, register and open named workspaces with /box. The folder supplies the name, and a persistent ID links the box to its history after a move. Desktop launchers and the local web app use the shared registry.
+- /usage compares Acode, individual boxes and connected machines on one time axis. Switch between stacked bars and lines, or grouped bars on web and phone. Source filters work with cumulative totals.
+- /sync pairs trusted computers over HTTPS on a LAN. Both sides exchange usage in resumable batches after approval. Copy display settings separately with a preview.
+- Workflow Timeline shows main-agent and subagent activity over 10, 30, 60 or a custom number of minutes. Scrub the bottom slider, expand branches and inspect individual tasks.
+- /preferences now includes an optional Language order card. Press Ctrl+E on a technical preference to edit a local copy. Public packages keep the style library and exclude private examples.
+
 ## v5.86.0 — 2026-12-27
 
 - Session Token Costs now ends with Usage so far and Recorded models. The local inventory, waiting prompts and active instructions come first. Totals and pricing are unchanged.
@@ -150,7 +158,7 @@
 
 - Studio now keeps named characters, places and source media in private **own-** libraries. Use `npm run workspace` for direct access to projects and assets from a source checkout. Each box has its own library.
 - Combine clips and sound, transfer a recorded performance to a Blender rig and refine a surface in a separate scene. The capture report identifies frames that need manual attention.
-- Added a terrain workflow with a printable map, detail view, elevation profile and GIS layers. Try the **Fourfold** interface in `tools/arena/index.html` for an offline arena menu and playable HUD.
+- Added a terrain workflow with a printable map, detail view, elevation profile and GIS layers.
 
 ## v5.65.1 — 2026-12-26
 

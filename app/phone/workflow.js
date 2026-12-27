@@ -2,6 +2,7 @@ import { openUsageHistory } from "./history.js"
 import { quotaValue, quotaNote } from "./quota.js"
 export { quotaValue, quotaNote }
 import { agentIdentity, compactAgentModel, liveTree, packedTree, workerTitleParts } from "./tree.js"
+import { defaultHistoryMinutes, historyBar, historyMinutes, historyRanges, historyRows, historyWindow, prepareHistory } from "./workflowtime.js"
 export { workerTitleParts }
 
 // The same read-only activity view is used on the web and in the phone PWA.
@@ -114,6 +115,44 @@ function sessionHeader(tab, counts) {
   const label = tab.paused ? "Paused" : running ? "Live" : "Idle"
   return '<div class="wf-root">' + icon + mainCaption(tab) +
     '<span>' + label + (active ? ' · ' + number(active) + ' running' : '') + '</span></div>'
+}
+
+const historyPageSize = 160
+const newTimeline = () => ({
+  minutes: defaultHistoryMinutes, cursor: undefined, filter: "all", collapsed: new Set(), shown: historyPageSize, calls: {},
+})
+const historyStamp = (at, full = false) => Number.isFinite(at)
+  ? new Date(at).toLocaleString(undefined, { ...(full && { month: "short", day: "numeric" }), hour: "2-digit", minute: "2-digit", second: "2-digit" })
+  : "—"
+
+function historyContent(tab, history, window, filter, collapsed, shown, records) {
+  const rows = historyRows(history, window, filter, collapsed)
+  const marker = window ? (window.at - window.start) / window.span * 100 : 0
+  const days = window && window.latest - window.first >= 86_400_000
+  const statusText = records.error ? '<p role="alert">Could not load earlier calls. <button data-time-retry>Retry</button></p>' :
+    records.loading ? '<p role="status">Loading earlier calls…</p>' : ""
+  return '<div class="wf-time-intro">' + mainCaption(tab) + '</div>' + statusText +
+    (window ? '<div class="wf-time-axis"><span>Activity</span><span><time>' + esc(historyStamp(window.start, days)) +
+      '</time><time>' + esc(historyStamp(window.end, days)) + '</time></span></div>' : "") +
+    (rows.length ? '<div class="wf-time-tree" style="--cursor:' + marker + '%">' +
+      rows.slice(0, shown).map(row => {
+        const bar = historyBar(row, window)
+        const state = row.context ? "Parent agent" : !row.start ? "Time unavailable" : bar?.active ? "Running at cursor" :
+          row.start > window.at ? "Later" : status(row)
+        const [title] = row.worker ? workerTitleParts(row.title) : [row.title]
+        const hint = [row.start && historyStamp(row.start, days), row.unlinked && "Owner unavailable", state].filter(Boolean).join(" · ")
+        const disclosure = row.hasChildren ? '<button class="wf-time-branch" data-time-branch="' + esc(row.key) +
+          '" aria-expanded="' + !row.collapsed + '" aria-label="' + (row.collapsed ? "Expand " : "Collapse ") + esc(title) + '">' +
+          (row.collapsed ? "▸" : "▾") + '</button>' : ''
+        return '<div class="wf-time-row' + (row.worker ? ' wf-time-worker' : '') + (bar?.active ? ' wf-time-active' : '') +
+          '" style="--depth:' + Math.min(row.depth, 6) + '">' + disclosure +
+          '<button data-entry="' + esc(row.key) + '" class="wf-time-entry" title="' + esc(title + " · " + hint) + '">' +
+          '<span class="wf-time-caption"><b>' + (row.worker ? "◆ " : "") + esc(title) + '</b><small>' + esc(hint) +
+          '</small></span><span class="wf-time-track">' + (bar
+            ? '<i style="left:' + bar.start * 100 + '%;width:' + (bar.end - bar.start) * 100 + '%"></i>' : "") + '</span></button></div>'
+      }).join("") + '</div>' + (rows.length > shown ? '<button class="wf-more" data-time-more>Show ' +
+      Math.min(historyPageSize, rows.length - shown) + ' more · ' + number(rows.length) + ' total</button>' : "") :
+      '<div class="wf-empty"><b>' + (window ? "No matching work in this interval" : "No recorded work yet") + '</b></div>')
 }
 
 function timeline(items, flow, tab, shells) {
@@ -263,8 +302,13 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
   dialog.className = "wf-dialog"
   dialog.setAttribute("aria-label", "Session workflow")
   dialog.innerHTML = '<div class="wf-head">' + icon + '<strong>Workflow</strong><button class="wf-close" aria-label="Close workflow" autofocus>×</button></div>' +
-    '<div class="wf-nav"><button data-page="map">Map</button><button data-page="agents">Subagents</button><button data-page="tasks">Tasks</button><button data-page="usage">Usage</button></div>' +
-    '<div class="wf-scroll"><div class="wf-report"></div><div class="wf-ledger" hidden><button class="usage-link">Usage history ↗</button><div class="wf-spending"></div><div class="wf-limits"></div></div></div>'
+    '<div class="wf-nav"><button data-page="map">Map</button><button data-page="timeline">Timeline</button><button data-page="agents">Subagents</button><button data-page="tasks">Tasks</button><button data-page="usage">Usage</button></div>' +
+    '<div class="wf-scroll"><div class="wf-report"></div><div class="wf-ledger" hidden><button class="usage-link">Usage history ↗</button><div class="wf-spending"></div><div class="wf-limits"></div></div></div>' +
+    '<div class="wf-time-controls" hidden><div class="wf-time-options">' + historyRanges.map(value =>
+      '<button data-time-minutes="' + value + '">' + value + 'm</button>').join("") +
+    '<button data-time-custom>Custom</button><select aria-label="Timeline activity"><option value="all">All work</option><option value="workers">Subagents</option><option value="tasks">Tasks</option></select></div>' +
+    '<form class="wf-time-custom" hidden><label>Minutes <input inputmode="numeric" name="minutes" required></label><button>Apply</button><small role="alert"></small></form>' +
+    '<div class="wf-time-scrub"><label>Scrub <output></output><input type="range" min="0" max="1" value="1" step="1" aria-label="Scrub session history"></label><button data-time-latest>Latest</button></div></div>'
   document.body.append(dialog)
   const report = dialog.querySelector(".wf-report")
   const ledger = dialog.querySelector(".wf-ledger")
@@ -275,10 +319,19 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
     if (meter) openUsageHistory(get, meter.dataset.meter)
   }
   const spending = ledger.querySelector(".wf-spending")
+  const timelineControls = dialog.querySelector(".wf-time-controls")
+  const rangeButtons = [...timelineControls.querySelectorAll("[data-time-minutes]")]
+  const customButton = timelineControls.querySelector("[data-time-custom]")
+  const rangeForm = timelineControls.querySelector("form")
+  const rangeInput = rangeForm.elements.minutes
+  const filterSelect = timelineControls.querySelector("select")
+  const scrubber = timelineControls.querySelector("input[type=range]")
+  const cursorText = timelineControls.querySelector("output")
+  const newest = timelineControls.querySelector("[data-time-latest]")
   const pages = Array.from(dialog.querySelectorAll("[data-page]"))
   const summary = button.querySelector(".wf-count")
   const expanded = new Set()
-  let tab, page = "map", prior = "", zoom, drag, all, aspect = 1.6
+  let tab, page = "map", prior = "", zoom, drag, all, aspect = 1.6, chronology = newTimeline(), temporalWindow
   // Only the map needs the older calls. Keep one request in flight and
   // discard its result if the user closed the sheet or changed scope.
   async function fetchCalls(snapshot) {
@@ -294,6 +347,90 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
     snapshot.loading = false
     if (snapshot === all && page === "map") render()
   }
+  async function fetchHistory(snapshot) {
+    snapshot.loading = true
+    try {
+      const result = await loadAll(tab)
+      if (snapshot !== chronology.calls || !dialog.open) return
+      snapshot.rows = new Map(result.tasks.filter(task => !task.worker).map(task => [task.key, task]))
+    } catch {
+      snapshot.error = true
+    } finally {
+      snapshot.loading = false
+      if (snapshot === chronology.calls && page === "timeline") render()
+    }
+  }
+  function timelineContent(flow, tasks, counts) {
+    const snapshot = chronology.calls
+    const total = counts?.tasks?.total ?? tasks.length
+    if (total > tasks.length) {
+      if (!snapshot.rows && all?.calls) snapshot.rows = new Map(all.calls)
+      if (snapshot.rows) for (const task of tasks) snapshot.rows.set(task.key, task)
+      if (snapshot.rows?.size !== total && !snapshot.loading && !snapshot.error && snapshot.requested !== total) {
+        snapshot.requested = total
+        void fetchHistory(snapshot)
+      }
+    } else {
+      snapshot.rows = undefined
+      snapshot.error = false
+      snapshot.requested = undefined
+    }
+    if (chronology.prepared?.tab !== tab || chronology.prepared.rows !== snapshot.rows) {
+      chronology.prepared = { tab, rows: snapshot.rows,
+        history: prepareHistory(flow.nodes, snapshot.rows ? [...snapshot.rows.values()] : tasks) }
+    }
+    const history = chronology.prepared.history
+    const window = temporalWindow = historyWindow(history, chronology.minutes, chronology.cursor, Date.now())
+    const span = window ? window.latest - window.first : 0
+    const steps = Math.max(1, Math.ceil(span / 1000))
+    scrubber.max = String(steps)
+    scrubber.value = String(span ? Math.round((window.at - window.first) * steps / span) : 0)
+    scrubber.disabled = !span
+    const marker = window ? historyStamp(window.at, span >= 86_400_000) : "Time unavailable"
+    cursorText.value = marker
+    scrubber.setAttribute("aria-valuetext", marker)
+    newest.disabled = !window || chronology.cursor === undefined
+    rangeButtons.forEach(node => node.setAttribute("aria-pressed", String(Number(node.dataset.timeMinutes) === chronology.minutes)))
+    customButton.textContent = historyRanges.includes(chronology.minutes) ? "Custom" : chronology.minutes + "m · Custom"
+    filterSelect.value = chronology.filter
+    return historyContent(tab, history, window, chronology.filter, chronology.collapsed, chronology.shown, snapshot)
+  }
+  function setRange(minutes) {
+    chronology.minutes = minutes
+    chronology.shown = historyPageSize
+    rangeForm.hidden = true
+    render()
+  }
+  rangeButtons.forEach(node => node.onclick = () => setRange(Number(node.dataset.timeMinutes)))
+  customButton.onclick = () => {
+    rangeInput.value = String(chronology.minutes)
+    rangeForm.querySelector("small").textContent = ""
+    rangeForm.hidden = !rangeForm.hidden
+    if (!rangeForm.hidden) rangeInput.select()
+  }
+  rangeForm.onsubmit = event => {
+    event.preventDefault()
+    const minutes = historyMinutes(rangeInput.value)
+    if (minutes) {
+      customButton.focus()
+      return setRange(minutes)
+    }
+    rangeForm.querySelector("small").textContent = "Enter whole minutes."
+  }
+  filterSelect.onchange = () => {
+    chronology.filter = filterSelect.value
+    chronology.shown = historyPageSize
+    render()
+  }
+  scrubber.oninput = () => {
+    if (!temporalWindow) return
+    const fraction = Number(scrubber.value) / Number(scrubber.max)
+    chronology.cursor = fraction === 1 ? undefined : Math.round(temporalWindow.first +
+      fraction * (temporalWindow.latest - temporalWindow.first))
+    chronology.shown = historyPageSize
+    render()
+  }
+  newest.onclick = () => { chronology.cursor = undefined; chronology.shown = historyPageSize; render() }
   function mapContent(flow, tasks, counts) {
     if (!all) return liveMap(flow, tasks, tab, undefined, aspect)
     // Polls also update token usage and elapsed times. Avoid rebuilding a
@@ -395,11 +532,13 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
     pages.forEach(node => {
       node.setAttribute("aria-pressed", String(node.dataset.page === (page === "history" ? "map" : page)))
       const count = node.dataset.page === "agents" ? counts?.workers : node.dataset.page === "tasks" ? counts?.tasks : null
-      const text = { map: "Map", agents: "Subagents", tasks: "Tasks", usage: "Usage" }[node.dataset.page]
+      const text = { map: "Map", timeline: "Timeline", agents: "Subagents", tasks: "Tasks", usage: "Usage" }[node.dataset.page]
       node.textContent = text + (count ? " " + count.running + "/" + count.total : "")
     })
     ledger.hidden = page !== "usage"
     report.hidden = !ledger.hidden
+    timelineControls.hidden = page !== "timeline"
+    dialog.classList.toggle("wf-temporal", page === "timeline")
     if (!ledger.hidden) {
       renderSpend(spending, tab)
       const ctx = tab.context
@@ -421,7 +560,8 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
       return
     }
     const content = page === "map" ? mapContent(flow, tasks, counts) :
-      page === "history" ? '<div class="wf-tools"><strong>History</strong><button data-live>Back to map ›</button></div>' + processMap(flow, tasks, tab, expanded) :
+      page === "timeline" ? timelineContent(flow, tasks, counts) :
+      page === "history" ? '<div class="wf-tools"><strong>History</strong><button data-timeline>Timeline ›</button><button data-live>Back to map ›</button></div>' + processMap(flow, tasks, tab, expanded) :
       items.length ? (shells && counts?.tasks?.total > items.length ? '<small>Showing active and recent tasks</small>' : "") + timeline(items, flow, tab, shells) :
       '<div class="wf-empty">' + icon + '<b>No ' + (shells ? "tasks" : "subagents") + ' yet</b><span>Activity appears here as the session runs.</span></div>'
     if (content !== prior) {
@@ -435,8 +575,9 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
       fullscreen(dialog.classList.contains("wf-full"))
       resizeMap(undefined, position)
       if (focused) {
-        const attr = ["full", "group", "scale", "entry", "all", "history"].find(key => key in focused.dataset)
-        const target = attr ? report.querySelector('[data-' + attr + '="' + CSS.escape(focused.dataset[attr]) + '"]') :
+        const attr = ["full", "group", "scale", "entry", "all", "history", "timeline", "time-branch", "time-more", "time-retry"]
+          .find(key => focused.hasAttribute("data-" + key))
+        const target = attr ? report.querySelector('[data-' + attr + '="' + CSS.escape(focused.getAttribute("data-" + attr)) + '"]') :
           focused === world ? report.querySelector(".wf-world") : null
         ;(target ?? report.querySelector("[data-live], [data-all]"))?.focus({ preventScroll: true })
       }
@@ -446,6 +587,7 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
   function select(next) {
     if (all) all.signature = undefined
     if (next !== "map") fullscreen(false)
+    if (next !== "timeline") rangeForm.hidden = true
     page = next
     dialog.querySelector(".wf-scroll").scrollTop = 0
     render()
@@ -463,6 +605,9 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
     if (dialog.open) return
     fullscreen(false)
     all = drag = undefined
+    chronology.calls = {}
+    chronology.prepared = undefined
+    rangeForm.hidden = true
     prior = ""
     report.replaceChildren()
   }
@@ -496,7 +641,21 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
       return render()
     }
     if (event.target.closest("[data-history]")) return select("history")
+    if (event.target.closest("[data-timeline]")) return select("timeline")
     if (event.target.closest("[data-live]")) return select("map")
+    if (event.target.closest("[data-time-retry]")) {
+      chronology.calls = {}
+      return render()
+    }
+    if (event.target.closest("[data-time-more]")) {
+      chronology.shown += historyPageSize
+      return render()
+    }
+    const branch = event.target.closest("[data-time-branch]")?.dataset.timeBranch
+    if (branch) {
+      if (!chronology.collapsed.delete(branch)) chronology.collapsed.add(branch)
+      return render()
+    }
     const command = event.target.closest("button[data-scale]")?.dataset.scale
     if (command) return resizeMap(command)
     const group = event.target.closest("[data-group]")?.dataset.group
@@ -513,6 +672,8 @@ export function createWorkflow(button, inspect, loadAll, get, profiles) {
       if (dialog.open) dialog.close()
       expanded.clear()
       zoom = undefined
+      chronology = newTimeline()
+      temporalWindow = undefined
     }
     tab = next
     button.disabled = !tab

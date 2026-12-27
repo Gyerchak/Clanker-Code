@@ -44,6 +44,27 @@ function savedNames(sessions, directory) {
   finally { db?.close() }
 }
 
+// A copied box may contain the same history as the original. Do not
+// attribute legacy usage to either copy until ownership is clear.
+export async function identifyEarlierBoxes(db, boxes) {
+  if (!boxes.length || !db.hasEarlierBoxes()) return
+  const owners = new Map()
+  for (const box of boxes) {
+    const sessions = await savedUsageSessions(path.join(box.dir,"sessions","state","agent-code"))
+    const roots = new Set([box.dir,...(box.aliases ?? [])])
+    for (const row of sessions.values()) {
+      if (!roots.has(row.cwd)) continue
+      owners.set(row.id,owners.has(row.id) ? null : box.id)
+    }
+  }
+  const groups = new Map()
+  for (const [id,owner] of owners) if (owner) {
+    if (!groups.has(owner)) groups.set(owner,[])
+    groups.get(owner).push(id)
+  }
+  for (const [box,ids] of groups) db.identify(ids,"box/"+box)
+}
+
 export async function importUsage(stateDir, db, config, cumulativeSpend, codexDir) {
   const sessions = await savedUsageSessions(stateDir)
   savedNames(sessions, codexDir)

@@ -24,6 +24,9 @@ Run different coding agents in separate tabs. Follow their work in the terminal,
 - [Creative mode](app/docs/creator.md) · open `/animation` for Blender models, stills, turntables and video or C++23 animation with Vulkan. Test your renderer with `/render-check`.
 - [REA](app/docs/rea.md) · optional local file inspection from `/rea`.
 - [REA-Animation](app/docs/rea-animation.md) · shot timing, storyboards and local video breakdowns from `/rea-animation`.
+- [Named boxes](GUIDE.md#boxes-that-move-with-their-folders) · create or register a folder with `/box`.
+- [LAN sync](GUIDE.md#sync-usage-on-a-local-network) · use `/sync` to compare usage across trusted computers, then `/usage` to change graph views.
+- Open `/map` → **Timeline** to scrub main-agent and subagent history by time.
 - **Session Token Costs .md** under Harness opens `/context-cost`. The inventory and instructions come first. **Usage so far** and **Recorded models** close the report.
 - [Voice messages](app/docs/voice.md#voice-messages) · click **Record** beside the model variant, stop to listen and edit, then send. Reopen the session to replay the clip.
 - **Ctrl+X H** searches submitted text in the active terminal chat and adds the selection to your draft.
@@ -34,7 +37,7 @@ Run different coding agents in separate tabs. Follow their work in the terminal,
 - [Additional agents](app/docs/harnesses.md) · Mistral Vibe, Oh My Pi, Hermes and Antigravity. Install an agent separately and use `/login` to configure it.
 - [Testing and human review](app/docs/testing.md) · choose checks by category and collect answers in a local window.
 - [Communication](app/docs/communication.md) and [voice presets](app/docs/voice.md) · dictionaries, answer languages, dictation and playback.
-- [Studio tools](app/tools/README.md) · private media, Blender motion transfer, terrain maps and a playable arena interface.
+- [Studio tools](app/tools/README.md) · private media, Blender motion transfer and terrain maps.
 
 ## Install
 

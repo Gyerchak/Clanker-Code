@@ -11,7 +11,7 @@ set -euo pipefail
 # Everything the box needs lives in this folder; every path is recomputed on start, so the folder can
 # be moved or renamed. Created by `acode-box` (see ~/agent-code/bin/acode-box).
 
-BOX_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+BOX_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 BOX_NAME="$(basename "$BOX_DIR")"
 ESCAPED="$(printf '%s' "$BOX_DIR" | sed 's/[^a-zA-Z0-9]/-/g')"
 SESSIONS_DIR="$BOX_DIR/sessions"      # Agent Code state and per-harness sessions
@@ -20,6 +20,9 @@ OWN_MARKER="$CFG_DIR/own-settings"    # created/removed by acode: Settings → "
 SCRATCH_DIR="/tmp/acode-box/$ESCAPED"   # the box's scratch space (writes allowed here too)
 LOCKFILE="${TMPDIR:-/tmp}/acode-box$ESCAPED.lock"
 ORIG_XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-}"
+if [ -n "${ACODE_MAIN_CONFIG:-}" ]; then
+  ORIG_XDG_CONFIG_HOME="$(dirname "$(dirname "$ACODE_MAIN_CONFIG")")"
+fi
 # Folders from before the rename to Agent Code ("open-claude-code") move over once; a link keeps the old name working.
 moved_over() {
   [ -e "$1/agent-code" ] && return 0
@@ -29,7 +32,7 @@ moved_over() {
 moved_over "${XDG_CONFIG_HOME:-$HOME/.config}"
 moved_over "${XDG_STATE_HOME:-$HOME/.local/state}"
 moved_over "$CFG_DIR"
-ACODE_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/agent-code/config.json"   # acode's own settings
+ACODE_CONFIG="${ACODE_MAIN_CONFIG:-${ORIG_XDG_CONFIG_HOME:-$HOME/.config}/agent-code/config.json}"
 LAUNCH_LOG="$SESSIONS_DIR/state/launcher.log"
 
 log() { mkdir -p "$(dirname "$LAUNCH_LOG")"; printf '[%s] %s\n' "$(date '+%F %T')" "$*" >> "$LAUNCH_LOG" 2>/dev/null || true; }
@@ -54,7 +57,8 @@ for c in "$BOX_DIR/box/bin/acode" "$(command -v acode 2>/dev/null || true)" "$HO
 done
 
 prepare_env() {
-  mkdir -p "$SESSIONS_DIR/state" "$CFG_DIR" "$SCRATCH_DIR"
+  mkdir -p "$SESSIONS_DIR/state" "$CFG_DIR"
+  mkdir -p -m 700 "$SCRATCH_DIR"
 }
 
 doctor() {
@@ -94,6 +98,25 @@ esac
 if [ -z "$ACODE_BIN" ]; then
   echo "acode not found — expected ~/agent-code/bin/acode (or box/bin/acode)." >&2
   exit 1
+fi
+
+# Inherited launches (for example opening another box from /box) keep the
+# same machine-wide registry even when their parent has isolated XDG state.
+export ACODE_SHARED_STATE="${ACODE_SHARED_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/agent-code}"
+ACODE_RESOLVED="$(python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$ACODE_BIN" 2>/dev/null || printf '%s' "$ACODE_BIN")"
+creator="$(dirname "$ACODE_RESOLVED")/acode-box"
+if [ -x "$creator" ]; then
+  "$creator" --desktop "$BOX_DIR" >/dev/null 2>&1 || log "could not refresh the box registry and desktop launcher"
+fi
+unset ACODE_BOX_ID
+if [ -f "$BOX_DIR/box/id" ] && [ ! -L "$BOX_DIR/box/id" ]; then
+  read -r candidate < "$BOX_DIR/box/id" || true
+  if [[ "${candidate:-}" =~ ^[0-9a-f]{32}$ ]]; then
+    export ACODE_BOX_ID="$candidate"
+    SCRATCH_DIR="${TMPDIR:-/tmp}/acode-box/$ACODE_BOX_ID"
+    mkdir -p "$SESSIONS_DIR/state"
+    LOCKFILE="$SESSIONS_DIR/state/launcher-$ACODE_BOX_ID.lock"
+  fi
 fi
 
 # Let the PTY child run this script in regular mode and own the lock and restart loop.
@@ -155,11 +178,9 @@ PY
   fi
 }
 
-# Plan usage is shared with every other acode window (one poller; the endpoint rate-limits).
-export ACODE_SHARED_STATE="${XDG_STATE_HOME:-$HOME/.local/state}/agent-code"
 export XDG_STATE_HOME="$SESSIONS_DIR/state"
 export ACODE_BOX_DIR="$BOX_DIR"
-export ACODE_STUDIO="$(dirname "$(readlink -f "$ACODE_BIN")")/../tools/studio.mjs"
+export ACODE_STUDIO="$(dirname "$ACODE_RESOLVED")/../tools/studio.mjs"
 export ACODE_BOX_SCRATCH="$SCRATCH_DIR"
 export ACODE_MAIN_CONFIG="$ACODE_CONFIG"
 

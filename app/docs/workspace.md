@@ -26,6 +26,10 @@ In `/mix`, drag one numbered layer onto another to change the order in the worki
 
 The same controls in `/agents` and `/setups` change the Tab and Shift+Tab cycles. **Ctrl+S** still controls which entries belong to each cycle.
 
+## Customize language preferences
+
+In `/preferences`, choose **Language order** and press Enter to select it for the current scope. It is an optional Markdown card. Press Ctrl+E on it or another technical preference to edit your local copy and Ctrl+S to save. You can also edit `~/.config/agent-code/agents/8-preferences/00-language-order.md` directly. Removing the override restores the shipped card. These choices do not change the compiler, the build system or other people's settings.
+
 ## Understand context
 
 Open **Session Token Costs .md** on the right, one row below Harness settings, or use `/context-cost` or `/token-costs`. The report starts with the local inventory, waiting prompts and active instructions. **Usage so far** and **Recorded models** come last, including context occupancy, provider totals, cache reads and writes, worker usage and available API prices. A partial estimate indicates missing pricing or incomplete records. Worker tokens are included once in the total.

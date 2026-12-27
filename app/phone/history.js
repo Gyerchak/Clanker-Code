@@ -1,8 +1,8 @@
 // The same read-only report runs in the browser sidebar and the phone workflow.
-import { usageBins } from "./usagebins.js"
+import { usageBins, usagePeak, usageScopes, usageSources, usageSourceValue, visibleUsageSources } from "./usagebins.js"
 
 const ranges = ["1h", "5h", "24h", "7d", "30d", "all"]
-const sources = { acode: "Acode", box: "Acode-box" }
+const views = {stacked: "Stacked", grouped: "Grouped", line: "Line"}
 const metrics = { quota: "Quota", tokens: "Tokens", amount: "API value" }
 const number = n => n.toLocaleString()
 const short = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 2 })
@@ -28,11 +28,12 @@ function append(parent, tag, text, className) {
 }
 
 // Keep missing readings blank. Each point is the last reading in its interval.
-function draw(root, data, metric, cumulative, selected) {
+function draw(root, data, metric, cumulative, mode, selected) {
   const { start, end } = data
   const bins = usageBins(data.bins, metric, cumulative)
   const quota = metric === "quota"
-  const peak = quota ? 100 : Math.max(0, ...bins.map(b => b.acode[metric] + b.box[metric]))
+  const series = quota ? [] : visibleUsageSources(usageSources(data), data.source)
+  const peak = quota ? 100 : usagePeak(bins, series, metric, mode)
   const scale = n => quota ? n + "%" : metric === "tokens" ? short.format(n) : "$" + (n && n < 1 ? Number(n.toPrecision(2)) : short.format(n))
   const chart = root.querySelector(".uh-chart")
   chart.replaceChildren()
@@ -47,6 +48,7 @@ function draw(root, data, metric, cumulative, selected) {
     label.style.transform = "translateX(" + fraction * -100 + "%)"
   }
   const slots = append(chart, "div", "", "uh-slots")
+  slots.dataset.mode = quota ? "quota" : mode
   slots.setAttribute("aria-hidden", "true")
   let latest = -1
   bins.forEach((b, index) => {
@@ -58,14 +60,40 @@ function draw(root, data, metric, cumulative, selected) {
       const mark = append(slot, "i", "", b.estimated ? "uh-estimate" : "uh-fill")
       mark.style.height = b.quota + "%"
     } else {
-      for (const key of Object.keys(sources)) {
-        const value = b[key][metric]
-        if (!value) continue
-        latest = index
-        append(slot, "i", "", "uh-" + key).style.height = 100 * value / peak + "%"
+      for (const source of series) {
+        const value = usageSourceValue(b, source)[metric] || 0
+        if (value) latest = index
+        if (mode === "line" || (!value && mode === "stacked")) continue
+        const mark = append(slot, "i", "", value ? "uh-bar" : "uh-gap")
+        mark.style.height = (peak ? 100 * value / peak : 0) + "%"
+        mark.style.color = source.color
       }
     }
   })
+  if (!quota && mode === "line" && peak) {
+    const svgNS = "http://www.w3.org/2000/svg"
+    const plot = document.createElementNS(svgNS, "svg")
+    plot.classList.add("uh-lines")
+    plot.setAttribute("viewBox", "0 0 1000 100")
+    plot.setAttribute("preserveAspectRatio", "none")
+    plot.setAttribute("aria-hidden", "true")
+    for (const source of series) {
+      const values = bins.map(bin => usageSourceValue(bin, source)[metric] || 0)
+      if (!values.some(Boolean)) continue
+      const path = document.createElementNS(svgNS, "polyline")
+      const point = (index, value) => (index + .5) * 1000 / bins.length + "," + (100 - value / peak * 100)
+      const points = ["0," + (100 - values[0] / peak * 100), ...values.map((value, index) => point(index, value)),
+        "1000," + (100 - values.at(-1) / peak * 100)]
+      path.setAttribute("points", points.join(" "))
+      path.setAttribute("stroke", source.color)
+      plot.append(path)
+    }
+    chart.append(plot)
+  }
+  const legend = root.querySelector(".uh-legend")
+  legend.replaceChildren()
+  legend.hidden = quota
+  for (const source of series) markSource(legend, source, source.label)
   const note = root.querySelector(".uh-note")
   note.textContent = quota ? "Account-wide · ~ estimated · dashed line marks a reset" :
     "Estimated API value in USD · * partial · — unavailable"
@@ -90,9 +118,9 @@ function draw(root, data, metric, cumulative, selected) {
       : date.format(b.start) + " – " + (sameDay ? time : date).format(b.end)
     append(readout, "span", stamp)
     if (quota) append(readout, "b", percent(b) + (b.reset ? " · reset" : ""))
-    else for (const [key, name] of Object.entries(sources)) {
-      if (data.source === "all" || data.source === key)
-        append(readout, "b", name + " " + (metric === "amount" ? price(b[key]) : number(b[key].tokens)), "uh-" + key)
+    else for (const source of series) {
+      const row = usageSourceValue(b, source)
+      markSource(readout, source, source.label + " " + (metric === "amount" ? price(row) : number(row.tokens)), "b")
     }
     cursor.setAttribute("aria-valuetext", Array.from(readout.children, el => el.textContent).join(", "))
   }
@@ -104,6 +132,14 @@ function draw(root, data, metric, cumulative, selected) {
   inspect(selected ?? (latest < 0 ? bins.length - 1 : latest))
 }
 
+function markSource(parent, source, text, tag = "span") {
+  const label = append(parent, tag, "", "uh-source")
+  const mark = append(label, "i", "")
+  mark.style.backgroundColor = source.color
+  mark.setAttribute("aria-hidden", "true")
+  label.append(text)
+}
+
 export function openUsageHistory(get, meter = "") {
   const dialog = document.createElement("dialog")
   dialog.className = "wf-dialog uh"
@@ -113,7 +149,7 @@ export function openUsageHistory(get, meter = "") {
     <div class="wf-scroll">
       <div class="uh-filters">
         <select aria-label="Provider"><option value="">All providers</option></select>
-        <select aria-label="Activity source"><option value="all">Both apps</option><option value="acode">Acode</option><option value="box">Acode-box</option></select>
+        <select aria-label="Activity source"><option value="all">All sources</option><option value="acode">Acode</option><option value="box">All boxes</option></select>
         <select aria-label="Harness"><option value="">All harnesses</option></select>
         <select aria-label="Model"><option value="">All models</option></select>
         <select aria-label="Quota window"><option value="">All plans</option></select>
@@ -132,8 +168,12 @@ export function openUsageHistory(get, meter = "") {
       <div role="status"></div>
       <div class="uh-result" hidden>
         <div class="uh-metrics"></div>
-        <label class="uh-cumulative"><input type="checkbox"> Cumulative</label>
+        <div class="uh-chart-controls">
+          <label class="uh-cumulative"><input type="checkbox"> Cumulative</label>
+          <select class="uh-view" aria-label="Chart view"><option value="stacked">Stacked</option><option value="grouped">Grouped</option><option value="line">Line</option></select>
+        </div>
         <div class="uh-chart"></div>
+        <div class="uh-legend" aria-label="Chart sources"></div>
         <div class="uh-readout"></div>
         <small class="uh-note"></small>
         <div class="uh-summary"></div>
@@ -158,7 +198,10 @@ export function openUsageHistory(get, meter = "") {
   let metric = meter ? "quota" : "tokens", request = 0, data, sessionName
   const buttons = {}
   const toggle = find(".uh-cumulative input")
-  toggle.onchange = () => updateChart(find(".uh-chart input").valueAsNumber)
+  const view = find(".uh-view")
+  const redraw = () => updateChart(find(".uh-chart input").valueAsNumber)
+  toggle.onchange = redraw
+  view.onchange = redraw
   function updateChart(selected) {
     buttons.quota.hidden = !query.meter && !data.meters.length
     buttons.quota.title = query.meter ? "Last account reading in this period" : "Show the first available quota window"
@@ -170,8 +213,8 @@ export function openUsageHistory(get, meter = "") {
       append(buttons[key], "b", key === "quota" ? reading ? percent(reading) : "—" :
         key === "amount" ? price(data.total) : number(data.total.tokens))
     }
-    toggle.parentElement.hidden = metric === "quota"
-    draw(dialog, data, metric, metric !== "quota" && toggle.checked, selected)
+    find(".uh-chart-controls").hidden = metric === "quota"
+    draw(dialog, data, metric, metric !== "quota" && toggle.checked, view.value, selected)
   }
   for (const [key, label] of Object.entries(metrics)) {
     buttons[key] = append(find(".uh-metrics"), "button", label)
@@ -193,10 +236,9 @@ export function openUsageHistory(get, meter = "") {
     if (selected) sessionName = selected.name
     append(totals, "strong", query.session ? sessionName : "All sessions")
     if (query.session && !selected) append(totals, "small", "No activity for this session in this period")
-    for (const [key, name] of Object.entries(sources)) {
-      if (query.source === "all" || query.source === key)
-        append(totals, "span", name + " · " + summary(data[key]), "uh-" + key)
-    }
+    const sources = usageSources(data)
+    for (const item of visibleUsageSources(sources, query.source))
+      markSource(totals, item, item.label + " · " + summary(usageSourceValue(data, item)))
     append(totals, "small", detail(data.total))
     if (!data.sessions.length) append(list, "span", "No sessions in this period")
     for (const session of data.sessions) {
@@ -204,7 +246,8 @@ export function openUsageHistory(get, meter = "") {
       button.setAttribute("aria-pressed", selected === session)
       append(button, "b", session.name)
       append(button, "span", summary(session))
-      append(button, "small", [sources[session.source], session.engine, date.format(session.last)].filter(Boolean).join(" · "))
+      const owner = sources.find(item => item.id === (session.sourceId ?? session.source))
+      append(button, "small", [owner?.label ?? usageScopes[session.source], session.engine, date.format(session.last)].filter(Boolean).join(" · "))
       append(button, "small", detail(session))
       button.onclick = () => {
         if (metric === "quota") metric = "tokens"
@@ -244,6 +287,9 @@ export function openUsageHistory(get, meter = "") {
       plan.value = query.meter = data.meter || ""
       plan.hidden = !data.meters.length
       plan.disabled = false
+      source.replaceChildren(...Object.entries(usageScopes).map(([id, name]) => new Option(name, id)))
+      for (const item of usageSources(data)) if (!item.aggregate) source.add(new Option(item.label, item.id))
+      source.value = query.source = data.source ?? query.source
       query.session = data.session || ""
       const format = query.range === "custom" ? fullDate : date
       find(".uh-dates span").textContent = format.format(data.start) + " – " + format.format(data.end)

@@ -200,6 +200,18 @@ textarea#input { width: 100%; resize: none; border: 0; outline: none; background
 .switch.on { background: var(--secondary); }
 .switch.on::after { left: 19px; background: #fff; }
 .sheet-section { margin-top: 16px; }
+#settings .overlay-head { position: sticky; top: 0; z-index: 1; background: var(--paper, var(--panel)); }
+#box-section { scroll-margin-top: 38px; }
+.box-form { align-items: end; gap: 8px; margin-bottom: 8px; }
+.box-form label { display: grid; flex: 1 1 155px; min-width: 0; gap: 3px; font-size: 13px; color: var(--muted); }
+.box-form input { width: 100%; min-width: 0; color: var(--text); }
+.box-form button { min-height: 36px; }
+.box-form input:focus-visible, .box-form button:focus-visible, #box-list button:focus-visible { outline: 2px solid var(--secondary); outline-offset: 1px; }
+#box-out { overflow-wrap: anywhere; }
+#box-out:empty { display: none; }
+#box-list { display: grid; gap: 5px; }
+#box-list button { display: grid; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+#box-list small { color: var(--muted); }
 .users { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
 .users button { background: var(--element); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; }
 .users button.on { border-color: var(--accent); color: var(--accent); }

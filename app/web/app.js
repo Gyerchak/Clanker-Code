@@ -22,6 +22,8 @@ if (!token) {
 }
 const onThisComputer = ["127.0.0.1", "localhost", "[::1]", "::1"].includes(location.hostname)
 const localVoice = () => tokenKind === "web" && onThisComputer
+const localBoxes = () => tokenKind === "web" && onThisComputer
+const visibleCommands = (commands = []) => localBoxes() ? commands : commands.filter(command => command.id !== "boxes.manage")
 // What /api/remote/info says about the server (its name, folder, how devices sign in, its certificate).
 let info
 
@@ -873,6 +875,7 @@ function renderControls() {
 }
 
 async function runCommandId(id) {
+  if (id === "boxes.manage") return openBoxSettings()
   if (id === "tasks.workflow") return workflow.open()
   if (id === "tab.close") return state.active ? closeTab(state.active) : toast("Select an open tab first.")
   if (!id) return
@@ -1236,7 +1239,7 @@ function renderDialog() {
 async function openCommands() {
   $("cmds").classList.remove("hidden")
   try {
-    state.commands = (await get("web/commands")).commands
+    state.commands = visibleCommands((await get("web/commands")).commands)
   } catch (error) {
     toast(error.message)
   }
@@ -1442,7 +1445,7 @@ async function loadCommands() {
   if (state.commands) return state.commands
   const pending = state.loadingCommands ??= get("web/commands")
   try {
-    const { commands } = await pending
+    const commands = visibleCommands((await pending).commands)
     if (pending === state.loadingCommands) state.commands = commands
     return commands
   } catch { return [] }
@@ -1466,6 +1469,11 @@ async function sendMessage() {
   const voice = voiceDraft
   if (voice && !text) return toast("Add a transcript or message before sending the recording.")
   if (voice && text.startsWith("/")) return toast("Send the voice message as text, or remove it to run a command.")
+  if (/^\/box(?:es)?$/i.test(text) && !state.files.length) {
+    input.value = ""
+    autosize()
+    return openBoxSettings()
+  }
   if (["/workflow", "/workflows", "/map"].includes(text.toLowerCase()) && !state.files.length && state.tab) {
     input.value = ""
     autosize()
@@ -1821,6 +1829,53 @@ function screenMouse(type, event) {
 }
 
 // ---------------------------------------------------------------------------------------------------- settings
+let boxListRequest = 0
+async function renderBoxes() {
+  if (!localBoxes()) return
+  const request = ++boxListRequest
+  const list = $("box-list")
+  try {
+    const boxes = await get("web/boxes")
+    if (request !== boxListRequest || !localBoxes()) return
+    list.replaceChildren(...boxes.map(box => {
+      const row = document.createElement("button")
+      row.type = "button"
+      const name = document.createElement("strong")
+      name.textContent = box.name
+      const path = document.createElement("small")
+      path.textContent = box.dir
+      row.append(name, path)
+      row.onclick = async () => {
+        row.disabled = true
+        try {
+          await post("web/box",{action:"open",id:box.id})
+          $("box-out").textContent = "Launching " + box.dir
+        } catch (error) { $("box-out").textContent = error.message }
+        finally { row.disabled = false }
+      }
+      return row
+    }))
+    if (!boxes.length) list.textContent = "No registered boxes."
+  } catch (error) {
+    if (request === boxListRequest) $("box-out").textContent = error.message
+  }
+}
+
+function openSettings() {
+  $("box-section").hidden = !localBoxes()
+  if ($("settings").classList.contains("hidden")) $("box-out").textContent = ""
+  renderSettings()
+  $("settings").classList.remove("hidden")
+  void renderBoxes()
+}
+
+function openBoxSettings() {
+  if (!localBoxes()) return toast("Box management is available in local Agent Code web.")
+  openSettings()
+  $("box-section").scrollIntoView({block: "start"})
+  $("box-name").focus({preventScroll: true})
+}
+
 function renderSettings() {
   const list = $("settings-list")
   list.innerHTML = ""
@@ -2233,10 +2288,7 @@ function wire() {
     event.preventDefault()
     void post("web/key", { text: event.clipboardData.getData("text") })
   }
-  $("open-settings").onclick = $("user-button").onclick = () => {
-    renderSettings()
-    $("settings").classList.remove("hidden")
-  }
+  $("open-settings").onclick = $("user-button").onclick = openSettings
   $("close-settings").onclick = () => $("settings").classList.add("hidden")
   $("add-user").onclick = () => {
     const name = $("new-user").value.trim()
@@ -2247,15 +2299,26 @@ function wire() {
       void post("web/user", { action: "reset", name: state.boot.users.current }).then(() => setTimeout(waitForRestart, 1200))
     }
   }
-  $("make-box").onclick = async () => {
-    $("box-out").textContent = "Making the box…"
-    try {
-      const result = await post("web/box", { dir: $("box-dir").value.trim() })
-      $("box-out").textContent = `${result.output}\n\nOpen it in this app with: ${result.open}\n(or in a terminal: acode-box in ${result.dir})`
-    } catch (error) {
-      $("box-out").textContent = error.message
+  const manageBox = async action => {
+    if (!localBoxes() || $("make-box").disabled) return
+    const register = action === "register"
+    const dir = $(register ? "box-existing" : "box-dir").value.trim()
+    const name = $("box-name").value.trim()
+    if (register ? !dir : !name) {
+      $("box-out").textContent = register ? "Enter the existing box folder." : "Enter a box name."
+      return
     }
+    $("make-box").disabled = $("register-box").disabled = true
+    try {
+      const result = await post("web/box", register ? {action,dir} : {action,name,dir})
+      $("box-out").textContent = (register ? "Registered " : "Created ") + result.dir
+      $(register ? "box-register-form" : "box-create-form").reset()
+      await renderBoxes()
+    } catch (error) { $("box-out").textContent = error.message }
+    finally { $("make-box").disabled = $("register-box").disabled = false }
   }
+  $("box-create-form").onsubmit = event => { event.preventDefault(); void manageBox("create") }
+  $("box-register-form").onsubmit = event => { event.preventDefault(); void manageBox("register") }
   $("sign-out").onclick = async () => {
     if (!confirm("Sign this device out?")) return
     await post("remote/logout").catch(() => {})

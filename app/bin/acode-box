@@ -2,8 +2,9 @@
 set -euo pipefail
 # acode-box — create a fresh acode-box (a self-contained Agent Code workspace).
 #
-#   acode-box [name]            create ./<name> (default ./acode-box) from acode's box template
-#   acode-box --desktop [dir]   (re)write the box's clickable .desktop launcher (after moving/renaming it)
+#   acode-box [name] [--at parent]  create a new box in an existing folder
+#   acode-box --desktop [dir]       register a box and refresh its clickable launcher
+#   acode-box --launch <id> [run|web|app|desktop]  open a registered box
 #   acode-box --help
 #
 # Personal parts that are not shipped with acode are copied in when present:
@@ -12,69 +13,42 @@ set -euo pipefail
 #   ~/.config/agent-code/acode-box/TOOLS.md        → TOOLS.md
 #   ~/.config/agent-code/acode-box/settings.json   → box/settings.json (the box's default settings)
 
-SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+SELF="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "${BASH_SOURCE[0]}")"
 ACODE_DIR="$(cd "$(dirname "$SELF")/.." && pwd)"
 TEMPLATE="$ACODE_DIR/box-template"
 PERSONAL="${XDG_CONFIG_HOME:-$HOME/.config}/agent-code/acode-box"
 
 usage() { sed -n '3,12p' "$SELF" | sed 's/^# \{0,1\}//'; }
 
-# The first terminal that exists ($TERMINAL first), as an Exec line running the box's launcher.
-# Share window sizing and drag-and-drop support with the main desktop launcher.
-terminal_exec() {
-  local script="$1" name="$2" t
-  for t in "${TERMINAL:-}" alacritty konsole kitty foot wezterm gnome-terminal xfce4-terminal xterm; do
-    [ -n "$t" ] && command -v "$t" >/dev/null 2>&1 || continue
-    t="$(desktop_arg "$t")" || return 1
-    echo "$(desktop_arg "$ACODE_DIR/bin/acode-window") --terminal $t --title $name $script"
-    return 0
-  done
-  return 1
-}
-
-# A .desktop Exec argument: quoted, with $ ` escaped and % doubled.
-desktop_arg() {
-  local s="$1"
-  case "$s" in *'"'*|*'\'*) echo "acode-box: paths with \" or \\ can't go into a .desktop file: $s" >&2; return 1 ;; esac
-  s="${s//\$/\\\$}"; s="${s//\`/\\\`}"; s="${s//%/%%}"
-  printf '"%s"' "$s"
-}
+IDENTITY="$ACODE_DIR/src/context/boxidentity.js"
+NODE_BIN="${ACODE_NODE:-node}"
+[ ! -x "$ACODE_DIR/runtime/node" ] || NODE_BIN="$ACODE_DIR/runtime/node"
 
 write_desktop() {
-  local box name script exec file
-  box="$(cd "$1" && pwd)"
-  [ -x "$box/box/scripts/acode-box.sh" ] || { echo "acode-box: $box is not an acode-box (no box/scripts/acode-box.sh)" >&2; return 1; }
-  name="$(basename "$box")"
-  script="$(desktop_arg "$box/box/scripts/acode-box.sh")"
-  exec="$(terminal_exec "$script" "$(desktop_arg "$name")")" || { echo "acode-box: no terminal emulator found" >&2; return 1; }
-  # Launchers from older boxes go; the box has one, named after the folder.
-  find "$box" -maxdepth 1 -name '*.desktop' ! -name "$name.desktop" -exec gio trash {} + 2>/dev/null || true
-  file="$box/$name.desktop"
-  cat > "$file" <<DESKTOP
-[Desktop Entry]
-Type=Application
-Version=1.0
-Name=$name
-GenericName=acode-box
-Comment=Agent Code workspace: $box
-Exec=$exec
-Path=$box
-Icon=utilities-terminal
-Terminal=false
-Categories=Development;
-Actions=Desktop;Web;
-
-[Desktop Action Desktop]
-Name=Open in Agent Code Desktop
-Exec=$script app
-
-[Desktop Action Web]
-Name=Open in browser
-Exec=$script web
-DESKTOP
-  chmod +x "$file"
+  local file installed
+  installed="$(command -v acode-box 2>/dev/null || true)"
+  [[ "$installed" = /* ]] || installed=""
+  [ -n "$installed" ] && [ "$installed" -ef "$SELF" ] || installed="$SELF"
+  file="$("$NODE_BIN" "$ACODE_DIR/src/context/boxdesktop.js" "$1" "$installed")" || return
   command -v gio >/dev/null 2>&1 && gio set "$file" metadata::trusted true 2>/dev/null || true
-  echo "$file"
+  printf '%s\n' "$file"
+}
+
+launch() {
+  local box="$1" mode="$2" terminal
+  shift 2
+  local script="$box/box/scripts/acode-box.sh"
+  case "$mode" in
+    run|web|app) exec "$script" "$mode" "$@" ;;
+    desktop)
+      for terminal in "${TERMINAL:-}" alacritty konsole kitty foot wezterm gnome-terminal xfce4-terminal xterm; do
+        [ -n "$terminal" ] && command -v "$terminal" >/dev/null 2>&1 || continue
+        exec "$ACODE_DIR/bin/acode-window" --terminal "$terminal" --title "$(basename "$box")" "$script" "$@"
+      done
+      echo "acode-box: no terminal emulator found. Run: $script" >&2
+      exit 1 ;;
+    *) echo "acode-box: choose run, web, app or desktop" >&2; exit 2 ;;
+  esac
 }
 
 fill() {  # fill {{BOX_NAME}} {{PROFILE}} {{ENVIRONMENT}} in a template file
@@ -97,20 +71,34 @@ PY
 case "${1:-}" in
   -h|--help) usage; exit 0 ;;
   --desktop) write_desktop "${2:-.}"; exit $? ;;
+  --launch)
+    box="$("$NODE_BIN" "$IDENTITY" resolve "${2:-}")"
+    shift 2
+    mode="${1:-run}"
+    [ "$#" -eq 0 ] || shift
+    launch "$box" "$mode" "$@" ;;
+  --open-desktop)
+    box="$("$NODE_BIN" "$IDENTITY" desktop "${2:-}" "${3:-}")"
+    launch "$box" "${4:-desktop}" ;;
+  --at) set -- acode-box "$@" ;;
   -*) usage >&2; exit 2 ;;
 esac
 
 [ -d "$TEMPLATE" ] || { echo "acode-box: template missing at $TEMPLATE" >&2; exit 1; }
 name="${1:-acode-box}"
-case "$name" in */*|.|..) echo "acode-box: give a folder name, not a path: $name" >&2; exit 2 ;; esac
-box="$PWD/$name"
-if [ -e "$box" ]; then
-  echo "acode-box: $box already exists. Pick another name: acode-box <name>" >&2
-  exit 1
+parent="$PWD"
+case "$name" in ""|*/*|.|..|*$'\n'*|*$'\r'*|*$'\t'*) echo "acode-box: give a single folder name" >&2; exit 2 ;; esac
+if [ "$#" -ne 0 ]; then
+  shift
+  if [ "$#" -gt 0 ]; then
+    [ "$#" -eq 2 ] && [ "$1" = "--at" ] || { usage >&2; exit 2; }
+    parent="$(cd -- "$2" && pwd -P)"
+  fi
 fi
+box="$parent/$name"
+mkdir -m 700 -- "$box" || { echo "acode-box: cannot create $box. Choose another name or location." >&2; exit 1; }
 
 # The hidden Claude integration is installed only when a Claude tab starts.
-mkdir "$box"
 (shopt -u dotglob; cp -r "$TEMPLATE"/* "$box/")
 find "$box" -name .keep -delete
 mkdir -p "$box/sessions/state" "$box/cfg/agent-code"

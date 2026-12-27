@@ -10,7 +10,9 @@ import { allWindowTabs, otherWindows, publishTabs, tabOffset } from "./windows"
 import { createSession, DEFAULT_MODEL, onSessionEvent, storedEffort, storeEffort,                                 } from "./session"
 import { listHarnessSessions } from "./harnesssessions"
 import { harnessById } from "./harnesses"
-import { forkConversation } from "./conversations"
+import { forkConversation, hasPortableBoxHistory } from "./conversations"
+import { boxHistoryScope } from "./boxidentity.js"
+import path from "node:path"
 
 // ---------------------------------------------------------------------------
 // Tab registry: every open tab owns a Session and its own engine.
@@ -251,14 +253,36 @@ export function gotoTab(index        ) {
 
 // Keep only IDs. Closing and immediately restarting must still allow Undo,
 // without storing transcripts or assembling a queue from unrelated chats.
+function tabScope() {
+  const box = boxHistoryScope(app.cwd)
+  return box ? { key: `box:${box.id}:${box.relative}`, legacy: [...box.aliases.map(dir => path.join(dir, box.relative)), app.cwd] }
+    : { key: app.cwd, legacy: [] }
+}
+
+function localLegacyTabs(ids) {
+  if (!Array.isArray(ids) || !ids.length) return []
+  const strings = [...new Set(ids.filter(id => typeof id === "string" && id))]
+  if (!strings.length) return []
+  const local = new Set(listHarnessSessions(app.cwd, strings).map(info => info.sessionId))
+  return strings.filter(id => local.has(id) || hasPortableBoxHistory(id, app.cwd))
+}
+
 function closedTabs() {
-  return config.sessionClosedTabs?.[app.cwd] ?? []
+  const { key, legacy } = tabScope()
+  const saved = config.sessionClosedTabs ?? {}
+  if (Array.isArray(saved[key])) return saved[key]
+  for (const dir of legacy) {
+    const ids = localLegacyTabs(saved[dir])
+    if (ids.length) return ids
+  }
+  return []
 }
 
 function rememberClosed(ids) {
   const saved = { ...config.sessionClosedTabs }
-  if (ids.length) saved[app.cwd] = ids.slice(-20)
-  else delete saved[app.cwd]
+  const { key, legacy } = tabScope()
+  if (ids.length || legacy.length) saved[key] = ids.slice(-20)
+  else delete saved[key]
   config.sessionClosedTabs = saved
   saveConfig()
 }
@@ -532,8 +556,9 @@ function writeTabs() {
     publishTabs(mine.map((tab) => ({ id: tab.store.sessionID, title: tab.store.title })))
     const open = allWindowTabs()
     const focused = activeTab()?.store.sessionID
-    config.tabs = { ...(config.tabs ?? {}), [app.cwd]: { open, active: focused && open.includes(focused) ? focused : undefined } }
-    if (!open.length) delete config.tabs[app.cwd]
+    const { key, legacy } = tabScope()
+    config.tabs = { ...(config.tabs ?? {}), [key]: { open, active: focused && open.includes(focused) ? focused : undefined } }
+    if (!open.length && !legacy.length) delete config.tabs[key]
     saveConfig()
   }
 }
@@ -544,8 +569,18 @@ function writeTabs() {
  * Returns false when nothing was saved.
  */
 export async function restoreTabs(options                                           = {}) {
-  const saved = config.tabs?.[app.cwd]
-  if (!saved?.open.length) return false
+  const { key, legacy } = tabScope()
+  const savedTabs = config.tabs ?? {}
+  let saved = savedTabs[key]
+  if (!saved) for (const dir of legacy) {
+    const old = savedTabs[dir]
+    const open = localLegacyTabs(old?.open)
+    if (open.length) {
+      saved = { open, active: old.active }
+      break
+    }
+  }
+  if (!saved?.open?.length) return false
   const initial = activeTab()
   const skip = options.keepActive ? initial?.store.sessionID : undefined
   const index = await restoreIndex(saved.open)
@@ -601,7 +636,7 @@ createRoot(() => {
     if (event.type === "sent" || event.type === "idle" || event.type === "replaced") {
       persistTabs()
       const id = event.session.store.sessionID
-      if (id && event.type !== "idle" && tabs().includes(event.session) && !config.tabs?.[app.cwd]?.open?.includes(id)) {
+      if (id && event.type !== "idle" && tabs().includes(event.session) && !config.tabs?.[tabScope().key]?.open?.includes(id)) {
         flushTabs()
         flushConfig()
       }

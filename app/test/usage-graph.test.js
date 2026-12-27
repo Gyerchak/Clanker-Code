@@ -1,0 +1,46 @@
+import assert from "node:assert/strict"
+import {test} from "node:test"
+import {usageBins, usagePeak, usageSources, usageSourceValue, visibleUsageSources} from "../phone/usagebins.js"
+
+const sources = [
+  {id: "local", kind: "acode", name: "Acode", machineId: "workstation", machine: "Workstation", local: true},
+  {id: "first", kind: "box", name: "Studio", machineId: "workstation", machine: "Workstation", local: true},
+  {id: "second", kind: "box", name: "Studio", machineId: "laptop", machine: "Laptop", local: false},
+]
+const amount = (tokens, partial = false) => ({tokens, amount: tokens / 4000, partial})
+const bins = [
+  {start: 0, end: 100, acode: amount(8), box: amount(10), quota: 40,
+    bySource: {local: amount(8), first: amount(10)}},
+  {start: 100, end: 200, acode: amount(2), box: amount(41), quota: 2, reset: true,
+    bySource: {local: amount(2), second: amount(41, true)}},
+  {start: 200, end: 300, acode: amount(0), box: amount(0), quota: null},
+]
+
+test("usage charts name same-named boxes by machine and keep colors across scope and ordering", () => {
+  const series = usageSources({sources})
+  const reversed = usageSources({sources: [...sources].reverse()})
+  assert.deepEqual(series.map(source => source.label), ["Acode · Workstation", "Studio · Workstation", "Studio · Laptop"])
+  assert.equal(new Set(series.map(source => source.color)).size, 3)
+  assert.deepEqual(series.map(source => source.color), reversed.reverse().map(source => source.color))
+  assert.deepEqual(visibleUsageSources(series, "box").map(source => source.id), ["first", "second"])
+  assert.deepEqual(visibleUsageSources(series, "second"), [series[2]])
+  assert.deepEqual(visibleUsageSources(series, "all"), series)
+  const many = usageSources({sources: Array.from({length: 80}, (_, i) => ({id: "box-" + i, kind: "box", name: "Box " + i}))})
+  assert.equal(new Set(many.map(source => source.color)).size, many.length)
+})
+
+test("each series stays on the common time axis through sparse monthly, cumulative and legacy data", () => {
+  const series = usageSources({sources})
+  const accumulated = usageBins(bins, "tokens", true)
+  assert.deepEqual(accumulated.map(bin => [bin.start, bin.end, bin.quota, bin.reset]),
+    [[0, 100, 40, undefined], [100, 200, 2, true], [200, 300, null, undefined]])
+  assert.equal(usageBins(bins, "quota", true), bins)
+  assert.equal(usageSourceValue(bins[0], series[2]).tokens, 0)
+  assert.equal(usageSourceValue(accumulated[2], series[1]).tokens, 10)
+  assert.deepEqual(usageSourceValue(accumulated[2], series[2]), amount(41, true))
+  assert.equal(usagePeak(bins, series, "tokens", "stacked"), 43)
+  assert.equal(usagePeak(bins, series, "tokens", "line"), 41)
+  assert.equal(usagePeak(bins, series, "tokens", "grouped"), 41)
+  assert.equal(usagePeak(accumulated, series, "tokens", "stacked"), 61)
+  assert.equal(usageSourceValue(accumulated[2], usageSources({})[0]).tokens, 10)
+})

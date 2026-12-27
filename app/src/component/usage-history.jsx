@@ -1,14 +1,13 @@
-import { TextAttributes } from "@opentui/core"
+import { RGBA, TextAttributes } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { batch, createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
-import { usageBins } from "../../phone/usagebins.js"
+import { usageBins, usagePeak, usageScopes, usageSources, usageSourceValue, visibleUsageSources } from "../../phone/usagebins.js"
 import { useLayer } from "../context/keymap"
 import { theme } from "../context/theme"
 import { readUsageHistory, usageSessionId } from "../context/usagehistory"
 import { dialog, DialogSelect, dialogWidth, truncate } from "../ui/dialog"
 
 const ranges = ["1h", "5h", "24h", "7d", "30d", "all"]
-const sources = { all: "Both", acode: "Acode", box: "Acode-box" }
 const dimensions = [
   { key: "provider", shortcut: "p", label: "All providers" },
   { key: "engine", shortcut: "h", label: "All harnesses" },
@@ -81,10 +80,66 @@ function column(value, peak, height) {
   }).join("\n")
 }
 
+function chartMarks(bins, sources, metric, mode, peak, height) {
+  const values = bins.map(bin => sources.map(source => usageSourceValue(bin, source)[metric] || 0))
+  const sourceColors = sources.map(source => RGBA.fromHex(source.color))
+  return values.map((column, index) => {
+    if (mode === "line") {
+      const current = column.map(value => Math.round(value / peak * (height - 1)))
+      const prior = (values[index - 1] ?? column).map(value => Math.round(value / peak * (height - 1)))
+      return Array.from({length: height}, (_, y) => {
+        const level = height - y - 1
+        const matches = current.flatMap((to, i) => {
+          const from = prior[i]
+          return (to || from) && level >= Math.min(to, from) && level <= Math.max(to, from) ? [i] : []
+        })
+        if (!matches.length) return {glyph: " "}
+        const first = matches[0]
+        return {glyph: matches.length > 1 ? "◆" : current[first] === level ? "●" : "│", color: sourceColors[first]}
+      })
+    }
+    let total = 0
+    const tops = column.map(value => total += value)
+    return Array.from({length: height}, (_, y) => {
+      const base = (height - y - 1) / height * peak
+      const painted = Math.min(1, (total - base) / (peak / height))
+      if (painted <= 0) return {glyph: " "}
+      const winner = tops.findIndex(top => top > base + (peak / height) * painted / 2)
+      return {glyph: " ▁▂▃▄▅▆▇█"[Math.max(1, Math.round(painted * 8))], color: sourceColors[winner]}
+    })
+  })
+}
+
+function SourceLegend(props) {
+  const rows = createMemo(() => {
+    const lines = [[]]
+    let columns = 0
+    for (const source of props.sources) {
+      const machine = source.machine ?? source.machineId
+      const compactName = machine ? truncate(source.name, 8) + "/" + String(machine).slice(0, 3) : source.name
+      const text = truncate("■ " + (props.width >= 64 ? source.label : compactName) + " " + props.value(source), props.width - 1)
+      if (columns && columns + text.length + 2 > props.width) {
+        lines.push([])
+        columns = 0
+      }
+      lines.at(-1).push({text, color: source.color})
+      columns += text.length + 2
+    }
+    return lines
+  })
+  return <For each={rows().slice(0, 2)}>{(row, index) =>
+    <text wrapMode="none" truncate fg={theme.textMuted}>
+      <For each={row}>{item => <span style={{fg:RGBA.fromHex(item.color)}}>{item.text}{"  "}</span>}</For>
+      <Show when={index() === 1 && rows().length > 2}>…</Show>
+    </text>
+  }</For>
+}
+
 function Chart(props) {
   const quota = () => props.metric === "quota"
   const bins = createMemo(() => usageBins(props.data.bins, props.metric, props.cumulative))
-  const peak = createMemo(() => quota() ? 100 : Math.max(0, ...bins().map(b => Math.max(b.acode[props.metric], b.box[props.metric]))))
+  const peak = createMemo(() => quota() ? 100 : usagePeak(bins(), props.sources, props.metric, props.mode))
+  const marks = createMemo(() => !quota() && peak() ? chartMarks(bins(), props.sources, props.metric, props.mode, peak(), props.height) : [])
   const axis = () => {
     const label = n => (props.metric === "amount" ? "$" : "") + (n && n < .001 ? n.toExponential(0) : compact.format(n)) + (quota() ? "%" : "")
     return Array.from({ length: props.height }, (_, i) => {
@@ -100,6 +155,7 @@ function Chart(props) {
     const left = label(start)
     const middle = label((start + end) / 2)
     const right = label(end)
+    if (width < left.length + right.length + 1) return left
     return (width >= 3 * middle.length + 4 ? left.padEnd(Math.floor((width - middle.length) / 2)) + middle : left)
       .padEnd(width - right.length) + right
   }
@@ -114,9 +170,7 @@ function Chart(props) {
       stamp(b.start, dayChanged || !["1h", "5h"].includes(props.data.range), true, year, seconds) + "–" +
       stamp(b.end, dayChanged, true, year, seconds) + "  "
     if (quota()) return prefix + (b.quota == null ? "No reading" : (b.estimated ? "~" : "") + b.quota + "% used") + (b.reset ? " · reset" : "")
-    const format = row => props.metric === "amount" ? money(row) : tokens(row.tokens)
-    return prefix + (props.width < 65 ? format(b.acode) + " / " + format(b.box) :
-      "Acode " + format(b.acode) + "  ·  Acode-box " + format(b.box))
+    return prefix
   }
   return <Show when={available()} fallback={
     <box height={props.height + 2} justifyContent="center">
@@ -132,8 +186,11 @@ function Chart(props) {
           backgroundColor={props.index === i() ? theme.backgroundElement : undefined}
           onMouseOver={() => props.select(i())} onMouseUp={() => props.select(i())}>
           <Show when={quota()} fallback={<>
-            <text width={1} fg={theme.primary}>{column(b.acode[props.metric], peak(), props.height)}</text>
-            <text width={1} fg={theme.secondary}>{column(b.box[props.metric], peak(), props.height)}</text>
+            <box width={2} flexDirection="column">
+              <For each={marks()[i()] ?? []}>{mark => <text height={1} fg={mark.color ?? theme.textMuted} wrapMode="none">
+                {props.mode === "line" ? mark.glyph : mark.glyph.repeat(2)}
+              </text>}</For>
+            </box>
           </>}>
             <text width={1} fg={b.estimated ? theme.warning : theme.accent}>{column(b.quota, peak(), props.height)}</text>
             <text width={1} fg={theme.textMuted}>{b.reset ? "↻" : b.quota === 0 ? "\n".repeat(props.height - 1) + "₀" : " "}</text>
@@ -144,6 +201,12 @@ function Chart(props) {
     </box>
     <text fg={theme.textMuted} wrapMode="none" truncate>{" ".repeat(9) + ticks()}</text>
     <text fg={theme.text} wrapMode="none" truncate>{detail()}</text>
+    <Show when={!quota() && bins()[props.index]}>{bin =>
+      <SourceLegend width={props.width} sources={props.sources} value={source => {
+        const row = usageSourceValue(bin(), source)
+        return props.metric === "amount" ? money(row, true) : compact.format(row.tokens)
+      }} />
+    }</Show>
   </Show>
 }
 
@@ -152,11 +215,13 @@ export function UsageHistory(props) {
   const here = createMemo(() => props.tab?.store.sessionID && usageSessionId(props.tab.store.sessionID))
   const width = () => Math.min(dialogWidth("xlarge"), screen().width - 2) - 4
   const budget = () => Math.floor(screen().height * .75)
-  const height = () => Math.max(2, Math.min(14, Math.floor((budget() - 10) * .55)))
-  const capacity = () => Math.max(1, Math.min(15, budget() - height() - 12))
+  const height = () => Math.max(2, Math.min(14, Math.floor((budget() - 13) * .55)))
+  const capacity = () => Math.max(1, Math.min(15, budget() - height() - 14))
   const [filters, setFilters] = createSignal({ ...allActivity, range: "24h", offset: 0, meter: props.meter || "", source: "all", session: "" })
   const [metric, setMetric] = createSignal(props.meter ? "quota" : "tokens")
   const [cumulative, setCumulative] = createSignal(false)
+  const [chartMode, setChartMode] = createSignal("stacked")
+  const toggleChart = () => setChartMode(value => value === "stacked" ? "line" : "stacked")
   const toggleCumulative = () => setCumulative(value => !value)
   const toggleLabel = () => width() < 45 ? " Σ (g)" : " Cumulative (g)"
   const meterWidth = () => Math.max(8, width() - 23 - (metric() === "quota" ? 0 : toggleLabel().length + 5))
@@ -171,9 +236,14 @@ export function UsageHistory(props) {
   const [row, setRow] = createSignal("")
   const [sessionLabel, setSessionLabel] = createSignal("")
   const [data, setData] = createSignal()
+  const [sourceCatalog, setSourceCatalog] = createSignal(usageSources())
+  const series = createMemo(() => visibleUsageSources(sourceCatalog(), filters().source))
+  const sourceFor = session => sourceCatalog().find(source => source.id === (session.sourceId ?? session.source))
+  const sourceLabel = () => Object.hasOwn(usageScopes, filters().source) ? usageScopes[filters().source] :
+    sourceCatalog().find(source => source.id === filters().source)?.label ?? "Source"
   const [error, setError] = createSignal("")
   const [refresh, retry] = createSignal(0)
-  const count = createMemo(() => Math.max(6, Math.floor((width() - 9) / 3)))
+  const count = createMemo(() => Math.max(1, Math.floor((width() - 9) / 3)))
   const query = createMemo(() => ({ ...filters(), bins: count() }))
   createEffect(() => {
     const request = query()
@@ -187,7 +257,10 @@ export function UsageHistory(props) {
         const result = await readUsageHistory(request)
         if (closed) return
         if (result.error) throw new Error(result.error)
-        setData(result)
+        batch(() => {
+          setSourceCatalog(usageSources(result))
+          setData(result)
+        })
         if (!request.offset) timer = setTimeout(load, 60000)
       } catch (e) {
         if (!closed) setError(e.message || "History unavailable")
@@ -198,8 +271,9 @@ export function UsageHistory(props) {
   })
   const index = createMemo(() => {
     const bins = data()?.bins ?? []
-    const last = bins.findLastIndex(b => metric() === "quota" ? b.quota != null : b.acode[metric()] || b.box[metric()])
-    return Math.min(cursor() ?? (last < 0 ? count() - 1 : last), count() - 1)
+    const last = bins.findLastIndex(b => metric() === "quota" ? b.quota != null : series().some(source => usageSourceValue(b, source)[metric()]))
+    const end = Math.max(0, (bins.length || count()) - 1)
+    return Math.min(cursor() ?? (last < 0 ? end : last), end)
   })
   const rows = createMemo(() => {
     const key = metric() === "amount" ? "amount" : "tokens"
@@ -257,10 +331,16 @@ export function UsageHistory(props) {
       setFilters(old => ({ ...old, session: old.session === s.id ? "" : s.id }))
     })
   }
-  const changeSource = () => batch(() => {
+  const changeSource = source => batch(() => {
+    setPicker()
     if (metric() === "quota") setMetric("tokens")
-    change({ source: next(Object.keys(sources), filters().source) })
+    change({ source, meter: "" })
   })
+  const sourcePicker = () => setPicker({key: "source", label: "Activity source",
+    options: [
+      ...Object.entries(usageScopes).map(([value, title]) => ({value, title})),
+      ...sourceCatalog().filter(source => !source.aggregate).map(source => ({title: source.label, value: source.id})),
+    ]})
   useLayer({
     priority: 101, commands: () => [],
     handler: e => {
@@ -284,9 +364,10 @@ export function UsageHistory(props) {
       else if (e.name === "enter" || e.name === "return") inspect(selected())
       else if (e.name === "tab") chooseMetric(next(data()?.meters.length ? Object.keys(metrics) : ["tokens", "amount"], metric()))
       else if (e.name === "g" && metric() !== "quota") toggleCumulative()
+      else if (e.name === "v" && metric() !== "quota") toggleChart()
       else if (e.name === "c") edit()
       else if (e.name === "m") cycleMeter()
-      else if (e.name === "s") changeSource()
+      else if (e.name === "s") sourcePicker()
       else if (e.name === "r") retry(n => n + 1)
       else if (e.name === "x") {
         if (metric() === "quota") setMetric("tokens")
@@ -300,7 +381,7 @@ export function UsageHistory(props) {
   const roomy = () => width() >= 86
   const summary = s => {
     const n = width() >= 112 ? tokens : compact.format
-    return [!wide() && sources[s.source], width() >= 65 && s.engine, width() >= 96 && stamp(s.last, true, true),
+    return [sourceFor(s)?.label ?? usageScopes[s.source], width() >= 65 && s.engine, width() >= 96 && stamp(s.last, true, true),
       n(s.input) + " in", n(s.output) + " out", width() >= 52 && n(s.cached) + " cached",
       width() >= 72 && n(s.write) + " writes", width() >= 86 && n(s.subTokens) + " worker tokens"].filter(Boolean).join(" · ")
   }
@@ -315,8 +396,8 @@ export function UsageHistory(props) {
       cancel={() => setEditor()} apply={patch => { change(patch); setEditor() }} />}</Show>
     <Show when={picker()}>{field => <DialogSelect
       title={"Usage · " + field().label.toLowerCase()} current={filters()[field().key]}
-      options={[{title:field().label,value:""}, ...field().options.map(value=>({title:value,value}))]}
-      onDismiss={()=>setPicker()} onSelect={option=>pickActivity(field().key,option.value)}
+      options={field().key === "source" ? field().options : [{title:field().label,value:""}, ...field().options.map(value=>({title:value,value}))]}
+      onDismiss={()=>setPicker()} onSelect={option=>field().key === "source" ? changeSource(option.value) : pickActivity(field().key,option.value)}
     />}</Show>
     <Show when={!editor() && !picker()}>
     <box flexDirection="row" gap={2}>
@@ -363,20 +444,27 @@ export function UsageHistory(props) {
           </text>
         </Show>
       }</For>
-      <text flexShrink={0} fg={theme.secondary} onMouseUp={changeSource}>{sources[filters().source]} ▾</text>
       <Show when={filters().session}><text fg={theme.warning} wrapMode="none" truncate onMouseUp={() => change({})}>
         × {width() >= 49 ? rows().find(s => s.id === filters().session)?.name || sessionLabel() : ""}
       </text></Show>
+    </box>
+    <box flexDirection="row" gap={1}>
+      <text fg={theme.secondary} flexGrow={1} flexShrink={1} wrapMode="none" truncate onMouseUp={sourcePicker}>
+        {width() >= 52 ? "Source (s) · " : "s "}{sourceLabel()} ▾
+      </text>
+      <Show when={metric() !== "quota"}>
+        <text fg={theme.secondary} flexShrink={0} onMouseUp={toggleChart}>
+          {chartMode() === "line" ? "Line" : "Stacked"} (v)
+        </text>
+      </Show>
     </box>
     <Show when={!error()} fallback={<text fg={theme.error} onMouseUp={() => retry(n => n + 1)}>Retry (r) · {error()}</text>}>
       <Show when={data()} fallback={<text fg={theme.textMuted}>Loading usage…</text>}>
         {d => <>
           <text fg={theme.textMuted} wrapMode="none" truncate>
-            <Show when={metric() === "quota"} fallback={<>
-              <span style={{ fg: theme.primary }}>█ Acode {value(d().acode)}</span>
-              <span style={{ fg: theme.secondary }}>  █ Acode-box {value(d().box)}</span>
-              <Show when={width() >= 55}>{"  ·  "}{value(d().total)}{metric() === "tokens" ? " tokens" : width() >= 76 ? " estimated API value" : " est."}</Show>
-            </>}>
+            <Show when={metric() === "quota"} fallback={<span style={{fg: theme.text}}>
+              {value(d().total)}{metric() === "tokens" ? " tokens" : " estimated"}
+            </span>}>
               <span style={{ fg: theme.accent }}>█ Shared account · % used</span>
               <Show when={width() >= 48}><span style={{ fg: theme.warning }}>  █ estimated</span>{"  ↻ reset"}</Show>
               <Show when={width() >= 102}>{"  ·  Activity "}
@@ -385,7 +473,11 @@ export function UsageHistory(props) {
               </Show>
             </Show>
           </text>
-          <Chart data={d()} cumulative={metric() !== "quota" && cumulative()} index={index()} select={setCursor} height={height()} width={width()} metric={metric()} />
+          <Show when={metric() !== "quota"}>
+            <SourceLegend width={width()} sources={series()} value={source => value(usageSourceValue(d(), source))} />
+          </Show>
+          <Chart data={d()} sources={series()} mode={chartMode()} cumulative={metric() !== "quota" && cumulative()}
+            index={index()} select={setCursor} height={height()} width={width()} metric={metric()} />
           <box flexDirection="row">
             <text fg={theme.textMuted} flexGrow={1} wrapMode="none" truncate>
               Sessions {rows().length ? current() + 1 + "/" + rows().length : "· none in this period"}
@@ -398,9 +490,9 @@ export function UsageHistory(props) {
           <For each={rows().slice(first(), first() + capacity())}>{s =>
             <box flexDirection="row" backgroundColor={selected()?.id === s.id ? theme.backgroundElement : undefined}
               onMouseUp={() => inspect(s)}>
-              <text fg={s.source === "box" ? theme.secondary : theme.primary} width={2}>{filters().session === s.id ? "◆ " : selected()?.id === s.id ? "› " : "· "}</text>
+              <text fg={sourceFor(s)?.color ?? theme.textMuted} width={2}>{filters().session === s.id ? "◆ " : selected()?.id === s.id ? "› " : "· "}</text>
               <text fg={theme.text} marginRight={1} flexGrow={1} flexShrink={1} truncate wrapMode="none">{s.id === here() ? "● " : ""}{s.name}</text>
-              <Show when={wide()}><text width={12} fg={s.source === "box" ? theme.secondary : theme.primary}>{sources[s.source]}</text></Show>
+              <Show when={wide()}><text width={12} fg={sourceFor(s)?.color ?? theme.textMuted} wrapMode="none" truncate>{sourceFor(s)?.name ?? usageScopes[s.source]}</text></Show>
               <text fg={theme.text} width={20} wrapMode="none">{compact.format(s.tokens).padStart(8) + money(s, true).padStart(12)}</text>
             </box>
           }</For>

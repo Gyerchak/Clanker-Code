@@ -12,7 +12,7 @@
 - [Additional agents](app/docs/harnesses.md) · Mistral Vibe, Oh My Pi, Hermes and Antigravity. Install an agent separately and use `/login` to configure it.
 - [Testing and human review](app/docs/testing.md) · choose checks by category and collect answers in a local window.
 - [Communication](app/docs/communication.md) and [voice presets](app/docs/voice.md) · dictionaries, answer languages, dictation and playback.
-- [Studio tools](app/tools/README.md) · private media, Blender motion transfer, terrain maps and a playable arena interface.
+- [Studio tools](app/tools/README.md) · private media, Blender motion transfer and terrain maps.
 
 ## Binary releases
 
@@ -225,8 +225,7 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   one percentage point. An idle window can briefly trail a busy one. Open `/harness` and
   search for **estimate** to see the shared token breakdown. `/spend` stays specific to
   this conversation. Codex percentage stops use confirmed readings. Estimates use local
-  records and short-lived streaming totals. Activity on other machines becomes visible
-  through provider updates.
+  records and short-lived streaming totals. Provider updates reflect account activity. Use `/sync` for direct machine comparisons.
 - **Claude plan estimates** use confirmed main and worker requests from the shared Claude
   project store. Duplicate copies count once. The estimate adds only spending after the
   last provider reading. The billing formula remains an approximation.
@@ -237,7 +236,7 @@ manual memory edits send no prompt. Model inference and content sent with a futu
 - Click a **Usage** bar in the left sidebar to graph the corresponding quota. Open **History** or `/usage` for activity across providers. On a phone, use **Map → Usage**. The graph reads local records without sending a model prompt.
   - Pick **1h**, **5h**, **24h**, **7d**, **30d**, **All** or **Custom**. Custom times use your local clock and exclude the end minute. Earlier and Later move by one full period. Hover over the chart or use the arrow keys to inspect an interval.
   - **Quota %** shows the last observed account reading in each interval. Gaps mean no reading. Changes of limit window are marked. The account may also include usage outside Agent Code. A plan selection narrows the activity list to the related provider and harness, which may have other billing arrangements.
-  - Choose **Tokens** or **API $** to compare **Acode** with **Acode-box**. Select a named session to focus its activity and inspect input, output, cached and subagent tokens. The API value is an estimate, including for subscriptions. Missing rates make a total partial. Cached and worker tokens are already included in the total.
+  - Choose **Tokens** or **API $** to compare Acode and named boxes on a shared time axis. Each source has its own color and computer label. Press **V** to switch between stacked bars and lines. Web and phone also have grouped bars. **G** toggles cumulative activity. Use **S** to compare all sources, all boxes, or a specific installation. Older box usage with no reliable match stays under **Earlier boxes**. Select a named session to focus its activity and inspect input, output, cached and subagent tokens. The API value is an estimate, including for subscriptions. Missing rates make a total partial. Cached and worker tokens are already included in the total.
   - Click **All providers**, **All harnesses** or **All models** to search and select a filter. In the terminal **P**, **H** and **L** cycle through those choices. Hold **Shift** with the shortcut to search. **X** clears the activity filters and keeps the selected time period.
   - Activity filters apply to the graph, totals and named sessions. Selecting a model hides account quota, since account readings cannot be divided between models.
   - Press **Tab** to change the metric, **M** for the meter, **S** for the source, **C** for custom dates and **[** or **]** to change period. Use **↑/↓** and **Enter** to select a session.
@@ -271,6 +270,7 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   - Windows with shared settings follow the same mode. Switching in another window never sends saved notes by itself. Any text delivered to the model can use tokens.
 - **Tools** in the Tasks list includes file operations, searches and MCP calls from the main conversation and its workers. Each call counts once. Select an entry to see its available output. Search covers older calls too, even when only the recent ones are displayed.
 - Open **Workflow map** in the sidebar, **Map** beside Tasks, or type `/map` or `/workflow`.
+  - Choose **Timeline** to see tasks and subagent branches for this session from left to right. Select **10**, **30**, **60** or **Custom** minutes. Drag the bottom slider to a time. In the terminal, use left and right to scrub, up and down to select, Space to expand a branch and Enter for details. Entries without timestamps remain available separately.
   - The map opens on active work. Click **Show all** or press **A** to include every recorded agent, task and tool call in this session, even after everything has finished. **Active only** or **A** switches back. Animated links lead to running work.
   - **Full screen** (**F**) uses the terminal or browser viewport. **−** and **+** zoom, **Fit all** (**0**) fits the entire graph, and **Esc** leaves full screen before closing the map. Dense branches wrap into connected rows.
   - **Plan** appears below the map button for the current request. Click it to see ordered steps, progress and the original proposal when available. Queued and held messages leave the plan in place until the next request starts. The display reads existing data locally.
@@ -288,6 +288,7 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   recent text and tool entries from the worker's local log. An open thread can be idle.
   Orchestrator limits are requests to native agents. Availability,
   model choice and the permissions inherited by workers depend on the adapter and parent session.
+- Choose **Language order** in `/preferences` to add the optional C++23, C23, JavaScript, CSS and Python guidance. Press **Ctrl+E** on a technical preference to edit its local Markdown copy, then **Ctrl+S** to save. The local copy overrides the bundled card of the same name. Toggle the card with Enter.
 - **Preferences** in the sidebar switches all selected preferences off or on with a left click.
   Right-click the sidebar row or open `/preferences` → **Preference strength**.
   **Be aware** is the default. You can also choose **When best**, **When necessary**,
@@ -408,6 +409,14 @@ chats, `/settings` holds the options (and can save, restore or reset them), `/co
 
 The computer runs the work. Switching windows can mean switching ports. Disconnect a device in Remote server settings. Desktop streaming requires a supported Linux desktop and its screen-sharing permission.
 
+## Boxes that move with their folders
+
+Open `/box` and choose **Create a box**. Enter a folder name such as `Studio`, then an existing parent directory. A blank location uses the current directory. The local web app offers the same fields under **Settings → Boxes**. On a system with the box launcher, the terminal equivalent is `acode-box Studio --at "$HOME/Desktop"`.
+
+The folder name is the display name. Each box has a random identity in `box/id`. The app and other boxes on the computer share a registry under the main state directory. A rename in the same parent can be rediscovered by matching the folder and ID. After moving a box elsewhere, open the launcher inside the moved folder, or choose **Register an existing box** and enter its new full path. The equivalent command is `acode-box --desktop "/path/to/Studio"`. Agent Code never scans the whole disk. A copy gets a new identity when the original remains registered.
+
+Open a registered box from `/box`. Its working files and local session state travel with the folder. Some external agents store transcripts outside it or bind a conversation to a path. Keep the original until you verify those agents can resume. Register each copy on the computer that owns it. LAN sync identifies the computer separately.
+
 ## Remote server and Remote connect
 
 The Remote server lets you use a running Agent Code window from another device: a browser, a phone, or the terminal
@@ -430,6 +439,17 @@ home screen if you like.
 
 **Another computer.** Run `acode-connect <address>` (for example `acode-connect 192.168.1.20:7787`) in a terminal.
 It shows the window's screen in your terminal. Press `ctrl+]` to detach.
+
+### Sync usage on a local network
+
+Use two installations that can reach each other. Only one needs a listening port. No public address or router forwarding is required on a shared LAN.
+
+1. On the host, open `/sync`, choose **Open Remote server**, enable **Local network** and HTTPS, then show its address and pairing code. Pair only trusted computers because a Remote login can also control that window.
+2. On the second computer, open `/sync` → **Pair with a computer**. Enter the LAN address and port, check the certificate fingerprint against the host, enter the pairing code and confirm sync. For an existing remembered connection, choose **Sync with**. The terminal pairing command is `acode-connect --pair ADDRESS`.
+3. On the host, reopen `/sync` and select **Allow sync with** for that device. On the second computer choose **Sync now** or wait for the next automatic update. Choose the top row on each installation to give it a recognizable name.
+4. Open `/usage` and select **All sources**. The two computers exchange dated usage, model, provider, harness, computer and box labels. Each direction resumes where it left off. Account quota readings stay on the original installation. Connect each pair directly to share their own activity.
+
+Sync runs about once a minute while the applications can reach each other. **Copy display settings** previews the other computer’s theme, sidebar layout, details and scrollbar before applying them here. The history exchange excludes chat text, session titles, paths, recordings, working files, login secrets and permissions. Use **Remote connect** to work in a remote conversation. Stopping sync preserves existing imported history. Revoke a device under `/remote` to end its remote login too.
 
 **Start with the computer.** In the Remote settings, switch on "Start in the background". Agent Code then runs
 without a window (`acode --background <folder>`) when you log in, with the Remote server on and your tabs restored.

@@ -1,4 +1,5 @@
 import { agentIdentity, compactAgentModel, liveTree } from "../../phone/tree.js"
+import { defaultHistoryMinutes, historyBar, historyMinutes, historyRanges, historyRows, historyWindow } from "../../phone/workflowtime.js"
 import { isWorker } from "../context/tasklist"
 import { TextAttributes } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
@@ -7,7 +8,8 @@ import { actions } from "../context/app"
 import { config } from "../context/config"
 import { runCommand, useLayer } from "../context/keymap"
 import { theme } from "../context/theme"
-import { overview, processMap, timelineSegment, workflowSnapshot } from "../context/workflow"
+import { active } from "../context/tabs"
+import { overview, processMap, timelineSegment, workflowHistory, workflowSnapshot } from "../context/workflow"
 import { dialog, dialogWidth, truncate } from "../ui/dialog"
 
 function duration(ms) {
@@ -126,6 +128,7 @@ function History(props) {
       else if (event.name === "pagedown") move(capacity())
       else if (event.name === "return" || event.name === "enter") inspect(current())
       else if (event.name === "tab") props.map()
+      else if (event.name === "y") props.timeline()
       else if (event.name === "l") toggle()
       else if (event.name === "w") switchView()
       else if (event.name === "t") runCommand("tasks.all")
@@ -139,6 +142,7 @@ function History(props) {
       <box flexDirection="row" gap={2}>
         <text fg={theme.primary} attributes={TextAttributes.BOLD} flexGrow={1} wrapMode="none" truncate>⑂  {width() < 56 ? workersOnly() ? "Workers" : "History" : workersOnly() ? "Subagent workflow" : "Workflow history"}</text>
         <text fg={theme.secondary} onMouseUp={props.map}>{width() < 56 ? "Map" : props.all ? "All work map" : "Live map"}</text>
+        <Show when={width() >= 51}><text fg={theme.primary} onMouseUp={props.timeline}>Timeline</text></Show>
         <text fg={theme.primary} onMouseUp={switchView}>{workersOnly() ? "History" : "Workers"}</text>
         <text fg={theme.secondary} onMouseUp={toggle}>{live() ? "● Live" : "All"}</text>
         <text fg={theme.textMuted} onMouseUp={() => dialog.pop()}>esc</text>
@@ -192,21 +196,222 @@ function History(props) {
         </box>
       </Show>
       <box flexDirection="row" gap={2}>
-        <text fg={theme.textMuted} wrapMode="none" truncate flexShrink={1}>↑↓ select   enter open   tab map   l {live() ? "all" : "live"}   w {workersOnly() ? "history" : "workers"}</text>
+        <text fg={theme.textMuted} wrapMode="none" truncate flexShrink={1}>↑↓ select   enter open   y timeline   tab map   l {live() ? "all" : "live"}</text>
         <text fg={theme.primary} onMouseUp={() => runCommand("tasks.all")}>t  All work</text>
       </box>
     </box>
   )
 }
 
+const historyStamp = (value, date = false) => Number.isFinite(value)
+  ? new Date(value).toLocaleString(undefined, { ...(date && { month: "short", day: "numeric" }), hour: "2-digit", minute: "2-digit", second: "2-digit" })
+  : "—"
+const columnAt = (fraction, width) => Math.min(width - 1, Math.max(0, Math.round(fraction * (width - 1))))
+
+function HistoryBar(props) {
+  const bar = createMemo(() => historyBar(props.row, props.window))
+  const left = () => bar() ? columnAt(bar().start, props.width) : 0
+  const right = () => bar() ? columnAt(bar().end, props.width) : -1
+  const cursor = () => props.window ? columnAt((props.window.at - props.window.start) / props.window.span, props.width) : -1
+  return <text width={props.width} flexShrink={0} wrapMode="none" fg={bar()?.active ? theme.secondary : color(props.row)}>
+    {Array.from({ length: props.width }, (_, i) =>
+      i === cursor() ? i >= left() && i <= right() ? "◆" : "│" : i >= left() && i <= right() ? "━" : "·").join("")}
+  </text>
+}
+
+function WorkflowTimeline(props) {
+  const screen = useTerminalDimensions()
+  const saved = props.saved
+  const [selected, setSelected] = createSignal(saved.selected)
+  const [minutes, setMinutes] = createSignal(saved.minutes ?? defaultHistoryMinutes)
+  const [cursor, setCursor] = createSignal(saved.cursor)
+  const [filter, setFilter] = createSignal(saved.filter ?? "all")
+  const [collapsed, setCollapsed] = createSignal(saved.collapsed ?? new Set())
+  const [clock, setClock] = createSignal(Date.now())
+  const [custom, setCustom] = createSignal(false)
+  const [draft, setDraft] = createSignal("")
+  const [invalid, setInvalid] = createSignal(false)
+  createEffect(() => Object.assign(saved, { selected: selected(), minutes: minutes(), cursor: cursor(), filter: filter(), collapsed: collapsed() }))
+  const entries = createMemo(() => props.entries)
+  const workers = createMemo(() => workflowSnapshot(entries()))
+  const hasLive = createMemo(() => entries().some(row => row.running && row.start > 0))
+  createEffect(() => {
+    if (!hasLive()) return
+    const timer = setInterval(() => setClock(Date.now()), 1000)
+    onCleanup(() => clearInterval(timer))
+  })
+  const history = createMemo(() => workflowHistory(entries(), workers()))
+  const window = createMemo(() => historyWindow(history(), minutes(), cursor(), hasLive() ? Math.max(clock(), history().now) : history().now))
+  const rows = createMemo(() => historyRows(history(), window(), filter(), collapsed()))
+  const width = () => Math.max(16, Math.min(screen().width - 2, dialogWidth("xlarge")) - 4)
+  const chart = () => Math.max(9, Math.min(58, Math.floor(width() * .47)))
+  const capacity = () => Math.max(2, Math.floor(screen().height * .85) - (custom() ? 13 : 11))
+  const current = () => rows().find(row => row.key === selected()) ?? rows()[0]
+  const index = () => rows().indexOf(current())
+  const offset = () => Math.max(0, Math.min(index() - Math.floor(capacity() / 2), rows().length - capacity()))
+  const move = delta => setSelected(rows()[Math.max(0, Math.min(rows().length - 1, index() + delta))]?.key)
+  const seek = at => {
+    const range = window()
+    if (!range) return
+    setCursor(at >= range.latest ? undefined : Math.max(range.first, at))
+  }
+  const step = direction => {
+    const range = window()
+    if (range) seek(range.at + direction * Math.max(1000, range.span / 10))
+  }
+  const changeFilter = value => { setFilter(value); setSelected(undefined) }
+  const cycleFilter = () => changeFilter({ all: "workers", workers: "tasks", tasks: "all" }[filter()])
+  const chooseRange = value => { setMinutes(value); setCustom(false); setInvalid(false) }
+  const editRange = () => { setDraft(String(minutes())); setInvalid(false); setCustom(true) }
+  const submitRange = () => {
+    const value = historyMinutes(draft())
+    if (value) chooseRange(value)
+    else setInvalid(true)
+  }
+  const inspect = row => {
+    const entry = entries().find(item => item.key === row?.key)
+    if (!entry) return
+    setSelected(row.key)
+    saved.selected = row.key
+    actions.task(entry)
+  }
+  const toggleBranch = row => {
+    if (!row?.hasChildren) return
+    const next = new Set(collapsed())
+    if (!next.delete(row.key)) next.add(row.key)
+    setSelected(row.key)
+    setCollapsed(next)
+  }
+  const dateLabels = () => window()?.latest - window()?.first >= 86_400_000
+  const stamp = at => historyStamp(at, dateLabels())
+  const axis = () => chart() < 16 ? "Old → New" : chart() < 30 ? "Earlier → Later" : stamp(window()?.start) + " → " + stamp(window()?.end)
+  let slider, dragging = false
+  const scrub = event => {
+    const range = window()
+    if (!range || !slider) return
+    const fraction = Math.max(0, Math.min(1, (event.x - slider.screenX) / Math.max(1, slider.width - 1)))
+    seek(Math.round(range.first + fraction * (range.latest - range.first)))
+  }
+  const thumb = () => window() ? columnAt((window().at - window().first) /
+    Math.max(1, window().latest - window().first), width()) : width() - 1
+  useLayer({ priority: 101, commands: () => [], handler(event) {
+    if (custom()) {
+      if (event.name === "return" || event.name === "enter") { submitRange(); return true }
+      if (event.name === "escape") { setCustom(false); return true }
+      return false
+    }
+    if (event.ctrl || event.meta || event.alt) return false
+    switch (event.name) {
+      case "down": case "j": move(1); break
+      case "up": case "k": move(-1); break
+      case "pageup": move(-capacity()); break
+      case "pagedown": move(capacity()); break
+      case "left": step(-1); break
+      case "right": step(1); break
+      case "home": seek(window()?.first); break
+      case "end": setCursor(undefined); break
+      case "return": case "enter": inspect(current()); break
+      case "space": toggleBranch(current()); break
+      case "1": chooseRange(10); break
+      case "2": chooseRange(30); break
+      case "3": chooseRange(60); break
+      case "c": editRange(); break
+      case "w": cycleFilter(); break
+      case "tab": props.map(); break
+      default: return false
+    }
+    return true
+  } })
+  return <box paddingLeft={2} paddingRight={2} paddingBottom={1} gap={1}
+    onMouseScroll={event => move(event.scroll?.direction === "up" ? -1 : 1)}>
+    <box flexDirection="row" gap={2}>
+      <text fg={theme.primary} attributes={TextAttributes.BOLD} wrapMode="none" truncate flexGrow={1}>⑂ Workflow timeline</text>
+      <text fg={theme.secondary} onMouseUp={props.map}>Map</text>
+      <text fg={theme.secondary} onMouseUp={props.history}>History</text>
+      <text fg={theme.textMuted} onMouseUp={() => dialog.pop()}>esc</text>
+    </box>
+    <box flexDirection="row" flexWrap="wrap" columnGap={2}>
+      <For each={historyRanges}>{value =>
+        <text fg={minutes() === value ? theme.secondary : theme.primary} onMouseUp={() => chooseRange(value)}>{value}m</text>
+      }</For>
+      <text fg={theme.primary} onMouseUp={editRange}>{historyRanges.includes(minutes()) ? "Custom" : minutes() + "m · Custom"}</text>
+      <text fg={theme.accent} onMouseUp={cycleFilter}>{{ all: "All work", workers: "Workers", tasks: "Tasks" }[filter()]}</text>
+    </box>
+    <Show when={custom()}>
+      <box flexDirection="row" gap={1}>
+        <text fg={invalid() ? theme.error : theme.textMuted}>Minutes</text>
+        <input width={10} value={draft()} onInput={setDraft} ref={ref => setTimeout(() => !ref.isDestroyed && ref.focus(), 0)} />
+        <text fg={theme.primary} onMouseUp={submitRange}>Apply</text>
+        <Show when={invalid()}><text fg={theme.error} wrapMode="none" truncate>Enter whole minutes</text></Show>
+      </box>
+    </Show>
+    <box height={capacity() + 2} flexShrink={0}>
+      <box flexDirection="row" gap={1}>
+        <text fg={theme.textMuted} wrapMode="none" truncate flexGrow={1}>Main session · {props.identity?.label}</text>
+        <text fg={theme.textMuted} width={chart()} flexShrink={0} wrapMode="none" truncate>{axis()}</text>
+      </box>
+      <Show when={rows().length} fallback={<text fg={theme.textMuted}>{window() ? "No matching work in this interval." : "No recorded work yet."}</text>}>
+        <For each={rows().slice(offset(), offset() + capacity())}>{row => (
+          <box flexDirection="row" gap={1} backgroundColor={row.key === current()?.key ? theme.backgroundElement : undefined}
+            onMouseUp={event => { if (!event.button) inspect(row) }}>
+            <text fg={theme.accent} flexShrink={0} onMouseUp={event => {
+              if (!event.button && row.hasChildren) { event.stopPropagation(); toggleBranch(row) }
+            }}>{row.hasChildren ? row.collapsed ? "▸" : "▾" : " "}</text>
+            <text fg={row.context ? theme.textMuted : theme.text} wrapMode="none" truncate flexGrow={1} flexShrink={1}>
+              {row.branch} {row.worker ? "◆ " : ""}{row.title}
+            </text>
+            <HistoryBar row={row} window={window()} width={chart()} />
+          </box>
+        )}</For>
+        <text fg={theme.textMuted} wrapMode="none" truncate>
+          {index() + 1}/{rows().length} · {current()?.title}
+          {current()?.unlinked ? " · Owner unavailable" : current()?.start ? " · " + stamp(current().start) : " · Time unavailable"}
+        </text>
+      </Show>
+    </box>
+    <Show when={window()}>
+      <box gap={0}>
+        <box flexDirection="row" gap={1}>
+          <text fg={theme.textMuted} wrapMode="none" truncate flexGrow={1}>Scrub · {stamp(window().at)}</text>
+          <text fg={theme.accent} onMouseUp={() => setCursor(undefined)}>{cursor() === undefined ? "● Latest" : "Latest ›"}</text>
+        </box>
+        <text width={width()} fg={theme.border} wrapMode="none" ref={ref => slider = ref}
+          onMouseDown={event => { if (!event.button) { dragging = true; scrub(event) } }}
+          onMouseDrag={event => { if (dragging) scrub(event) }}
+          onMouseUp={event => { if (!event.button) { dragging = false; scrub(event) } }}>
+          {"━".repeat(thumb())}<span style={{ fg: theme.secondary }}>●</span>{"─".repeat(width() - thumb() - 1)}
+        </text>
+      </box>
+    </Show>
+    <text fg={theme.textMuted} wrapMode="none" truncate>←→ scrub · ↑↓ select · enter open · space branch · c custom</text>
+  </box>
+}
+
+const workflowPanels = new WeakMap()
 export function Workflow(props) {
-  const [view, setView] = createSignal("map")
-  const [all, setAll] = createSignal(false)
+  const owner = active()
+  const dialogKey = dialog.top
+  const saved = (dialogKey && workflowPanels.get(dialogKey)) ?? {
+    owner, sessionId: owner?.store.sessionID, view: "map", all: false, timeline: {},
+  }
+  if (dialogKey) workflowPanels.set(dialogKey, saved)
+  const [view, setView] = createSignal(saved.view)
+  const [all, setAll] = createSignal(saved.all)
+  const show = next => { saved.view = next; setView(next) }
+  const toggle = () => { saved.all = !all(); setAll(saved.all) }
+  const sameSession = () => active() === saved.owner && saved.owner?.store.sessionID === saved.sessionId
+  createEffect(() => { if (!sameSession() && dialog.top === dialogKey) dialog.pop() })
   const main = createMemo(() => agentIdentity({ level: 0 }, props.main))
-  return <Show when={view() === "map"} fallback={
-    <History all={all()} entries={props.entries} identity={main()} workers={view() === "workers"} map={() => setView("map")} />
-  }>
-    <LiveMap entries={props.entries} identity={main()} profiles={props.profiles} view={setView} all={all()} toggle={() => setAll(value => !value)} />
+  return <Show when={sameSession()}>
+    <Show when={view() === "map"} fallback={
+      <Show when={view() === "timeline"} fallback={
+        <History all={all()} entries={props.entries} identity={main()} workers={view() === "workers"} map={() => show("map")} timeline={() => show("timeline")} />
+      }>
+        <WorkflowTimeline entries={props.entries} identity={main()} saved={saved.timeline} map={() => show("map")} history={() => show("history")} />
+      </Show>
+    }>
+      <LiveMap entries={props.entries} identity={main()} profiles={props.profiles} view={show} all={all()} toggle={toggle} />
+    </Show>
   </Show>
 }
 
@@ -276,6 +481,7 @@ function LiveMap(props) {
       else if (event.name === "right") select(current().children[0]?.key ?? current().key)
       else if (event.name === "return" || event.name === "enter") inspect(current())
       else if (event.name === "tab" || event.name === "h") view("history")
+      else if (event.name === "y") view("timeline")
       else if (event.name === "w") view("workers")
       else if (event.name === "t") runCommand("tasks.all")
       else return false
@@ -360,7 +566,8 @@ function LiveMap(props) {
         </text>
       </box>
       <text fg={theme.primary} onMouseUp={() => props.profiles()}>{width() >= 55 ? "p  Profiles" : "Profiles"}</text>
-      <Show when={width() >= 43}><text fg={theme.secondary} onMouseUp={() => view("history")}>History</text></Show>
+      <Show when={width() >= 52}><text fg={theme.secondary} onMouseUp={() => view("history")}>History</text></Show>
+      <text fg={theme.secondary} onMouseUp={() => view("timeline")}>{width() >= 48 ? "Timeline" : "Time"}</text>
       <Show when={width() >= 66}><text fg={theme.primary} onMouseUp={() => view("workers")}>Workers</text></Show>
       <text fg={theme.textMuted} onMouseUp={close}>esc</text>
     </box>
@@ -380,6 +587,7 @@ function LiveMap(props) {
         <text fg={theme.text}>{props.all ? "No work recorded yet." : props.entries.length
           ? "No active agents or tasks. Press A to see finished work." : "No active agents or tasks. New work appears here automatically."}</text>
         <text fg={theme.secondary}>View history ›</text>
+        <text fg={theme.secondary} onMouseUp={event => { if (!event.button) { event.stopPropagation(); view("timeline") } }}>Timeline ›</text>
       </box>
     }>
       <box width={width()} height={height()} backgroundColor={theme.background}>

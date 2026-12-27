@@ -257,6 +257,18 @@ export function deviceAlive(id) {
   return read().devices.some((device) => device.id === id && expiresAt(device) > now)
 }
 
+// This grant belongs to the remembered login. Revocation or signing in
+// again issues a different ID and removes the grant.
+export function allowHistorySync(id, enabled) {
+  return update(data => {
+    const device = data.devices.find(item => item.id === id && item.remember && expiresAt(item) > Date.now())
+    if (!device) return false
+    if (enabled) device.usageSync = true
+    else delete device.usageSync
+    return true
+  })
+}
+
 export function listDevices() {
   return read().devices.map(({ tokenHash, ...device }) => ({ ...device, expires: expiresAt(device) }))
 }

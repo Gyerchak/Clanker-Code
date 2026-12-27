@@ -1,9 +1,14 @@
 import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { execFile, spawn } from "node:child_process"
 import os from "node:os"
 import path from "node:path"
+import { fileURLToPath } from "node:url"
+import { promisify } from "node:util"
 import { exit } from "./app"
+import { getBox, registerBox } from "./boxidentity.js"
 import { flushConfig } from "./config"
 import { log } from "./log"
+import { findBinary } from "./platform.js"
 
 // ---------------------------------------------------------------------------
 // acode-box: when Agent Code runs inside a box (launched by box/scripts/acode-box.sh, which sets ACODE_BOX_DIR), the box
@@ -109,4 +114,39 @@ export function prepareClaudeBox(cwd) {
 /** Restart Agent Code inside the box (the launcher starts it again with the new settings). */
 export function restartBox() {
   exit(BOX_RESTART)
+}
+
+const exec = promisify(execFile)
+
+function boxCreator() {
+  const file = ["../bin/acode-box", "../../bin/acode-box"]
+    .map((relative) => fileURLToPath(new URL(relative, import.meta.url))).find(existsSync) ?? findBinary("acode-box")
+  if (!file) throw new Error("Cannot find the Agent Code box launcher")
+  return file
+}
+
+export async function createBox(name, parent) {
+  if (typeof name !== "string" || !name || name.startsWith("-") || name === "." || name === ".." ||
+      /[\\/\x00-\x1f]/.test(name)) throw new Error("Enter a folder name without slashes or control characters")
+  try { await exec(boxCreator(), [name, "--at", parent], { timeout: 30000 }) } catch (error) {
+    throw new Error(String(error.stderr || error.message).trim())
+  }
+  return registerBox(path.join(parent, name))
+}
+
+export async function refreshBox(dir) {
+  try { await exec(boxCreator(), ["--desktop", dir], { timeout: 15000 }) } catch (error) {
+    throw new Error(String(error.stderr || error.message).trim())
+  }
+  return registerBox(dir)
+}
+
+export function launchBox(id) {
+  if (!getBox(id)) throw new Error("This box moved or is unavailable. Register its folder first.")
+  const child = spawn(boxCreator(), ["--launch", id, "desktop"], { detached: true, stdio: "ignore" })
+  child.unref()
+  return new Promise((resolve, reject) => {
+    child.once("spawn", resolve)
+    child.once("error", reject)
+  })
 }

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process"
-import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
 import path from "node:path"
 import { zstdDecompressSync } from "node:zlib"
@@ -8,8 +8,10 @@ import { harnessHome } from "./harnesshome"
 import { log } from "./log"
 import { findBinary } from "./platform"
 import { acpClient } from "./acpclients"
-import { acpConversationIndex } from "./conversations"
+import { acpConversationIndex, restoreVoiceLinks } from "./conversations"
+import { boxHistoryDirs, boxHistoryScope } from "./boxidentity.js"
 import { compactionNotice } from "./compaction.js"
+import { stateDir } from "./paths.js"
 
 // ---------------------------------------------------------------------------
 // Session history for the other harnesses (DeepSeek Harness, opencode, Codex). Their sessions live in Agent Code's
@@ -22,6 +24,36 @@ const norm = (dir) => {
   return process.platform === "win32" ? value.toLowerCase() : value
 }
 const sameDir = (a, b) => !!a && !!b && norm(a) === norm(b)
+
+function directPath(file) {
+  try { return sameDir(realpathSync(file), file) } catch { return false }
+}
+
+function historyMatcher(cwd, source) {
+  const aliases = new Set(boxHistoryDirs(cwd).slice(1).map(norm))
+  let owned
+  return (saved, local = source) => sameDir(saved, cwd) ||
+    (typeof saved === "string" && path.isAbsolute(saved) && aliases.has(norm(saved)) &&
+      (local === source ? (owned ??= directPath(local)) : directPath(local)))
+}
+
+function codexRollout(home, cwd, stored) {
+  const sessions = path.resolve(home, "sessions")
+  const file = path.resolve(stored)
+  if (!file.endsWith(".jsonl")) return undefined
+  if (file.startsWith(sessions + path.sep)) return file
+  const box = boxHistoryScope(cwd)
+  if (!box || !sessions.startsWith(box.root + path.sep)) return undefined
+  const suffix = path.relative(box.root, sessions)
+  for (const root of box.aliases) {
+    const previous = path.join(root, suffix)
+    if (file.startsWith(previous + path.sep)) {
+      const candidate = path.join(sessions, path.relative(previous, file))
+      return directPath(candidate) ? candidate : undefined
+    }
+  }
+  return undefined
+}
 
 /** What the user typed, without Agent Code's notes in front of it (session.js cleanUserText, kept here to avoid a cycle). */
 function cleanPrompt(text) {
@@ -237,6 +269,7 @@ function listDsh(cwd, selected) {
   const wanted = selected && new Set(selected)
   const out = []
   const root = path.join(harnessHome("dsh"), "sessions")
+  const matches = historyMatcher(cwd)
   let groups
   try {
     groups = readdirSync(root)
@@ -260,13 +293,13 @@ function listDsh(cwd, selected) {
       }
       const cache = readDshCache(id)
       if (cache?.subagent || cache?.blank) continue
-      if (cache?.cwd && !sameDir(cache.cwd, cwd)) continue
+      if (cache?.cwd && !matches(cache.cwd, folder)) continue
       const needsLog = !cache || !cache.title || GENERIC_TITLE.test(cache.title)
       const log = needsLog ? readDshLog(folder, id) : undefined
       if (log && (log.parent || log.origin === "subagent" || log.delegation > 0)) continue
       if (log && !log.hasMessage && !cache?.title) continue
       const sessionCwd = log?.cwd ?? cache?.cwd
-      if (!sameDir(sessionCwd, cwd)) continue
+      if (!matches(sessionCwd, folder)) continue
       const title =
         (log?.title && titleOf(log.title)) || log?.firstPrompt || (log?.fallbackTitle && !GENERIC_TITLE.test(log.fallbackTitle) ? titleOf(log.fallbackTitle) : "") || (cache?.title ? titleOf(cache.title) : "") || id
       let lastModified = Number(log?.lastTime) || 0
@@ -291,6 +324,7 @@ function listDsh(cwd, selected) {
 function listOpencode(cwd, ids) {
   const out = []
   const file = path.join(harnessHome("opencode"), "opencode.db")
+  const matches = historyMatcher(cwd, file)
   if (!existsSync(file)) return out
   let db
   try {
@@ -311,7 +345,7 @@ function listOpencode(cwd, ids) {
     } catch {}
     for (const row of rows) {
       if (row.parent_id) continue
-      if (!sameDir(row.directory, cwd)) continue
+      if (!matches(row.directory)) continue
       let lastMessage = 0
       let hasMessage = false
       try {
@@ -364,6 +398,7 @@ function opencodeSessionExists(id) {
 function listCodex(cwd, ids) {
   const out = []
   const file = path.join(harnessHome("codex"), "state_5.sqlite")
+  const matches = historyMatcher(cwd, file)
   if (!existsSync(file)) return out
   let db
   try {
@@ -381,7 +416,7 @@ function listCodex(cwd, ids) {
       if (row.archived) continue
       if (row.attached_thread_parent_id) continue
       if (String(row.source ?? "").toLowerCase().includes("subagent")) continue
-      if (!sameDir(row.cwd, cwd)) continue
+      if (!matches(row.cwd)) continue
       if (!row.has_user_event && !row.name && !row.title && !row.first_user_message && !config.harnessTitles?.[row.id]) continue
       const raw = row.name || row.title || row.first_user_message || row.preview || row.id
       const title = titleOf(raw) || row.id
@@ -425,13 +460,15 @@ export function listHarnessSessions(cwd, ids) {
   if (!cwd) return []
   const all = new Map()
   const engines = ids && new Set(ids.map(id => config.sessionEngines?.[id]))
-  for (const { id, engine, cwd: folder, title, lastModified } of acpConversationIndex(ids)) {
-    if (!sameDir(folder, cwd)) continue
+  const matches = historyMatcher(cwd, path.join(stateDir, "acp-index"))
+  const scope = boxHistoryScope(cwd)
+  for (const { id, engine, cwd: folder, title, lastModified, boxId } of acpConversationIndex(ids)) {
+    if ((boxId && boxId !== scope?.id) || !matches(folder)) continue
     const summary = titleOf(title) || acpClient(engine)?.name || "Acode"
     all.set(id, { sessionId: id, engine, summary, firstPrompt: summary, lastModified, ...renamed(id) })
   }
   for (const [engine, read] of [["dsh", listDsh], ["opencode", listOpencode], ["codex", listCodex]]) {
-    if (engines && !engines.has(engine)) continue
+    if (engines && !engines.has(undefined) && !engines.has(engine)) continue
     const list = read(cwd, ids)
     for (const item of list) if (!all.has(item.sessionId)) all.set(item.sessionId, item)
   }
@@ -570,10 +607,12 @@ export function codexStats(id, cwd) {
   if (!id) return
   let db
   try {
-    db = new DatabaseSync(path.join(harnessHome("codex"), "state_5.sqlite"), { readOnly: true })
+    const file = path.join(harnessHome("codex"), "state_5.sqlite")
+    const matches = historyMatcher(cwd, file)
+    db = new DatabaseSync(file, { readOnly: true })
     const thread = db.prepare("SELECT cwd, tokens_used, model, reasoning_effort, approval_mode, git_branch FROM threads WHERE id = ?").get(id)
-    if (!sameDir(thread?.cwd, cwd)) return
-    const children = codexChildRows(db, id).filter((child) => sameDir(child.cwd, cwd))
+    if (!matches(thread?.cwd)) return
+    const children = codexChildRows(db, id).filter((child) => matches(child.cwd))
     return { ...thread, children }
   } catch {
     // Older versions may have no index, or lack child-session metadata.
@@ -589,6 +628,7 @@ export function codexStats(id, cwd) {
 export function nativeHistory(engine, id, cwd) {
   if (!id || !/^[\w-]+$/.test(id)) return
   const messages = []
+  const matches = historyMatcher(cwd)
   function add(role, content, at) {
     if (role !== "assistant" && role !== "user") return
     const raw = typeof content === "string" ? content : Array.isArray(content)
@@ -608,9 +648,10 @@ export function nativeHistory(engine, id, cwd) {
       if (!folder) return
       const name = readdirSync(folder).find((file) => /^session\..*\.jsonl(\.zstd)?$/.test(file))
       if (!name) return
-      const raw = readFileSync(path.join(folder, name))
+      const file = path.join(folder, name)
+      const raw = readFileSync(file)
       const lines = (name.endsWith(".zstd") ? decodeZstdFrames(raw) : raw).toString("utf8").split("\n")
-      if (!sameDir(JSON.parse(lines[0]).cwd, cwd)) return
+      if (!matches(JSON.parse(lines[0]).cwd, file)) return
       for (const line of lines) {
         if (!line.includes('"user/message"') && !line.includes('"assistant/message"')) continue
         let event
@@ -619,9 +660,10 @@ export function nativeHistory(engine, id, cwd) {
         if (event.type === "assistant/message") add("assistant", event.data?.message?.content, event.time)
       }
     } else if (engine === "opencode") {
-      db = new DatabaseSync(path.join(harnessHome(engine), "opencode.db"), { readOnly: true })
+      const file = path.join(harnessHome(engine), "opencode.db")
+      db = new DatabaseSync(file, { readOnly: true })
       const row = db.prepare("select directory from session_v2 where id = ?").get(id)
-      if (!sameDir(row?.directory, cwd)) return
+      if (!matches(row?.directory, file)) return
       const query = db.prepare("select type, data, time_created from session_message where session_id = ? and type in ('user','assistant') order by seq")
       for (const msg of query.iterate(id)) {
         const data = JSON.parse(msg.data)
@@ -629,11 +671,12 @@ export function nativeHistory(engine, id, cwd) {
       }
     } else if (engine === "codex") {
       const home = harnessHome(engine)
-      db = new DatabaseSync(path.join(home, "state_5.sqlite"), { readOnly: true })
+      const index = path.join(home, "state_5.sqlite")
+      db = new DatabaseSync(index, { readOnly: true })
       const row = db.prepare("select cwd, rollout_path from threads where id = ?").get(id)
-      if (!sameDir(row?.cwd, cwd) || !row.rollout_path) return
-      const file = path.resolve(row.rollout_path)
-      if (!file.startsWith(path.resolve(home, "sessions") + path.sep) || !file.endsWith(".jsonl")) return
+      if (!matches(row?.cwd, index) || !row.rollout_path) return
+      const file = codexRollout(home, cwd, row.rollout_path)
+      if (!file) return
       for (const line of readFileSync(file, "utf8").split("\n")) {
         if (!line.includes('"compacted"') && (!line.includes('"response_item"') || !line.includes('"message"'))) continue
         let item
@@ -643,7 +686,7 @@ export function nativeHistory(engine, id, cwd) {
           add(item.payload.role, item.payload.content, item.timestamp)
       }
     }
-    if (messages.some((msg) => msg.type === "user")) return messages
+    if (messages.some((msg) => msg.type === "user")) return restoreVoiceLinks(id, cwd, messages)
   } catch (error) {
     log("native conversation import", engine, String(error))
   } finally { db?.close() }

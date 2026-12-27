@@ -186,7 +186,7 @@ function destroyEndpoint(ep) {
   } catch {}
 }
 
-function request(ep, method, urlPath, { token, body, timeout = REQUEST_TIMEOUT_MS } = {}) {
+function request(ep, method, urlPath, { token, body, timeout = REQUEST_TIMEOUT_MS, limit = 64 * 1024 * 1024 } = {}) {
   return new Promise((resolve, reject) => {
     const headers = { accept: "application/json" }
     let payload = null
@@ -208,7 +208,7 @@ function request(ep, method, urlPath, { token, body, timeout = REQUEST_TIMEOUT_M
       let size = 0
       res.on("data", (c) => {
         size += c.length
-        if (size > 64 * 1024 * 1024) return req.destroy(new Error("response too large"))
+        if (size > limit) return req.destroy(new Error("response too large"))
         chunks.push(c)
       })
       res.on("end", () => {
@@ -231,6 +231,44 @@ function request(ep, method, urlPath, { token, body, timeout = REQUEST_TIMEOUT_M
     })
     req.end(payload)
   })
+}
+
+// Keep credentials inside the transport. The picker only needs display
+// information. The very same trust decision applies to a background sync.
+export function rememberedServers() {
+  return Object.entries(loadHosts().servers).map(([address, entry]) => ({
+    address, name:entry.name, user:entry.user, lastUsed:entry.lastUsed, https:entry.scheme === "https",
+    remembered:!!entry.token, syncing:!!entry.usageSync,
+  })).sort((a,b) => (b.lastUsed ?? 0) - (a.lastUsed ?? 0))
+}
+
+export function enableHistorySync(address, on) {
+  const key = parseAddress(address).key
+  const entry = loadHosts().servers[key]
+  if (!entry || (on && (!entry.token || entry.scheme !== "https")))
+    throw new Error("Pair over HTTPS and remember this computer first.")
+  updateHost(key, {usageSync:on || undefined})
+}
+
+export async function exchangeHistory(address, operation) {
+  const {key,host,port} = parseAddress(address)
+  const entry = loadHosts().servers[key]
+  if (!entry?.usageSync || entry.scheme !== "https" || !entry.token)
+    throw new Error("History sync is off or this computer needs to pair again.")
+  const trust = entry.fingerprint ? {pin:normFp(entry.fingerprint)} : {ca:true}
+  if (!trust.ca && !/^[a-f0-9]{64}$/i.test(trust.pin)) throw new Error("Invalid saved server certificate")
+  const ep = makeEndpoint("https", host, port, trust)
+  try {
+    return await operation(async body => {
+      const current = loadHosts().servers[key]
+      if (!current?.usageSync || current.token !== entry.token) throw new Error("History sync stopped")
+      const result = await request(ep,"POST","/api/remote/usage-sync",{token:entry.token,body,limit:4*1024*1024})
+      if (result.status === 403) throw new Error("Allow this device in /sync on the other computer.")
+      if (result.status === 401) throw new Error("Pair this device again in /sync.")
+      if (result.status !== 200 || !result.json) throw new Error("History sync failed (HTTP " + result.status + ")")
+      return result.json
+    })
+  } finally { destroyEndpoint(ep) }
 }
 
 /** Opens the SSE stream. Calls onEvent(name, data) for each event and onClose(err|null, status) once when it ends. */
@@ -643,7 +681,7 @@ async function authenticate(ep, info, target, entry, ui) {
     if (res.status === 200 && res.json?.token) {
       const { token, user, expires } = res.json
       // Pairing-code devices are remembered like the contract says remembered devices are (90 days).
-      if (remember) updateHost(target.key, { scheme: ep.scheme, token, user, expires, device, name: info.name, auth, lastUsed: Date.now() })
+      if (remember) updateHost(target.key, { scheme: ep.scheme, usageSync:undefined, token, user, expires, device, name: info.name, auth, lastUsed: Date.now() })
       else updateHost(target.key, { token: undefined, user: body.user, device, name: info.name, auth, lastUsed: Date.now() })
       return { token, user, remembered: remember }
     }
@@ -1007,7 +1045,7 @@ function mirror({ ep, token, name, stdin, stdout }) {
  * the session. Resolves with the exit code (0: detached or server stopped; 1: error / kicked / connection lost) and
  * calls onExit(code, reason) as well. Never calls process.exit; leaves stdin/stdout as found.
  */
-export async function runRemoteClient(address, { stdin = process.stdin, stdout = process.stdout, onExit } = {}) {
+export async function runRemoteClient(address, { stdin = process.stdin, stdout = process.stdout, onExit, pairOnly = false } = {}) {
   const ui = createUi(stdin, stdout)
   let code = 1
   let reason = ""
@@ -1017,11 +1055,24 @@ export async function runRemoteClient(address, { stdin = process.stdin, stdout =
   try {
     if (!stdin.isTTY || !stdout.isTTY) throw new Abort("acode connect needs an interactive terminal")
     const target = parseAddress(address)
+    if (pairOnly) {
+      if (target.scheme === "http") throw new Abort("Pairing for sync requires HTTPS.")
+      target.scheme = "https"
+    }
     key = target.key
     const opened = await openServer(target, ui)
     ep = opened.ep
     session = await authenticate(ep, opened.info, target, opened.entry, ui)
     const name = String(opened.info.name || target.host).trim() || target.host
+    if (pairOnly) {
+      if (!session.remembered) {
+        await request(ep,"POST","/api/remote/logout",{token:session.token})
+        throw new Abort("Sync needs a remembered device. Pair again and choose Remember.")
+      }
+      ui.say("Paired with " + name + ". Allow this device in /sync on the other computer.")
+      code = 0
+      return code
+    }
     const result = await mirror({ ep, token: session.token, name, stdin, stdout })
     code = result.code
     reason = result.reason
@@ -1058,6 +1109,7 @@ function usage() {
     "acode-connect: use another Agent Code window from this terminal",
     "",
     "  acode-connect <address>            ip, ip:port, host or https://… URL (default port 7787)",
+    "  acode-connect --pair <address>     pair over HTTPS without opening the mirror",
     "  acode-connect --list               remembered servers",
     "  acode-connect --forget <address>   forget a server (login token and pinned certificate)",
     "",
@@ -1097,6 +1149,10 @@ async function main(argv) {
     listServers()
     return 0
   }
+  if (args[0] === "--pair") {
+    if (args.length !== 2) { console.error("acode-connect --pair needs an address"); return 2 }
+    return runRemoteClient(args[1], {pairOnly:true})
+  }
   if (args[0] === "--forget") {
     if (!args[1]) {
       console.error("acode-connect: --forget needs an address")
@@ -1128,7 +1184,7 @@ async function main(argv) {
 
 const isMain = (() => {
   try {
-    return !!process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(new URL(import.meta.url))
+    return import.meta.url.endsWith("/client.js") && !!process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(new URL(import.meta.url))
   } catch {
     return false
   }

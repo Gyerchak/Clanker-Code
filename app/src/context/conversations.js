@@ -11,6 +11,7 @@ import { config, configRevision, saveConfig } from "./config"
 import { stateDir } from "./paths"
 import { log } from "./log"
 import { acpClient } from "./acpclients"
+import { boxHistoryDirs, boxHistoryScope } from "./boxidentity.js"
 
 export function atomicText(file, text) {
   mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
@@ -123,10 +124,21 @@ export function forkConversation(source, id) {
 // No microphone data or additional copy of the user's text goes into the index.
 const voiceIndex = id => path.join(stateDir, "voice-messages", key(id) + ".json")
 
+export function historyRecordMatches(record, cwd) {
+  if (!record || typeof record.cwd !== "string" || !path.isAbsolute(record.cwd)) return false
+  if (record.boxId && record.boxId !== boxHistoryScope(cwd)?.id) return false
+  return boxHistoryDirs(cwd).includes(path.resolve(record.cwd))
+}
+
+function boxOwner(cwd) {
+  const boxId = boxHistoryScope(cwd)?.id
+  return boxId ? { boxId } : {}
+}
+
 function readVoiceLinks(id, cwd) {
   try {
     const saved = JSON.parse(readFileSync(voiceIndex(id), "utf8"))
-    if (saved.id === id && (!cwd || saved.cwd === path.resolve(cwd)) && Array.isArray(saved.links)) return saved.links
+    if (saved.id === id && (!cwd || historyRecordMatches(saved, cwd)) && Array.isArray(saved.links)) return saved.links
   } catch {}
   return []
 }
@@ -135,7 +147,7 @@ export function saveVoiceLinks(id, cwd, messages) {
   if (!id) return
   try {
     const links = voiceLinks(messages)
-    if (links.length) atomicText(voiceIndex(id), JSON.stringify({id, cwd:path.resolve(cwd), links}))
+    if (links.length) atomicText(voiceIndex(id), JSON.stringify({id, cwd:path.resolve(cwd), links, ...boxOwner(cwd)}))
   } catch (error) {
     log("voice message links", error)
   }
@@ -150,14 +162,25 @@ export function readConversation(id, cwd) {
   try {
     const value = JSON.parse(readFileSync(history(id), "utf8"))
     if (Array.isArray(value)) return value // v5.39 and earlier
-    if (value.version === 1 && value.id === id && value.cwd === path.resolve(cwd) && Array.isArray(value.messages)) return value.messages
+    if (value.version === 1 && value.id === id && historyRecordMatches(value, cwd) && Array.isArray(value.messages))
+      return restoreVoiceLinks(id, cwd, value.messages)
   } catch {}
+}
+
+/** A legacy shared tab key needs evidence in this box's local state. */
+export function hasPortableBoxHistory(id, cwd) {
+  if (!id) return false
+  if (readVoiceLinks(id, cwd).length) return true
+  try {
+    const saved = JSON.parse(readFileSync(history(id), "utf8"))
+    return saved.version === 1 && saved.id === id && Array.isArray(saved.messages) && historyRecordMatches(saved, cwd)
+  } catch { return false }
 }
 
 export function writeConversation(id, cwd, engine, messages) {
   if (!id) return
   try {
-    const value = { version: 1, id, conversation: identity(id), cwd: path.resolve(cwd), engine: engine || "claude", messages }
+    const value = { version: 1, id, conversation: identity(id), cwd: path.resolve(cwd), engine: engine || "claude", messages, ...boxOwner(cwd) }
     atomicText(history(id), JSON.stringify(value))
     if (messages.some(row => row.voiceNotes?.length)) saveVoiceLinks(id, cwd, messages)
     // Keep /sessions local and cheap for adapters without a native DB reader.
@@ -165,7 +188,7 @@ export function writeConversation(id, cwd, engine, messages) {
     if (engine === "acode" || acpClient(engine)) {
       const first = messages.find(message => message.type === "user" && !message.unsent && !message.queued)
       if (first) atomicText(indexFile(id), JSON.stringify({
-        id, engine, cwd: value.cwd, lastModified: Date.now(), title: String(first.text ?? "").slice(0, 250),
+        id, engine, cwd: value.cwd, lastModified: Date.now(), title: String(first.text ?? "").slice(0, 250), ...boxOwner(cwd),
       }))
     }
   } catch (error) {
@@ -195,7 +218,7 @@ export function forgetConversation(id) {
   for (const [cwd, ids] of Object.entries(config.sessionClosedTabs ?? {})) {
     if (!ids.includes(id)) continue
     config.sessionClosedTabs[cwd] = ids.filter(other => other !== id)
-    if (!config.sessionClosedTabs[cwd].length) delete config.sessionClosedTabs[cwd]
+    if (!config.sessionClosedTabs[cwd].length && !cwd.startsWith("box:")) delete config.sessionClosedTabs[cwd]
   }
   rmSync(indexFile(id), { force: true })
   rmSync(history(id), { force: true })

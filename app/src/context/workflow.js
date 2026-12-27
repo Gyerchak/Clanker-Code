@@ -1,5 +1,10 @@
 import { packedTree } from "../../phone/tree.js"
+import { prepareHistory } from "../../phone/workflowtime.js"
 import { isWorker, workCounts } from "./tasklist.js"
+
+export function workflowHistory(entries, workers, now) {
+  return prepareHistory(workers.nodes, entries.filter(entry => !isWorker(entry)), now)
+}
 
 // Pure projection of events already collected by the tab. No polling, model
 // requests, log reads or generated explanations belong in this view.

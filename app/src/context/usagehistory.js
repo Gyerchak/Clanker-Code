@@ -2,16 +2,29 @@ import { sharedStateDir } from "./usage"
 import { stateDir } from "./paths"
 import { config } from "./config"
 import { harnessHome } from "./harnesshome"
-import { importUsage } from "./usageimport.js"
+import { identifyEarlierBoxes, importUsage } from "./usageimport.js"
 import { log } from "./log"
 import { meterInfo, sessionKey, usageArchive } from "./usagearchive.js"
 
-const source = process.env.ACODE_BOX_DIR ? "box" : "acode"
+import { currentBox, listBoxes } from "./boxidentity.js"
+
+let activeBox
+try { activeBox = currentBox() } catch (error) { log("Cannot identify this box",error.code) }
+const source = activeBox ? "box/" + activeBox.id : process.env.ACODE_BOX_DIR ? "box" : "acode"
 export const usageSessionId = id => sessionKey(source, id)
 let database, lastError
 function history() {
-  database ??= usageArchive(sharedStateDir, source)
+  if (!database) {
+    database = usageArchive(sharedStateDir, source)
+    if (activeBox) database.peers.registerBox(activeBox.id,activeBox.name)
+  }
   return database
+}
+
+export function historyPeers() {
+  const {peers} = history()
+  for (const box of listBoxes()) peers.registerBox(box.id, box.name)
+  return peers
 }
 
 // History is optional telemetry on disk. A read-only filesystem must never
@@ -53,10 +66,18 @@ export function observePlan(limits) {
 
 // Import old local records lazily, once per changed conversation. No live
 // sessions need to be resumed and no provider is contacted by this path.
-let backfill
+let backfill, earlier, checkedBoxes
 export async function readUsageHistory(query) {
   try {
     const db = history()
+    const boxes = listBoxes()
+    for (const box of boxes) db.peers.registerBox(box.id,box.name)
+    const stamp = JSON.stringify(boxes)
+    if (stamp !== checkedBoxes) {
+      checkedBoxes = stamp
+      earlier = identifyEarlierBoxes(db,boxes).catch(() => { checkedBoxes = undefined })
+    }
+    await earlier
     backfill ??= import("./cumulative").then(({ cumulativeSpend }) =>
       importUsage(stateDir, db, config, cumulativeSpend, harnessHome("codex"))).catch(() => { backfill = undefined })
     await backfill

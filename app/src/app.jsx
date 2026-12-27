@@ -12,6 +12,10 @@ import { codexDefaults } from "./context/codexdefaults.js"
 import { isWorker, recentWork, workCounts, taskOutput } from "./context/tasklist"
 import { openWeekly } from "./component/weekly"
 import { UsageHistory } from "./component/usage-history"
+import { HistorySync } from "./component/history-sync"
+import { isRemoteLinkInput } from "./context/filelinks.js"
+import { rememberedServers } from "./remote/client.js"
+import { showBoxDialog } from "./component/box-dialog"
 import { renameUsage } from "./context/usagehistory"
 import { Workflow } from "./component/workflow"
 import { openWorkerProfiles, profileSummary } from "./component/workerprofiles"
@@ -43,7 +47,7 @@ import { billingLabel, catalog, CLAUDE_IDS, contextText, modelMeta, priceText, r
 import { sessionUsage, spendDetails } from "./context/apivalue"
 import { useKeyboard, usePaste, useRenderer, useTerminalDimensions } from "@opentui/solid"
 import { opencodeBinary } from "./context/acp"
-import { desktopState, onRemoteEvent, remoteDevices, remoteLoginQr, remotePairing, remoteSettings, remoteState, revokeAllDevices, revokeDevice, setRemoteSetting, setRemoteUsers, setSinglePassword, setupDesktop, startRemoteServer, stopDesktop, stopRemoteServer } from "./context/remote"
+import { desktopState, lanChoices, onRemoteEvent, remoteDevices, remoteLoginQr, remotePairing, remoteSettings, remoteState, revokeAllDevices, revokeDevice, setRemoteSetting, setRemoteUsers, setSinglePassword, setupDesktop, startRemoteServer, stopDesktop, stopRemoteServer } from "./context/remote"
 import { autostartState, installAutostart, removeAutostart } from "./context/autostart"
 import { execFile } from "node:child_process"
 import { fileURLToPath } from "node:url"
@@ -2364,6 +2368,9 @@ function DialogRemote() {
           ]
         : []),
       { title: "Listen on", value: "host", category: "Network", description: "enter: next", footer: HOST_TITLES[s.host] ?? s.host, gutter: <text fg={theme.textMuted}>{" ⇄ "}</text> },
+      ...((s.host==="lan" || !HOST_ORDER.includes(s.host)) && lanChoices().length>1 ? [{
+        title:"LAN adapter…", value:"adapter",category:"Network",description:"Choose a specific local IP",footer:s.host==="lan"?"Automatic":s.host,
+      }] : []),
       { title: "Port…", value: "port", category: "Network", description: "each window takes the first free one from here", footer: String(s.port) },
       { title: "Encryption (https)", value: "tls", category: "Network", description: s.tls === "off" ? "off: only on a network you trust" : live.tls ? `self-signed · ${String(live.tls).slice(0, 23)}…` : "self-signed", gutter: box(s.tls !== "off") },
       ...AUTH_MODES.map((mode) => ({ title: mode.title, value: `auth:${mode.key}`, category: "How devices sign in", description: mode.description, gutter: dot(s.auth === mode.key) })),
@@ -2400,6 +2407,7 @@ function DialogRemote() {
         description: bg.supported ? (bg.note ?? `${bg.how}; devices reach this folder's Agent Code even with no window open`) : bg.how,
         gutter: box(!!bg.installed),
       },
+      { title: "Sync usage history…", value: "sync", category: "Another computer", description: "Allow a paired computer or join one over LAN" },
       { title: "Remote connect…", value: "connect", category: "Another computer", description: "control Agent Code on another computer from here" },
     ]
     return rows
@@ -2435,6 +2443,17 @@ function DialogRemote() {
             .then((response) => response.text())
             .then((ip) => setPublicAddress(/^[\d.:a-f]+$/i.test(ip.trim()) ? { ip: ip.trim() } : { error: "no answer" }))
             .catch(() => setPublicAddress({ error: "couldn't look it up (offline?)" }))
+        if (kind === "adapter") {
+          return dialog.push(() => <DialogSelect title="Local network adapter" options={[
+            {title:"Automatic",description:"Follow local IP changes",value:"lan"},
+            ...lanChoices().map(item=>({title:item.name,value:item.address,description:item.address})),
+          ]} onSelect={item=>{
+            dialog.pop()
+            setRemoteSetting("host",item.value)
+            applyRemote(true)
+            setTimeout(refresh,600)
+          }}/>)
+        }
         if (kind === "host") {
           setRemoteSetting("host", HOST_ORDER[(HOST_ORDER.indexOf(s.host) + 1) % HOST_ORDER.length])
           applyRemote(true)
@@ -2466,7 +2485,7 @@ function DialogRemote() {
             refresh()
           })
         if (kind === "single")
-          return ask("Login for the one account", s.single?.user ?? "e.g. hubert", (user) =>
+          return ask("Login for the one account", s.single?.user ?? "e.g. alex", (user) =>
             ask(`Password for ${user} (at least 8 characters)`, "the password", (password) => {
               try {
                 setSinglePassword(user, password)
@@ -2486,6 +2505,7 @@ function DialogRemote() {
           toast.show({ variant: result?.ok === false ? "warning" : "info", message: result?.ok === false ? String(result.error) : autostartState().installed ? "Agent Code starts in the background with the computer" : "No background start any more" })
           return refresh()
         }
+        if (kind === "sync") return openHistorySync(renderer)
         if (kind === "connect") return dialog.push(() => <DialogRemoteConnect />)
       }}
       actions={[
@@ -2503,22 +2523,19 @@ function DialogRemote() {
   )
 }
 
-/** The servers this computer has connected to (the client remembers them), newest first. */
-function rememberedServers() {
-  try {
-    const all = JSON.parse(readFileSync(path.join(dataDir, "remote-hosts.json"), "utf8"))
-    const list = Array.isArray(all) ? all : Object.entries(all.hosts ?? all).map(([address, value]) => ({ address, ...(value ?? {}) }))
-    return list.filter((item) => item?.address).sort((a, b) => (b.lastUsed ?? 0) - (a.lastUsed ?? 0))
-  } catch {
-    return []
-  }
+function openHistorySync(renderer) {
+  if (isRemoteLinkInput()) return
+  dialog.push(() => <HistorySync
+    server={() => dialog.push(() => <DialogRemote />,undefined,"large")}
+    pair={address => connectRemote(renderer,address,true)} />,undefined,"large")
 }
 
 /** Control Agent Code on another computer: it runs here, in this terminal, until ctrl+] brings you back. */
-async function connectRemote(renderer, address) {
+async function connectRemote(renderer, address, pairOnly = false) {
   const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin")
   const bin = path.join(dir, isWindows ? (existsSync(path.join(dir, "acode-connect.exe")) ? "acode-connect.exe" : "acode-connect.cmd") : "acode-connect")
-  await runInTerminal(renderer, bin, [address], `Remote connect to ${address} — ctrl+] comes back here`)
+  if (pairOnly) return runInTerminal(renderer, bin, ["--pair", address], "Pair for usage sync")
+  return runInTerminal(renderer, bin, [address], `Remote connect to ${address} — ctrl+] comes back here`)
 }
 
 function DialogRemoteConnect() {
@@ -2528,10 +2545,12 @@ function DialogRemoteConnect() {
     <DialogSelect
       title="Remote connect · another computer's Agent Code"
       options={[
-        ...servers.map((item) => ({ title: item.address, value: `go:${item.address}`, category: "Remembered", description: item.user ? `as ${item.user}` : undefined })),
+        {title:"Sync usage history…",value:"sync",category:"Computers",description:"Compare this computer with paired devices and boxes"},
+        ...servers.map(item => ({title:item.name || item.address, value:"go:"+item.address, category:"Remembered", description:item.address, footer:item.syncing ? "sync on" : item.user})),
         { title: "Connect to an address…", value: "new", category: "New", description: "its IP (or name) and port, as its Remote server shows them" },
       ]}
       onSelect={(option) => {
+        if (option.value === "sync") return openHistorySync(renderer)
         if (option.value.startsWith("go:")) {
           dialog.clear()
           return void connectRemote(renderer, option.value.slice(3))
@@ -4657,6 +4676,8 @@ export function App() {
         toast.show({ variant: "info", message: remoteSettings().enabled ? "Remote server on (right click: settings, pairing code)" : "Remote server off" })
       },
     },
+    { id: "boxes.manage", title: "Boxes · create, locate or open", category: "System", slash:"box", slashAliases:["boxes"], run:() => { if (!isRemoteLinkInput()) showBoxDialog(store.cwd || process.cwd()) } },
+    { id: "history.sync", title:"Sync usage history with another computer", category:"System", slash:"sync", run:() => openHistorySync(renderer) },
     { id: "remote.connect", title: "Remote connect (another computer's Agent Code)…", category: "System", slash: "connect", run: () => dialog.replace(() => <DialogRemoteConnect />) },
     { id: "phone.show", title: "Remote server settings", category: "System", palette: false, run: () => dialog.replace(() => <DialogRemote />, undefined, "large") },
     { id: "app.update", title: "Update Agent Code", category: "System", slash: "update", run: () => void updateAcode() },

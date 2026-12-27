@@ -1,3 +1,4 @@
+import { usagePeers } from "./usagepeers.js"
 // Local history uses the same state root as the shared quota cache. Store
 // numeric readings and short session labels only. Never copy a transcript.
 import { createHash } from "node:crypto"
@@ -107,6 +108,34 @@ export function usageArchive(directory, source) {
     try { fn(); db.exec("COMMIT") }
     catch (error) { db.exec("ROLLBACK"); throw error }
   }
+  const peers = usagePeers(db, transaction)
+  const legacySession = db.prepare("SELECT engine,name FROM sessions WHERE id=? AND source='box'")
+  // Only an owned replay file or a live sample can identify an older box.
+  // Leave ambiguous rows in Earlier boxes instead of assigning by guesswork.
+  function hasEarlierBoxes() {
+    return !!db.prepare("SELECT 1 FROM sessions LEFT JOIN history_origin ON session_id=id WHERE source='box' AND session_id IS NULL LIMIT 1").get()
+  }
+  function identify(ids, owner=source) {
+    if (!/^box\/[a-zA-Z0-9_-]{1,96}$/.test(owner)) return
+    const pending = []
+    for (const id of ids) {
+      const old = sessionKey("box",id)
+      if (legacySession.get(old)) pending.push([old,sessionKey(owner,id)])
+    }
+    if (!pending.length) return
+    const move = db.prepare("UPDATE activity SET session=? WHERE session=?")
+    const clear = db.prepare("DELETE FROM sessions WHERE id=? AND source='box'")
+    transaction(() => {
+      for (const [old,sid] of pending) {
+        const prior = legacySession.get(old)
+        if (!prior) continue
+        putSession.run(sid,"box",prior.engine,prior.name)
+        peers.attribute(sid,owner)
+        move.run(sid,old)
+        clear.run(old)
+      }
+    })
+  }
   function reading(info, w) {
     if (!integer(w.observedAt) || !Number.isFinite(w.utilization) || w.observedAt > Date.now() + 60000) return
     const used = w.hit ? 100 : Math.min(100, Math.max(0, w.utilization))
@@ -128,6 +157,7 @@ export function usageArchive(directory, source) {
     if (!id || !engine || (!rows.length && !meters.length)) return
     const sid = sessionKey(source, id)
     const previous = recent.get(sid)
+    if (!previous) identify([id])
     const title = label(name)
     const changes = []
     for (let i = 0; i < rows.length; i++) {
@@ -142,7 +172,10 @@ export function usageArchive(directory, source) {
     })
     if (!changes.length && !samples.length && previous?.title === title) return
     transaction(() => {
-      if (rows.length) putSession.run(sid, source, short(engine, 40), title)
+      if (rows.length) {
+        putSession.run(sid, source === "acode" ? "acode" : "box", short(engine, 40), title)
+        peers.attribute(sid,source)
+      }
       for (const r of changes) {
         const amount = Number.isFinite(r.amount) && r.amount >= 0 ? r.amount : null
         putEvent.run(hash(r.key), sid, r.time, short(r.provider), short(r.model, 180), integer(r.tokens),
@@ -165,12 +198,12 @@ export function usageArchive(directory, source) {
   const mark = db.prepare("INSERT OR REPLACE INTO imports VALUES (?, ?)")
   function indexed(id, at) { return imported.get(sessionKey(source, id))?.modified === at }
   function markIndexed(id, at) { mark.run(sessionKey(source, id), at) }
-  return { observe, record, rename, indexed, markIndexed, read: (query, now) => queryHistory(db, query, now), close: () => db.close() }
+  return { observe, record, rename, indexed, markIndexed, identify, hasEarlierBoxes, peers, read: (query, now) => queryHistory(db, peers.locations(), query, now), close: () => db.close() }
 }
 
 // Time windows are half-open, with one additional millisecond at the live
 // edge so a just-arrived record is included. Only dated requests make bars.
-function queryHistory(db, query = {}, now = Date.now()) {
+function queryHistory(db, locations, query = {}, now = Date.now()) {
   const custom = query.range === "custom"
   const first = Number(query.from), until = Number(query.to)
   if (custom && (!Number.isSafeInteger(first) || !Number.isSafeInteger(until) || first < 0 ||
@@ -178,7 +211,8 @@ function queryHistory(db, query = {}, now = Date.now()) {
   const range = custom || ranges.has(query.range) ? query.range : "24h"
   const span = custom ? until - first : ranges.get(range)
   const offset = span ? field(query.offset, 0, Math.floor((custom ? first : now) / span), 0) : 0
-  const source = ["acode", "box"].includes(query.source) ? query.source : "all"
+  const sources = [...locations.values()]
+  const source = ["acode", "box"].includes(query.source) || sources.some(item => item.id === query.source) ? query.source : "all"
   const session = /^[a-f0-9]{32}$/.test(query.session) ? query.session : ""
   const count = field(query.bins, 6, 120, 48)
   // Discover choices across periods so an empty interval never loses the
@@ -201,7 +235,11 @@ function queryHistory(db, query = {}, now = Date.now()) {
   const selected = meters.find(m => m.id === query.meter)
   const meter = selected?.id || ""
   const args = [], where = []
-  if (source !== "all") { where.push("source=?"); args.push(source) }
+  if (source !== "all") {
+    const keys = [...locations].filter(([,item]) => item.kind === source || item.id === source).map(([key]) => key)
+    where.push(keys.length ? "coalesce(history_origin.code,sessions.source) IN (" + keys.map(()=>"?").join(",") + ")" : "0")
+    args.push(...keys)
+  }
   if (provider) { where.push("provider=?"); args.push(provider) }
   if (engine) { where.push("engine=?"); args.push(engine) }
   if (model) { where.push("model=?"); args.push(model) }
@@ -215,7 +253,7 @@ function queryHistory(db, query = {}, now = Date.now()) {
     }
   }
   const filter = where.length ? " AND " + where.join(" AND ") : ""
-  const from = " FROM activity JOIN sessions ON sessions.id=activity.session WHERE "
+  const from = " FROM activity JOIN sessions ON sessions.id=activity.session LEFT JOIN history_origin ON session_id=sessions.id WHERE "
   const firstUsage = db.prepare("SELECT min(at) AS at" + from + "1" + filter).get(...args).at
   const firstMeter = meter && db.prepare("SELECT min(at) AS at FROM readings WHERE meter=?").get(meter).at
   const earliest = Math.min(firstUsage || Infinity, firstMeter || Infinity)
@@ -223,21 +261,30 @@ function queryHistory(db, query = {}, now = Date.now()) {
   const start = span ? end - span : Math.min(end - HOUR, Number.isFinite(earliest) ? earliest : end - 24 * HOUR)
   const edge = index => start + Math.ceil((end - start) * index / count)
   const bins = Array.from({ length: count }, (_, i) => ({
-    start: edge(i), end: edge(i + 1), quota: null, estimated: false, reset: false, acode: totals(), box: totals(),
+    start: edge(i), end: edge(i + 1), quota: null, estimated: false, reset: false, bySource:{}, acode: totals(), box: totals(),
   }))
   const result = { start, end, earliest: Number.isFinite(earliest) ? earliest : null,
     range, offset, source, session, provider, providers, engine, engines, model, models, meter, meters,
-    bins, acode: totals(), box: totals(), total: totals() }
+    bins, sources, bySource:{}, acode: totals(), box: totals(), total: totals() }
   const interval = from + "at>=? AND at<?" + filter
   const params = [start, end, ...args]
-  const sessions = db.prepare(`SELECT session AS id, source, engine, name, max(at) AS last, ${aggregate}` +
+  const sessions = db.prepare(`SELECT session AS id, coalesce(history_origin.code,sessions.source) AS source, engine, name, max(at) AS last, ${aggregate}` +
     interval + " GROUP BY session ORDER BY tokens DESC, last DESC, session").all(...params)
-  result.sessions = sessions.map(s => ({ ...s, name: s.name || s.engine + " · " + s.id.slice(0, 8), partial: !!s.partial }))
-  const grouped = db.prepare(`SELECT source, CAST((at-?)*? / ? AS INTEGER) AS bucket, ${aggregate}` +
-    interval + (session ? " AND session=?" : "") + " GROUP BY source, bucket")
+  result.sessions = sessions.map(s => {
+    const origin = locations.get(s.source)
+    return { ...s, source:origin?.kind ?? "box", sourceId:origin?.id,
+      name:s.name || s.engine + " · " + s.id.slice(0, 8), partial:!!s.partial }
+  })
+  const grouped = db.prepare(`SELECT coalesce(history_origin.code,sessions.source) AS source, CAST((at-?)*? / ? AS INTEGER) AS bucket, ${aggregate}` +
+    interval + (session ? " AND session=?" : "") + " GROUP BY 1, bucket")
   for (const row of grouped.iterate(start, count, end - start, ...params, ...(session ? [session] : []))) {
-    add(bins[Math.floor(row.bucket)][row.source], row)
-    add(result[row.source], row)
+    const origin = locations.get(row.source)
+    if (!origin) continue
+    const bin = bins[Math.floor(row.bucket)]
+    add(bin.bySource[origin.id] ??= totals(),row)
+    add(result.bySource[origin.id] ??= totals(),row)
+    add(bin[origin.kind], row)
+    add(result[origin.kind], row)
     add(result.total, row)
   }
   if (meter) {
