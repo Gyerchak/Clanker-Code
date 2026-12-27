@@ -23,7 +23,11 @@ On a local desktop, the web app can also open the native window. `/game-compact`
 
 ## Daily usage and shared quotas
 
-Choose **Usage history** under Workflow map, or type `/usage`. Select **Year** and choose the year. Each square represents a local calendar day. Move to a square for its totals. Empty cells can mean there is no recorded data.
+Choose **Usage history** under Workflow map, or type `/usage`. **3d** shows the last 72 hours. **Stacked** colors Clanker-Code and each named box separately. Switch to **Compare** for horizontal bars ranked by the period total. Press **V** to change views.
+
+- Use **By session** or press **B** for separate session colors within each workspace. The 12 largest sessions by token count are shown separately. Each workspace keeps its own **Other sessions** total. Select any session to see it individually.
+- Check rows or press **Space** to compare up to 80 sessions. Select a row by name to focus it, or use **Show all** to clear the selection. For multiple machines or boxes choose **Source → Choose workspaces** and apply your selection. On web and phone, open **Sessions** or **Workspaces**, select the rows and choose **Apply**.
+- Select **Year** and choose the year. **Back to graph** or **Y** returns to the previous time range. Each square represents a local calendar day. Move to a square for its totals. Empty cells can mean there is no recorded data.
 
 The quota line is an account reading. Named box and app percentages are **estimated percentage points** from positive changes between comparable readings, weighted by recorded tokens in that interval. Resets start a new window. A starting balance or usage without attributable activity stays unallocated. These numbers cannot predict an individual model’s exact cost against the shared limit.
 
@@ -125,11 +129,11 @@ Clanker-Code saves the queue as it changes, including while a new chat connects.
 
 If the provider is temporarily unavailable or Codex returns empty history, the tab keeps its original session ID and waiting prompts. Use `/restart` in that tab to reconnect. If the provider reports a missing thread and Clanker-Code has a local conversation, it can open a linked replacement. It transfers waiting prompts after startup succeeds and includes recent history with the next ordinary prompt. Without recoverable context, waiting prompts stay on the original tab for review.
 
-Open **Prompt queue** or `/prompts`. Drag a waiting row by its handle, or open it to edit, move, remove or schedule it. Chat also offers drag handles and actions. Ctrl+S saves a multiline edit. In-flight requests and uncertain deliveries cannot be edited or silently resent.
+Open **Prompt queue** or `/prompts`. Drag a waiting row by its handle, or open it to edit, move, remove or schedule it. In chat, click **Edit** to change the prompt or **Remove** to confirm deletion. **⚙ Options** lists the available actions, including scheduling and merging. On web and phone, delivery can continue while you edit. If the prompt has changed or was sent, the editor keeps your draft for copying. Ctrl+S saves a multiline edit. In-flight requests and uncertain deliveries cannot be edited or silently resent.
 
 - **Send now** is available on an individual queued, held or scheduled prompt. In the terminal use the row in chat, the message actions or the button in `/prompts`. On the web and phone, use the button on the message. Eligible Codex text can steer a running turn. Other messages are sent separately as soon as the engine is free. Active permissions, pauses and pending confirmations still apply.
 - In Codex, open **Follow-ups** (`/queue`) and toggle **Send queued together**. Use **Yes** for one combined message, with blank lines between prompts, or **No** for a separate turn per prompt. Switch while a turn is running to change the next delivery. The same choice appears in phone Settings and beside Follow-ups in the terminal.
-- Switch on **Org (Organized)** to number ready requests in queue order and send them as one message. Org enables Together. Turning Together off clears Org. Numbering is local and uses no extra model turn.
+- Switch on **Organized** to number ready requests in queue order and send them as one message. This enables Together. Turning Together off clears Organized. Numbering is local and uses no extra model turn.
 - Ctrl+click two waiting rows to merge them at the earlier position. Attachments and expanded pastes travel with the text. Prompts must have compatible delivery rules and times. Ctrl+click a move arrow to jump to the beginning or end, or choose **Move first** or **Move last** in the message actions.
 - In `/prompts`, Ctrl+B changes this preference or restores the harness default. Codex and Claude default to one by one. Other ACP adapters default to grouping. Saved setups can override the default.
 - Grouping is local. Changing the switch sends no request to a model and leaves held notes alone. Normal token usage applies when messages are sent. Native slash commands stay separate. Future scheduled prompts wait for their own time.

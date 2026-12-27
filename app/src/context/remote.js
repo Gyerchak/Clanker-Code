@@ -14,7 +14,7 @@ import { claudeAvailable } from "./claudesdk"
 import { currentClaudeModels, modelOrder } from "./modelpicker"
 import { transcriptParts } from "./transcriptparts"
 import { createRemoteView, followupSnapshot, transcriptWindow, screenReader, taskSnapshot, workflowTasks } from "./remoteview.js"
-import { waitingPrompt } from "./promptqueue.js"
+import { waitingPrompt, changeQueuedPrompt } from "./promptqueue.js"
 import { followupNotes, followupModes } from "./followups"
 import { currentFollowupMode, queueOrganized, queueTogether, setFollowupMode, setQueueOrganized, setQueueTogether } from "./queueconfig"
 import { execFileSync, spawn, spawnSync } from "node:child_process"
@@ -300,6 +300,7 @@ function queueFields(message, session) {
     queued: !!message.queued, unsent: !!message.unsent,
     followup: session.store.pause && message.unsent && !message.followup ? "Paused · waiting for Resume"
       : message.solo ? "Next · separate turn" : followupNotes[message.followup],
+    canRelease: waiting && ["scheduled","hold"].includes(message.followup) || undefined,
     mergeRevision: revision,
     sendRevision: message.solo ? undefined : revision,
     retryRevision: message.solo ? revision : undefined,
@@ -779,6 +780,14 @@ async function handleApi(request, response, url, who) {
           }
           broadcast("tab", { key: session.key })
           return json(response, 200, { ok: true, result })
+        }
+        if (["edit", "remove", "schedule", "releasePrompt", "move"].includes(body.action)) {
+          const apply = () => changeQueuedPrompt(session, body)
+          if (findSession(parts[2]) !== session || conversation !== session.store.sessionID ||
+              !(who.local ? apply() : withRemoteLinkInput(apply)))
+            return json(response, 409, {error:"Prompt changed or action unavailable. Check the queue and delivery rules."})
+          broadcast("tab", { key: session.key })
+          return json(response, 200, {ok:true})
         }
         if (body.action === "mergeSelected" || body.action === "mergeAll") {
           if (body.sessionId !== session.store.sessionID || findSession(parts[2]) !== session ||

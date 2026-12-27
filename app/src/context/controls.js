@@ -170,7 +170,7 @@ export function controlRows(s, phone) {
     ...(delivery ? [
       delivery,
       { id:"together", icon:"≡", on:delivery.together, label:"Together · " + (delivery.together ? "Yes" : "No"), click:"codex.queue.together", right:"codex.queue" },
-      { id:"organized", icon:"№", on:delivery.organized, label:"Org (Organized) · " + (delivery.organized ? "Yes" : "No"), click:"codex.queue.organized", right:"codex.queue", action:"Send ready prompts together as numbered requests" },
+      { id:"organized", icon:"№", on:delivery.organized, label:"Organized · " + (delivery.organized ? "Yes" : "No"), click:"codex.queue.organized", right:"codex.queue", action:"Send ready prompts together as numbered requests" },
     ] : []),
     ...(showFableControls(s) ? [
       { id: "fallback", icon: fallback.enabled ? "◉" : "○", on: fallback.enabled, color: "success", label: fallback.enabled ? "Fable fallback on" : "Fable fallback off", click: "fable.fallback.toggle", right: "fable.fallback.settings" },

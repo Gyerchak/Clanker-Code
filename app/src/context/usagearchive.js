@@ -8,7 +8,7 @@ import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 
 const HOUR = 3600000
-const ranges = new Map([["1h", HOUR], ["5h", 5 * HOUR], ["24h", 24 * HOUR], ["7d", 168 * HOUR], ["30d", 720 * HOUR], ["all", 0]])
+const ranges = new Map([["1h", HOUR], ["5h", 5 * HOUR], ["24h", 24 * HOUR], ["3d", 72 * HOUR], ["7d", 168 * HOUR], ["30d", 720 * HOUR], ["all", 0]])
 const hash = text => createHash("sha256").update(text).digest("hex").slice(0, 32)
 const short = (value, size = 100) => String(value ?? "").replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim().slice(0, size)
 // Titles can be generated from the start of the first prompt. Only keep
@@ -202,6 +202,18 @@ export function usageArchive(directory, source) {
   return { observe, record, rename, indexed, markIndexed, identify, hasEarlierBoxes, peers, read: (query, now) => queryHistory(db, peers.locations(), query, now), close: () => db.close() }
 }
 
+// The web client sends comma-separated IDs. The terminal sends arrays.
+// Never widen a malformed selection to include every session.
+function selectedIds(value, limit, pattern) {
+  if (value == null || value === "") return []
+  const ids = typeof value === "string" ? value.split(",") : value
+  if (!Array.isArray(ids) || ids.length > limit ||
+      ids.some(id => typeof id !== "string" || !pattern.test(id))) throw new RangeError("Invalid history selection")
+  return [...new Set(ids)]
+}
+
+const placeholders = keys => keys.map(() => "?").join(",")
+
 // Time windows are half-open, with one additional millisecond at the live
 // edge so a just-arrived record is included. Only dated requests make bars.
 function queryHistory(db, locations, query = {}, now = Date.now()) {
@@ -215,7 +227,11 @@ function queryHistory(db, locations, query = {}, now = Date.now()) {
   const offset = span ? field(query.offset, 0, Math.floor((custom ? first : now) / span), 0) : 0
   const sources = [...locations.values()]
   const source = ["acode", "box"].includes(query.source) || sources.some(item => item.id === query.source) ? query.source : "all"
-  const session = /^[a-f0-9]{32}$/.test(query.session) ? query.session : ""
+  const sourceIds = selectedIds(query.sourceIds, 48, /^[a-zA-Z0-9:_\/-]{1,160}$/)
+  const sessionIds = selectedIds(query.sessionIds, 80, /^[a-f0-9]{32}$/)
+  const session = !sessionIds.length && /^[a-f0-9]{32}$/.test(query.session) ? query.session : ""
+  const focus = session ? [session] : sessionIds
+  const split = query.split === "session" ? "session" : "source"
   const count = calendar?.dates.length ?? field(query.bins, 6, 120, 48)
   // Discover choices across periods so an empty interval never loses the
   // active filter. Keep provider/model on requests, harness on sessions.
@@ -237,9 +253,10 @@ function queryHistory(db, locations, query = {}, now = Date.now()) {
   const selected = !calendar && meters.find(m => m.id === query.meter)
   const meter = selected?.id || ""
   const args = [], where = []
-  if (source !== "all") {
-    const keys = [...locations].filter(([,item]) => item.kind === source || item.id === source).map(([key]) => key)
-    where.push(keys.length ? "coalesce(history_origin.code,sessions.source) IN (" + keys.map(()=>"?").join(",") + ")" : "0")
+  if (source !== "all" || sourceIds.length) {
+    const keys = [...locations].filter(([,item]) => (source === "all" || item.kind === source || item.id === source)
+      && (!sourceIds.length || sourceIds.includes(item.id))).map(([key]) => key)
+    where.push(keys.length ? "coalesce(history_origin.code,sessions.source) IN (" + placeholders(keys) + ")" : "0")
     args.push(...keys)
   }
   if (provider) { where.push("provider=?"); args.push(provider) }
@@ -267,26 +284,51 @@ function queryHistory(db, locations, query = {}, now = Date.now()) {
     quota: null, estimated: false, reset: false, bySource:{}, acode: totals(), box: totals(),
   }))
   const result = { start, end, earliest: Number.isFinite(earliest) ? earliest : null,
-    range, offset, source, session, provider, providers, engine, engines, model, models, meter, meters,
+    range, offset, source, sourceIds, session, sessionIds, split, provider, providers, engine, engines, model, models, meter, meters,
     ...(calendar ? {year:calendar.year,currentYear:calendar.currentYear,timezone:calendar.timezone} : {}),
     bins, sources, bySource:{}, acode: totals(), box: totals(), total: totals() }
   const interval = from + "at>=? AND at<?" + filter
   const params = [start, end, ...args]
+  // Keep the picker unfiltered so more rows can be added without losing focus.
+  // Reserve space in a long calendar list for explicitly selected sessions.
+  const pinned = calendar && focus.length ? focus : []
   const sessions = db.prepare(`SELECT session AS id, coalesce(history_origin.code,sessions.source) AS source, engine, name, max(at) AS last, ${aggregate}` +
-    interval + " GROUP BY session ORDER BY tokens DESC, last DESC, session" + (calendar ? " LIMIT 500" : "")).all(...params)
+    interval + " GROUP BY session ORDER BY " + (pinned.length ? "session IN (" + placeholders(pinned) + ") DESC, " : "") +
+    "tokens DESC, last DESC, session" + (calendar ? " LIMIT 500" : "")).all(...params, ...pinned)
   result.sessions = sessions.map(s => {
     const origin = locations.get(s.source)
     return { ...s, source:origin?.kind ?? "box", sourceId:origin?.id,
       name:s.name || s.engine + " · " + s.id.slice(0, 8), partial:!!s.partial }
   })
   const bucket = calendar ? "?" : "CAST((at-?)*? / ? AS INTEGER)"
-  const grouped = db.prepare(`SELECT coalesce(history_origin.code,sessions.source) AS source, ${bucket} AS bucket, ${aggregate}` +
-    interval + (session ? " AND session=?" : "") + " GROUP BY 1, bucket")
-  const sessionParams = session ? [session] : []
+  // One grouped scan for both the overall stack and the session split. Keep
+  // the remainder for each workspace so no usage disappears from a busy day.
+  const divide = split === "session"
+  const leaders = divide && !focus.length ? result.sessions.slice(0,12).map(s => s.id) : []
+  const selector = leaders.length ? "CASE WHEN session IN (" + placeholders(leaders) + ") THEN session END" : "session"
+  const grouped = db.prepare(`SELECT coalesce(history_origin.code,sessions.source) AS source, ${bucket} AS bucket, ` +
+    (divide ? selector + " AS series, " : "") + aggregate +
+    interval + (focus.length ? " AND session IN (" + placeholders(focus) + ")" : "") +
+    " GROUP BY 1, bucket" + (divide ? ", series" : ""))
+  const series = new Map()
+  if (divide) {
+    const chosen = new Set(focus.length ? focus : leaders)
+    for (const {id, name, sourceId} of result.sessions) {
+      if (chosen.has(id)) series.set(id, {id, name, sourceId})
+    }
+    result.bySession = {}
+  }
   function addBucket(row) {
     const origin = locations.get(row.source)
     if (!origin) return
     const bin = bins[Math.floor(row.bucket)]
+    if (divide) {
+      const key = row.series ?? "other:" + origin.id
+      if (!series.has(key)) series.set(key, {id:key, sourceId:origin.id, name:"Other sessions", other:true})
+      bin.bySession ??= {}
+      add(bin.bySession[key] ??= totals(),row)
+      add(result.bySession[key] ??= totals(),row)
+    }
     add(bin.bySource[origin.id] ??= totals(),row)
     add(result.bySource[origin.id] ??= totals(),row)
     add(bin[origin.kind], row)
@@ -295,10 +337,11 @@ function queryHistory(db, locations, query = {}, now = Date.now()) {
   }
   if (calendar) {
     for (let i=0;i<bins.length && bins[i].start<=now;i++)
-      for (const row of grouped.iterate(i,bins[i].start,bins[i].end,...args,...sessionParams)) addBucket(row)
+      for (const row of grouped.iterate(i,...leaders,bins[i].start,bins[i].end,...args,...focus)) addBucket(row)
   } else {
-    for (const row of grouped.iterate(start, count, end - start, ...params, ...sessionParams)) addBucket(row)
+    for (const row of grouped.iterate(start, count, end - start, ...leaders, ...params, ...focus)) addBucket(row)
   }
+  if (divide) result.sessionSeries = [...series.values()]
   if (meter) {
     let previous = db.prepare("SELECT deadline FROM readings WHERE meter=? AND at<? ORDER BY at DESC LIMIT 1").get(meter, start)
     const points = db.prepare("SELECT at,used,deadline,estimated FROM readings WHERE meter=? AND at>=? AND at<? ORDER BY at")

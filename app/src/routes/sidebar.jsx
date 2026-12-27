@@ -639,8 +639,8 @@ function SessionControls() {
           extra={" · " + waiting()} click="prompts.queue" right="prompts.schedule" action="Open · Right schedule" />
         <Show when={followup()}>{row => <>
           <FollowupRow row={row()} />
-          <PlanRow icon="№" label={"Org (Organized) · " + (row().organized ? "Yes" : "No")}
-            shortLabel={"Org · " + (row().organized ? "Yes" : "No")} on={row().organized} color={theme.success}
+          <PlanRow icon="№" label={"Organized · " + (row().organized ? "Yes" : "No")}
+            on={row().organized} color={theme.success}
             click="codex.queue.organized" right="codex.queue" action="Send ready prompts together as numbered requests" />
         </>}</Show>
       </box>

@@ -2028,7 +2028,9 @@ function DialogMessage(props                       ) {
       title="Message Actions"
       flatten
       options={[
-        ...(waiting() ? [{title:"Edit, move or remove…",value:"queue.edit",description:"Ctrl+click two prompts to merge"},
+        ...(waiting() ? [{title:"Edit prompt",value:"queue.edit"},
+          {title:"Remove prompt…",value:"queue.remove"},
+          {title:"⚙ Prompt options",value:"queue.options",description:"All actions · Ctrl+click two prompts to merge"},
           ...(!message()?.solo ? [{title:"Send now",value:"queue.send",description:"steer if available, otherwise next turn"}] : []),
           {title:"Move first",value:"queue.first",description:"Ctrl+click ↑"},
           {title:"Move last",value:"queue.last",description:"Ctrl+click ↓"},
@@ -2045,7 +2047,9 @@ function DialogMessage(props                       ) {
         if (option.value === "queue.send") return sendPromptNow(active(),msg.id,msg.queueRevision)
         if (option.value === "queue.first") return movePrompt(active(),msg.id,"first")
         if (option.value === "queue.last") return movePrompt(active(),msg.id,"last")
-        if (option.value === "queue.edit") return promptActions(active(),msg.id)
+        if (option.value === "queue.edit") return promptActions(active(),msg.id,"edit")
+        if (option.value === "queue.remove") return promptActions(active(),msg.id,"remove")
+        if (option.value === "queue.options") return promptActions(active(),msg.id)
         if (option.value === "queue.schedule") return scheduleWaiting(active(),msg.id)
         if (option.value === "message.jump") {
           actions.reveal(msg.id)
@@ -3089,7 +3093,7 @@ function DialogCodexQueue() {
           footer: together() ? "Yes" : "No",
         },
         {
-          title: "Org (Organized)", value: "organized", description: "Send ready prompts together as numbered requests",
+          title: "Organized", value: "organized", description: "Send ready prompts together as numbered requests",
           gutter: <text fg={organized() ? theme.success : theme.textMuted}>{organized() ? "[x]" : "[ ]"}</text>,
           footer: organized() ? "Yes" : "No",
         },

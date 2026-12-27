@@ -1,6 +1,6 @@
 // Only static app files belong in this cache. Requests for chats, media,
 // credentials, pairing links and status snapshots are always network-only.
-const version = "clanker-shell-v23"
+const version = "clanker-shell-v24"
 const shell = ["./", "index.html", "app.js", "desktop.js", "style.css", "workflow.js", "attachments.js", "workflowgame.js", "workflowworld.js", "workflowgame.css", "workflowtime.js", "tree.js", "transcript.js", "quota.js", "workflow.css", "history.js", "usagebins.js", "history.css",
   "icon.svg", "icon-180.png", "icon-192.png", "icon-512.png", "manifest.webmanifest"]
 const files = new Set(shell.map(name => new URL(name, self.registration.scope).href))

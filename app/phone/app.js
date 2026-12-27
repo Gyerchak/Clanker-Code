@@ -1,5 +1,5 @@
 import { renderRecord, renderProviderAlert } from "./transcript.js"
-import { sendNowButton, mergeChoice, queueMergeToolbar, patchTranscript, sameSnapshot, originalButton, showOriginal } from "./transcript.js"
+import { queueActions, mergeChoice, queueMergeToolbar, patchTranscript, sameSnapshot, originalButton, showOriginal } from "./transcript.js"
 import { agentIdentity } from "./tree.js"
 import { activityNote, createWorkflow, createQueue, identityLine, quotaWindows, quotaValue, workerTitleParts } from "./workflow.js"
 // Clanker-Code on a phone: shows the tabs and chats of Clanker-Code running on a computer, sends prompts and files, stops, pauses
@@ -162,11 +162,12 @@ function renderMessage(message) {
       (message.attachments ?? []).map(item => fileLink(item.path, item.name)).join("")
     if (message.sendRevision !== undefined || message.retryRevision !== undefined) {
       const key = state.current
-      box.append(sendNowButton(message, state.detail.sessionId, async body => {
+      box.append(queueActions(message, state.detail.sessionId, async body => {
+        if (key !== state.current || body.sessionId !== state.detail?.sessionId) return false
         try {
           await api("tabs/" + encodeURIComponent(key) + "/queue", body)
           if (state.current === key) await refreshTab()
-        } catch (error) { showError(error) }
+        } catch (error) { showError(error); return false }
       }))
     }
     if (message.queueReason) {

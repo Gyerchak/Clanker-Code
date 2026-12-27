@@ -12,13 +12,15 @@ export function usageBins(bins, metric, cumulative) {
     }
   }
   const acode = running(), box = running()
-  const series = new Map()
+  const sources = new Map(), sessions = new Map()
+  function roll(series, rows) {
+    for (const id of Object.keys(rows ?? {})) if (!series.has(id)) series.set(id, running())
+    if (series.size) return Object.fromEntries([...series].map(([id, add]) => [id, add(ownRow(rows, id))]))
+  }
   return bins.map(b => {
-    for (const id of Object.keys(b.bySource ?? {})) {
-      if (!series.has(id)) series.set(id, running())
-    }
+    const bySource = roll(sources, b.bySource), bySession = roll(sessions, b.bySession)
     return { ...b, acode: acode(b.acode), box: box(b.box),
-      ...(series.size ? {bySource: Object.fromEntries([...series].map(([id, add]) => [id, add(ownRow(b.bySource, id))]))} : {}) }
+      ...(bySource && {bySource}), ...(bySession && {bySession}) }
   })
 }
 
@@ -39,15 +41,15 @@ export function usageSources(data) {
     {id: "acode", kind: "acode", name: "Clanker-Code", label: "Clanker-Code", color: palette[0], aggregate: true},
     {id: "box", kind: "box", name: "Clanker-Box", label: "Clanker-Box", color: palette[3], aggregate: true},
   ]
-  const used = new Set()
   const taken = new Set()
   const colors = new Map()
-  for (const source of [...data.sources].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) {
+  // Give local Clanker-Code the first blue. Use contrasting hues before
+  // repeating a color family, independent of filters or result ordering.
+  const order = item => !item.local ? 2 : item.kind === "acode" ? 0 : 1
+  for (const source of [...data.sources].sort((a, b) => order(a)-order(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
     const seed = hash((source.machineId ?? "") + "\0" + source.id)
-    let slot = seed % palette.length
-    while (used.size < palette.length && used.has(slot)) slot = (slot + 1) % palette.length
-    let color = palette[slot]
-    if (used.size === palette.length) {
+    let color = palette[colors.size]
+    if (!color) {
       let candidate = seed
       do {
         color = "#" + ((candidate & 0x7f7f7f) | 0x808080).toString(16).padStart(6, "0")
@@ -56,7 +58,6 @@ export function usageSources(data) {
     }
     colors.set(source.id, color)
     taken.add(color)
-    used.add(slot)
   }
   const label = source => [source.name, source.machine ?? source.machineId].filter(Boolean).join(" · ") || source.kind
   const counts = new Map()
@@ -71,8 +72,47 @@ export function visibleUsageSources(sources, scope) {
   return sources.filter(source => !scope || scope === "all" || source.kind === scope || source.id === scope)
 }
 
+// Each segment has a workspace owner. Keep its name and swatch available
+// even when several sessions from the same box share a stack.
+export function usageSeries(data) {
+  const sources = visibleUsageSources(usageSources(data), data.source)
+    .filter(s => !data.sourceIds?.length || data.sourceIds.includes(s.id))
+  if (data.split !== "session" || !data.sessionSeries) {
+    const active = sources.filter(s => s.aggregate || ownRow(data.bySource, s.id))
+    return active.length ? active : sources
+  }
+  const groups = new Map(sources.map(s => [s.id, []]))
+  for (const session of data.sessionSeries) groups.get(session.sourceId)?.push(session)
+  return sources.flatMap(source => {
+    const group = groups.get(source.id)
+    const counts = new Map()
+    for (const {name} of group) counts.set(name, 1 + (counts.get(name) ?? 0))
+    // Assign alternating light and dark shades. Keep them stable when the
+    // order changes because a session’s total overtakes another's.
+    const order = new Map(group.map(item=>item.id).sort().map((id,i)=>[id,i]))
+    return group.map(item => {
+      const suffix = counts.get(item.name) > 1 ? " · " + item.id.slice(-5) : ""
+      const name = item.name + suffix
+      const color = group.length === 1 ? source.color : sessionTint(source.color, order.get(item.id), group.length)
+      return {...item, name, kind:source.kind, sessionId:item.other ? undefined : item.id,
+        sourceLabel:source.label, sourceColor:source.color, color, label:name + " · " + source.label}
+    })
+  })
+}
+
+function sessionTint(base, index, length) {
+  const step = Math.floor(index / 2)
+  const rank = index % 2 ? length - step - 1 : step
+  const blend = -.25 + .78 * rank / (length - 1)
+  return "#" + base.slice(1).match(/../g).map(channel => {
+    const n = parseInt(channel, 16)
+    return Math.round(n + (blend > 0 ? 255 - n : n) * blend).toString(16).padStart(2, "0")
+  }).join("")
+}
+
 export function usageSourceValue(row, source) {
-  return (source.aggregate ? row[source.id] : ownRow(row.bySource, source.id)) ?? emptyUsage
+  const values = source.sourceId ? row.bySession : row.bySource
+  return (source.aggregate ? row[source.id] : ownRow(values, source.id)) ?? emptyUsage
 }
 
 export function usagePeak(bins, sources, metric, mode) {

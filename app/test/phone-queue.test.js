@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { sendNowButton } from "../phone/transcript.js"
+import { changeQueuedPrompt } from "../src/context/promptqueue.js"
 import { createQueue } from "../phone/workflow.js"
 
 test("phone switches queued delivery independently of held messages and mode", async () => {
@@ -52,4 +53,29 @@ test("Send now targets the displayed revision once while the request is pending"
   await Promise.all([button.onclick(event), button.onclick(event)])
   assert.deepEqual(requests, [{ action:"sendNow", id:"first", revision:3, sessionId:"thread" }])
   assert.equal(button.disabled,false)
+})
+
+test("direct queue actions reject stale revisions, changed sessions and unavailable prompts", () => {
+  const calls = []
+  const rows = [{id:"a",text:"first",queueRevision:3}, {id:"b",text:"second",followup:"hold"}]
+  const session = {
+    store:{sessionID:"thread"}, waitingItems:()=>rows, waitingDelivery:()=>({}),
+    changeWaiting:(...args)=>calls.push(args)
+  }
+  const act = fields => changeQueuedPrompt(session, {sessionId:"thread", id:"a", revision:3, action:"remove", ...fields})
+  for (const fields of [{revision:2}, {sessionId:"old"}, {id:"missing"}, {action:"edit",text:" "},
+    {action:"schedule",at:0}, {action:"releasePrompt"}, {action:"move",direction:"first"}])
+    assert.equal(act(fields), false)
+  session.store.child = true
+  assert.equal(act({}),false)
+  session.store.child = false
+  assert.equal(calls.length, 0)
+  act({action:"edit",text:"edited"})
+  act({action:"move",direction:"down"})
+  act({action:"releasePrompt",id:"b",revision:0})
+  act({})
+  assert.deepEqual(calls, [
+    ["a","edit","edited","first"], ["a","move","b","first"],
+    ["b","release",undefined,"second"], ["a","remove",undefined,"first"]
+  ])
 })

@@ -1,5 +1,11 @@
 # Changelog
 
+## v6.5.0 — 2026-12-27
+
+- **Usage history** now has a rolling **3d** range. **Back to graph** or **Y** returns from the yearly calendar to your previous graph.
+- Choose **Stacked** to see activity over time or **Compare** to rank period totals. Split by workspace or session, then select the boxes and conversations to include. Colors and labels identify Clanker-Code and each named box. Quota stays an account reading, with estimated workspace shares.
+- **Edit** and **Remove** on waiting prompts go straight to the editor and confirmation. **⚙ Options** lists the other actions, including moving, scheduling and merging. The numbered queue mode is now called **Organized**.
+
 ## v6.4.0 — 2026-12-27
 
 - Open **Talk** with `/talk` for a small 3D companion on Linux. Click to replay a spoken reply and right-click for voice and agent settings. The avatar follows playback, pauses and seeks. The current agent and Haiku options are opt-in and explain their token use. Use `/speak` to dictate.

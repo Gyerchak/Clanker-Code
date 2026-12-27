@@ -81,11 +81,31 @@ export function sendPromptNow(tab, id, revision, currentOnly = false) {
   return true
 }
 
-export function promptActions(tab, id) {
+export function promptActions(tab, id, direct) {
   const msg=tab.waitingItems().find(item=>item.id===id)
   if(!msg)return stale()
   const before=msg.text,thread=tab.store.sessionID,revision=msg.queueRevision
-  const change=(action,arg)=>here(tab,thread) && tab.changeWaiting(id,action,arg,before)
+  const change=(action,arg)=>here(tab,thread) &&
+    tab.waitingItems().some(row=>row.id === id && row.queueRevision === revision) &&
+    tab.changeWaiting(id,action,arg,before)
+  const finish = () => {
+    dialog.pop()
+    if (!direct) dialog.pop()
+  }
+  function edit() {
+    if (!tab.lockWaiting(id)) return stale()
+    dialog.push(() => <DialogText title="Edit waiting prompt" value={before} onConfirm={value => {
+      if (!value.trim()) return warn("Use Remove to discard the prompt.")
+      if (!change("edit",value)) return warn("Prompt sent, changed or command type changed. Your edit remains here.")
+      finish()
+    }}/>, () => tab.unlockWaiting(id), "large")
+  }
+  function remove() {
+    dialog.push(() => <DialogConfirm title="Remove this waiting prompt?" message={short(msg)}
+      onConfirm={() => { if (!change("remove")) stale(); finish() }}/>)
+  }
+  if (direct === "edit") return edit()
+  if (direct === "remove") return remove()
   dialog.push(()=>{
     const renderer = useRenderer()
     return <DialogSelect title={"Waiting prompt · "+short(msg)}
@@ -96,6 +116,8 @@ export function promptActions(tab, id) {
         description:tab.waitingDelivery(id)?.reason ?? "Insert without changing its queue position if refused"}] :
         [{title:"Send now",value:"send",description:"steer if available, otherwise next turn"}]),
       {title:selectedPrompt(tab,id) ? "Unselect for merge" : "Select for merge",value:"selectMerge"},
+      ...(selectedRows(tab).length>=2 ? [{title:"Merge selected",value:"mergeSelected"}] : []),
+      ...(tab.waitingItems().length>=2 ? [{title:"Merge all",value:"mergeAll"}] : []),
       {title:"Move up",value:"up"},{title:"Move down",value:"down"},
       {title:"Move first",value:"first"},{title:"Move last",value:"last"},
       {title:"Schedule…",value:"time",description:"local time or date and time"},
@@ -108,20 +130,14 @@ export function promptActions(tab, id) {
         case "send": if(!sendPromptNow(tab,id,revision))return;break
         case "retry": if(!sendPromptNow(tab,id,revision,true))return;break
         case "selectMerge": selectForMerge(tab,id);break
+        case "mergeSelected": case "mergeAll": mergePrompts(tab,option.value==="mergeAll");break
         case "copy":
           if (!copyText(renderer, textWithPaths(msg.text, msg.attachments))) return warn("Cannot access the clipboard.")
           toast.show({variant:"success",message:"Prompt copied"})
           break
-        case "edit":
-          if (!tab.lockWaiting(id)) return stale()
-          return dialog.push(()=><DialogText title="Edit waiting prompt" value={before} onConfirm={value=>{
-          if(!value.trim()) return warn("Use Remove to discard the prompt.")
-          if(!change("edit",value))return warn("Prompt sent, changed or command type changed. Your edit remains here.")
-          dialog.pop();dialog.pop()
-        }}/>,()=>tab.unlockWaiting(id))
-        case "time":return scheduleWaiting(tab,id)
-        case "remove":return dialog.push(()=><DialogConfirm title="Remove this waiting prompt?" message={short(msg)}
-          onConfirm={()=>{if(!change("remove"))stale();dialog.pop();dialog.pop()}}/>)
+        case "edit": return edit()
+        case "remove": return remove()
+        case "time": return scheduleWaiting(tab,id)
         case "release": if(!change("release"))return warn("Resume or reconnect the session first.");break
         default:if(!movePrompt(tab,id,option.value==="up"?-1:option.value==="down"?1:option.value))return warn("Already at the edge of the queue.")
       }
@@ -136,7 +152,7 @@ export function batchDialog() {
   dialog.push(() => <DialogSelect title="Send queued together?" current={queuePolicy(tab.store)}
     options={[
       { title:"Yes", value:"all", description:"All at once · one combined message" },
-      { title:"Org (Organized)", value:"organized", description:"One message with numbered requests, in order" },
+      { title:"Organized", value:"organized", description:"One message with numbered requests, in order" },
       { title:"No", value:"one", description:"One by one · a turn for each prompt" },
       { title:"Harness default", value:"default", description:"Codex and Claude send one by one" },
     ]}

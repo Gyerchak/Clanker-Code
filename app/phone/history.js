@@ -1,8 +1,7 @@
 // The same read-only report runs in the browser sidebar and the phone workflow.
-import { calendarCells, quotaSources, usageBins, usagePeak, usageScopes, usageSources, usageSourceValue, visibleUsageSources } from "./usagebins.js"
+import { calendarCells, quotaSources, usageBins, usagePeak, usageScopes, usageSeries, usageSources, usageSourceValue, visibleUsageSources } from "./usagebins.js"
 
-const ranges = ["1h", "5h", "24h", "7d", "30d", "all"]
-const views = {stacked: "Stacked", grouped: "Grouped", line: "Line"}
+const ranges = ["1h", "5h", "24h", "3d", "7d", "30d", "all"]
 const metrics = { quota: "Quota", tokens: "Tokens", amount: "API value" }
 const number = n => n.toLocaleString()
 const short = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 2 })
@@ -29,12 +28,12 @@ function append(parent, tag, text, className) {
 }
 
 // Keep missing readings blank. Each point is the last reading in its interval.
-function draw(root, data, metric, cumulative, mode, selected) {
+function draw(root, data, metric, cumulative, selected) {
   const { start, end } = data
   const bins = usageBins(data.bins, metric, cumulative)
   const quota = metric === "quota"
-  const series = quota ? [] : visibleUsageSources(usageSources(data), data.source)
-  const peak = quota ? 100 : usagePeak(bins, series, metric, mode)
+  const series = quota ? [] : usageSeries(data)
+  const peak = quota ? 100 : usagePeak(bins, series, metric, "stacked")
   const scale = n => quota ? n + "%" : metric === "tokens" ? short.format(n) : "$" + (n && n < 1 ? Number(n.toPrecision(2)) : short.format(n))
   const chart = root.querySelector(".uh-chart")
   chart.replaceChildren()
@@ -49,7 +48,7 @@ function draw(root, data, metric, cumulative, mode, selected) {
     label.style.transform = "translateX(" + fraction * -100 + "%)"
   }
   const slots = append(chart, "div", "", "uh-slots")
-  slots.dataset.mode = quota ? "quota" : mode
+  slots.dataset.mode = quota ? "quota" : "stacked"
   slots.setAttribute("aria-hidden", "true")
   let latest = -1
   bins.forEach((b, index) => {
@@ -72,34 +71,14 @@ function draw(root, data, metric, cumulative, mode, selected) {
     } else {
       for (const source of series) {
         const value = usageSourceValue(b, source)[metric] || 0
-        if (value) latest = index
-        if (mode === "line" || (!value && mode === "stacked")) continue
-        const mark = append(slot, "i", "", value ? "uh-bar" : "uh-gap")
+        if (!value) continue
+        latest = index
+        const mark = append(slot, "i", "", "uh-bar")
         mark.style.height = (peak ? 100 * value / peak : 0) + "%"
         mark.style.color = source.color
       }
     }
   })
-  if (!quota && mode === "line" && peak) {
-    const svgNS = "http://www.w3.org/2000/svg"
-    const plot = document.createElementNS(svgNS, "svg")
-    plot.classList.add("uh-lines")
-    plot.setAttribute("viewBox", "0 0 1000 100")
-    plot.setAttribute("preserveAspectRatio", "none")
-    plot.setAttribute("aria-hidden", "true")
-    for (const source of series) {
-      const values = bins.map(bin => usageSourceValue(bin, source)[metric] || 0)
-      if (!values.some(Boolean)) continue
-      const path = document.createElementNS(svgNS, "polyline")
-      const point = (index, value) => (index + .5) * 1000 / bins.length + "," + (100 - value / peak * 100)
-      const points = ["0," + (100 - values[0] / peak * 100), ...values.map((value, index) => point(index, value)),
-        "1000," + (100 - values.at(-1) / peak * 100)]
-      path.setAttribute("points", points.join(" "))
-      path.setAttribute("stroke", source.color)
-      plot.append(path)
-    }
-    chart.append(plot)
-  }
   const legend = root.querySelector(".uh-legend")
   legend.replaceChildren()
   legend.hidden = quota
@@ -134,8 +113,10 @@ function draw(root, data, metric, cumulative, mode, selected) {
     }
     else for (const source of series) {
       const row = usageSourceValue(b, source)
+      if (series.length > 4 && !row.tokens && !row.amount && !row.partial) continue
       markSource(readout, source, source.label + " " + (metric === "amount" ? price(row) : number(row.tokens)), "b")
     }
+    if (!quota && readout.children.length === 1) append(readout, "b", "No recorded usage")
     cursor.setAttribute("aria-valuetext", Array.from(readout.children, el => el.textContent).join(", "))
   }
   cursor.oninput = () => inspect(+cursor.value)
@@ -144,6 +125,29 @@ function draw(root, data, metric, cumulative, mode, selected) {
       inspect(Math.min(bins.length - 1, Math.max(0, Math.floor(event.offsetX * bins.length / cursor.clientWidth))))
   }
   inspect(selected ?? (latest < 0 ? bins.length - 1 : latest))
+}
+
+function drawCompare(root, data, metric) {
+  const chart = root.querySelector(".uh-compare")
+  chart.replaceChildren()
+  const rows = usageSeries(data).map(source => ({ source, total: usageSourceValue(data, source) }))
+    .filter(({ total }) => total.tokens || total.amount || total.partial)
+    .sort((a, b) => b.total[metric] - a.total[metric])
+  const peak = rows[0]?.total[metric]
+  if (!rows.length) append(chart, "li", "No recorded usage")
+  for (const { source, total } of rows) {
+    const row = append(chart, "li", "")
+    const title = append(row, "div", "", "uh-compare-title")
+    markSource(title, source, source.sourceLabel ? source.name : source.label)
+    if (source.sourceLabel) markSource(title, { color: source.sourceColor }, source.sourceLabel, "small")
+    append(row, "b", metric === "amount" ? price(total) : number(total.tokens) + " tokens")
+    const track = append(row, "div", "", "uh-track")
+    const bar = append(track, "i", "")
+    bar.style.backgroundColor = source.color
+    bar.style.width = (peak ? 100 * total[metric] / peak : 0) + "%"
+  }
+  root.querySelector(".uh-note").textContent = "Totals for this period. Bars are relative to the largest total." +
+    (metric === "amount" ? " Estimated USD · * partial · — unavailable" : "")
 }
 
 function drawCalendar(root, data, metric, selected) {
@@ -158,7 +162,7 @@ function drawCalendar(root, data, metric, selected) {
   const legend = root.querySelector(".uh-legend")
   legend.replaceChildren()
   legend.hidden = false
-  const series = visibleUsageSources(usageSources(data),data.source)
+  const series = usageSeries(data)
   for (const source of series) markSource(legend,source,source.label)
   const labels = append(panel,"div","","uh-calendar-months")
   const latest = cells.findLast(entry=>entry.level>0)?.index ?? 0
@@ -234,6 +238,10 @@ export function openUsageHistory(get, meter = "") {
         <select aria-label="Model"><option value="">All models</option></select>
         <select aria-label="Quota window"><option value="">All plans</option></select>
       </div>
+      <div class="uh-choices">
+        <details class="uh-workspaces"><summary>Workspaces</summary></details>
+        <details class="uh-sessions"><summary>Sessions</summary></details>
+      </div>
       <div class="uh-period">
         <div class="uh-ranges"></div>
         <button value="custom" aria-expanded="false" aria-controls="uh-custom">Custom</button>
@@ -249,10 +257,12 @@ export function openUsageHistory(get, meter = "") {
       <div class="uh-result" hidden>
         <div class="uh-metrics"></div>
         <div class="uh-chart-controls">
+          <select class="uh-split" aria-label="Split by"><option value="source">By workspace</option><option value="session">By session</option></select>
+          <select class="uh-view" aria-label="Chart view"><option value="stacked">Stacked</option><option value="compare">Compare</option></select>
           <label class="uh-cumulative"><input type="checkbox"> Cumulative</label>
-          <select class="uh-view" aria-label="Chart view"><option value="stacked">Stacked</option><option value="grouped">Grouped</option><option value="line">Line</option></select>
         </div>
         <div class="uh-chart"></div>
+        <ol class="uh-compare" aria-label="Ranked usage" hidden></ol>
         <div class="uh-calendar" hidden></div>
         <div class="uh-legend" aria-label="Chart sources"></div>
         <div class="uh-readout"></div>
@@ -276,13 +286,16 @@ export function openUsageHistory(get, meter = "") {
   form.querySelector("span").textContent = Intl.DateTimeFormat().resolvedOptions().timeZone
   const result = find(".uh-result")
   const status = find('[role="status"]')
-  const query = { range: "24h", offset: 0, meter, provider: "", engine: "", model: "", source: "all", session: "", bins: 48,
+  const query = { range: "24h", offset: 0, meter, provider: "", engine: "", model: "", source: "all", split: "source", sourceIds: "", sessionIds: "", bins: 48,
     year:new Date().getFullYear(),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone }
-  let metric = meter ? "quota" : "tokens", request = 0, data, sessionName
+  let metric = meter ? "quota" : "tokens", request = 0, data, graph
   const buttons = {}
   const toggle = find(".uh-cumulative input")
   const view = find(".uh-view")
-  const redraw = () => updateChart(data?.year ? find(".uh-calendar").selected : find(".uh-chart input")?.valueAsNumber)
+  const split = find(".uh-split")
+  split.onchange = () => load({ split: split.value }, true)
+  const redraw = () => updateChart(data?.year ? find(".uh-calendar").selected :
+    find(".uh-chart").hidden ? undefined : find(".uh-chart input")?.valueAsNumber)
   toggle.onchange = redraw
   view.onchange = redraw
   function updateChart(selected) {
@@ -296,40 +309,103 @@ export function openUsageHistory(get, meter = "") {
       append(buttons[key], "b", key === "quota" ? reading ? percent(reading) : "—" :
         key === "amount" ? price(data.total) : number(data.total.tokens))
     }
-    find(".uh-chart-controls").hidden = metric === "quota" || !!data.year
-    find(".uh-chart").hidden = !!data.year
+    const quota = metric === "quota"
+    const compare = !quota && !data.year && view.value === "compare"
+    find(".uh-chart-controls").hidden = quota
+    find(".uh-choices").hidden = quota
+    find(".uh-cumulative").hidden = compare || !!data.year
+    view.hidden = !!data.year
+    find(".uh-chart").hidden = compare || !!data.year
     find(".uh-calendar").hidden = !data.year
-    if (data.year) drawCalendar(dialog,data,metric,selected)
-    else draw(dialog, data, metric, metric !== "quota" && toggle.checked, view.value, selected)
+    find(".uh-compare").hidden = !compare
+    find(".uh-readout").hidden = compare
+    if (compare) {
+      find(".uh-legend").hidden = true
+      drawCompare(dialog, data, metric)
+    } else if (data.year) drawCalendar(dialog, data, metric, selected)
+    else draw(dialog, data, metric, !quota && toggle.checked, selected)
+    if (!quota && data.split === "session" && data.sessionSeries?.some(s => s.other))
+      find(".uh-note").append(" Smaller sessions are grouped by workspace. Select sessions to see them individually.")
   }
   for (const [key, label] of Object.entries(metrics)) {
     buttons[key] = append(find(".uh-metrics"), "button", label)
     buttons[key].onclick = () => {
       metric = key
-      if (key === "quota" && (!query.meter || query.session)) {
-        return load({ meter: query.meter || data.meters[0].id, session: "" })
+      if (key === "quota" && (!query.meter || query.sessionIds)) {
+        return load({ meter: query.meter || data.meters[0].id, sessionIds: "" })
       }
       redraw()
     }
   }
+  function picker(selector, name, items, ids, limit, apply) {
+    const panel = find(selector)
+    const heading = panel.querySelector("summary")
+    heading.textContent = ids.length ? name + " · " + ids.length : name
+    panel.hidden = !items.length && !ids.length
+    panel.open = false
+    panel.replaceChildren(heading)
+    const options = append(panel, "div", "", "uh-options")
+    const chosen = new Set(items.filter(item => ids.includes(item.id)).map(item => item.id))
+    const actions = append(panel, "div", "", "uh-actions")
+    const all = append(actions, "button", "Show all")
+    const submit = append(actions, "button", "")
+    const update = () => {
+      submit.disabled = !chosen.size || chosen.size > limit
+      submit.textContent = chosen.size > limit ? "Select up to " + limit : "Apply (" + chosen.size + ")"
+    }
+    for (const item of items) {
+      const row = append(options, "label", "")
+      const check = append(row, "input", "")
+      check.type = "checkbox"
+      check.checked = chosen.has(item.id)
+      check.onchange = () => {
+        if (check.checked) chosen.add(item.id)
+        else chosen.delete(item.id)
+        update()
+      }
+      markSource(row, item, item.label)
+    }
+    update()
+    all.onclick = () => apply("")
+    submit.onclick = () => apply([...chosen].join(","))
+  }
+  function showChoices() {
+    const sources = usageSources(data).filter(s => !s.aggregate)
+    const byId = new Map(sources.map(item => [item.id, item]))
+    const selected = data.sourceIds?.length ? data.sourceIds : byId.has(query.source) ? [query.source] : []
+    picker(".uh-workspaces", "Workspaces", sources, selected,
+      48, sourceIds => load({ source: "all", sourceIds, sessionIds: "" }, true))
+    const sessions = data.sessions.map(session => {
+      const owner = byId.get(session.sourceId)
+      return { id: session.id, color: owner?.color, label: [
+        session.name, owner?.label ?? usageScopes[session.source], date.format(session.last)
+      ].filter(Boolean).join(" · ") }
+    })
+    picker(".uh-sessions", "Sessions", sessions, data.sessionIds ?? [], 80, sessionIds => {
+      if (metric === "quota") metric = "tokens"
+      load({ sessionIds }, true)
+    })
+  }
   function showSessions() {
     const list = find(".uh-list")
     list.replaceChildren()
-    const selected = data.sessions.find(s => s.id === query.session)
-    find(".uh-heading button").hidden = !query.session
+    const ids = new Set(data.sessionIds)
+    const selected = data.sessions.filter(s => ids.has(s.id))
+    find(".uh-heading button").hidden = !ids.size
     const totals = find(".uh-summary")
     totals.replaceChildren()
-    if (selected) sessionName = selected.name
-    append(totals, "strong", query.session ? sessionName : "All sessions")
-    if (query.session && !selected) append(totals, "small", "No activity for this session in this period")
+    append(totals, "strong", !ids.size ? "All sessions" : ids.size === 1 && selected.length ? selected[0].name : ids.size + " selected sessions")
+    if (ids.size > selected.length) append(totals, "small", "Some selected sessions have no activity in this period.")
     const sources = usageSources(data)
-    for (const item of visibleUsageSources(sources, query.source))
+    for (const item of visibleUsageSources(sources, query.source)) {
+      if (data.sourceIds?.length && !data.sourceIds.includes(item.id)) continue
       markSource(totals, item, item.label + " · " + summary(usageSourceValue(data, item)))
+    }
     append(totals, "small", detail(data.total))
     if (!data.sessions.length) append(list, "span", "No sessions in this period")
     for (const session of data.sessions) {
       const button = append(list, "button", "")
-      button.setAttribute("aria-pressed", selected === session)
+      button.setAttribute("aria-pressed", ids.has(session.id))
       append(button, "b", session.name)
       append(button, "span", summary(session))
       const owner = sources.find(item => item.id === (session.sourceId ?? session.source))
@@ -337,12 +413,23 @@ export function openUsageHistory(get, meter = "") {
       append(button, "small", detail(session))
       button.onclick = () => {
         if (metric === "quota") metric = "tokens"
-        load({ session: selected === session ? "" : session.id }, true)
+        load({ sessionIds: ids.size === 1 && ids.has(session.id) ? "" : session.id }, true)
       }
     }
   }
   async function load(changes, refocus = false) {
+    if (changes?.range === "year" && query.range !== "year") {
+      const { range, from, to, offset, meter } = query
+      graph = { range, from, to, offset, meter, metric }
+      if (metric === "quota") metric = "tokens"
+    } else if (query.range === "year" && changes?.range && changes.range !== "year") {
+      metric = graph.metric
+      if (metric === "quota") query.sessionIds = ""
+      query.meter = graph.meter
+    }
     Object.assign(query, changes)
+    yearButton.textContent = query.range === "year" ? "Back to graph" : "Year"
+    year.hidden = query.range !== "year"
     if (query.range !== "custom") {
       delete query.from
       delete query.to
@@ -351,13 +438,16 @@ export function openUsageHistory(get, meter = "") {
     const id = ++request
     status.textContent = "Loading usage…"
     result.hidden = true
+    find(".uh-choices").hidden = true
     earlier.disabled = later.disabled = true
     engine.disabled = model.disabled = plan.disabled = true
     find(".uh-dates span").textContent = ""
     for (const button of dialog.querySelectorAll(".uh-period button"))
       button.setAttribute("aria-pressed", button.value === query.range)
     try {
-      const response = await get("history?" + new URLSearchParams(query))
+      const params = new URLSearchParams(query)
+      if (query.range !== "year") params.delete("year")
+      const response = await get("history?" + params)
       if (id !== request || !dialog.open) return
       if (!response.bins?.length) throw new Error(response.error || "No history available")
       data = response
@@ -376,7 +466,16 @@ export function openUsageHistory(get, meter = "") {
       source.replaceChildren(...Object.entries(usageScopes).map(([id, name]) => new Option(name, id)))
       for (const item of usageSources(data)) if (!item.aggregate) source.add(new Option(item.label, item.id))
       source.value = query.source = data.source ?? query.source
-      query.session = data.session || ""
+      query.sessionIds = (data.sessionIds ?? []).join(",")
+      query.sourceIds = (data.sourceIds ?? []).join(",")
+      if (query.sourceIds) {
+        const current = new Option(data.sourceIds.length + " selected", "selected")
+        current.disabled = true
+        source.add(current)
+        source.value = "selected"
+      }
+      split.value = query.split = data.split || "source"
+      showChoices()
       const format = query.range === "custom" ? fullDate : date
       find(".uh-dates span").textContent = data.year ? "" : format.format(data.start) + " – " + format.format(data.end)
       year.hidden = !data.year
@@ -392,7 +491,8 @@ export function openUsageHistory(get, meter = "") {
       result.hidden = false
       if (refocus) {
         find(".wf-scroll").scrollTop = 0
-        buttons[metric].focus({ preventScroll: true })
+        const control = changes.split ? split : buttons[metric]
+        control.focus({ preventScroll: true })
       }
     } catch (error) {
       if (id !== request || !dialog.open) return
@@ -430,29 +530,36 @@ export function openUsageHistory(get, meter = "") {
     custom.focus()
     load({ range: "custom", from: start, to: end, offset: 0 })
   }
-  for (const range of [...ranges,"year"]) {
-    const button = append(find(".uh-ranges"), "button", range === "all" ? "All" : range === "year" ? "Year" : range)
+  for (const range of ranges) {
+    const button = append(find(".uh-ranges"), "button", range === "all" ? "All" : range)
     button.value = range
     button.onclick = () => load({ range, offset: 0 })
+  }
+  const yearButton = append(find(".uh-ranges"), "button", "Year")
+  yearButton.value = "year"
+  yearButton.onclick = () => {
+    if (query.range !== "year") return load({ range: "year", offset: 0 })
+    const { range, from, to, offset } = graph
+    load({ range, from, to, offset })
   }
   year.onchange = () => load({year:Number(year.value)})
   earlier.onclick = () => data?.year ? load({year:data.year-1}) : load({ offset: query.offset + 1 })
   later.onclick = () => data?.year ? load({year:data.year+1}) : load({ offset: query.offset - 1 })
   function activity(changes) {
     if (metric === "quota") metric = "tokens"
-    load({ meter: "", session: "", ...changes })
+    load({ meter: "", sessionIds: "", ...changes })
   }
   provider.onchange = () => activity({ provider: provider.value, engine: "", model: "" })
   engine.onchange = () => activity({ engine: engine.value, model: "" })
   model.onchange = () => activity({ model: model.value })
   plan.onchange = () => {
     metric = plan.value ? "quota" : "tokens"
-    load({ meter: plan.value, session: "" })
+    load({ meter: plan.value, sessionIds: "" })
   }
   source.onchange = () => {
-    load({ source: source.value, session: "" })
+    load({ source: source.value, sourceIds: "", sessionIds: "" })
   }
-  find(".uh-heading button").onclick = () => load({ session: "" }, true)
+  find(".uh-heading button").onclick = () => load({ sessionIds: "" }, true)
   dialog.onkeydown = event => event.stopPropagation()
   find(".wf-close").onclick = () => dialog.close()
   dialog.onclose = () => dialog.remove()

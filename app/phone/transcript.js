@@ -194,6 +194,7 @@ export function queueMergeToolbar(root, sessionId, send) {
       bar.updateMerge()
     }
   }
+  root.dataset.queueToolbar = "ready"
   bar.updateMerge = update
   selected.onclick = () => void merge(false)
   all.onclick = () => void merge(true)
@@ -279,4 +280,109 @@ export function renderProviderAlert(item) {
   node.textContent=[item.title,item.text,[item.date,item.status,item.source,"/grok"].filter(Boolean).join(" · ")].filter(Boolean).join("\n")
   document.body.append(node)
   providerTimer=setTimeout(()=>node.remove(),Math.min(60000,alertUntil-Date.now()))
+}
+
+// Both browser clients render the same waiting prompt controls. Keep the
+// editor outside the live transcript so a refresh cannot erase a draft.
+export function queueActions(message, sessionId, send) {
+  const row = document.createElement("div")
+  row.className = "queue-actions"
+  const button = (label, run) => {
+    const node = document.createElement("button")
+    node.type = "button"
+    node.textContent = label
+    node.onclick = run
+    return node
+  }
+  const open = action => {
+    const panel = document.createElement("dialog")
+    panel.className = "queue-dialog"
+    panel.onkeydown = event => event.stopPropagation()
+    panel.onclose = () => panel.remove()
+    const title = document.createElement("h3")
+    const content = document.createElement("div")
+    const feedback = document.createElement("p")
+    feedback.setAttribute("role", "alert")
+    const cancel = button("Cancel", () => panel.close())
+    panel.append(title, content, feedback, cancel)
+    let pending = false
+    async function apply(action, fields = {}) {
+      if (pending) return
+      pending = true
+      try {
+        const ok = await send({action, ...fields, sessionId, id:message.id,
+          revision:message.sendRevision ?? message.retryRevision})
+        if (ok !== false) panel.close()
+        else feedback.textContent = "Could not apply this action. Check the queue before retrying."
+      } finally { pending = false }
+    }
+    function show(action) {
+      content.replaceChildren()
+      feedback.textContent = ""
+      title.textContent = action === "edit" ? "Edit waiting prompt" : action === "remove" ?
+        "Remove this waiting prompt?" : action === "schedule" ? "Schedule prompt" : "Prompt options"
+      panel.setAttribute("aria-label", title.textContent)
+      if (action === "edit" || action === "schedule") {
+        const edit = action === "edit"
+        const field = document.createElement(edit ? "textarea" : "input")
+        if (edit) field.value = message.text
+        else field.type = "datetime-local"
+        field.setAttribute("aria-label", edit ? "Prompt text" : "Local date and time")
+        field.required = true
+        const save = () => {
+          if (!field.reportValidity()) return
+          if (edit) {
+            if (!field.value.trim()) return feedback.textContent = "Use Remove to discard this prompt."
+            return apply(action, {text: field.value})
+          }
+          const local = new Date(field.value)
+          if (!(local.getTime() > Date.now()) || local.getHours() !== Number(field.value.slice(11,13)))
+            return feedback.textContent = "Choose a valid future date and time."
+          return apply(action, {at:local.getTime()})
+        }
+        const note = document.createElement("small")
+        note.textContent = edit ? "The queue keeps running until you save." : "Use local time and keep this tab open."
+        content.append(field, note, button(edit ? "Save" : "Schedule", save))
+        field.focus()
+      } else if (action === "remove") {
+        const preview = document.createElement("p")
+        preview.textContent = message.text || "Attached files"
+        content.append(preview, button("Remove", () => apply(action)))
+        cancel.focus()
+      } else {
+        const delivery = sendNowButton(message, sessionId, async body => {
+          if (await send(body) !== false) panel.close()
+          else feedback.textContent = "Delivery unavailable. Check the queue."
+        })
+        content.append(button("Edit", () => show("edit")), delivery,
+          button("Copy prompt", async () => {
+            try { await navigator.clipboard.writeText(message.text); panel.close() }
+            catch { feedback.textContent = "Clipboard unavailable." }
+          }))
+        const check = row.parentElement.querySelector(".queue-merge-choice input")
+        if (check && !check.parentElement.hidden) content.append(button(check.checked ? "Unselect for merge" : "Select for merge",
+          () => { check.click(); panel.close() }))
+        const toolbar = row.closest("[data-queue-toolbar]")?.queueMerge
+        if (toolbar && !toolbar.hidden) for (const action of toolbar.querySelectorAll("button")) {
+          if (!action.disabled) content.append(button(action.textContent, () => {
+            if (!row.isConnected || action.disabled) return feedback.textContent = "The queue has changed. Check the selection."
+            panel.close()
+            action.click()
+          }))
+        }
+        for (const direction of ["up", "down", "first", "last"])
+          content.append(button("Move " + direction, () => apply("move", {direction})))
+        content.append(button("Schedule…", () => show("schedule")))
+        if (message.canRelease) content.append(button("Queue when ready", () => apply("releasePrompt")))
+        content.append(button("Remove…", () => show("remove")))
+        content.firstElementChild.focus()
+      }
+    }
+    document.body.append(panel)
+    panel.showModal()
+    show(action)
+  }
+  row.append(sendNowButton(message, sessionId, send), button("Edit", () => open("edit")),
+    button("Remove", () => open("remove")), button("⚙ Options", () => open("options")))
+  return row
 }

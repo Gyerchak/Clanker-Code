@@ -2,7 +2,7 @@ import { escape, markdown } from "./markdown.js"
 import { installDwell } from "./dwell.js"
 import { renderRecord, renderProviderAlert } from "./phone/transcript.js"
 import { openUsageHistory } from "./phone/history.js"
-import { sendNowButton, mergeChoice, queueMergeToolbar, patchTranscript, sameSnapshot, originalButton } from "./phone/transcript.js"
+import { queueActions, mergeChoice, queueMergeToolbar, patchTranscript, sameSnapshot, originalButton } from "./phone/transcript.js"
 import { quotaReset } from "./phone/quota.js"
 import { agentIdentity } from "./phone/tree.js"
 import { activityNote, createWorkflow, identityLine, quotaNote, quotaValue, renderSpend, sinceHitLabel, workerTitleParts } from "./phone/workflow.js"
@@ -469,12 +469,13 @@ function renderMessage(message) {
     }
     if (message.sendRevision !== undefined || message.retryRevision !== undefined) {
       const key = state.active
-      div.append(sendNowButton(message, state.tab.sessionId, async body => {
+      div.append(queueActions(message, state.tab.sessionId, async body => {
+        if (key !== state.active || body.sessionId !== state.tab?.sessionId) return false
         try {
           const result = await post("tabs/" + encodeURIComponent(key) + "/queue", body)
           if (result.result === "next") toast("Queued separately after the current turn.")
           if (state.active === key) await refreshTab()
-        } catch (error) { toast(error.message) }
+        } catch (error) { toast(error.message); return false }
       }))
     }
     if (message.queueReason) {

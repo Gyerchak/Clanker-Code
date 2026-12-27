@@ -604,7 +604,18 @@ function openLink(url        ) {
 let draggingPrompt
 function UserMessageView(props                          ) {
   const renderer = useRenderer()
-  let sendPressed = false
+  const queueClick = run => {
+    let pressed = false
+    return {
+      onMouseDown: e => { pressed = e.button === 0 && !e.modifiers?.ctrl },
+      onMouseDrag: () => { pressed = false },
+      onMouseUp: e => {
+        const click = pressed && e.button === 0 && !dialog.open && !renderer.getSelection()?.getSelectedText()
+        pressed = false
+        if (click) run(active(), props.message.id)
+      },
+    }
+  }
   const [hover, setHover] = createSignal(false)
   const color = createMemo(() => agentColor(agentIndex(store.mode === "plan" ? "plan" : "build")))
   return (
@@ -679,21 +690,14 @@ function UserMessageView(props                          ) {
                 </text>
               </Show>
               <Show when={waitingPrompt(props.message) && !store.child}>
-                <box flexDirection="row" gap={1}
+                <box flexDirection="row" flexWrap="wrap" gap={1}
                   onMouseUp={e=>{ e.stopPropagation(); if (e.button===2) scheduleWaiting(active(),props.message.id) }}>
                   <Show when={props.message.solo}>
                     <text fg={theme.success}>Next · separate turn</text>
                   </Show>
                   <text bg={theme.primary} fg={theme.selectedListItemText}
                       ref={helpRef("Send waiting prompt", "Ask the harness to send this waiting prompt now. Some turns must wait for the current one to finish.")}
-                      onMouseDown={e=>{sendPressed=e.button===0 && !e.modifiers?.ctrl}}
-                      onMouseDrag={()=>{sendPressed=false}}
-                      onMouseUp={e=>{
-                        const pressed=sendPressed
-                        sendPressed=false
-                        if(pressed && e.button===0 && !dialog.open && !renderer.getSelection()?.getSelectedText())
-                          sendPromptNow(active(),props.message.id,props.message.queueRevision,!!props.message.solo)
-                      }}>{props.message.solo ? " Retry current turn " : " Send now "}</text>
+                      {...queueClick((tab,id) => sendPromptNow(tab,id,props.message.queueRevision,!!props.message.solo))}>{props.message.solo ? " Retry current turn " : " Send now "}</text>
                   <Show when={props.message.solo && (active().waitingDelivery(props.message.id)?.reason ?? props.message.queueReason)}>
                     {reason => <text fg={theme.textMuted}>{reason()}</text>}
                   </Show>
@@ -704,7 +708,9 @@ function UserMessageView(props                          ) {
                     onMouseUp={e=>{if(draggingPrompt?.tab===active())active().changeWaiting(draggingPrompt.id,"move",props.message.id);draggingPrompt=undefined}}>≡</text>
                   <text fg={theme.primary} onMouseUp={e=>{if(!e.button)movePrompt(active(),props.message.id,e.modifiers?.ctrl?"first":-1)}}>↑</text>
                   <text fg={theme.primary} onMouseUp={e=>{if(!e.button)movePrompt(active(),props.message.id,e.modifiers?.ctrl?"last":1)}}>↓</text>
-                  <text fg={theme.primary} ref={helpRef("Edit waiting prompt", "Review text, timing and removal options before the prompt is sent.")} onMouseUp={e=>{if(!e.button)promptActions(active(),props.message.id)}}>Edit / remove</text>
+                  <text fg={theme.primary} ref={helpRef("Edit waiting prompt", "Change text while keeping position and attachments.")} {...queueClick((tab,id) => promptActions(tab,id,"edit"))}>Edit</text>
+                  <text fg={theme.error} ref={helpRef("Remove waiting prompt", "Confirm removal from the queue.")} {...queueClick((tab,id) => promptActions(tab,id,"remove"))}>Remove</text>
+                  <text fg={theme.primary} ref={helpRef("Prompt options", "All actions for this waiting prompt.")} {...queueClick(promptActions)}>⚙ Options</text>
                 </box>
               </Show>
               <For each={props.message.files}>

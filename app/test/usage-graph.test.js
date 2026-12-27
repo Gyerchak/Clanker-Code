@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import {test} from "node:test"
-import {usageBins, usagePeak, usageSources, usageSourceValue, visibleUsageSources} from "../phone/usagebins.js"
+import {usageBins, usagePeak, usageSeries, usageSources, usageSourceValue, visibleUsageSources} from "../phone/usagebins.js"
 
 const sources = [
   {id: "local", kind: "acode", name: "Clanker-Code", machineId: "workstation", machine: "Workstation", local: true},
@@ -43,4 +43,14 @@ test("each series stays on the common time axis through sparse monthly, cumulati
   assert.equal(usagePeak(bins, series, "tokens", "grouped"), 41)
   assert.equal(usagePeak(accumulated, series, "tokens", "stacked"), 61)
   assert.equal(usageSourceValue(accumulated[2], usageSources({})[0]).tokens, 10)
+})
+
+test("session labels disambiguate equal titles and keep contrasting shades when usage ranks change", () => {
+  const sessionSeries = ["aaaa1","aaaa2","aaaa3"].map(id=>({id,sourceId:"first",name:"Build"}))
+  const series = usageSeries({sources,split:"session",sessionSeries})
+  assert.equal(new Set(series.map(item => item.color)).size,3)
+  assert.equal(new Set(series.map(item => item.label)).size,3)
+  assert.ok(series.every(item => item.label.includes("Studio · Workstation")))
+  assert.deepEqual(usageSeries({sources,split:"session",sessionSeries:[...sessionSeries].reverse()}).reverse(),series)
+  assert.equal(new Set(series.map(item => item.sourceColor)).size,1)
 })

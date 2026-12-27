@@ -774,7 +774,7 @@ export function createQueue(element, submit) {
     <label>Send queued together <select name="together">
       <option value="yes">Yes</option><option value="no">No</option>
     </select></label>
-    <label>Org (Organized) <select name="organized">
+    <label>Organized <select name="organized">
       <option value="yes">Yes</option><option value="no">No</option>
     </select></label>
     <small></small><button type="button" hidden></button>`

@@ -44,3 +44,28 @@ export function editWaiting(item, text, before, isCommand) {
   item.text = text
   return true
 }
+
+// Resolve the displayed prompt against the live queue before touching it.
+// Session.changeWaiting owns command, attachment and delivery constraints.
+export function changeQueuedPrompt(session, body) {
+  if (session.store.child || session.disposed || body.sessionId !== session.store.sessionID ||
+      typeof body.id !== "string" || !Number.isSafeInteger(body.revision)) return false
+  const rows = session.waitingItems()
+  const index = rows.findIndex(row => row.id === body.id)
+  const row = rows[index]
+  if (!row || (row.queueRevision ?? 0) !== body.revision) return false
+  const change = (action, value) => session.changeWaiting(row.id, action, value, row.text)
+  switch (body.action) {
+    case "edit": return typeof body.text === "string" && !!body.text.trim() && change("edit", body.text)
+    case "remove": return change("remove")
+    case "schedule": return Number.isSafeInteger(body.at) && body.at > Date.now() && change("schedule", body.at)
+    case "releasePrompt": return ["scheduled", "hold"].includes(row.followup) &&
+      !session.waitingDelivery(row.id)?.blocked && change("release")
+    case "move": {
+      const positions = { first: 0, up: index - 1, down: index + 1, last: rows.length - 1 }
+      const target = rows[positions[body.direction]]
+      return !!target && target !== row && change("move", target.id)
+    }
+    default: return false
+  }
+}
