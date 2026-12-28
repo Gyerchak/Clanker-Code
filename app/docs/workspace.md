@@ -138,15 +138,19 @@ Click the destination above **Push** and **Release** or use `/git-remote` to cho
 
 ### Git Auto
 
-Right-click **Auto** beside **Break** or open `/git-settings`. Select **Commit locally**, **Build, commit & push** or **Build, push & release**. Click **Auto** or enter `/git-auto` to review the scope and enable it for this window. A lit dot indicates Auto is on. Click again to stop future work. A running Git command may finish. Closing the window or changing the options turns Auto off. The workspace remembers the options.
+Right-click **Auto** beside **Break** or open `/git-settings`. Select **Commit locally**, **Build, commit & push** or **Build, push & release**. Click **Auto** or enter `/git-auto` even during a running turn. Review the repositories and select **Enable Auto**. A lit dot indicates Auto is on. Click again to stop it. A Git command in progress may finish.
+
+**Commit locally** applies the open session’s choices to every tab and window in the same Clanker-Box. One window watches the reviewed checkouts under `Projekt/`. Closing the last window pauses monitoring. Reopening the box restores local Auto for matching checkouts. New repositories require a fresh review. Local commits need no remote and run no build. Editing the settings stops Auto until you approve the new choices.
+
+For Push and Release, and for work outside a box, approval lasts for the current window. The workspace remembers your options.
 
 | Trigger | What happens |
 | --- | --- |
-| After changes settle | The first scan establishes a baseline. Later edits must stay unchanged for two checks, five seconds apart. |
+| After changes settle | Changes must settle for two checks, five seconds apart. Local commits include files edited since the review or restart. Editing a pending file includes that whole file. Untouched pending files stay out. |
 | On a new version | A numeric package version increase or a new higher `vX.Y.Z` tag at HEAD triggers the action. Release uses that version. |
 | On a timer | Choose 1–1,440 minutes. The first interval includes pending work. |
 
-Auto waits for idle agents by default. It runs build commands locally and stops on errors or changes to the reviewed destinations, repositories or branches. Check **Last activity** before starting again. Each repository can finish independently.
+**Wait for idle** defaults to off. Switch it on to defer work until the monitoring window is idle. Each checkout settles independently. Local Auto waits for staged work and ongoing Git operations to finish in that checkout. If a file changes while the writer drafts a subject, Auto checks it again. Push and Release run the reviewed builds. Check **Last activity** for waiting states and errors.
 
 **Commit writer** defaults to a separate GPT-6.2 Sol worker with low effort when you approve Auto. You can choose another available model and its effort level without changing the chat. The request includes the action, file count and up to 24 filtered relative file names. It can incur model usage. Choose **Local Git summary** for no model calls. The local summary also covers an unavailable writer. Manual Push and Release keep your editable commit message.
 

@@ -54,7 +54,7 @@ import { autostartState, installAutostart, removeAutostart } from "./context/aut
 import { execFile } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { formatToolName } from "../phone/tool-names.js"
-import { openRepos, openGitRemote, openGitSettings, toggleGitAuto } from "./component/repo-actions"
+import { openRepos, openGitRemote, openGitSettings, toggleGitAuto, restoreBoxAuto } from "./component/repo-actions"
 import { closeRepoControls, discoverRepos } from "./context/repo-control.js"
 import { dropsBlocked, selectionWithPaths, textWithPaths } from "./context/attachments"
 import { modelVariants } from "./context/variants"
@@ -4234,6 +4234,7 @@ export function App() {
   const hoverHelp = useHoverHelp(renderer, () => [active(), route(), pluginRoute()])
 
   onMount(() => {
+    restoreBoxAuto()
     const timer=setTimeout(()=>void discoverRepos(active()?.store.cwd || process.cwd()).catch(()=>{}),1800)
     onCleanup(()=>{clearTimeout(timer);closeRepoControls()})
     void refreshTools()

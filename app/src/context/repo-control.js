@@ -1,19 +1,28 @@
 import { createSignal } from "solid-js"
+import path from "node:path"
 import { config, configRevision, saveConfig } from "./config"
-import { listRepoRemotes, repoRoot } from "./repo-actions.js"
+import { dataDir } from "./paths.js"
+import { listRepoRemotes, planLocalRepos, repoRoot } from "./repo-actions.js"
 import { autoScope, startRepoAuto } from "./repo-auto.js"
+import { boxApproval, boxWorkspace } from "./repo-box.js"
 
-// Preferences survive a restart, publishing authority belongs to the window
-// that displayed the review. No jobs can be enabled by importing settings.
-const defaults={action:"push",trigger:"change",minutes:15,idle:true,writer:true,model:"codex/gpt-6.2-sol",effort:"low"}
+// Only local commits may be shared across box windows. Push and Release
+// always require an explicit review in the window that will run them.
+const defaults={action:"push",trigger:"change",minutes:15,idle:false,writer:true,model:"codex/gpt-6.2-sol",effort:"low"}
 const [current,setCurrent]=createSignal({})
 const scans=new Map()
+const box=process.env.ACODE_BOX_DIR && path.resolve(process.env.ACODE_BOX_DIR)
+const approval=box && boxApproval(dataDir,box,process.env.ACODE_BOX_ID)
+export const repoWorkspace=cwd=>boxWorkspace(cwd,box)
+export const isBoxWorkspace=cwd=>!!box && repoWorkspace(cwd)===box
+
 export function repoSettings(cwd) {
   configRevision()
-  return {...defaults,...config.repoWorkspaces?.[cwd]}
+  const key=repoWorkspace(cwd)
+  return {...defaults,...config.repoWorkspaces?.[key],...current()[key]?.run?.settings}
 }
 export function repoControl(cwd) {
-  const ui=current()[cwd]??{}
+  const ui=current()[repoWorkspace(cwd)]??{}
   const saved=repoSettings(cwd)
   const target=ui.targets?.find(row=>row.name===saved.remote) ?? (!saved.remote && ui.targets?.[0])
   return {label:target?.label || saved.label || (ui.targets?"Git":"GitHub"),
@@ -22,6 +31,7 @@ export function repoControl(cwd) {
 const setState=(cwd,patch)=>setCurrent(map=>({...map,[cwd]:{...map[cwd],...patch}}))
 
 export function discoverRepos(cwd) {
+  cwd=repoWorkspace(cwd)
   if(!scans.has(cwd))scans.set(cwd,repoRoot(cwd).then(async folder=>{
     const targets=await listRepoRemotes(folder)
     setState(cwd,{targets})
@@ -29,28 +39,41 @@ export function discoverRepos(cwd) {
   }).finally(()=>scans.delete(cwd)))
   return scans.get(cwd)
 }
-export function stopRepoAuto(cwd) {
+function detach(cwd) {
   const prior=current()[cwd]
   prior?.run?.stop?.()
   setState(cwd,{run:undefined,busy:false,error:false,status:prior?.busy?"Stopping after the current Git step":"Auto off"})
 }
+export function stopRepoAuto(cwd) {
+  cwd=repoWorkspace(cwd)
+  const revision=current()[cwd]?.run?.revision
+  if(revision)approval.disable(revision)
+  detach(cwd)
+}
 export function configureRepo(cwd,change) {
+  cwd=repoWorkspace(cwd)
+  const saved=repoSettings(cwd)
   if(current()[cwd]?.run)stopRepoAuto(cwd)
-  config.repoWorkspaces={...config.repoWorkspaces,[cwd]:{...repoSettings(cwd),...change}}
+  config.repoWorkspaces={...config.repoWorkspaces,[cwd]:{...saved,...change}}
   saveConfig()
 }
-export function armRepoAuto(cwd,plan,options,idle,notify) {
-  stopRepoAuto(cwd)
-  const run={}
-  const update=patch=>{if(current()[cwd]?.run===run)setState(cwd,patch)}
+
+function start(cwd,plan,settings,idle,notify,revision) {
+  const run={settings,revision}
+  function update(patch) {
+    const prior=current()[cwd]
+    if(prior?.run!==run || Object.keys(patch).every(k=>prior[k]===patch[k]))return
+    setState(cwd,patch)
+    if(revision && !("run" in patch) && patch.status)approval.update(revision,patch.status)
+  }
   const status=text=>update({status:text,busy:true})
-  const settings={...options}
+  const wait=text=>update({status:text,busy:false})
   let fallback=false
-  setState(cwd,{run,busy:false,status:"Watching for "+(settings.trigger==="timer"?"scheduled checks":settings.trigger==="version"?"new versions":"changes")})
+  setState(cwd,{run,error:false,busy:false,status:"Watching for "+(settings.trigger==="timer"?"scheduled checks":settings.trigger==="version"?"new versions":"changes")})
   run.stop=startRepoAuto({
-    ...settings,folder:plan.folder,scope:autoScope(plan),
-    shouldRun:()=>!settings.idle || idle(),
-    progress:status,
+    ...settings,folder:plan.folder,scope:autoScope(plan),initialPlan:plan,
+    shouldRun:()=> (!revision || approval.read()?.revision===revision) && (!settings.idle || idle()),
+    progress:status,onWait:wait,
     generateMessage:settings.writer ? async(payload,signal)=>{
       status("Drafting a commit subject…")
       try {
@@ -64,16 +87,77 @@ export function armRepoAuto(cwd,plan,options,idle,notify) {
       }
     }:undefined,
     onSuccess:message=>{
-      update({status:message+(fallback?" · local subject":""),busy:false})
+      wait(message+(fallback?" · local subject":""))
       fallback=false
       notify("success",message)
     },
     onError:error=>{
+      if(revision)approval.disable(revision)
       update({run:undefined,busy:false,error:true,status:error.message})
       notify("error","Git Auto stopped · "+error.message)
     },
   })
 }
+const fingerprint=(plan,repo)=>autoScope({folder:plan.folder,repos:[repo]})
+
+export function armRepoAuto(cwd,plan,settings,idle,notify) {
+  cwd=repoWorkspace(cwd)
+  if(!plan.repos.length)throw Error("No eligible Git repositories. Check out a branch and try again.")
+  stopRepoAuto(cwd)
+  let revision
+  if(isBoxWorkspace(cwd) && settings.action==="commit") {
+    if(!plan.local || plan.folder!==path.join(box,"Projekt"))throw Error("Review local box projects first.")
+    revision=approval.enable(settings,plan.repos.map(r=>fingerprint(plan,r)))
+  }
+  start(cwd,plan,settings,idle,notify,revision)
+}
+
+let timer
+export function watchBoxAuto(idle,notify) {
+  if(!approval || timer)return
+  let reading=false
+  const sync=async()=>{
+    if(reading)return
+    reading=true
+    try {
+      const row=approval.read()
+      const run=current()[box]?.run
+      if(!row) {
+        if(run?.revision)detach(box)
+        return
+      }
+      if(run?.revision===row.revision && run.stop)return
+      const {revision,owner,targets,status,...settings}=row
+      if(run?.revision!==revision)detach(box)
+      if(!approval.claim(row)) {
+        if(run?.revision!==revision || current()[box]?.status!==status)
+          setState(box,{run:{revision,settings},status,error:false,busy:false})
+        return
+      }
+      const plan=await planLocalRepos(path.join(box,"Projekt"))
+      if(!timer || approval.read()?.revision!==revision)return
+      const approved=new Set(targets)
+      plan.repos=plan.repos.filter(r=>approved.has(fingerprint(plan,r)))
+      if(!plan.repos.length) {
+        setState(box,{run:{revision,settings},status:"Waiting for a reviewed checkout",busy:false})
+        return
+      }
+      start(box,plan,settings,idle,notify,revision)
+    } catch(error) {
+      if(!current()[box]?.error)notify("error","Git Auto unavailable · "+error.message)
+      setState(box,{error:true,status:error.message})
+    } finally {reading=false}
+  }
+  timer=setInterval(sync,1500)
+  timer.unref()
+  void sync()
+}
 export function closeRepoControls() {
-  for(const [cwd,value] of Object.entries(current()))if(value.run)stopRepoAuto(cwd)
+  clearInterval(timer)
+  timer=undefined
+  for(const [cwd,value] of Object.entries(current()))if(value.run) {
+    detach(cwd)
+    if(value.run.revision)approval.release(value.run.revision)
+  }
+  approval?.close()
 }

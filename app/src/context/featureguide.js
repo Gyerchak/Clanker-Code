@@ -1,7 +1,7 @@
 // The command registry supplies names, shortcuts and plugin commands. These
 // notes add the decisions, scope and consequences that short labels omit.
 const topics = [
-  ["git-remote git-auto git-settings", "Choose a destination above Push and Release. Right-click Auto to select an action, a schedule and a commit writer. Approve the repositories to enable Auto in this window. A model writer can use tokens. The local summary runs offline."],
+  ["git-remote git-auto git-settings", "Choose a destination above Push and Release. Right-click Auto to select an action, a schedule and a commit writer. Local commits follow all sessions in a box. Auto can run during active turns. Push and Release stay in the reviewed window. A model writer can use tokens. The local summary runs offline."],
   ["push-all release-all", "Review the current workspace’s repositories and build scripts. Push updates the branch and sends changes. Release also bumps the patch version and publishes an annotated tag. These local actions use no model tokens."],
   ["preset", "Start with Minimal, Coding or Investigation. The picker works locally. Coding and Investigation add instructions and inspections to later requests, which can use more tokens."],
   ["restore restoreall", "/restore brings back hidden built-ins and keeps edits. /restoreall also resets edited built-ins after backing them up. Both commands run locally. Your own setups remain separate."],

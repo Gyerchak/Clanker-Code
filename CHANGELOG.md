@@ -1,5 +1,11 @@
 # Changelog
 
+## v6.9.0 — 2026-12-28
+
+- Click Auto during an active turn to see the review immediately. Wait for idle now defaults to off. You can still turn it on in /git-settings.
+- Commit locally shares the open session’s settings across the box. One window watches the approved repositories, and local Auto resumes when the box reopens. Push and Release remain limited to the window where you approve them.
+- Local Auto needs no remote or build. On the change schedule, it commits files edited after review and leaves untouched pending files alone. A staged change, lock or active edit in one repository no longer blocks another repository. If the files change while the writer drafts a message, Auto checks them again.
+
 ## v6.8.0 — 2026-12-28
 
 - Open Factory directly from the sidebar, the workflow map, /factory or clanker --factory. One hall brings together each project’s workers and work runs. Press F to choose a project or use [ and ] to switch.

@@ -1,9 +1,9 @@
 import path from "node:path"
 import { createSignal } from "solid-js"
 import { active, tabs } from "../context/tabs"
-import { armRepoAuto, configureRepo, discoverRepos, repoControl, repoSettings, stopRepoAuto } from "../context/repo-control.js"
+import { armRepoAuto, configureRepo, discoverRepos, isBoxWorkspace, repoControl, repoSettings, repoWorkspace, stopRepoAuto, watchBoxAuto } from "../context/repo-control.js"
 import { isRemoteLinkInput } from "../context/filelinks.js"
-import { planRepos, repoRoot, runRepos } from "../context/repo-actions.js"
+import { planLocalRepos, planRepos, repoRoot, runRepos } from "../context/repo-actions.js"
 import { dialog, DialogPrompt, DialogSelect } from "../ui/dialog"
 import { theme } from "../context/theme"
 import { toast } from "../ui/toast"
@@ -77,11 +77,17 @@ function RepoDialog() {
 const actions={commit:"Commit locally",push:"Build, commit & push",release:"Build, push & release"}
 const triggers={change:"After changes settle",version:"On a new version",timer:"On a timer"}
 const notify=(variant,message)=>toast.show({variant,message,duration:variant==="error"?10000:4800})
-const here=()=>active().store.cwd || process.cwd()
+const here=()=>repoWorkspace(active().store.cwd || process.cwd())
+const idle=cwd=>!tabs().some(t=>!t.disposed &&
+  repoWorkspace(t.store.cwd||process.cwd())===cwd && (t.store.status==="running" || t.store.pause))
+export function restoreBoxAuto() {
+  watchBoxAuto(()=>idle(process.env.ACODE_BOX_DIR),notify)
+}
 const local=cwd=>!isRemoteLinkInput() && cwd===here()
 const targetLabel=target=>target.label+" · "+target.name
 const schedule=s=>s.trigger==="timer"?"Every "+s.minutes+" min":triggers[s.trigger]
 function destination(repo) {
+  if(repo.local)return path.basename(repo.dir)+" · "+repo.branch
   let target=repo.remote
   // Show enough to distinguish destinations without URLs containing credentials.
   try {
@@ -127,48 +133,79 @@ export function toggleGitAuto() {
   const cwd=here()
   if(repoControl(cwd).on) {
     stopRepoAuto(cwd)
-    notify("info","Git Auto off")
+    notify("info",isBoxWorkspace(cwd)?"Git Auto off · all box sessions":"Git Auto off")
   } else reviewAuto(cwd)
 }
 
 async function reviewAuto(cwd) {
   if(!local(cwd))return
-  const owner=dialog.top
-  try {
-    const {folder,targets}=await discoverRepos(cwd)
-    const saved=repoSettings(cwd)
-    const target=saved.remote?targets.find(t=>t.name===saved.remote):targets[0]
-    if(!target)throw Error("Choose an available Git destination first.")
-    const options={...saved,remote:target.name,label:target.label}
-    const plan=await planRepos(folder,false,target.name)
-    if(!local(cwd)||owner!==dialog.top)return
-    const pending=filesOf(plan).length
-    const writer=options.writer?options.model+" · "+options.effort:"Local Git summary"
-    const publishing=options.action!=="commit"
-    const run=()=>{
-      if(!local(cwd) || JSON.stringify(repoSettings(cwd))!==JSON.stringify(saved))
-        return notify("error","Workspace or settings changed. Review Git Auto again.")
+  const saved=repoSettings(cwd)
+  const publishing=saved.action!=="commit"
+  const shared=!publishing && isBoxWorkspace(cwd)
+  const scope=shared?"All sessions in this box":"This window"
+  const [review,setReview]=createSignal()
+  let cancelled=false
+  const dismiss=()=>{cancelled=true}
+  const close=()=>{if(dialog.top===owner)dialog.pop()}
+  function enable(plan,options) {
+    if(cancelled || dialog.top!==owner || !local(cwd) || JSON.stringify(repoSettings(cwd))!==JSON.stringify(saved))
+      return notify("error","Workspace or settings changed. Review Git Auto again.")
+    try {
       configureRepo(cwd,options)
-      armRepoAuto(cwd,plan,options,()=>!tabs().some(t=>!t.disposed &&
-        ((t.store.cwd||process.cwd())===cwd) && (t.store.status==="running" || t.store.pause)),notify)
+      armRepoAuto(cwd,plan,options,()=>idle(cwd),notify)
       dialog.clear()
-      notify("success","Git Auto on · "+schedule(options))
-    }
-    dialog.push(()=><DialogSelect localOnly title={"Review Git Auto · "+targetLabel(target)}
-      options={[
-        {title:"Cancel",value:"back",category:"This window only"},
+      notify("success","Git Auto on · "+(shared?"all box sessions · ":"")+schedule(options))
+    } catch(error) {setReview({error:error.message})}
+  }
+  function Review() {
+    const rows=()=>{
+      const {plan,options,error}=review()??{}
+      if(!plan)return [
+        {title:error||"Checking local repositories…",value:"status",category:scope},
+        {title:error?"Close":"Cancel",value:"back"},
+      ]
+      const pending=filesOf(plan).length
+      return [
+        {title:"Cancel",value:"back",category:scope},
         {title:"Enable Auto",value:"enable",description:actions[options.action]},
         {title:schedule(options),value:"when",description:options.idle?"Wait for idle":"Including while agents work"},
-        {title:"Commit subject",value:"subject",description:writer},
-        {title:pending+" pending files",value:"pending",description:options.trigger==="timer"?"Included on the first timer":"Included with the next trigger"},
+        {title:"Commit subject",value:"subject",description:options.writer?options.model+" · "+options.effort:"Local Git summary"},
+        {title:pending+" pending files",value:"pending",description:!publishing && options.trigger==="change"?"Only files edited after review":options.trigger==="timer"?"Included on the first timer":"Included with the next trigger"},
         ...plan.repos.map(r=>({category:publishing?"Approved branches and destinations":"Local repositories",
-          title:destination(r),description:r.mirrorOf?"Checked public export":r.build.join(" ")||"No build recipe",value:r.dir})),
-        ...plan.skipped.map(dir=>({category:"Skipped · remote unavailable",title:path.basename(dir),value:dir})),
-      ]}
-      onSelect={row=>{if(row.value==="enable")run();else if(row.value==="back")dialog.pop()}}
-      footer={<text fg={theme.textMuted} wrapMode="word">{"Runs local builds and "+(publishing?"publishes":"commits")+" future changes in these repositories."+
-        (options.writer?" Sends up to 24 relative filenames to the selected model. No diffs.":" No model call.")}</text>}/>,undefined,"xlarge")
-  } catch(error){notify("error",error.message)}
+          title:destination(r),description:r.waiting || (r.local?"Commit only":r.mirrorOf?"Checked public export":r.build.join(" ")||"No build recipe"),value:r.dir})),
+        ...plan.skipped.map(dir=>({category:publishing?"Skipped · remote unavailable":"Skipped · checkout needs review",title:path.basename(dir),value:dir})),
+      ]
+    }
+    const choose=row=>{
+      if(!local(cwd))return
+      if(row.value==="back" || !review()?.plan)return close()
+      if(row.value==="enable")enable(review().plan,review().options)
+    }
+    return <DialogSelect localOnly title={"Review Git Auto · "+(review()?.label||scope)}
+      options={rows()} onSelect={choose}
+      footer={<text fg={theme.textMuted} wrapMode="word">{(publishing?"Runs builds and publishes future changes.":shared?
+        "Local commits stay on across box sessions and restarts. No push.":"Local commits only. No push.")+
+        (saved.writer?" Sends up to 24 relative filenames to the selected model. No diffs.":" No model call.")}</text>}/>
+  }
+  dialog.push(()=><Review/>,dismiss,"xlarge")
+  const owner=dialog.top
+  try {
+    let plan,options={...saved},label="Local commits"
+    if(publishing) {
+      const {folder,targets}=await discoverRepos(cwd)
+      const target=saved.remote?targets.find(t=>t.name===saved.remote):targets[0]
+      if(!target)throw Error("Choose an available Git destination first.")
+      options={...saved,remote:target.name,label:target.label}
+      label=targetLabel(target)
+      plan=await planRepos(folder,false,target.name)
+    } else {
+      plan=await planLocalRepos(await repoRoot(cwd))
+      if(!plan.repos.length)throw Error("No eligible Git repositories. Check out a branch and try again.")
+    }
+    if(cancelled)return
+    if(!local(cwd))throw Error("The workspace changed. Review Git Auto again.")
+    setReview({plan,options,label})
+  } catch(error) {if(!cancelled)setReview({error:error.message})}
 }
 
 export function openGitSettings(picker) {
@@ -188,12 +225,12 @@ export function openGitSettings(picker) {
     const options=()=>{
       const s=repoSettings(cwd), ui=repoControl(cwd)
       return [
-        {title:ui.on?"Turn Auto off":"Review & enable Auto",value:"toggle",description:ui.on?"On · this window":"Off"},
-        {title:"Destination",value:"remote",description:ui.label+(ui.remote?" · "+ui.remote:"")},
+        {title:ui.on?"Turn Auto off":"Review & enable Auto",value:"toggle",description:ui.on?(isBoxWorkspace(cwd)&&s.action==="commit"?"On · all box sessions":"On · this window"):"Off"},
+        {title:"Destination",value:"remote",description:s.action==="commit"?"Local only":ui.label+(ui.remote?" · "+ui.remote:"")},
         {title:"Action",value:"action",description:actions[s.action]},
         {title:"When",value:"trigger",description:schedule(s)},
         ...(s.trigger==="timer"?[{title:"Interval in minutes",value:"minutes",description:String(s.minutes)}]:[]),
-        {title:"Wait for idle",value:"idle",description:s.idle?"On":"Off"},
+        {title:"Wait for idle",value:"idle",description:s.idle?"On · wait for all tabs":"Off · work during active turns"},
         {title:"Commit writer",value:"writer",description:s.writer?"Subagent":"Local Git summary",category:"Commit messages"},
         {title:"Writer model",value:"model",description:s.model.replace(/^acode\//,"clanker/"),category:"Commit messages"},
         {title:"Reasoning effort",value:"effort",description:s.effort,category:"Commit messages"},

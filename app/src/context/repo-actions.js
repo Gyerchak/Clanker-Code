@@ -68,20 +68,21 @@ async function repositories(folder) {
 }
 
 async function tree(dir) {
-  const raw=await git(dir,"status","--porcelain=v1","--no-renames","-z","--untracked-files=all")
+  const raw=await git(dir,"--no-optional-locks","status","--porcelain=v1","--no-renames","-z","--untracked-files=all")
   const rows=raw.split("\0").filter(Boolean)
   const files=rows.map(row=>row.slice(3))
-  const state=createHash("sha256").update(raw)
-  for(const name of files) {
+  const stamps=new Map()
+  const staged=rows.filter(row=>row[0]!==" " && row[0]!=="?").map(row=>row.slice(3))
+  for(const name of [...files].sort()) {
     if(privateFile.test(name)||/[\0-\x1f]/.test(name)) throw Error("Private or unsupported path in "+path.basename(dir)+". Review it in Git first.")
     const file=path.join(dir,name)
     const s=await info(file)
-    if(!s)continue
-    if(!s.isFile() || s.nlink!==1)throw Error("Review linked files or submodules in Git first.")
-    state.update([s.dev,s.ino,s.size,s.mtimeMs,s.ctimeMs].join(":"))
+    if(s && (!s.isFile() || s.nlink!==1))throw Error("Review linked files or submodules in Git first.")
+    stamps.set(name,s?[s.dev,s.ino,s.size,s.mtimeMs,s.ctimeMs].join(":"):"deleted")
   }
   if(rows.some(row=>/^(?:U.|.U|AA|DD)/.test(row.slice(0,2))))throw Error("Resolve Git conflicts first.")
-  return {files,stamp:state.digest("hex")}
+  const worktree=JSON.stringify([...stamps])
+  return {files,stamps,staged,worktree,stamp:createHash("sha256").update(raw).update(worktree).digest("hex")}
 }
 const validRemote = name => /^[a-zA-Z0-9][a-zA-Z0-9._/-]*$/.test(name)
 const preferredRemote = async (dir,branch) =>
@@ -141,30 +142,54 @@ export async function prepareRelease(repo,observed) {
   Object.assign(repo,{tag,existing,observed})
 }
 
-async function repoPlan(dir,release,selected) {
+async function repoPlan(dir,release,selected,local=false) {
   const branch=await optionalGit(dir,"symbolic-ref","--short","HEAD")
   if (!branch)throw Error("Select a branch in "+path.basename(dir))
-  const remote=selected || await preferredRemote(dir,branch)
-  if(!validRemote(remote))throw Error("Choose a named Git remote.")
-  const url=await git(dir,"remote","get-url","--push","--all",remote)
-  if(!url || url.includes("\n"))throw Error("Choose a single push destination per repository.")
-  const fetchUrl=await git(dir,"remote","get-url",remote)
+  let remote,url,fetchUrl
+  if(!local) {
+    remote=selected || await preferredRemote(dir,branch)
+    if(!validRemote(remote))throw Error("Choose a named Git remote.")
+    url=await git(dir,"remote","get-url","--push","--all",remote)
+    if(!url || url.includes("\n"))throw Error("Choose a single push destination per repository.")
+    fetchUrl=await git(dir,"remote","get-url",remote)
+  }
   const head=await git(dir,"rev-parse","HEAD")
   const pkg=await info(path.join(dir,"package.json")) ? "" : await info(path.join(dir,"app/package.json")) ? "app" : null
   const source=path.join(dir,pkg??"")
   const manifest=pkg===null?null:JSON.parse(await readFile(path.join(source,"package.json"),"utf8"))
-  const build=manifest?.scripts?.build ? ["npm","run","build"] :
+  const build=local ? [] : manifest?.scripts?.build ? ["npm","run","build"] :
     await info(path.join(source,"Makefile")) ? ["make"] : []
   const current=manifest?.version ?? (await optionalGit(dir,"tag","--list","v*","--sort=-version:refname")).split("\n")[0].replace(/^v/,"")
   const gitPath=await git(dir,"rev-parse","--absolute-git-dir")
   const gitDir=await info(gitPath)
   const checkout=[gitPath,gitDir.dev,gitDir.ino]
-  const scripts=createHash("sha256").update(JSON.stringify(manifest?.scripts??{})).digest("hex")
-  const repo={dir,branch,remote,selected,head,url,fetchUrl,build,source,checkout,scripts,current,versioned:!!manifest?.version,
-    exporter:manifest?.name==="clanker-code" && !!manifest.scripts?.["public:export"] && !pkg,
+  const scripts=local ? undefined : createHash("sha256").update(JSON.stringify(manifest?.scripts??{})).digest("hex")
+  const repo={dir,local,branch,remote,selected,head,url,fetchUrl,build,source,checkout,scripts,current,versioned:!!manifest?.version,
+    exporter:!local && manifest?.name==="clanker-code" && !!manifest.scripts?.["public:export"] && !pkg,
     ...await tree(dir)}
+  if(local) {
+    if(repo.staged.length)repo.waiting="Waiting for staged work in "+path.basename(dir)
+    const markers=["index.lock","MERGE_HEAD","CHERRY_PICK_HEAD","REVERT_HEAD","rebase-merge","rebase-apply","sequencer","BISECT_LOG"]
+    if((await Promise.all(markers.map(name=>info(path.join(gitPath,name))))).some(Boolean))
+      repo.waiting="Waiting for Git in "+path.basename(dir)
+  }
   if(release)await prepareRelease(repo)
   return repo
+}
+
+// A local commit never needs a remote, a build or a paired public checkout.
+export async function planLocalRepos(folder) {
+  const repos=[],skipped=[]
+  for(const dir of await repositories(folder)) {
+    try {
+      repos.push(await repoPlan(dir,false,undefined,true))
+    } catch {
+      // Detached, unborn, conflicted or temporarily incomplete checkouts are
+      // excluded from review. A running watcher can only resume approved ones.
+      skipped.push(dir)
+    }
+  }
+  return {folder,repos,skipped,release:false,local:true}
 }
 
 export async function planRepos(folder, release=false, remote="") {
@@ -193,8 +218,21 @@ export async function planRepos(folder, release=false, remote="") {
 }
 
 const identity = p => [p.dir,p.head,p.branch,p.url,p.fetchUrl,p.remote,p.stamp,p.tag,p.existing,p.build,p.scripts,p.checkout,p.exporter,p.source,p.current]
-async function checked(repo,release) {
-  const again=await repoPlan(repo.dir,false,repo.selected)
+// Only raised before staging, changing versions, building or publishing.
+export class RepoWait extends Error {}
+
+async function checked(repo,release,defer=false) {
+  let again
+  try {
+    again=await repoPlan(repo.dir,false,repo.selected,repo.local)
+  } catch(error) {
+    // Match local discovery: a temporarily invalid checkout stays excluded.
+    if(defer && repo.local)throw new RepoWait("Waiting for "+path.basename(repo.dir)+" to be ready.",{cause:error})
+    throw error
+  }
+  if(again.waiting)throw new RepoWait(again.waiting)
+  if(defer && (again.stamp!==repo.stamp || again.head!==repo.head))
+    throw new RepoWait(path.basename(repo.dir)+" changed. Waiting for stable files.")
   if(release) {
     again.mirrorOf=repo.mirrorOf
     await prepareRelease(again,repo.observed)
@@ -295,7 +333,9 @@ async function publishTag(repo,message) {
 let busy=false
 export const repoBusy = () => busy
 export async function runRepos(plan, message, progress=()=>{}, {signal,local=false}={}) {
-  if(busy)throw Error("A repository action is already running.")
+  if(plan.local && !local)throw Error("Local Git review cannot publish.")
+  if(local && (plan.release || plan.repos.some(repo=>repo.tag || repo.mirrorOf)))throw Error("Review local commits separately.")
+  if(busy)throw new RepoWait("A repository action is already running.")
   busy=true
   const locks=[]
   try {
@@ -305,17 +345,22 @@ export async function runRepos(plan, message, progress=()=>{}, {signal,local=fal
       try {
         await writeFile(lock,String(process.pid),{flag:"wx",mode:0o600})
       } catch(error) {
-        if(error.code==="EEXIST")throw Error("Another action holds "+lock+". Check the owning process before removing a stale lock.")
+        if(error.code==="EEXIST")throw new RepoWait("Another action holds "+lock+". Check the owning process before removing a stale lock.")
         throw error
       }
       locks.push(lock)
     }
+    const waitForIndex=async repo=>{
+      if(await info(path.join(repo.checkout[0],"index.lock")))
+        throw new RepoWait("Waiting for Git in "+path.basename(repo.dir))
+    }
+    for(const repo of plan.repos)await waitForIndex(repo)
     if(typeof message==="function")message=await message()
     if(!message?.trim() || message.length>240 || /[\r\n]/.test(message))throw Error("Use one short commit message.")
     for(const repo of plan.repos) {
       signal?.throwIfAborted()
       progress("Checking "+path.basename(repo.dir))
-      await checked(repo,plan.release)
+      await checked(repo,plan.release,!!signal)
       if(!local)await update(repo,!!signal)
     }
     const outgoing=[]
@@ -328,16 +373,30 @@ export async function runRepos(plan, message, progress=()=>{}, {signal,local=fal
         outgoing.push([repo,await git(repo.dir,"rev-parse","HEAD")])
         continue
       }
-      await checked(repo,plan.release)
+      const defer=!!signal && !outgoing.length
+      if(defer)await waitForIndex(repo)
+      await checked(repo,plan.release,defer)
       signal?.throwIfAborted()
-      if(repo.tag && !repo.existing)await noteVersion(repo,message.trim())
-      const approved=await tree(repo.dir)
-      progress("Building "+path.basename(repo.dir))
-      if(repo.build.length)await run(repo.source,repo.build[0],repo.build.slice(1))
-      if((await tree(repo.dir)).stamp!==approved.stamp)throw Error("Build changed source files. Review the changes before publishing.")
+      let approved=repo
+      if(repo.tag && !repo.existing) {
+        await noteVersion(repo,message.trim())
+        approved=await tree(repo.dir)
+      }
+      if(!local && repo.build.length) {
+        progress("Building "+path.basename(repo.dir))
+        await run(repo.source,repo.build[0],repo.build.slice(1))
+      }
       if(await git(repo.dir,"rev-parse","HEAD")!==repo.head || await git(repo.dir,"symbolic-ref","--short","HEAD")!==repo.branch)throw Error("The project branch changed during the build.")
+      if((await tree(repo.dir)).stamp!==approved.stamp) {
+        if(defer && !repo.tag && (local || !repo.build.length))throw new RepoWait("Waiting for stable files.")
+        throw Error("Build changed source files. Review the changes before publishing.")
+      }
       signal?.throwIfAborted()
-      await stage(repo.dir,approved.files)
+      const paths=local ? repo.commitFiles ?? approved.files : approved.files
+      await stage(repo.dir,paths)
+      const staged=await tree(repo.dir)
+      if(staged.worktree!==approved.worktree || (local && staged.staged.some(name=>!paths.includes(name))))
+        throw Error("Files changed during staging. Review the Git index.")
       signal?.throwIfAborted()
       await commit(repo,repo.dir,title)
       outgoing.push([repo,await git(repo.dir,"rev-parse","HEAD")])

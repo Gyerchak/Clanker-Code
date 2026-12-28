@@ -5,7 +5,7 @@ import {mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync} from "node:
 import path from "node:path"
 import {tmpdir} from "node:os"
 import {autoScope, repoAutoTask, startRepoAuto} from "../src/context/repo-auto.js"
-import {listRepoRemotes, planRepos, runRepos, repoBusy} from "../src/context/repo-actions.js"
+import {listRepoRemotes, planLocalRepos, planRepos, runRepos, repoBusy} from "../src/context/repo-actions.js"
 
 const git=(cwd,...args)=>execFileSync("git",args,{cwd,encoding:"utf8",stdio:["ignore","pipe","pipe"]}).trim()
 function project(t) {
@@ -113,7 +113,7 @@ test("remote choices use push hosts without credentials and constrain the review
 })
 
 async function automation(folder,options={},signal=new AbortController().signal) {
-  const plan=await planRepos(folder,false,"origin")
+  const plan=options.action==="commit" ? await planLocalRepos(folder) : await planRepos(folder,false,"origin")
   const tick=repoAutoTask({folder,scope:autoScope(plan),remote:"origin",action:"push",trigger:"change",...options},signal)
   await tick(0)
   return tick
@@ -180,6 +180,8 @@ test("version release uses the observed manifest and existing clean tags without
   await tick(20000)
   assert.equal(git(remote,"tag"),"v1.3.0")
   assert.equal(JSON.parse(git(remote,"show","main:package.json")).version,"1.3.0")
+  await tick(21000)
+  await tick(22000)
   version("1.4.0")
   git(dir,"commit","-qam","Version")
   git(dir,"tag","v1.4.0")
@@ -218,10 +220,11 @@ test("worker cancellation and checkout locks stop an unattended push",async t=>{
   await tick(5000)
   const lock=path.join(dir,".git","clanker-action.lock")
   writeFileSync(lock,"another process")
-  await assert.rejects(tick(10000),/Another action/)
+  await tick(10000)
   assert.equal(readFileSync(lock,"utf8"),"another process")
   rmSync(lock)
-  await assert.rejects(tick(15000),{name:"AbortError"})
+  await tick(15000)
+  await assert.rejects(tick(20000),{name:"AbortError"})
   assert.equal(repoBusy(),false)
   assert.equal(git(dir,"rev-parse","HEAD"),git(remote,"rev-parse","main"))
   let error
@@ -249,4 +252,103 @@ test("two windows observing one edit publish one patch and never follow other ta
   assert.equal(published.length,1)
   assert.equal(git(remote,"tag"),"v1.2.4")
   assert.equal(git(remote,"rev-list","--count","main"),"2")
+})
+
+test("remote-free Auto commits only new edits and avoids incomplete or unsafe checkouts",async t=>{
+  const {folder,add}=project(t)
+  const {dir}=add("Service","node -e \"process.exit(1)\"","clanker-code")
+  git(dir,"remote","remove","origin")
+  const pkg=JSON.parse(readFileSync(path.join(dir,"package.json")))
+  pkg.scripts["public:export"]="exit 1"
+  writeFileSync(path.join(dir,"package.json"),JSON.stringify(pkg))
+  const detached=add("Detached").dir, unsafe=add("Unsafe").dir
+  git(detached,"switch","--detach","-q")
+  writeFileSync(path.join(unsafe,".env"),"PRIVATE=fixture")
+  const unborn=path.join(folder,"Unborn")
+  mkdirSync(unborn)
+  git(unborn,"init","-q","-b","main")
+  const initialPlan=await planLocalRepos(folder)
+  assert.deepEqual(initialPlan.skipped,[detached,unborn,unsafe].sort())
+  assert.deepEqual(initialPlan.repos.map(r=>r.dir),[dir])
+  const sent=[]
+  const tick=repoAutoTask({folder,initialPlan,scope:autoScope(initialPlan),trigger:"change",action:"commit",
+    generateMessage:async payload=>sent.push(payload.files)},new AbortController().signal)
+  writeFileSync(path.join(dir,"file.txt"),"after review")
+  rmSync(path.join(unsafe,".env"))
+  writeFileSync(path.join(unsafe,"file.txt"),"never approved")
+  await tick(0)
+  await tick(5000)
+  await tick(10000)
+  await tick(15000)
+  await tick(20000)
+  assert.deepEqual(sent,[["file.txt"]])
+  assert.equal(git(dir,"show","HEAD:file.txt"),"after review")
+  assert.equal(git(dir,"diff","--name-only"),"package.json")
+  assert.equal(git(unsafe,"show","HEAD:file.txt"),"initial")
+})
+
+test("staged work and continuous edits do not starve other approved checkouts",async t=>{
+  const {folder,add}=project(t)
+  const first=add("A").dir, second=add("B").dir, third=add("C").dir
+  const edit=(dir,text)=>writeFileSync(path.join(dir,"file.txt"),text)
+  edit(first,"manual")
+  git(first,"add","file.txt")
+  const waits=[]
+  const tick=await automation(folder,{action:"commit",onWait:text=>waits.push(text)})
+  edit(second,"quiet")
+  edit(third,"first")
+  await tick(5000)
+  edit(third,"next")
+  await tick(10000)
+  assert.equal(git(second,"show","HEAD:file.txt"),"quiet")
+  assert.equal(git(first,"show",":file.txt"),"manual")
+  assert.equal(git(first,"show","HEAD:file.txt"),"initial")
+  assert.equal(git(third,"show","HEAD:file.txt"),"initial")
+  assert.ok(waits.some(text=>text.includes("staged")))
+  git(first,"commit","-qm","Manual work")
+  edit(first,"later")
+  await tick(15000)
+  await tick(20000)
+  assert.equal(git(first,"show","HEAD:file.txt"),"later")
+  assert.equal(git(third,"show","HEAD:file.txt"),"next")
+})
+
+test("edits and busy transitions during drafting defer without losing another checkout's changes",async t=>{
+  const {folder,add}=project(t)
+  const first=add("A").dir, second=add("B").dir
+  let calls=0,idle=true
+  const tick=await automation(folder,{action:"commit",shouldRun:()=>idle,generateMessage:async()=>{
+    if(++calls===1)writeFileSync(path.join(first,"file.txt"),"changed during draft")
+    if(calls===2)idle=false
+    if(calls===3)writeFileSync(path.join(second,"file.txt"),"edited during A")
+  }})
+  writeFileSync(path.join(first,"file.txt"),"one")
+  for(const time of [5000,10000,15000,20000])await tick(time)
+  assert.equal(git(first,"show","HEAD:file.txt"),"initial")
+  idle=true
+  for(const time of [25000,30000,35000,40000])await tick(time)
+  assert.equal(git(first,"show","HEAD:file.txt"),"changed during draft")
+  assert.equal(git(second,"show","HEAD:file.txt"),"edited during A")
+  assert.equal(calls,4)
+})
+
+test("local Auto isolates temporary exclusions and pins the reviewed branch",async t=>{
+  const {folder,add}=project(t)
+  const first=add("A").dir, second=add("B").dir
+  const secret=path.join(first,".env")
+  let draft=0
+  const tick=await automation(folder,{action:"commit",generateMessage:async()=>{
+    if(!draft++)writeFileSync(secret,"PRIVATE=fixture")
+  }})
+  for(const dir of [first,second])writeFileSync(path.join(dir,"file.txt"),"edited")
+  await tick(5000)
+  await tick(10000)
+  assert.equal(git(first,"show","HEAD:file.txt"),"initial")
+  assert.equal(git(second,"show","HEAD:file.txt"),"edited")
+  rmSync(secret)
+  await tick(15000)
+  await tick(20000)
+  assert.equal(git(first,"show","HEAD:file.txt"),"edited")
+  git(first,"switch","-qc","other")
+  await assert.rejects(tick(25000),/Review Auto/)
 })
