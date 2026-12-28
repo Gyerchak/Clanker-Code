@@ -277,7 +277,7 @@ export function renderProviderAlert(item) {
   const node=document.createElement("aside")
   node.id="provider-alert"
   node.setAttribute("role","status")
-  node.textContent=[item.title,item.text,[item.date,item.status,item.source,"/grok"].filter(Boolean).join(" · ")].filter(Boolean).join("\n")
+  node.textContent=[item.title,item.text,[item.date,item.status,item.source].filter(Boolean).join(" · ")].filter(Boolean).join("\n")
   document.body.append(node)
   providerTimer=setTimeout(()=>node.remove(),Math.min(60000,alertUntil-Date.now()))
 }
@@ -374,7 +374,7 @@ export function queueActions(message, sessionId, send) {
           content.append(button("Move " + direction, () => apply("move", {direction})))
         content.append(button("Schedule…", () => show("schedule")))
         if (message.canRelease) content.append(button("Queue when ready", () => apply("releasePrompt")))
-        content.append(button("Remove…", () => show("remove")))
+        content.append(button("Remove…", e => e.ctrlKey ? apply("remove") : show("remove")))
         content.firstElementChild.focus()
       }
     }
@@ -382,7 +382,15 @@ export function queueActions(message, sessionId, send) {
     panel.showModal()
     show(action)
   }
+  const remove = button("Remove", async event => {
+    if (!event.ctrlKey) return open("remove")
+    if (remove.disabled || !row.isConnected) return
+    remove.disabled = true
+    try { await send({action:"remove", sessionId, id:message.id, revision:message.sendRevision ?? message.retryRevision}) }
+    finally { remove.disabled = false }
+  })
+  remove.title = "Ctrl+click to remove immediately"
   row.append(sendNowButton(message, sessionId, send), button("Edit", () => open("edit")),
-    button("Remove", () => open("remove")), button("⚙ Options", () => open("options")))
+    remove, button("⚙ Options", () => open("options")))
   return row
 }

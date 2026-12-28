@@ -1,4 +1,5 @@
 import { TextAttributes,                         } from "@opentui/core"
+import { formatToolName, isClankerToolLabel } from "../../phone/tool-names.js"
 import { openCommand } from "../context/platform"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createMemo, For, Match, Show, Switch,          } from "solid-js"
@@ -90,6 +91,8 @@ function Frame(props
 
 function describe(request                   )                                  {
   const input = request.input
+  const builtIn = [request.tool, request.title, request.displayName].find(isClankerToolLabel)
+  if (builtIn) return { icon: "⚙", title: formatToolName(builtIn) }
   switch (request.tool) {
     case "Bash":
       return { icon: "#", title: input.description ?? "Shell command" }
@@ -205,7 +208,9 @@ export function PermissionPrompt(props                                ) {
 
   const body = () => {
     const input = props.request.input
-    switch (props.request.tool) {
+    const tool = props.request.tool === "Bash" && !input.command && isClankerToolLabel(props.request.title)
+      ? "mcp" : props.request.tool
+    switch (tool) {
       case "Bash":
         return (
           <box paddingLeft={1}>

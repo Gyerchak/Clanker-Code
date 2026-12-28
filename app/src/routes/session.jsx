@@ -2,6 +2,7 @@ import { helpRef } from "../component/hover-help"
 import { VoiceNotePlayer } from "../component/voicenote"
 import { IncidentLog } from "../component/incidentlog"
 import { agentIdentity } from "../../phone/tree.js"
+import { clankerToolId, formatClankerTool } from "../../phone/tool-names.js"
 import { createTaskFeed } from "../context/taskfeed"
 import { indexedChildren } from "../context/codexusage"
 import { workCounts, subagentTitle, taskEntries as collectTasks } from "../context/tasklist"
@@ -604,15 +605,23 @@ function openLink(url        ) {
 let draggingPrompt
 function UserMessageView(props                          ) {
   const renderer = useRenderer()
-  const queueClick = run => {
-    let pressed = false
+  const queueClick = (run, fastRemove=false) => {
+    let pressed
     return {
-      onMouseDown: e => { pressed = e.button === 0 && !e.modifiers?.ctrl },
-      onMouseDrag: () => { pressed = false },
+      onMouseDown: e => {
+        const ctrl=!!e.modifiers?.ctrl
+        pressed = e.button===0 && (!ctrl || fastRemove) ?
+          {tab:active(),id:props.message.id,revision:props.message.queueRevision,ctrl} : undefined
+      },
+      onMouseDrag: () => { pressed = undefined },
       onMouseUp: e => {
-        const click = pressed && e.button === 0 && !dialog.open && !renderer.getSelection()?.getSelectedText()
-        pressed = false
-        if (click) run(active(), props.message.id)
+        const down=pressed
+        pressed=undefined
+        if (!down || e.button!==0 || dialog.open || renderer.getSelection()?.getSelectedText() ||
+            down.tab!==active() || down.id!==props.message.id || down.revision!==props.message.queueRevision) return
+        e.stopPropagation()
+        if (fastRemove && down.ctrl && e.modifiers?.ctrl) return promptActions(down.tab,down.id,"removeNow")
+        run(down.tab,down.id)
       },
     }
   }
@@ -709,7 +718,7 @@ function UserMessageView(props                          ) {
                   <text fg={theme.primary} onMouseUp={e=>{if(!e.button)movePrompt(active(),props.message.id,e.modifiers?.ctrl?"first":-1)}}>↑</text>
                   <text fg={theme.primary} onMouseUp={e=>{if(!e.button)movePrompt(active(),props.message.id,e.modifiers?.ctrl?"last":1)}}>↓</text>
                   <text fg={theme.primary} ref={helpRef("Edit waiting prompt", "Change text while keeping position and attachments.")} {...queueClick((tab,id) => promptActions(tab,id,"edit"))}>Edit</text>
-                  <text fg={theme.error} ref={helpRef("Remove waiting prompt", "Confirm removal from the queue.")} {...queueClick((tab,id) => promptActions(tab,id,"remove"))}>Remove</text>
+                  <text selectable={false} fg={theme.error} ref={helpRef("Remove waiting prompt", "Click to confirm. Ctrl+click to remove immediately.")} {...queueClick((tab,id) => promptActions(tab,id,"remove"),true)}>Remove</text>
                   <text fg={theme.primary} ref={helpRef("Prompt options", "All actions for this waiting prompt.")} {...queueClick(promptActions)}>⚙ Options</text>
                 </box>
               </Show>
@@ -826,6 +835,8 @@ function AssistantView(props                               ) {
 const stepName = (part) => {
   const mcp = part.name.match(/^mcp__(.+?)__(.+)$/)
   if (mcp?.[1] === "acode" && mcp[2].startsWith("memory_")) return "Memory"
+  const builtIn = clankerToolId(part)
+  if (builtIn) return formatClankerTool(builtIn)
   return mcp ? mcp[2] : part.name
 }
 
@@ -865,7 +876,8 @@ export function stepsAsCode(parts) {
         const code = typeof part.input?.code === "string" ? part.input.code : Object.values(part.input ?? {}).find((value) => typeof value === "string") ?? ""
         lines.push("// Code (Code Mode)", code.trimEnd())
       } else {
-        const name = part.name.replace(/^mcp__(.+?)__/, "$1.")
+        const builtIn = clankerToolId(part)
+        const name = builtIn ? `clanker.${builtIn}` : part.name.replace(/^mcp__(.+?)__/, "$1.")
         lines.push(`await ${name}(${short(part.input ?? {})})`)
       }
       const output = String(part.output ?? part.error ?? "").trim().split("\n")[0]

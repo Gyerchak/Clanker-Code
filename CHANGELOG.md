@@ -1,5 +1,12 @@
 # Changelog
 
+## v6.6.0 — 2026-12-28
+
+- Ctrl+click **Remove** to discard a waiting prompt immediately. An ordinary click still asks for confirmation.
+- **Push** and **Release** sit beside **Break**. Review repository targets and build steps before running local Git actions. The release option adds a version tag. Neither action asks a language model to do the work.
+- Built-in tools and server labels now display Clanker-Code, including older activity. The Grok shortcut stays at the end of expanded Tips.
+- Load the tool server on first use to reduce the time before the terminal accepts input.
+
 ## v6.5.1 — 2026-12-27
 
 - Restored the large, two-tone **ClankerCode** wordmark above the prompt. Terminal and browser use the same shaded block lettering. The logo fits around sidebars and keeps Tips at the bottom.

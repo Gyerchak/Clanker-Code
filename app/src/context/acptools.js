@@ -3,8 +3,6 @@ import { mkdtempSync, rmdirSync } from "node:fs"
 import { createServer } from "node:net"
 import os from "node:os"
 import path from "node:path"
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod"
 import { log } from "./log"
 
@@ -22,21 +20,32 @@ export async function acpTools(tools, active) {
   const dir = process.platform === "win32" ? undefined : mkdtempSync(path.join(os.tmpdir(), "acode-"))
   const address = dir ? path.join(dir, "tools") : "\\\\.\\pipe\\acode-" + randomUUID()
   const sockets = new Set()
-  const server = createServer((socket) => {
-    sockets.add(socket)
+  async function connect(socket) {
+    // The adapter may never connect to the bridge. Load the MCP server only
+    // when it does, keeping its imports off the prompt startup path.
+    const [{ McpServer }, { StdioServerTransport }] = await Promise.all([
+      import("@modelcontextprotocol/sdk/server/mcp.js"),
+      import("@modelcontextprotocol/sdk/server/stdio.js"),
+    ])
+    if (socket.destroyed) return
     const mcp = new McpServer({ name: "acode", version: "1.0.0" })
-    socket.on("error", () => socket.destroy())
-    socket.once("close", () => {
-      sockets.delete(socket)
-      void mcp.close().catch(() => {})
-    })
+    socket.once("close", () => void mcp.close().catch(() => {}))
     for (const { name, description, schema, run } of tools) {
       mcp.registerTool(name, { description, inputSchema: z.object(schema) }, async (args) => {
         if (!active(name)) throw new Error("This tool is disabled or its session has ended.")
         return run(args)
       })
     }
-    void mcp.connect(new StdioServerTransport(socket, socket)).catch(() => socket.destroy())
+    await mcp.connect(new StdioServerTransport(socket, socket))
+  }
+  const server = createServer((socket) => {
+    sockets.add(socket)
+    socket.on("error", () => socket.destroy())
+    socket.once("close", () => sockets.delete(socket))
+    void connect(socket).catch((error) => {
+      log("Clanker-Code tools", String(error))
+      socket.destroy()
+    })
   })
   const cleanup = () => {
     if (dir) try { rmdirSync(dir) } catch {}
@@ -51,7 +60,7 @@ export async function acpTools(tools, active) {
     cleanup()
     throw error
   }
-  server.on("error", (error) => log("acode tools", String(error)))
+  server.on("error", (error) => log("Clanker-Code tools", String(error)))
   server.unref()
   return {
     entry: { name: "acode", command: process.execPath, args: ["--input-type=commonjs", "-e", relay, address], env: [] },

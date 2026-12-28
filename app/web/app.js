@@ -1,4 +1,5 @@
 import { escape, markdown } from "./markdown.js"
+import { formatToolName } from "./phone/tool-names.js"
 import { installDwell } from "./dwell.js"
 import { wordmarkSVG } from "./wordmark.js"
 import { renderRecord, renderProviderAlert } from "./phone/transcript.js"
@@ -256,7 +257,11 @@ function renderSessions() {
 // ---------------------------------------------------------------------------------------------------- the chat
 function stepLine(parts) {
   const counts = Object.create(null)
-  for (const part of parts) if (part.type === "tool") counts[part.name] = (counts[part.name] ?? 0) + 1
+  for (const part of parts) {
+    if (part.type !== "tool") continue
+    const name = part.label ?? formatToolName(part.name)
+    counts[name] = (counts[name] ?? 0) + 1
+  }
   return Object.entries(counts)
     .map(([name, count]) => (count > 1 ? `${name} ×${count}` : name))
     .join(" · ")
@@ -330,9 +335,10 @@ function renderPart(part, key, level, fileContext) {
   const mark = live ? "…" : failed ? "✗" : "✓"
   const result = Number.isInteger(part.exit) ? "exit " + part.exit + " · " + mark : mark
   const preview = level === "high" && (part.progress || (live && part.name === "Bash" ? part.output?.trim().split("\n").at(-1) : ""))
-  const title = [part.title, part.count ? part.count + (part.count === 1 ? " tool" : " tools") : ""].filter(Boolean).join(" · ")
+  const name = part.label ?? formatToolName(part.name).replace(/^mcp__(.+?)__/, "$1.")
+  const title = [part.title === name ? "" : part.title, part.count ? part.count + (part.count === 1 ? " tool" : " tools") : ""].filter(Boolean).join(" · ")
   const body = [part.input && part.input !== "{}" ? part.input : part.title, part.progress, part.truncated ? "… output shortened" : "", part.output].filter(Boolean).join("\n") || (live ? "Waiting for output…" : "No output")
-  box.innerHTML = `<summary><span class="name">${escape(part.name.replace(/^mcp__(.+?)__/, "$1."))}</span><span class="what">${escape(title)}</span><span class="state">${result}</span>${preview ? `<span class="progress">↳ ${escape(preview.slice(-300))}</span>` : ""}</summary><pre>${escape(body)}</pre>`
+  box.innerHTML = `<summary><span class="name">${escape(name)}</span><span class="what">${escape(title)}</span><span class="state">${result}</span>${preview ? `<span class="progress">↳ ${escape(preview.slice(-300))}</span>` : ""}</summary><pre>${escape(body)}</pre>`
   if (live) requestAnimationFrame(() => {
     const pre = box.querySelector("pre")
     if (box.open) pre.scrollTop = pre.scrollHeight
@@ -934,6 +940,17 @@ function renderControls() {
         void runCommandId(row.right)
       }
       div.append(options)
+    }
+    if (row.id === "break" && localVoice()) {
+      div.classList.add("ctl-break")
+      for (const [label,id,detail] of [["Push","repo.push","Build and push all workspace repositories"],["Release","repo.release","Build, push and publish release tags"]]) {
+        const button = document.createElement("button")
+        button.textContent = label
+        button.dataset.dwellDetail = detail
+        button.setAttribute("aria-label",detail)
+        button.onclick = event => {event.stopPropagation(); void runCommandId(id)}
+        div.append(button)
+      }
     }
     if (["remote", "remoteconnect", "discord", "companion"].includes(row.id)) connections.append(div)
     else if (["preferences", "studio", "styles", "creative", "video", "antislop", "rea", "rea-animation", "memory", "auto-learn", "access", "harness", "sessioncost"].includes(row.id)) workspace.append(div)

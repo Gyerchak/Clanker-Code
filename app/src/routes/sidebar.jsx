@@ -257,7 +257,7 @@ export function McpSection() {
                 •
               </text>
               <text fg={theme.text} wrapMode="word">
-                {server.name}{" "}
+                {server.name === "acode" ? "Clanker-Code" : server.name}{" "}
                 <span style={{ fg: theme.textMuted }}>
                   {server.status === "connected"
                     ? "Connected"
@@ -461,7 +461,19 @@ export const ResumeRow = () => <ControlRow id="resume" />
 /** Stop at: the closest planned stop (a time, then a limit level, then near any limit). */
 export const StopAfterRow = () => <ControlRow id="stop" />
 /** Break (it was "Pause"): click to pause or resume, right click to schedule. */
-export const PauseBar = () => <ControlRow id="break" />
+export function PauseBar() {
+  const row = createMemo(() => (clock(),configRevision(),scheduleControls(store).find(item=>item.id==="break")))
+  return <box flexDirection="row" height={1} gap={1} flexShrink={0}>
+    <box flexGrow={1} minWidth={0} overflow="hidden">
+      <PlanRow {...row()} label={row().on ? "Paused" : "Break"} shortLabel={row().on ? "Paused" : "Break"}
+        color={theme[row().color] ?? theme.warning}/>
+    </box>
+    <text fg={theme.secondary} selectable={false} flexShrink={0} ref={commandHelp("repo.push","Build & push all","Review changed files and update all Git repositories in this workspace.")}
+      onMouseUp={e=>{if(e.button===0)runCommand("repo.push")}}>↑ Push</text>
+    <text fg={theme.primary} selectable={false} flexShrink={0} ref={commandHelp("repo.release","Build, push & release","Review, build and push the workspace with new release tags.")}
+      onMouseUp={e=>{if(e.button===0)runCommand("repo.release")}}>◆ Release</text>
+  </box>
+}
 
 /** One switch row of the sidebar's footer: a click runs `toggle`, a right click `settings`. */
 function SwitchRow(props) {

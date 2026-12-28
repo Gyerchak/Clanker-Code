@@ -121,6 +121,15 @@ The **Plan** button below the map opens the latest plan from the main conversati
 
 Use Ctrl+A in an editor, Ctrl+C to copy and Ctrl+X to cut a selection. Pasting or typing over a selection takes one undo step. Ctrl+Z undoes and Ctrl+Y or Ctrl+Shift+Z redoes. Esc clears a selection first. An active selection takes precedence over clearing a draft or closing a dialog. Copies of prompt attachments use their original paths.
 
+## Build and publish repositories
+
+**Push** and **Release** sit to the right of **Break**. Use these commands only in projects whose build scripts you trust. They run locally without a chat prompt. Your build scripts and hosting service control any outside resources they use.
+
+- **Push** (`/push-all`) previews a project repository or the repositories below a workspace folder. In a box it uses the box’s `Projekt` directory. From a home-directory session it targets the installed source checkout. It never searches your whole home directory.
+- Check every branch, file list and build command. Edit **Commit message** if needed, then select **Build & push all**. The tool fast-forwards clean branches when possible, runs an npm build or Makefile where available, commits the reviewed changes and pushes the current branch. A project with no recognized build is marked in the preview.
+- **Release** (`/release-all`) also bumps the patch version, updates the changelog and pushes an annotated version tag. GitHub projects use their tag release workflow when present or the GitHub CLI. Other Git hosts receive the tag. A separate public edition of Clanker-Code uses its filtered export.
+- A changed file, unexpected branch, failed build or rejected push stops the job. Review the repository status before retrying. Each repository is pushed independently, so earlier changes or pushes may already be complete.
+
 ## Manage delivery
 
 Closing a working tab asks for confirmation. **Enter** cancels by default. **Close tabs to the right** skips tabs with pending work or drafts. Use **Ctrl+Shift+T** or `/reopen` to restore the most recently closed chat. Clanker-Code remembers up to 20 closed chats per folder across live updates and restarts. Use `/sessions` for older conversations.
@@ -129,7 +138,7 @@ Clanker-Code saves the queue as it changes, including while a new chat connects.
 
 If the provider is temporarily unavailable or Codex returns empty history, the tab keeps its original session ID and waiting prompts. Use `/restart` in that tab to reconnect. If the provider reports a missing thread and Clanker-Code has a local conversation, it can open a linked replacement. It transfers waiting prompts after startup succeeds and includes recent history with the next ordinary prompt. Without recoverable context, waiting prompts stay on the original tab for review.
 
-Open **Prompt queue** or `/prompts`. Drag a waiting row by its handle, or open it to edit, move, remove or schedule it. In chat, click **Edit** to change the prompt or **Remove** to confirm deletion. **⚙ Options** lists the available actions, including scheduling and merging. On web and phone, delivery can continue while you edit. If the prompt has changed or was sent, the editor keeps your draft for copying. Ctrl+S saves a multiline edit. In-flight requests and uncertain deliveries cannot be edited or silently resent.
+Open **Prompt queue** or `/prompts`. Drag a waiting row by its handle, or open it to edit, move, remove or schedule it. In chat, click **Edit** to change the prompt or **Remove** to confirm deletion. Ctrl+click **Remove** to discard that waiting prompt without confirmation. **⚙ Options** lists the available actions, including scheduling and merging. On web and phone, delivery can continue while you edit. If the prompt has changed or was sent, the editor keeps your draft for copying. Ctrl+S saves a multiline edit. In-flight requests and uncertain deliveries cannot be edited or silently resent.
 
 - **Send now** is available on an individual queued, held or scheduled prompt. In the terminal use the row in chat, the message actions or the button in `/prompts`. On the web and phone, use the button on the message. Eligible Codex text can steer a running turn. Other messages are sent separately as soon as the engine is free. Active permissions, pauses and pending confirmations still apply.
 - In Codex, open **Follow-ups** (`/queue`) and toggle **Send queued together**. Use **Yes** for one combined message, with blank lines between prompts, or **No** for a separate turn per prompt. Switch while a turn is running to change the next delivery. The same choice appears in phone Settings and beside Follow-ups in the terminal.

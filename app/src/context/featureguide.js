@@ -1,6 +1,7 @@
 // The command registry supplies names, shortcuts and plugin commands. These
 // notes add the decisions, scope and consequences that short labels omit.
 const topics = [
+  ["push-all release-all", "Review the current workspace’s repositories and build scripts. Push updates the branch and sends changes. Release also bumps the patch version and publishes an annotated tag. These local actions use no model tokens."],
   ["preset", "Start with Minimal, Coding or Investigation. The picker works locally. Coding and Investigation add instructions and inspections to later requests, which can use more tokens."],
   ["restore restoreall", "/restore brings back hidden built-ins and keeps edits. /restoreall also resets edited built-ins after backing them up. Both commands run locally. Your own setups remain separate."],
   ["openutau","Prepare speech and an editable project offline in English, Polish, Turkish, Japanese or Mandarin. Choosing AI polish drafts a prompt. Sending it uses model tokens."],

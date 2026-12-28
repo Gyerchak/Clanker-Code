@@ -1,4 +1,5 @@
 import { RGBA, TextAttributes } from "@opentui/core"
+import { clankerToolId, formatToolName, isClankerToolLabel } from "../../phone/tool-names.js"
 import { useRenderer, useTerminalDimensions } from "@opentui/solid"
 import { createMemo, createSignal, For, Match, Show, Switch,          } from "solid-js"
 import { createTwoFilesPatch } from "diff"
@@ -210,6 +211,7 @@ export function ToolView(props                    ) {
   const name = () => props.part.name
   const missingTarget = () => {
     const input = props.part.input
+    if (name() === "Bash") return !!clankerToolId(props.part)
     if (["Read", "Write", "Edit", "MultiEdit"].includes(name())) return !input.file_path
     if (["Grep", "Glob"].includes(name())) return !input.pattern
     if (name() === "WebSearch") return !input.query
@@ -311,6 +313,7 @@ const MEMORY_VERBS = { memory_list: "list", memory_search: "search", memory_open
 function toolName(name        ) {
   const mcp = name.match(/^mcp__(.+?)__(.+)$/)
   if (mcp?.[1] === "acode" && MEMORY_VERBS[mcp[2]]) return `Memory · ${MEMORY_VERBS[mcp[2]]}`
+  if (isClankerToolLabel(name)) return formatToolName(name)
   if (mcp) return `${mcp[1]}_${mcp[2]}`
   return name
 }
@@ -352,7 +355,7 @@ function ToolOutput(props) {
 
 function GenericTool(props) {
   const entries = createMemo(() => Object.entries(props.part.input ?? {}))
-  const summary = () => props.part.title && props.part.title !== props.part.name ? props.part.title :
+  const summary = () => props.part.title && props.part.title !== props.part.name ? formatToolName(props.part.title) :
     `${toolName(props.part.name)} ${memorySummary(props.part.name, props.part.input) ?? primitiveSummary(props.part.input)}`
   return (
     <ToolDisclosure part={props.part} label={summary()} hasDetails={!!(entries().length || props.part.output)}>
@@ -679,7 +682,7 @@ export function SubagentDialog(props                ) {
                   </Show>
                   <text fg={theme.textMuted} wrapMode="none" truncate>
                     {" "}
-                    {entry.title}
+                    {formatToolName(entry.title)}
                   </text>
                 </box>
               </Show>
@@ -708,7 +711,7 @@ function Subagent(props                    ) {
   const type = () => titlecase(saved()?.agent_nickname || str(props.part.input.subagent_type) || "General")
   const description = () => str(props.part.input.description) ?? "Subagent"
   const tools = () => Math.max(props.part.children || 0, saved()?.tools || 0)
-  const activity = () => props.part.childTitle || saved()?.activity
+  const activity = () => formatToolName(props.part.childTitle || saved()?.activity)
   return (
     <box>
       <InlineTool

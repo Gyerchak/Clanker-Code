@@ -19,6 +19,7 @@ import { setExitHandler } from "./context/app"
 import { log } from "./context/log"
 import { config, flushConfig } from "./context/config"
 import { active, adoptTabs, app, continueLast, flushTabs, handoffTabs, initTabs, disposeAll, openSession, refreshSessions, restoreHandoff, restoreTabs, setApp, startFresh, tabs } from "./context/tabs"
+import { repoBusy } from "./context/repo-actions.js"
 import { studioRunning, closeStudio } from "./context/nativegame.js"
 import { takeHandoff, watchBuilds } from "./context/live"
 import { dialog } from "./ui/dialog"
@@ -164,6 +165,7 @@ let lastActivity = Date.now()
 renderer.stdin.on("data", () => { lastActivity = Date.now() })
 
 function updateBlocker() {
+  if (repoBusy()) return "the repository update to finish"
   if (studioRunning()) return "the session studio to close"
   if (exiting || renderer.isDestroyed || renderer.controlState === "explicit_suspended") return "the terminal"
   if (dialog.open) return "the open dialog"

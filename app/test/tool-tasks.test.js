@@ -19,6 +19,16 @@ test("short work lists keep live calls, then the newest finished tools from any 
   assert.deepEqual(recentWork([{ order: 0 }, { order: 1 }], 1), [{ order: 1 }])
 })
 
+test("the built-in MCP label is consistent without relabeling real shell commands", () => {
+  const title="acode: rea_inspect"
+  const rows=taskEntries({messages:[turn(
+    tool("native","mcp__acode__rea_inspect"),
+    tool("adapter","Bash",{title}),
+    tool("shell","Bash",{title,input:{command:"echo hello"}}),
+  )]})
+  assert.deepEqual(rows.map(row=>row.title), ["Clanker-Code · rea_inspect","Clanker-Code · rea_inspect","$ echo hello"])
+})
+
 test("ordinary tools stay inspectable without exposing arguments or results in lists", () => {
   const search = tool("s", "mcp__acode__memory_search", {
     status: "running", title: "Search confidential", input: { description: "confidential", query: "confidential" },
@@ -36,7 +46,7 @@ test("ordinary tools stay inspectable without exposing arguments or results in l
   assert.equal(list.length, 4)
   assert(list.every(item => item.kind === "tool"))
   assert.equal(list[0].task, "live")
-  assert.equal(list[0].title, "acode · memory_search")
+  assert.equal(list[0].title, "Clanker-Code · memory_search")
   assert.equal(list[1].title, "Read · report.md")
   assert.equal(list[2].failed, true)
   assert.equal(JSON.stringify(list).includes("confidential"), false)

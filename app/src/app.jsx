@@ -53,6 +53,8 @@ import { desktopState, lanChoices, onRemoteEvent, remoteDevices, remoteLoginQr, 
 import { autostartState, installAutostart, removeAutostart } from "./context/autostart"
 import { execFile } from "node:child_process"
 import { fileURLToPath } from "node:url"
+import { formatToolName } from "../phone/tool-names.js"
+import { openRepos } from "./component/repo-actions"
 import { dropsBlocked, selectionWithPaths, textWithPaths } from "./context/attachments"
 import { modelVariants } from "./context/variants"
 import { boxDir, ownSettings, resetBox, restartBox, setOwnSettings } from "./context/box"
@@ -179,7 +181,7 @@ function transcript() {
       for (const part of message.parts) {
         if (part.type === "text") lines.push(part.text, "")
         if (part.type === "compaction") lines.push(`> ${part.text}`, "")
-        if (part.type === "tool") lines.push(`> ${part.name} ${JSON.stringify(part.input ?? {}).slice(0, 300)}`, "")
+        if (part.type === "tool") lines.push(`> ${formatToolName(part.name)} ${JSON.stringify(part.input ?? {}).slice(0, 300)}`, "")
       }
     }
     if (message.type === "notice") lines.push(`> ${message.text}`, "")
@@ -1898,7 +1900,7 @@ function DialogMcp() {
     <DialogSelect
       title="MCP servers"
       options={store.mcp.map((server) => ({
-        title: server.name,
+        title: server.name === "acode" ? "Clanker-Code" : server.name,
         value: server.name,
         description: server.scope ? `(${server.scope})` : undefined,
         footer: server.status,
@@ -1984,7 +1986,7 @@ function DialogStatus() {
                 <span style={{ fg: server.status === "connected" ? theme.success : server.status === "failed" ? theme.error : theme.textMuted }}>
                   •
                 </span>{" "}
-                {server.name} <span>{server.status}</span>
+                {server.name === "acode" ? "Clanker-Code" : server.name} <span>{server.status}</span>
               </text>
             )}
           </For>
@@ -4780,6 +4782,8 @@ export function App() {
     { id: "history.sync", title:"Sync usage history with another computer", category:"System", slash:"sync", run:() => openHistorySync(renderer) },
     { id: "remote.connect", title: "Remote connect (another computer's Clanker-Code)…", category: "System", slash: "connect", run: () => dialog.replace(() => <DialogRemoteConnect />) },
     { id: "phone.show", title: "Remote server settings", category: "System", palette: false, run: () => dialog.replace(() => <DialogRemote />, undefined, "large") },
+    { id:"repo.push",title:"Build & push workspace repositories",category:"Git",slash:"push-all",run:()=>openRepos(false) },
+    { id:"repo.release",title:"Build, push & release workspace repositories",category:"Git",slash:"release-all",run:()=>openRepos(true) },
     { id: "app.update", title: "Update Clanker-Code", category: "System", slash: "update", run: () => void updateAcode() },
     { id: "app.live", title: "Live update status", category: "System", slash: "live", run: () => toast.show({ variant: "info", message: liveStatus(), duration: 6000 }) },
     { id: "mods.list", title: "Mods", category: "System", slash: "mods", enabled: claudeHosted, run: () => dialog.replace(() => <DialogMods />, undefined, "large") },

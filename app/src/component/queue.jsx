@@ -106,6 +106,7 @@ export function promptActions(tab, id, direct) {
   }
   if (direct === "edit") return edit()
   if (direct === "remove") return remove()
+  if (direct === "removeNow") return change("remove") || stale()
   dialog.push(()=>{
     const renderer = useRenderer()
     return <DialogSelect title={"Waiting prompt · "+short(msg)}
@@ -143,6 +144,7 @@ export function promptActions(tab, id, direct) {
       }
       dialog.pop()
     }}
+    onCtrlClick={option=>{if(option.value==="remove"){if(change("remove"))dialog.pop();else stale()}}}
     onRightClick={()=>scheduleWaiting(tab,id)} />
   },undefined,"large")
 }

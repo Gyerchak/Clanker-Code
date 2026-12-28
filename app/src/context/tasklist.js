@@ -1,4 +1,5 @@
 import { displayedWorker, workerHarness } from "./workeridentity.js"
+import { clankerToolId, formatClankerTool, formatToolName } from "../../phone/tool-names.js"
 import { codexChildKey, workerCalls } from "./codexworkers.js"
 
 export function isSubagentTool(name) {
@@ -74,9 +75,8 @@ const poll = /^(?:wait_?agent|write_stdin|bash_?output|task_?output)$/i
 
 // Tool titles can contain the entire request, including prompts, URLs or
 // credentials. Use the protocol name and, for files, just the basename.
-function toolLabel(part) {
-  const name = typeof part.name === "string" && /^[\w.:-]{1,120}$/.test(part.name) ? part.name : "Tool"
-  const label = name.startsWith("mcp__") ? name.replace(/^mcp__(.+?)__/, "$1 · ") : name
+function toolLabel(part, name) {
+  const label = name.replace(/^mcp__(.+?)__/, "$1 · ")
   const file = part.input?.file_path ?? part.input?.filePath
   if (typeof file !== "string" || !file || file.length > 4096 || /[?&#]|:\/\//.test(file)) return label
   const base = file.slice(Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\")) + 1)
@@ -106,7 +106,7 @@ function workerEntry(part, row, task, nested, engine) {
   const indexed = !part || !!part.workerUnknown
   const running = indexed ? !!row?.running : !!task || working(part)
   const failed = !running && (indexed ? !!row?.failed : part.status === "error")
-  const activity = running ? short(part?.childTitle) || short(row?.activity) : undefined
+  const activity = running ? short(formatToolName(part?.childTitle)) || short(formatToolName(row?.activity)) : undefined
   const tools = Math.max(part?.children || 0, row?.tools || 0)
   const tokens = row?.tokens_used || part?.childTokens
   const detail = [
@@ -130,11 +130,14 @@ export function taskPart(part) {
   if (launch.test(part.name)) return
   const id = part.id
   if (part.terminalInteraction || poll.test(part.name)) return { id, poll: true }
-  const kind = isShell(part) ? "shell"
-    : part.name === "Monitor" ? "monitor" : /workflow/i.test(part.name) ? "workflow" : "tool"
-  const title = kind === "tool" ? toolLabel(part) : kind === "shell"
+  const builtIn = clankerToolId(part)
+  const kind = !builtIn && isShell(part) ? "shell"
+    : part.name === "Monitor" ? "monitor" : /workflow/i.test(builtIn ?? part.name) ? "workflow" : "tool"
+  const rawName = typeof part.name === "string" && /^[\w.:-]{1,120}$/.test(part.name) ? part.name : "Tool"
+  const name = builtIn ? formatClankerTool(builtIn) : rawName
+  const title = kind === "tool" ? toolLabel(part, name) : kind === "shell"
     ? "$ " + short(String(part.input?.command || part.input?.cmd || part.title || part.name))
-    : short(part.input?.description || part.input?.name || part.name)
+    : short(part.input?.description || part.input?.name || name)
   const detail = kind === "tool" ? undefined : short(part.taskSummary || part.childTitle || part.input?.description)
   return {
     id, kind, title, running: working(part), failed: part.status === "error" || !!part.result?.exitCode,

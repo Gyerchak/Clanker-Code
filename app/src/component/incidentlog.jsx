@@ -97,7 +97,7 @@ export function ProviderAlert() {
       padding={1} backgroundColor={theme.backgroundElement}>
       <text fg={theme.warning} wrapMode="word"><b>{item().title}</b></text>
       <text fg={theme.text} wrapMode="word">{item().text}</text>
-      <text fg={theme.textMuted} wrapMode="word">{item().date} · {item().status} · {item().source} · /grok</text>
+      <text fg={theme.textMuted} wrapMode="word">{item().date} · {item().status} · {item().source}</text>
     </box>
   }</Show>
 }

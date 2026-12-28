@@ -471,6 +471,10 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .9; }
 .left .panel + .panel { padding-top: 13px; border-top: 1px solid var(--border); }
 .controls .ctl { padding: 3px 4px; min-height: 30px; align-items: center; font-size: 13px; }
 .controls .ctl .icon { padding: 0; }
+.controls .ctl-break > span:nth-child(2) { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.controls .ctl-break > button:not(.ctl-options) { flex: none; padding: 5px 3px; color: var(--secondary); font-size: 12px; }
+.controls .ctl-break > button:last-child { color: var(--primary); }
+.controls .ctl-break > button:hover { background: var(--element); }
 .controls .ctl .ctl-delivery { align-items: center; }
 .sheet, .toast { background: var(--paper); box-shadow: var(--shadow); }
 .dlg-row.sel, .dlg-row:hover { background: var(--selected); }

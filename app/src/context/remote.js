@@ -1,4 +1,5 @@
 import { attachmentLimits, safeAttachmentName } from "../../phone/attachments.js"
+import { clankerToolId, formatClankerTool, formatToolName, isClankerToolLabel } from "../../phone/tool-names.js"
 import { lanInterfaces } from "./lan.js"
 import { discardVoiceNote, storeVoicePCM } from "./voicenote.js"
 import { decodeVoicePCM, messageWav, voicePreview } from "./voiceweb.js"
@@ -248,21 +249,27 @@ function tabSummary(session) {
 
 const toolTitle = (part) => {
   const input = part.input ?? {}
-  return String(input.command ?? input.file_path ?? input.pattern ?? input.url ?? input.description ?? input.query ?? part.title ?? input.subagent_type ?? "").split("\n")[0].slice(0, 160)
+  return String(input.command ?? input.file_path ?? input.pattern ?? input.url ?? input.description ?? input.query ?? formatToolName(part.title) ?? input.subagent_type ?? "").split("\n")[0].slice(0, 160)
 }
 
 function remoteTool(part, limit) {
   const live = part.status === "running" || part.status === "pending"
   const output = part.error ?? part.output ?? ""
   const tail = live || part.outputTruncated || part.status === "error"
+  const builtIn = clankerToolId(part)
   return {
     type: "tool", id: part.id, name: part.name, status: part.status, title: toolTitle(part),
-    progress: live ? part.childTitle : undefined, count: part.children,
+    label: builtIn ? formatClankerTool(builtIn) : undefined,
+    progress: live ? formatToolName(part.childTitle) : undefined, count: part.children,
     exit: part.result?.exitCode, worker: !!part.background || ["Task", "Agent"].includes(part.name),
     output: tail ? output.slice(-limit) : output.slice(0, limit),
     truncated: !!part.outputTruncated || output.length > limit,
   }
 }
+
+const permissionTitle = (item) => formatToolName(
+  [item.tool, item.title, item.displayName].find(isClankerToolLabel) ?? item.title ?? item.displayName ?? item.tool,
+)
 
 function visiblePart(part, session) {
   return part.type === "text" || part.type === "tool" || part.type === "compaction" ||
@@ -400,7 +407,7 @@ function tabDetail(session) {
     ...tabActivity(session),
     providerAlert: providerAlert(),
     messages: plainMessages(session),
-    permissions: session.store.permissions.map((item) => ({ id: item.id, tool: item.tool, suppressOnce: item.suppressOnce, suppressAlways: item.suppressAlways, title: item.title ?? item.displayName ?? item.tool, detail: toolTitle({ input: item.input }) })),
+    permissions: session.store.permissions.map((item) => ({ id: item.id, tool: item.tool, suppressOnce: item.suppressOnce, suppressAlways: item.suppressAlways, title: permissionTitle(item), detail: toolTitle({ input: item.input }) })),
   }
 }
 
@@ -2031,7 +2038,7 @@ function webTab(session, full, local = false) {
           messages: webMessages(session, undefined, local),
           plan: latestPlan(s.messages),
           setupMissing: setupMissing(),
-          permissions: s.permissions.map((item) => ({ id: item.id, tool: item.tool, suppressOnce: item.suppressOnce, suppressAlways: item.suppressAlways, title: item.title ?? item.displayName ?? item.tool, detail: toolTitle({ input: item.input }) })),
+          permissions: s.permissions.map((item) => ({ id: item.id, tool: item.tool, suppressOnce: item.suppressOnce, suppressAlways: item.suppressAlways, title: permissionTitle(item), detail: toolTitle({ input: item.input }) })),
           instantVariant: isSolInstant(s.model),
           efforts: s.engine && s.nativeEfforts?.length ? s.nativeEfforts.filter(item => item !== "default" || isSolInstant(s.model)) : modelVariants(s.model) ?? s.models?.find((model) => model.value === s.model)?.supportedEffortLevels ?? [],
         }

@@ -1,4 +1,5 @@
 import { renderRecord, renderProviderAlert } from "./transcript.js"
+import { formatToolName } from "./tool-names.js"
 import { queueActions, mergeChoice, queueMergeToolbar, patchTranscript, sameSnapshot, originalButton, showOriginal } from "./transcript.js"
 import { agentIdentity } from "./tree.js"
 import { activityNote, createWorkflow, createQueue, identityLine, quotaWindows, quotaValue, workerTitleParts } from "./workflow.js"
@@ -138,11 +139,12 @@ function renderParts(message, level = "low") {
       const failed = part.status === "error" || !!part.exit
       const exit = Number.isInteger(part.exit) ? " · exit " + part.exit : ""
       const preview = level === "high" && live && (part.progress || (part.name === "Bash" && part.output?.trim().split("\n").at(-1)))
-      const title = `${live ? "…" : failed ? "✗" : "✓"} ${part.name}${exit} ${preview || part.title || ""}`
+      const name = part.label ?? formatToolName(part.name)
+      const title = `${live ? "…" : failed ? "✗" : "✓"} ${name}${exit} ${preview || (part.title === name ? "" : part.title) || ""}`
       const output = [part.title, part.progress, part.truncated ? "… output shortened" : "", part.output].filter(Boolean).join("\n")
       const row = disclosure(key, live ? "running" : failed ? "error" : "", title, `<pre>${escape(output || (live ? "Waiting for output…" : "No output"))}</pre>`)
       const file = /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(part.name) ? fileLink(part.file) : ""
-      if (group) run.push({ key, row, file, name: part.name })
+      if (group) run.push({ key, row, file, name })
       else rows.push(row, file)
     }
   }

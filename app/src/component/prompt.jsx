@@ -961,10 +961,9 @@ export function Prompt(props                                         ) {
       if (list.length) take(size(list, mode))
     }
     const hints = (configRevision(), config.promptHints !== false)
-    const record = !props.home && !shell && (take(16)?"/grok · evidence":take(5)?"/grok":"")
     const commands = hints && take(shortcut("command.palette.show").length + 9)
     const agents = hints && width() >= 44 && take(shortcut("agent.cycle").replace("shift+tab", "tab").length + 7)
-    return { list, mode, work, commands, agents, record }
+    return { list, mode, work, commands, agents }
   })
 
   function ActivityStrip() {
@@ -1331,10 +1330,6 @@ export function Prompt(props                                         ) {
               {/* One line: the key hints sit left of the plan meters instead of wrapping below them. */}
               <box flexDirection="row" justifyContent="flex-end" columnGap={2} flexShrink={0}>
                 {props.right}
-                <Show when={fit().record}>
-                  <text fg={theme.textMuted} attributes={TextAttributes.DIM} wrapMode="none" flexShrink={0}
-                    onMouseUp={event=>{if(event.button===0)session.send("/grok",{manual:true})}}>{fit().record}</text>
-                </Show>
                 <Show when={fit().agents}>
                   <text fg={theme.text} flexShrink={0} ref={commandHelp("agent.list", "Working modes")} onMouseUp={() => runCommand("agent.list")}>
                     {shortcut("agent.cycle").replace("shift+tab", "tab")}{" "}

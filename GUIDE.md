@@ -299,12 +299,12 @@ manual memory edits send no prompt. Model inference and content sent with a futu
 - **Session compacted** marks the point where the harness finished summarizing the conversation.
   The divider stays inside a long reply as new steps arrive. Reopening a chat restores each
   boundary recorded in its history.
-- **Break** is the last Session control, immediately below **Auto-resume**. Click to pause or resume and right-click to schedule.
+- **Break** sits below **Auto-resume**. Click to pause or resume and right-click to schedule. **Push** and **Release** share this row. Use `/push-all` or `/release-all` to review the current workspace’s repositories and build commands before publishing. Release adds a patch version and an annotated tag. These controls are local and do not send a model prompt.
 - **Follow-ups** sits above **Auto-resume** in Codex sessions. Left-click to switch between **Queue** and **Steer** when supported. Right-click or type `/queue` to choose a mode. Phones have the same choices in Settings.
   - **Queue** is the default. Selecting Queue releases confirmed held messages on this tab.
   - **Send queued together** in `/queue` or phone Settings switches between **Yes** (join ready prompts into one message in queue order) and **No** (a separate turn for each). The terminal also has a quick switch beside Follow-ups. Changing it is local and never releases a held note. Sent messages and replies count toward normal usage. Native commands keep their own turn.
   - **Organized** below Together numbers ready prompts in queue order. It runs locally. Turning Organized off restores ordinary grouping.
-  - **Edit** opens the waiting prompt immediately. **Remove** opens confirmation. Use **⚙ Options** for delivery, scheduling, moving, copying and merging.
+  - **Edit** opens the waiting prompt immediately. **Remove** opens confirmation. Ctrl+click **Remove** to discard that waiting prompt immediately. Use **⚙ Options** for delivery, scheduling, moving, copying and merging.
   - **Ctrl+click** two compatible waiting messages to merge them. Ctrl+click an up or down arrow to move to the first or last position. The message actions menu also has both moves.
   - **Send now** on a waiting message takes that item out of its group. Eligible Codex text can join an active turn. Otherwise the selected message goes next on its own. Attachments stay with it. An in-flight or uncertain delivery cannot be sent twice.
   - **Prompt queue** opens with `/prompts`. Edit and drag waiting messages, or right-click to schedule them. Use `/send-at` for a new timed prompt.
