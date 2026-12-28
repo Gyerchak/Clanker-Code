@@ -89,7 +89,7 @@ export function GameOffice(props) {
     if(page()===3)return [...crew].sort((a,b)=>b.time-a.time || b.order-a.order)
     const desks=crew.slice(0,d.limit??3)
     const result=desks.map(row=>[
-      "◉ ▣ "+(row.name||row.title||"Worker"),row.status,row.role,row.model,
+      "◉ ▣ Subagent · "+(row.name||row.title||"Worker"),row.status,row.role,row.model,
       row.name!==row.title && row.title,
     ].filter(Boolean).join(" · "))
     for(const row of d.tasks??[]) {
@@ -103,7 +103,7 @@ export function GameOffice(props) {
     const rows=lines().slice(start,start+height())
     if(page()!==3)return rows
     return rows.map((row,i)=>[
-      (start+i+1)+" ◉ ▣ "+(row.name||row.title||"Worker"),row.status,row.role,row.model,
+      (start+i+1)+" ◉ ▣ Subagent · "+(row.name||row.title||"Worker"),row.status,row.role,row.model,
       row.name!==row.title && row.title,row.time && new Date(row.time).toLocaleString(),row.detail,
     ].filter(Boolean).join(" · "))
   })
@@ -162,13 +162,13 @@ export function GameOffice(props) {
             <text fg={activeStatus(room.status)?theme.success:theme.textMuted} wrapMode="none" truncate>
               {activeStatus(room.status)?"▣ ═╤═ ▣":"□ ─┬─ □"}{"   "+room.status}
             </text>
-            <text fg={theme.secondary} wrapMode="none" truncate>{" ◉ ╱╲ "+(room.agents?.[0]||"Orchestrator")}</text>
+            <text fg={theme.secondary} wrapMode="none" truncate>{" ◆ Lead · "+(room.agents?.[0]||"Main")}</text>
           </box>
         }}</For>
       </box>
     </Show>
     <text fg={theme.secondary} wrapMode="none" truncate>
-      {page()===3 && current()?current().title+" · ":""}{detail()?.lead||current()?.agents?.[0]||"Orchestrator"}{buddy()?"  ♢ "+buddy():""}
+      {page()===3 && current()?current().title+" · ":""}Orchestrator · {detail()?.lead||current()?.agents?.[0]||"Main"}{buddy()?"  ♢ "+buddy():""}
     </text>
     <box flexDirection="row" gap={2}>
       <For each={tabs}>{(label,i)=><text fg={page()===i()?theme.primary:theme.textMuted}

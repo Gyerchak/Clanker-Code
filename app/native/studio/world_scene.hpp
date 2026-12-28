@@ -377,7 +377,7 @@ inline void station(Scene& s, Point p, std::string_view name, std::string_view s
   s.rect(x-22,y-32,44,21,ink);
   s.rect(x-22,y-32,44,1,lead?peach:mark);
   s.center({x,y-31},8.3F,45,name,lead?peach:ivory);
-  s.center({x,y-21},8,42,status,mark);
+  s.center({x,y-21},8,42,lead?"LEAD":status,lead?peach:mark);
 
   if (lead) {
     // A brass badge, long coat and two visible boots distinguish the standing lead.

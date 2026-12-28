@@ -2,7 +2,7 @@
 // Drawn inside the game render pass. This screen reads an already selected
 // room only. It has no filesystem or network access.
 struct Computer {
-  bool visible=false;
+  bool visible=false,workerScreen=false;
   int agent=-1, shot=0, message=0, scroll=0, requested=-1;
   string room, name, workerKey, answer;
   int question=-1;
@@ -11,15 +11,20 @@ struct Computer {
   int pageRows=0;
   bool robot() const { return agent>=0; }
   void show(const Room& r,int worker) {
-    visible=true;
+    visible=true;workerScreen=false;
     agent=worker;
     name=agent>=0 && agent<int(r.agents.size())?r.agents[agent]:"Operator "+std::to_string(worker+1);
     room=r.id;
-    workerKey=worker>=0 && worker<int(r.agentKeys.size()) ? r.agentKeys[worker] : worker==0?"0":"";
+    workerKey=worker==0 ? "0" : worker>0 && worker<int(r.agentKeys.size()) ? r.agentKeys[worker] : "";
     question=-1;answer.clear();
     shot=message=scroll=0;requested=-1;revision=0;
   }
   void close(){visible=false;}
+  void openDesk() {
+    scroll=0;
+    if(agent>0)workerScreen=!workerScreen;
+    else agent=-1;
+  }
   const Worker* member(const Feed& feed) const {
     if(agent<=0 || workerKey.empty() || room!=feed.detailId) return nullptr;
     auto it=std::find_if(feed.crew.begin(),feed.crew.end(),[&](const auto& worker){return worker.key==workerKey;});
@@ -63,8 +68,8 @@ struct Computer {
     if(key==SDLK_ESCAPE || key==SDLK_BACKSPACE){close();return;}
     if(key==SDLK_UP || key==SDLK_DOWN)scrollBy(feed,key==SDLK_UP?-1:1);
     if(robot()){
-      if(key>=SDLK_1&&key<=SDLK_3)ask(feed,int(key-SDLK_1));
-      if(key==SDLK_e)agent=-1;
+      if(!workerScreen&&key>=SDLK_1&&key<=SDLK_3)ask(feed,int(key-SDLK_1));
+      if(key==SDLK_e)openDesk();
     } else {
       if(key==SDLK_LEFT || key==SDLK_RIGHT)pick(feed,key==SDLK_LEFT?-1:1);
     }
@@ -72,8 +77,8 @@ struct Computer {
   void click(Feed& feed,float x,float y) {
     if(!hit(panel,x,y)||hit(closeBox,x,y)){close();return;}
     if(robot()){
-      if(hit(lower,x,y))agent=-1;
-      else if(hit(menu,x,y)){
+      if(hit(lower,x,y))openDesk();
+      else if(!workerScreen&&hit(menu,x,y)){
         int option=int((y-menu.y)/46);
         if(option>=0&&option<3)ask(feed,option);
       }
@@ -97,7 +102,9 @@ struct Computer {
     const bool ready=feed.detailId==room;
     const auto& title=ready&&!feed.project.empty()?feed.project:entry.project.empty()?entry.title:entry.project;
     c.rect(x+22,y+20,7,7,mint);
-    c.text(x+38,y+15,14,robot()?"ROBOT   /   Recorded updates":"WORKSTATION   /   Read only",mint,pw-170);
+    const auto role=agent<0?"PROJECT PC   /   Read only":agent==0?"ORCHESTRATOR   /   Main session":
+      workerScreen?"SUBAGENT   /   Workstation":"SUBAGENT   /   Recorded updates";
+    c.text(x+38,y+15,14,role,agent==0?peach:mint,pw-274);
     c.text(x+22,y+38,21,title==entry.title?title:title+"  /  "+entry.title,paper,pw-275);
     switchView={right-230,y+20,112,32};
     box(c,switchView,raised,mint);c.text(right-219,y+28,14,factory?"H  Studio":"H  Factory",mint);
@@ -106,12 +113,26 @@ struct Computer {
     c.rect(x+1,y+70,pw-2,1,line);
     if(!ready){c.text(x+23,body+20,17,"Opening the local record…",muted);return;}
     if(robot()){
+      if(workerScreen) {
+        const auto* worker=member(feed);
+        c.text(x+24,body+8,20,name,peach,pw-48);
+        c.text(x+24,body+38,14,worker?worker->status+"   ·   "+worker->info:"No longer in the local record",muted,pw-48);
+        const auto description=worker ? worker->task+"\n\n"+(worker->progress.empty()?"No additional progress recorded.":worker->progress) : "";
+        const auto lines=linesOf(c,description,pw-84);
+        const int fit=std::max(1,int((end-body-150)/22));
+        scroll=std::clamp(scroll,0,std::max(0,int(lines.size())-fit));
+        box(c,{x+22,body+70,pw-44,end-body-136},ink,line);
+        for(int i=0;i<fit&&i+scroll<int(lines.size());++i)c.text(x+40,body+81+i*22,16,lines[i+scroll],paper,pw-82);
+        lower={x+22,end-54,pw-44,36};
+        c.text(x+22,end-47,15,"E   Back to subagent",peach);
+        return;
+      }
       if(revision!=feed.cardRevision) {
         if(question>=0)describe(feed,question);
         revision=feed.cardRevision;
       }
       const float art=std::min(pw*.34f,330.f);
-      const auto pose=AvatarPose{0,0,100,0,t,0,feed.level,agent%3==0?"sky":agent%3==1?"amber":"violet",true,reduced,name};
+      const auto pose=AvatarPose{0,0,100,0,t,0,feed.level,agent==0?"amber":"sky",true,reduced,name};
       drawAvatarPortrait(c,{x+18,body+3,art,ph-108},pose,feed.level>.07f?"Speaking":"On the floor");
       const float start=x+art+42, rw=right-start-22;
       const auto* worker=member(feed);
@@ -130,7 +151,7 @@ struct Computer {
       scroll=std::clamp(scroll,0,std::max(0,int(lines.size())-fit));
       for(int i=0;i<fit&&i+scroll<int(lines.size());++i)c.text(start,first+i*22,16,lines[i+scroll],mint,rw);
       lower={start,end-54,rw,36};
-      c.text(start,end-47,15,"E   Open computer",peach);
+      c.text(start,end-47,15,agent==0?"E   Project PC":"E   Worker PC",peach);
       c.text(right-130,end-47,13,"Local only",muted);
       return;
     }

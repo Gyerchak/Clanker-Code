@@ -1,5 +1,11 @@
 # Changelog
 
+## v6.7.1 — 2026-12-28
+
+- Selecting a session in Studio now walks you to the standing orchestrator at the center. Look for the gold LEAD badge. The E prompt names the robot or computer you can inspect.
+- A subagent’s workstation shows that worker’s assignment and progress. Walking to a worker follows the same person through roster changes. The compact terminal and web views also label the two roles.
+- Saved Codex workers stay under the session that launched them. Studio and Factory recover Claude’s worker assignments from local records when the saved chat contains only text.
+
 ## v6.7.0 — 2026-12-28
 
 - **Game · Studio / Factory** opens the same local game engine. Studio shows the standing orchestrator, seated workers who are active or were active most recently, and the enabled Talk companion. Changing the view never starts a model turn.

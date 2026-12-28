@@ -447,7 +447,8 @@ export function createWorkflowGame(container, access) {
       const limit = Number.isInteger(details?.limit) ? Math.max(0, details.limit) : 3
       const start = all ? Math.min(shown - pageSize, Math.max(0, Math.ceil(crew.length / pageSize) - 1) * pageSize) : 0
       const lead = label(details?.lead, label(currentRoom()?.agents?.[0], "Orchestrator"))
-      records.append(element("h3", lead + " · " + status(currentRoom()), "wg-sub"))
+      const main = lead === "Orchestrator" ? lead : "Orchestrator · " + lead
+      records.append(element("h3", main + " · " + status(currentRoom()), "wg-sub"))
       if (all) {
         const bar = element("div", "", "wg-pages")
         const turn = next => { shown = next + pageSize; records.scrollTop = 0; renderPanel() }
@@ -473,7 +474,7 @@ export function createWorkflowGame(container, access) {
           tile.append(picture)
         }
         const name = workerName(agent), title = label(agent.title)
-        tile.append(element("b", name), element("small", [status(agent), label(agent.role), label(agent.model)].filter(Boolean).join(" · ")))
+        tile.append(element("b", name), element("small", ["Subagent", status(agent), label(agent.role), label(agent.model)].filter(Boolean).join(" · ")))
         if (title && title !== name) tile.append(element("p", title))
         if (all) {
           if (agent.detail) tile.append(element("p", label(agent.detail, "", 2400)))

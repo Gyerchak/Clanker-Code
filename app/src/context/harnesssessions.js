@@ -403,7 +403,12 @@ function opencodeSessionExists(id) {
 // Codex: threads table in the window's CODEX_HOME/state_5.sqlite.
 // ---------------------------------------------------------------------------
 
-function listCodex(cwd, ids) {
+function spawnColumns(db) {
+  const columns = new Set(db.prepare("PRAGMA table_info(thread_spawn_edges)").all().map(row => row.name))
+  if (columns.has("child_thread_id") && columns.has("parent_thread_id")) return columns
+}
+
+function listCodex(cwd, ids, workerIds) {
   const out = []
   const file = path.join(harnessHome("codex"), "state_5.sqlite")
   const matches = historyMatcher(cwd, file)
@@ -415,15 +420,23 @@ function listCodex(cwd, ids) {
     // A restore only needs the rows for the open tabs. Avoid loading large
     // unrelated thread bodies and subagent prompts into the UI process.
     const columns = new Set(db.prepare("PRAGMA table_info(threads)").all().map(row => row.name))
+    // The local game also needs children that have their own portable replay
+    // or an open tab. Some Codex versions record only a spawn edge.
+    if (workerIds && spawnColumns(db)) {
+      for (const edge of db.prepare("SELECT child_thread_id FROM thread_spawn_edges WHERE parent_thread_id IS NOT NULL").iterate())
+        workerIds.add(edge.child_thread_id)
+    }
     const fields = ["id", "cwd", "title", "name", "first_user_message", "preview", "archived", "source",
       "attached_thread_parent_id", "has_user_event", "updated_at_ms", "updated_at", "created_at"].filter(key => columns.has(key))
     const select = "SELECT " + fields.join(",") + " FROM threads"
     const rows = ids?.length ? db.prepare(select + " WHERE id IN (" + ids.map(() => "?").join(",") + ")").all(...ids)
       : db.prepare(select).iterate()
     for (const row of rows) {
-      if (row.archived) continue
-      if (row.attached_thread_parent_id) continue
-      if (String(row.source ?? "").toLowerCase().includes("subagent")) continue
+      if (row.attached_thread_parent_id || String(row.source ?? "").toLowerCase().includes("subagent")) {
+        workerIds?.add(row.id)
+        continue
+      }
+      if (row.archived || workerIds?.has(row.id)) continue
       if (!matches(row.cwd)) continue
       if (!row.has_user_event && !row.name && !row.title && !row.first_user_message && !config.harnessTitles?.[row.id]) continue
       const raw = row.name || row.title || row.first_user_message || row.preview || row.id
@@ -464,7 +477,7 @@ function codexHasSession(id) {
 // ---------------------------------------------------------------------------
 
 /** Every session the window's harness stores hold for this directory (main + clanker-box each their own store). */
-export function listHarnessSessions(cwd, ids) {
+export function listHarnessSessions(cwd, ids, { codexWorkers } = {}) {
   if (!cwd) return []
   const all = new Map()
   const engines = ids && new Set(ids.map(id => config.sessionEngines?.[id]))
@@ -477,10 +490,12 @@ export function listHarnessSessions(cwd, ids) {
   }
   for (const [engine, read] of [["dsh", listDsh], ["opencode", listOpencode], ["codex", listCodex]]) {
     if (engines && !engines.has(undefined) && !engines.has(engine)) continue
-    const list = read(cwd, ids)
+    const list = read(cwd, ids, engine === "codex" ? codexWorkers : undefined)
     for (const item of list) if (!all.has(item.sessionId)) all.set(item.sessionId, item)
   }
-  return [...all.values()]
+  // Native exclusions also apply to portable index entries merged earlier.
+  const sessions = [...all.values()]
+  return codexWorkers ? sessions.filter(item => !codexWorkers.has(item.sessionId)) : sessions
 }
 
 /** Which harness made this session, from this window's stores (undefined when it is Claude Code's or unknown). */
@@ -597,17 +612,21 @@ export async function deleteHarnessSession(id, engine = harnessSessionEngine(id)
 /** Local snapshot only. Do not start a second writer or read prompt bodies for /codex. */
 export function codexChildRows(db, parent, rollouts = false) {
   const columns = new Set(db.prepare("PRAGMA table_info(threads)").all().map((row) => row.name))
-  const edges = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'thread_spawn_edges'").get()
+  const edges = spawnColumns(db)
   const attached = columns.has("attached_thread_parent_id")
   if (!edges && !attached) return []
   const parentId = edges && attached ? "coalesce(e.parent_thread_id,t.attached_thread_parent_id)" : edges ? "e.parent_thread_id" : "t.attached_thread_parent_id"
-  const query = db.prepare(`SELECT t.id, t.cwd, t.model, t.agent_nickname, t.agent_role, t.tokens_used, ${parentId} AS parent,
+  const fields = ["id", "cwd", "model", "agent_nickname", "agent_role", "tokens_used"]
+  if (rollouts) fields.push("rollout_path", "created_at", "archived")
+  const selected = fields.filter(key => columns.has(key)).map(key => "t." + key)
+  const order = columns.has("updated_at") ? "t.updated_at" : columns.has("updated_at_ms") ? "t.updated_at_ms" : "t.id"
+  const query = db.prepare(`SELECT ${selected.join(",")}, ${parentId} AS parent,
     ${columns.has("reasoning_effort") ? "t.reasoning_effort" : "null"} AS variant,
-    ${rollouts ? "t.rollout_path, t.created_at, t.archived," : ""}
-    ${edges ? "e.status" : "null"} AS status FROM threads t
+    ${edges?.has("status") ? "e.status" : "null"} AS status FROM threads t
     ${edges ? "LEFT JOIN thread_spawn_edges e ON t.id = e.child_thread_id" : ""}
-    WHERE ${parentId} ${parent ? "= ?" : "IS NOT NULL"} AND coalesce(t.model, '') != 'codex-auto-review'
-    ORDER BY t.updated_at DESC ${rollouts ? "" : "LIMIT 256"}`)
+    WHERE ${parentId} ${parent ? "= ?" : "IS NOT NULL"}
+    ${columns.has("model") ? "AND coalesce(t.model, '') != 'codex-auto-review'" : ""}
+    ORDER BY ${order} DESC ${rollouts ? "" : "LIMIT 256"}`)
   return parent ? query.all(parent) : query.all()
 }
 

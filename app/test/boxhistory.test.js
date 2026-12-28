@@ -10,7 +10,7 @@ import { buildSync } from "esbuild"
 
 const context = fileURLToPath(new URL("../src/context/", import.meta.url))
 
-test("a moved box restores its own tabs, portable replay, voice links and isolated native sessions", (t) => {
+test("a moved box restores its own tabs, portable replay, voice links and isolated native sessions", async (t) => {
   const tests = path.join(homedir(), ".cache", "acode-tests")
   mkdirSync(tests, { recursive: true })
   const root = mkdtempSync(path.join(realpathSync(tests), "box-history-"))
@@ -25,6 +25,7 @@ test("a moved box restores its own tabs, portable replay, voice links and isolat
       export { readConversation, restoreVoiceLinks, saveVoiceLinks, writeConversation } from "./conversations.js"
       export { listHarnessSessions, nativeHistory } from "./harnesssessions.js"
       export { storeVoicePCM } from "./voicenote.js"
+      export { officeCatalog, inspectRoom } from "./gameoffice.js"
     ` },
   })
   const old = path.join(root, "Before")
@@ -147,4 +148,56 @@ test("a moved box restores its own tabs, portable replay, voice links and isolat
   run(ordinary, `
     assert.equal(w.nativeHistory("codex", "ordinary", cwd)[0].text, "Recorded before move")
   `, { ACODE_BOX_DIR: "", XDG_STATE_HOME: path.join(root, "ordinary-state") })
+
+  await t.test("Studio keeps Codex workers under their parent even with portable copies", () => {
+    const db = new DatabaseSync(path.join(mainHome, "state_5.sqlite"))
+    try {
+      db.exec(`
+        ALTER TABLE threads ADD COLUMN agent_nickname TEXT;
+        ALTER TABLE threads ADD COLUMN attached_thread_parent_id TEXT;
+        ALTER TABLE threads ADD COLUMN source TEXT;
+        ALTER TABLE threads ADD COLUMN name TEXT;
+        UPDATE threads SET name = 'Main session';
+        CREATE TABLE thread_spawn_edges(parent_thread_id TEXT, child_thread_id TEXT);
+        INSERT INTO thread_spawn_edges VALUES ('ordinary','edge');
+      `)
+      const add = db.prepare("INSERT INTO threads (id,cwd,name,agent_nickname,attached_thread_parent_id,source) VALUES (?,?,?,?,?,?)")
+      add.run("edge", ordinary, "Worker with title", "Atlas", null, "cli")
+      add.run("nested", ordinary, "Nested worker", "Moss", "edge", null)
+      add.run("source", ordinary, "Older worker", null, null, "subagent")
+      add.run("separate", ordinary, "Subagent design", null, null, "cli")
+    } finally { db.close() }
+    run(ordinary, `
+      w.setApp("cwd", cwd)
+      const children = ["edge", "nested", "source"]
+      for (const id of children) w.writeConversation(id, cwd, "acode", [{type:"user", text:"Worker task"}])
+      const portable = new Set(w.listHarnessSessions(cwd).map(row => row.sessionId))
+      assert.ok(children.every(id => portable.has(id)))
+      const catalog = await w.officeCatalog()
+      assert.deepEqual(catalog.sessions.map(s => s.id).sort(), ["ordinary", "separate"])
+      for (const child of children) assert.equal(await w.inspectRoom(child), undefined)
+      const room = await w.inspectRoom("ordinary")
+      assert.equal(room.agents[0], "Codex")
+      assert.equal(room.agentKeys[0], "0")
+      assert.deepEqual(room.crew.map(w=>w.name.replace(/^↳ /, "")).sort(), ["Atlas", "Moss"])
+    `, { ACODE_BOX_DIR: "", XDG_STATE_HOME: path.join(root, "studio-state") })
+  })
+
+  await t.test("Studio restores Claude launches separately from the portable chat", () => {
+    const folder = path.join(root, "empty-claude", "projects", path.resolve(ordinary).replace(/[^a-zA-Z0-9]/g, "-"))
+    mkdirSync(folder, {recursive:true})
+    const id = "77777777-1111-2222-3333-444444444444"
+    writeFileSync(path.join(folder, id+".jsonl"), JSON.stringify({
+      uuid:"turn", type:"assistant", message:{content:[{type:"tool_use",id:"w1",name:"Agent",input:{subagent_type:"Design"}}]},
+    })+"\n")
+    run(ordinary, `
+      w.setApp("cwd", cwd)
+      const id = ${JSON.stringify(id)}
+      w.writeConversation(id, cwd, undefined, [{type:"assistant",parts:[{type:"text", text:"Portable answer"}]}])
+      await w.officeCatalog()
+      const room = await w.inspectRoom(id)
+      assert.deepEqual(room.agents, ["Claude","Design"])
+      assert.deepEqual(room.messages.map(m=>m.text), ["Portable answer"])
+    `, { ACODE_BOX_DIR: "", XDG_STATE_HOME: path.join(root, "studio-state") })
+  })
 })

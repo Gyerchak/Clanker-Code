@@ -472,8 +472,7 @@ public:
       break;
     }
   }
-  void advance(float dt,int width,int height,bool focused){
-    if(w!=width||h!=height){w=width;h=height;resize();}
+  void syncRooms(){
     const bool changed=feed.revision!=revision;
     if(changed){
       revision=feed.revision;
@@ -484,6 +483,9 @@ public:
     if(factory && (changed || crewRevision!=feed.crewRevision))arrangeFactory();
     crewRevision=feed.crewRevision;
     if(cardRevision!=feed.cardRevision){cardRevision=feed.cardRevision;clampRows();}
+  }
+  void advance(float dt,int width,int height,bool focused){
+    if(w!=width||h!=height){w=width;h=height;resize();}
     Buddy bot=feed.buddy;
     bot.speaking=bot.speaking||feed.level>.03f;
     bot.amplitude=feed.level;
@@ -541,10 +543,15 @@ public:
       c.text(half-126,top+29,17,"All cells collected!",mint);
       c.text(half-126,top+53,14,"R   Start a new round",paper);
     }
-    const auto* near=room(world.nearby());
-    const auto* destination=room(world.target());
-    if(!factory && !won && (near||destination)){
-      const string text=destination?"Walking to   "+destination->title:"E   Inspect   "+near->title;
+    const auto* near=factory && world.nearby()>=0 ? &hall : room(world.nearby());
+    const auto* destination=factory ? nullptr : room(world.target());
+    if(!computer.visible && (factory || !won) && (near||destination)){
+      const int index=world.nearbyAgent();
+      string text;
+      if(destination) text="Walking to   "+destination->title;
+      else if(index>=0 && index<int(near->agents.size()))
+        text=string(index==0?"E   Orchestrator   ·   ":"E   Subagent   ·   ")+near->agents[index];
+      else text="E   Project PC   ·   "+near->title;
       const float width=std::min(left-40,c.measure(15,text)+28);
       box(c,{(left-width)/2,h-foot-49,width,36},ink,mint);
       c.text((left-width)/2+14,h-foot-39,15,text,paper,width-28);
@@ -603,12 +610,27 @@ void avatarEvent(Feed& feed,const SDL_Event& event){
 void selfTest(){
   Feed feed;
   feed.consume("C	Shelves");feed.consume("R	1	Próba	Running	2");
+  feed.consume("N\t1\tCodex");
+  feed.consume("N\t1\tAtlas\tRunning\talpha");
   if(!feed.rooms.empty())throw std::runtime_error("Partial snapshot escaped");
   feed.consume("END");
   if(feed.rooms.size()!=1||feed.rooms[0].workers!=2||feed.rooms[0].title!="Próba")
     throw std::runtime_error("Studio catalogue failed");
-  feed.consume("D	1");feed.consume("M	You	Hi	From this room");feed.consume("DONE");
+  feed.consume("D	1");feed.consume("M	You	Hi	From this room");
+  feed.consume("G\tbravo\tMoss\tDone\tWriter\tWrite notes");
+  feed.consume("G\talpha\tAtlas\tRunning\tTester\tCheck build");
+  feed.consume("DONE");
   if(feed.detailId!="1"||feed.cards[1].size()!=1)throw std::runtime_error("Room detail failed");
+  Computer desk;
+  desk.show(feed.rooms[0],0);
+  if(desk.workerKey!="0" || desk.member(feed))throw std::runtime_error("Orchestrator misidentified");
+  desk.key(feed,SDLK_e);
+  if(desk.robot())throw std::runtime_error("Orchestrator must open the project PC");
+  desk.show(feed.rooms[0],1);
+  desk.key(feed,SDLK_1);
+  desk.key(feed,SDLK_e);
+  if(!desk.workerScreen || desk.answer!="Check build" || desk.member(feed)!=&feed.crew[1])
+    throw std::runtime_error("Worker must keep its own record independently of Factory order");
   World::selfTest();
   std::cout<<"Clanker-Code game self-test passed\n";
 }
@@ -665,6 +687,8 @@ int main(int argc,char** argv){
       float dt=std::clamp(std::chrono::duration<float>(started-previous).count(),0.f,0.06f);
       previous=started;
       feed.poll();
+      // Hit testing and the session data must describe the same roster.
+      if(game)game->syncRooms();
       if(feed.focus){
         SDL_RestoreWindow(window.get());SDL_RaiseWindow(window.get());feed.focus=false;
       }

@@ -51,6 +51,8 @@ function taskRows(store, live) {
 const savedSeats=new Map()
 const recentSeats=new WeakMap()
 let directory, refreshed=0, loading, savedRoom
+let codexWorkers=new Set()
+const childTab = s => s.child || (s.engine==="codex" && codexWorkers.has(s.sessionID))
 const seats=(engine,status,crew)=>studioSeats(agentName(engine),status,crew,orchestrator(engine).maxAtOnce)
 const companion=()=>{
   const id=tabs().length ? active().store.sessionID : undefined
@@ -68,7 +70,7 @@ export function localRooms(withHistory=true) {
   const rows=new Map()
   for (const t of tabs()) {
     const s=t.store
-    if (t.disposed || s.child || (!withHistory && t!==active())) continue
+    if (t.disposed || childTab(s) || (!withHistory && t!==active())) continue
     const id=keyOf(t)
     const status=s.pause?"Paused":s.status==="running"?"Running":"Idle"
     rows.set(id,{id,...activeSeats(s,status),project:projectOf(s.title,s.messages,s.cwd),title:clean(s.title) || "New session",status,
@@ -89,7 +91,9 @@ export async function officeCatalog(refresh=true) {
     loading ??= (async()=>{
       const names=new Map(app.sessions.map(item=>[item.sessionId,item]))
       const claude=await listSessions({dir:app.cwd,localOnly:true}).catch(()=>[])
-      const items=[...claude,...listHarnessSessions(app.cwd)].sort((a,b)=>b.lastModified-a.lastModified)
+      const workers=new Set()
+      const items=[...claude,...listHarnessSessions(app.cwd,undefined,{codexWorkers:workers})].sort((a,b)=>b.lastModified-a.lastModified)
+      codexWorkers=workers
       directory=new Map(items.map(item=>[item.sessionId,{...item,...names.get(item.sessionId),lastModified:item.lastModified}]))
       refreshed=Date.now()
     })().finally(()=>{loading=undefined})
@@ -104,13 +108,16 @@ async function records(id,s,info) {
   if (!s && savedRoom?.id===id && savedRoom.modified===info.lastModified) return savedRoom.record
   const live=!!s?.messages.length
   const engine=s?.engine ?? info?.engine
-  const messages=live ? s.messages : !info ? [] : readConversation(id,app.cwd) ?? (engine ?
-    nativeHistory(engine,id,app.cwd) : await getSessionMessages(id,{dir:app.cwd,localOnly:true}).catch(()=>[])) ?? []
+  // Claude's portable replay may contain just the answer text. Read the local
+  // launch records for the roster while keeping the replay for the project PC.
+  const claude=!live && info && (!engine || engine==="claude")
+    ? await getSessionMessages(id,{dir:app.cwd,localOnly:true}).catch(()=>[]) : undefined
+  const messages=live ? s.messages : !info ? [] : readConversation(id,app.cwd) ?? claude ?? nativeHistory(engine,id,app.cwd) ?? []
   const clipped=messages.slice(-500)
   const rows=clipped.map(line).filter(Boolean).slice(-180)
   const store=live ? s : {messages,engine,sessionID:id}
   const children=live ? indexedChildren(s) : engine==="codex" ? recordedWorkers(id,app.cwd) : []
-  const crew=studioWorkers(store,children,live)
+  const crew=studioWorkers(claude?.length ? {...store,messages:claude} : store,children,live)
   const tasks=taskRows(live ? s : {...store,messages:clipped.filter(m=>m.type!=="assistant"||Array.isArray(m.parts))},live)
   const hints=[s?.title,info?.summary,...rows.slice(-32).map(r=>r.text),...tasks.slice(0,24).map(t=>t.title)]
   // File references from local tool records are matching hints only. They
@@ -126,7 +133,7 @@ async function records(id,s,info) {
 }
 
 export async function inspectRoom(id, withHistory=true, includeScreens=false, signal) {
-  const tab=tabs().find(t=>!t.disposed && !t.store.child && keyOf(t)===id)
+  const tab=tabs().find(t=>!t.disposed && !childTab(t.store) && keyOf(t)===id)
   const info=withHistory && directory?.get(id)
   if ((!tab && !info) || (!withHistory && tab!==active())) return
   const s=tab?.store

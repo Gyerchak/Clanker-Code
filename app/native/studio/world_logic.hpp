@@ -25,6 +25,12 @@ inline constexpr Point start = {216, 204};
 inline constexpr Point lobbyComputer = {75, 59};
 
 inline constexpr int seatsPerBay = 3;
+// Seat numbers run left to right. The lead is always roster index 0,
+// directly opposite the door, with the first two workers on either side.
+// This swap is its own inverse, for drawing, hit tests and walking.
+inline constexpr int studioSeat(int index) {
+  return index == 0 ? 1 : index == 1 ? 0 : index;
+}
 inline Point agentPosition(Point desk, int seat) {
   return {desk.x + (seat-1)*46, desk.y-16};
 }
