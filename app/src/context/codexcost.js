@@ -2,7 +2,7 @@ import { realpath, stat } from "node:fs/promises"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { codexPrice } from "./catalog"
-import { descendants } from "./codexworkers"
+import { descendants, rolloutPath } from "./codexworkers"
 import { harnessHome } from "./harnesshome"
 import { codexChildRows } from "./harnesssessions"
 import { providerPercent } from "./quotasync"
@@ -39,10 +39,16 @@ function threads(id, cwd) {
   try {
     const main = db.prepare("SELECT id, cwd, model, rollout_path, tokens_used FROM threads WHERE id=?").get(id)
     if (!main || !boxHistoryDirs(cwd).includes(main.cwd)) return []
+    let children = []
     try {
-      const children = codexChildRows(db, undefined, true)
-      return [main, ...descendants(children, [{ engine: "codex", sessionID: id, cwd: main.cwd }])]
-    } catch { return [main] } // Older CLI indexes lack worker metadata.
+      children = descendants(codexChildRows(db, undefined, true), [{ engine: "codex", sessionID: id, cwd: main.cwd }])
+    } catch {} // Older CLI indexes lack worker metadata.
+    // Normalize once while the index is open. Do not retain native result
+    // objects across the awaits in the per-thread spend reader.
+    return [main, ...children].map(row => ({
+      id: row.id, model: row.model, file: rolloutPath(row.rollout_path),
+      tokens_used: Number.isSafeInteger(row.tokens_used) ? row.tokens_used : 0,
+    }))
   } finally { db.close() }
 }
 
@@ -188,9 +194,8 @@ async function ingest(file, thread, key) {
 }
 
 async function requests(thread, cwd) {
-  if (!thread.rollout_path || !path.isAbsolute(thread.rollout_path)) return
-  let file = path.resolve(thread.rollout_path)
-  if (!file.endsWith(".jsonl")) return
+  let file = thread.file
+  if (!file) return
   if (!stores.some(dir => file.startsWith(dir))) {
     const box = boxHistoryScope(cwd)
     if (!box || !root.startsWith(box.root + path.sep)) return

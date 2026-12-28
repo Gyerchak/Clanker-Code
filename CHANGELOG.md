@@ -1,5 +1,12 @@
 # Changelog
 
+## v6.9.1 — 2026-12-28
+
+- Validate Codex transcript paths before reading usage, including worker records. An invalid path now leaves a partial count without blocking valid records.
+- Show the saved draft as soon as the session opens. Keep new edits and clears through slow or failed reconnects. Unopened Codex tabs defer their spend scans.
+- Load speech engines on demand and check optional Python and GPU support asynchronously. Restoring a chat no longer warms up both speech engines.
+- Native Linux and macOS terminal launchers restart once after a segmentation fault, bus error or abort. They restore the terminal and working directory without resending the original prompt.
+
 ## v6.9.0 — 2026-12-28
 
 - Click Auto during an active turn to see the review immediately. Wait for idle now defaults to off. You can still turn it on in /git-settings.

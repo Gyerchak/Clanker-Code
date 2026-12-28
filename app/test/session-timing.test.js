@@ -17,6 +17,9 @@ test("durable Codex timing stays with its segment, and mixed active timing keeps
     bundle: true, platform: "node", format: "esm", packages: "external", outfile: path.join(root, "fixture.mjs"),
     stdin: { resolveDir: fileURLToPath(new URL("../src/context/", import.meta.url)), contents: `
       export { cumulativeSpend } from "./cumulative"
+      export { codexSpend } from "./codexcost"
+      export { workerRows } from "./codexworkers"
+      export { savedCodexTokens } from "./codexusage"
       export { sessionUsage, spendDetails } from "./apivalue"
       export { linkConversation } from "./conversations"
       export { harnessHome } from "./harnesshome"
@@ -28,7 +31,7 @@ test("durable Codex timing stays with its segment, and mixed active timing keeps
     import { DatabaseSync } from "node:sqlite"
     import path from "node:path"
     globalThis.fetch = () => Promise.reject(new Error("offline fixture"))
-    const { cumulativeSpend, sessionUsage, spendDetails, linkConversation, harnessHome } = await import("./fixture.mjs")
+    const { cumulativeSpend, codexSpend, workerRows, savedCodexTokens, sessionUsage, spendDetails, linkConversation, harnessHome } = await import("./fixture.mjs")
     const cwd = process.cwd()
     const base = Date.UTC(2026, 8, 10)
     const line = (time, type, payload) => JSON.stringify({ timestamp: new Date(base + time), type, payload }) + "\\n"
@@ -59,8 +62,21 @@ test("durable Codex timing stays with its segment, and mixed active timing keeps
       task("kid", "worker", 3300, "task_complete"),
       "codex-first")
     record("unknown-worker", "", "codex-first")
+    // Dynamic SQLite column types must not break the next valid worker,
+    // even after the async filesystem read of the main transcript.
+    const malformed = [42,Buffer.from("invalid.jsonl"),null,"./relative.jsonl","/tmp/bad"+String.fromCharCode(0)+".jsonl"]
+    for(const [i,file] of malformed.entries())
+      insert.run("bad"+i,cwd,"example",file,3,"codex-first","","",0,0,0)
     record("codex-second", task("unmatched", "codex-second", 10, "task_started"))
     db.close()
+    const sample=await codexSpend("codex-first",cwd)
+    assert.equal(sample.subTokens,15)
+    assert.equal(sample.missing,15)
+    assert.equal(await savedCodexTokens("bad1",cwd),undefined)
+    const children=await workerRows(malformed.map((rollout_path,i)=>({rollout_path,id:"bad"+i,cwd,parent:"codex-first"})),
+      [{engine:"codex",sessionID:"codex-first",cwd}],path.join(home,"sessions")+path.sep)
+    assert.equal(children.length,malformed.length)
+    assert.ok(children.every(row=>!row.revision))
     linkConversation("codex-first", "codex-second")
     linkConversation("codex-second", "router")
     const ledger = await cumulativeSpend("router", cwd, "acode", "acode/deepseek/reasoner", id => "codex")

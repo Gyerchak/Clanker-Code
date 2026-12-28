@@ -74,6 +74,8 @@ function parseArgs(argv          ) {
 }
 
 const args = parseArgs(process.argv.slice(2))
+const recovering = process.env.ACODE_CRASH_RECOVERY === "1"
+delete process.env.ACODE_CRASH_RECOVERY
 const handoff = takeHandoff()
 // `clanker --pair`: the pairing codes of the Remote servers running now (a background one has no window to show it).
 if (args.pair) {
@@ -222,7 +224,7 @@ async function shutdown(code = 0) {
   // The terminal may already be gone (window closed): nothing left to restore or print to.
   try {
     renderer.destroy()
-    if (sessionID && hasMessages && !headless) process.stdout.write(`\n  \x1b[2mContinue\x1b[0m  acode -r ${sessionID}\n\n`)
+    if (sessionID && hasMessages && !headless) process.stdout.write(`\n  \x1b[2mContinue\x1b[0m  clanker -r ${sessionID}\n\n`)
   } catch {}
 }
 setExitHandler((code) => void shutdown(code ?? 0))
@@ -397,6 +399,10 @@ createRoot(async () => {
     if (destination && !destination.disposed && destination.store.ready && matches && args.resume !== true)
       destination.send(args.prompt)
     else toast.show({ variant: "warning", message: "Startup prompt not sent. Check the session and model in /models before sending.", duration: 8000 })
+  }
+  if (recovering) {
+    log("terminal recovered after a native crash")
+    toast.show({ variant: "warning", message: "Terminal recovered. Check the last reply before continuing.", duration: 7000 })
   }
   // Tabs from other windows are taken in only once this window's own start is done (no tab twice).
   watchWindows((list, where) => void adoptTabs(list, where))

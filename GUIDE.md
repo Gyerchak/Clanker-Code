@@ -109,6 +109,8 @@ Use `clanker-box --desktop "/path/to/box"` to refresh a desktop launcher. A lega
 
 ## Running Clanker-Code
 
+If a foreground terminal crashes with SIGSEGV, SIGBUS or SIGABRT, the native Linux and macOS launchers reset the terminal and reopen the same directory once. The replacement uses saved tabs and drafts. It never resends your command-line prompt. Check the last reply and any changes on disk before retrying interrupted work. Closing the terminal normally does not trigger a restart.
+
 ### Live updates
 
 A completed local build automatically reaches open terminals, boxes and the engine inside the desktop app. Each window waits at least six quiet seconds. Use `/live` to see why it is waiting. Active turns, background tasks, drafts, permission prompts, paused work, voice activity, dialogs and remote connections can defer an update.

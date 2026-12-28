@@ -3,6 +3,7 @@
 #include <windows.h>
 #else
 #include <unistd.h>
+#include "terminal.hpp"
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
@@ -123,6 +124,9 @@ int main(int argc, char** argv) {
 #endif
   try {
     auto args = node_arguments();
+#ifndef _WIN32
+    const bool terminal_launch = args.size() == 4 && args[1] == "--experimental-ffi";
+#endif
     args.insert(args.end(), argv + 1, argv + argc);
 #ifdef _WIN32
     Arg command;
@@ -154,7 +158,12 @@ int main(int argc, char** argv) {
     raw_args.reserve(args.size() + 1);
     for (auto& arg : args) raw_args.push_back(arg.data());
     raw_args.push_back(nullptr);
-    execv(raw_args.front(), raw_args.data());
+    if (terminal_launch) {
+      const int status = terminal::launch(raw_args.data());
+      if (status >= 0) return status;
+    } else {
+      execv(raw_args.front(), raw_args.data());
+    }
     throw std::system_error(errno, std::generic_category(), "start bundled Node");
 #endif
   } catch (const std::exception& error) {

@@ -18,7 +18,7 @@ dist/clanker-app: native/desktop.cpp native/Makefile | dist
 	$(CXX) $(FLAGS) $< -o $@.tmp $$(pkg-config --cflags --libs gtk+-3.0 vte-2.91)
 	mv $@.tmp $@
 
-dist/clanker: native/launcher.cpp native/Makefile | dist
+dist/clanker: native/launcher.cpp native/terminal.hpp native/Makefile | dist
 	$(CXX) $(FLAGS) $< -o $@.tmp
 	node -e 'const [major,minor]=process.versions.node.split(".").map(Number); if (major<26 || major===26 && minor<4) throw Error("Node 26.4 or newer required"); console.log(process.execPath)' > dist/runtime.path.tmp
 	mv dist/runtime.path.tmp dist/runtime.path

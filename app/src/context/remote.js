@@ -1782,12 +1782,15 @@ function readRaw(request, limit = 25 * 1024 * 1024) {
   })
 }
 
-function whisper() {
+async function whisper() {
+  const helper = desktop.proc
   if (desktop.whisper && !desktop.whisper.dead) return desktop.whisper
-  const python = whisperPython()
+  const python = await whisperPython()
   if (!python || !VOICE_SCRIPT) throw new Error("Voice typing needs faster-whisper: on the PC open /voice → Check & set up")
   const model = vc().sttModel ?? "small"
-  const device = vc().sttDevice ?? (machine().gpu ? "cuda" : "cpu")
+  const device = vc().sttDevice ?? ((await machine()).gpu ? "cuda" : "cpu")
+  if (!helper || helper !== desktop.proc) throw new Error("Desktop stopped during voice setup")
+  if (desktop.whisper && !desktop.whisper.dead) return desktop.whisper
   const proc = spawn(python, [VOICE_SCRIPT, "whisper", "--model", model, "--device", device], { stdio: ["pipe", "pipe", "pipe"] })
   const worker = { proc, dead: false, next: 1, pending: new Map() }
   let readyDone
@@ -1856,7 +1859,7 @@ async function desktopApi(request, response, url, parts) {
     const file = path.join(uploadDir, `dictate-${Date.now()}${AUDIO_EXT[type] ?? ".webm"}`)
     writeFileSync(file, audio)
     try {
-      const result = await whisper().request({ audio: file, language: vc().language === "pl" ? "pl" : undefined })
+      const result = await (await whisper()).request({ audio: file, language: vc().language === "pl" ? "pl" : undefined })
       const text = String(result.text ?? "").trim()
       if (text && url.searchParams.get("type") !== "0") helperSend({ cmd: "text", text: `${text} ` })
       return json(response, 200, { text })

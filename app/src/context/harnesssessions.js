@@ -38,6 +38,7 @@ function historyMatcher(cwd, source) {
 }
 
 function codexRollout(home, cwd, stored) {
+  if (typeof stored !== "string" || stored.includes("\0") || !path.isAbsolute(stored)) return
   const sessions = path.resolve(home, "sessions")
   const file = path.resolve(stored)
   if (!file.endsWith(".jsonl")) return undefined

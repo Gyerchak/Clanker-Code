@@ -10,7 +10,7 @@ import { claudeAvailable } from "../context/claudesdk"
 import { companionSpeaksOnRead } from "../context/companion.js"
 import { cleanVoiceNotes, runScheduledVoiceCleanup, voiceCleanupInventory } from "../context/voicenote.js"
 import { log } from "../context/log"
-import { createMemo, Show } from "solid-js"
+import { createMemo, createSignal, Show } from "solid-js"
 import os from "node:os"
 import path from "node:path"
 import { phraseLanguage, phraseLanguages, phrasePolishPrompt, phraseText, phraseUnits } from "../../voice/phrase.js"
@@ -285,10 +285,14 @@ function DialogStt() {
 }
 
 function DialogSetup() {
-  const list = components()
+  const [list, setList] = createSignal()
+  void components().then(setList, error => {
+    setList([])
+    toast.error(error)
+  })
   return (
     <DialogSelect
-      title="Voice — check & set up"
+      title={list() ? "Voice — check & set up" : "Voice — checking local tools…"}
       options={[
         {
           title: "Choose missing tools…",
@@ -297,7 +301,7 @@ function DialogSetup() {
           category: "Actions",
         },
         { title: "Check again", value: "__refresh", category: "Actions" },
-        ...list.map((item) => ({
+        ...(list() ?? []).map((item) => ({
           title: `${item.ok ? "✓" : "✗"} ${item.title}`,
           value: item.id,
           description: item.detail,
@@ -663,18 +667,25 @@ export const voicePlugin         = (api) => {
   const retention = setInterval(sweep, 30 * 60 * 1000)
   retention.unref?.()
   sweep()
-  // Read finished replies of the focused tab aloud.
-  const spoken = new WeakMap()
+  // Restoring a chat can report idle without producing a new reply.
+  const pending = new WeakMap()
+  const latestReply = session => session.store.messages.findLast(row =>
+    row.type === "assistant" && !row.localSpeech && row.end !== undefined && !row.fromChain)
   const off = onSessionEvent((event) => {
-    if (event.type !== "idle" || event.error || !vc().enabled || !vc().readReplies || event.session !== active()) return
-    const { sessionID, messages } = event.session.store
+    if (event.type === "sent") {
+      if (vc().enabled && vc().readReplies) pending.set(event.session, latestReply(event.session)?.id)
+      return
+    }
+    if (event.type !== "idle" || !pending.has(event.session)) return
+    const previous = pending.get(event.session)
+    pending.delete(event.session)
+    if (event.error || !vc().enabled || !vc().readReplies || event.session !== active()) return
+    const { sessionID } = event.session.store
     if (!sessionID || companionSpeaksOnRead(sessionID)) return
-    const turn = messages.findLast(row => row.type === "assistant" && !row.localSpeech && row.end !== undefined && !row.fromChain)
+    const turn = latestReply(event.session)
+    if (!turn || turn.id === previous || turn.voiceNotes?.length) return
     const text = replyText(turn)
     if (!text) return
-    const key = sessionID + ":" + turn.id
-    if (spoken.get(event.session) === key || turn.voiceNotes?.length) return
-    spoken.set(event.session, key)
     const onClip = note => event.session.attachVoiceReply?.(sessionID, turn.id, note) === true
     if (vc().reader !== "haiku" || !useHaiku(event.session)) {
       const excerpt = speechExcerpt(text)
@@ -696,5 +707,4 @@ export const voicePlugin         = (api) => {
     hush()
     stopWorkers()
   })
-  if (vc().enabled) warmUp()
 }

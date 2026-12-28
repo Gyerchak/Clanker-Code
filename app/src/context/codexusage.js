@@ -5,7 +5,7 @@ import { sharedStateDir } from "./usage"
 import { loginStamp, quotaLogin } from "./quotasync"
 import { combinedSamples, estimateQuota, fresherSample, pendingUsage, periodOf, planThreads, sameWindow, storeSample, usageRecord, validPending } from "./codexestimate.js"
 import { codexChildRows } from "./harnesssessions"
-import { descendants, workerRows } from "./codexworkers"
+import { descendants, rolloutPath, workerRows } from "./codexworkers"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { createSignal } from "solid-js"
@@ -40,9 +40,8 @@ export async function savedCodexTokens(id, cwd) {
   try {
     db = new DatabaseSync(path.join(root, "state_5.sqlite"), { readOnly: true })
     const row = db.prepare("SELECT rollout_path FROM threads WHERE id = ? AND cwd = ?").get(id, cwd)
-    if (!row?.rollout_path || !path.isAbsolute(row.rollout_path)) return
-    const file = path.resolve(row.rollout_path)
-    if (!file.startsWith(sessions) || !file.endsWith(".jsonl")) return
+    const file = rolloutPath(row?.rollout_path)
+    if (!file?.startsWith(sessions)) return
     db.close()
     db = undefined
     const { size } = await stat(file)
@@ -220,11 +219,10 @@ function discover() {
     const parents = new Map(children.map(row => [row.id, row.parent]))
     const paths = new Map()
     for (const row of rows) {
-      const file = row.rollout_path
-      if (!file || !path.isAbsolute(file) || !row.id || row.model === "codex-auto-review") continue
+      if (!row.id || row.model === "codex-auto-review") continue
       if (row.model_provider && row.model_provider !== "openai") continue
-      const resolved = path.resolve(file)
-      if ((!resolved.startsWith(sessions) && !resolved.startsWith(archived)) || !resolved.endsWith(".jsonl")) continue
+      const resolved = rolloutPath(row.rollout_path)
+      if (!resolved || (!resolved.startsWith(sessions) && !resolved.startsWith(archived))) continue
       paths.set(resolved, { file: resolved, id: row.id, created: (row.created_at || 0)*1000, child: parents.has(row.id), parent: parents.get(row.id) })
     }
     active = [...paths.values()]

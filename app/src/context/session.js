@@ -2697,7 +2697,8 @@ export function createSession(seed             ) {
   }
   function restoreDraft(id) {
     const saved = config.sessionDrafts?.[id]
-    if (saved && !draft.text) {
+    // An empty editor can be a recent clear still waiting for its debounce.
+    if (saved && !draft.text && !pendingDraft) {
       draft.text = saved
       // A prompt already on screen takes it now.
       emit("draft", { text: saved })
@@ -3737,6 +3738,12 @@ export function createSession(seed             ) {
       if (id !== resume) {
         if (resume) handOver(harness.name)
         const source = resume ?? previous ?? handedFrom ?? (pendingNativeID(store.sessionID) ? store.sessionID : undefined)
+        // A temporary ID won't appear in the new session's chain. Commit
+        // edits under the old ID while linkSessions can still move them.
+        if (source && source === store.sessionID && pendingDraft) {
+          clearTimeout(draftTimer)
+          pendingDraft()
+        }
         linkSessions(source, id)
         if (source && config.harnessTitles?.[source])
           config.harnessTitles = { ...config.harnessTitles, [id]:config.harnessTitles[source] }
@@ -6209,7 +6216,7 @@ export function createSession(seed             ) {
   async function load(id, title, boot = true, withModel) {
     if (current || oc) stop()
     if (config.memoryUse !== false && config.sessionMemories?.[id]) migrateSelection(id, sessionStore(store))
-    // Other harnesses' conversations replay from the harness itself, so they always boot.
+    // Native harnesses replay their conversations on first activation.
     const engine = harnessSession(id)
     const target = withModel && harnessModel(withModel)?.harness.id
     if (engine) {
@@ -6232,12 +6239,16 @@ export function createSession(seed             ) {
         setStore("effort", config.sessionEffort?.[id] === undefined && indexed?.reasoning_effort ? indexed.reasoning_effort : sessionEffort(id, store.model))
       })
       restorePause()
+      // The editor is usable before session/load completes, even if it fails.
+      restoreDraft(id)
       // A prompt typed during any adapter's startup must not overwrite the saved backlog.
       if (!withModel || target === engine) restoreUnsent(id)
       // A tab restored in the background starts its harness (and replays its history) when it is opened.
       if (!boot) {
         loadThinking()
-        void readSessionSpend(true)
+        // Codex scans the rollout and its workers. Wait for the normal
+        // ready-time read instead of scanning every saved tab at startup.
+        if (engine !== "codex") void readSessionSpend(true)
         setStore("dormant", true)
         return !disposed
       }
@@ -6247,7 +6258,6 @@ export function createSession(seed             ) {
           setStore("messages", messages)
           await prependChain(id)
           if (disposed || store.sessionID !== id) return false
-          restoreDraft(id)
           setStore("model", withModel)
           setStore("effort", storedEffort(withModel))
           await start({ resume: id })

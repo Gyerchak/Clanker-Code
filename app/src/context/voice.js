@@ -4,7 +4,8 @@ import { discardVoiceNote, reserveVoiceCapture, storeRenderedVoiceNote } from ".
 import { espeakSettings } from "../../voice/espeak.js"
 import { findBinary } from "./platform"
 import { query } from "./claudesdk"
-import { execFileSync, spawn,                   } from "node:child_process"
+import { execFile, spawn } from "node:child_process"
+import { promisify } from "node:util"
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -93,10 +94,12 @@ function which(bin        ) {
   return findBinary(bin)
 }
 
-function hasModule(python        , module        ) {
+const runProbe = promisify(execFile)
+
+async function hasModule(python, module) {
   if (!existsSync(python) && !which(python)) return false
   try {
-    execFileSync(python, ["-c", `import ${module}`], { stdio: "ignore", timeout: 60_000 })
+    await runProbe(python, ["-c", `import ${module}`], { timeout: 60_000 })
     return true
   } catch {
     return false
@@ -104,9 +107,10 @@ function hasModule(python        , module        ) {
 }
 
 function findPython(key                                  , module        , candidates          ) {
-  return cached(key, () => {
-    const list = [vc().paths?.[key], ...candidates].filter((item)                 => !!item)
-    return list.find((python) => hasModule(python, module))
+  return cached(key, async () => {
+    for (const python of new Set([vc().paths?.[key], ...candidates])) {
+      if (python && await hasModule(python, module)) return python
+    }
   })
 }
 
@@ -259,13 +263,13 @@ const player = () => cached("player", () => ["pw-play", "paplay", "aplay", "ffpl
 
 
 export function machine()          {
-  return cached("machine", () => {
+  return cached("machine", async () => {
     let gpu
     let vramGB
     try {
-      const out = execFileSync("nvidia-smi", ["--query-gpu=name,memory.total", "--format=csv,noheader,nounits"], {
+      const { stdout: out } = await runProbe("nvidia-smi", ["--query-gpu=name,memory.total", "--format=csv,noheader,nounits"], {
         encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 3000,
       })
       const [name, mem] = out.split("\n")[0].split(",").map((item) => item.trim())
       gpu = name
@@ -284,10 +288,9 @@ export function machine()          {
 
 
 /** What the chosen setup needs and whether it is installed. */
-export function components()              {
+export async function components() {
   const engine = vc().engine ?? "kokoro"
-  const kp = kokoroPython()
-  const wp = whisperPython()
+  const [kp, wp] = await Promise.all([kokoroPython(), whisperPython()])
   const ap = applio()
   return [
     { id: "kokoro", title: "Kokoro TTS", ok: !!kp, detail: kp ?? "python package `kokoro` not found", needed: engine === "kokoro" || engine === "kokoro-rvc" },
@@ -391,7 +394,10 @@ function worker(key        , make              ) {
   return created
 }
 
+// Ignore pending detection when the user changes engines or closes Voice.
+let workerGeneration = 0
 export function stopWorkers() {
+  workerGeneration++
   cancelRecording()
   for (const item of workers.values()) item.kill()
   workers.clear()
@@ -406,27 +412,35 @@ function need   (value               , what        )    {
   return value
 }
 
-const kokoroWorker = () => worker("kokoro", () => new Worker("kokoro", need(kokoroPython(), "Kokoro"), ["kokoro"]))
+async function kokoroWorker() {
+  const gen = workerGeneration
+  const python = await kokoroPython()
+  if (gen !== workerGeneration) throw Error("Voice worker stopped")
+  return worker("kokoro", () => new Worker("kokoro", need(python, "Kokoro"), ["kokoro"]))
+}
 const rvcWorker = () => {
   const ap = need(applio(), "Applio")
   return worker("rvc", () => new Worker("rvc", ap.python, ["rvc", "--applio", ap.dir], ap.dir))
 }
 const utauWorker = () => worker("utau", () => new Worker("utau", "python3", ["utau", "--styles", STYLES_FILE ]))
-const whisperWorker = () => {
+async function whisperWorker() {
+  const gen = workerGeneration
   const model = vc().sttModel ?? "small"
-  const device = vc().sttDevice ?? (machine().gpu ? "cuda" : "cpu")
-  return worker(`whisper:${model}:${device}`, () => new Worker(`whisper:${model}:${device}`, need(whisperPython(), "faster-whisper"), ["whisper", "--model", model, "--device", device]))
+  const device = vc().sttDevice ?? ((await machine()).gpu ? "cuda" : "cpu")
+  const python = await whisperPython()
+  if (gen !== workerGeneration) throw Error("Voice worker stopped")
+  return worker(`whisper:${model}:${device}`, () => new Worker(`whisper:${model}:${device}`, need(python, "faster-whisper"), ["whisper", "--model", model, "--device", device]))
 }
 
 /** Start the workers the current setup needs so the first reply is fast. */
-export function warmUp() {
+export async function warmUp() {
   if (!SCRIPT) return
   try {
     const engine = vc().engine ?? "kokoro"
-    if (engine === "kokoro" || engine === "kokoro-rvc") kokoroWorker()
+    if (engine === "kokoro" || engine === "kokoro-rvc") await kokoroWorker()
     if (engine === "kokoro-rvc") rvcWorker()
     if (engine === "openutau") utauWorker()
-    whisperWorker()
+    await whisperWorker()
   } catch (error) {
     log("voice warm up", error)
   }
@@ -548,7 +562,7 @@ export async function synthesize(text, style, output) {
       const voiceId = (convert ? settings.rvcBase : settings.kokoroVoice) ?? "jf_alpha"
       const raw = convert ? tmpWav("kokoro") : out
       try {
-        await kokoroWorker().request({ ...params, volume: convert ? 1 : params.volume, text, voice: voiceId, lang: kokoroLang(voiceId, settings), out: raw })
+        await (await kokoroWorker()).request({ ...params, volume: convert ? 1 : params.volume, text, voice: voiceId, lang: kokoroLang(voiceId, settings), out: raw })
         if (convert) {
           const model = settings.rvcModel ? rvcModels().find(item => item.pth === settings.rvcModel) : rvcModels()[0]
           need(model, "Selected RVC voice")
@@ -645,9 +659,7 @@ export function startRecording() {
   proc.on("exit", failed)
   setVoice("recording", true)
   // Warm the recognizer while the user talks.
-  try {
-    whisperWorker()
-  } catch {}
+  void whisperWorker().catch(() => {})
 }
 
 export async function stopRecording()                  {
@@ -662,14 +674,14 @@ export async function stopRecording()                  {
   })
   try {
     if (!vc().enabled) return ""
-    const result = await whisperWorker().request({ audio: current.file, language: vc().language === "pl" ? "pl" : undefined, expressions: !!vc().expressions })
+    const result = await (await whisperWorker()).request({ audio: current.file, language: vc().language === "pl" ? "pl" : undefined, expressions: !!vc().expressions })
     setVoice("delivery", vc().expressions ? result.delivery : undefined)
     return String(result.text ?? "").trim()
   } finally { rmSync(current.file, { force: true }) }
 }
 
 export async function transcribeVoiceFile(file) {
-  const result = await whisperWorker().request({ audio: file, language: vc().language === "pl" ? "pl" : undefined })
+  const result = await (await whisperWorker()).request({ audio: file, language: vc().language === "pl" ? "pl" : undefined })
   return String(result.text ?? "").trim()
 }
 

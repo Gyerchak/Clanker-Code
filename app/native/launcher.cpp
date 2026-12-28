@@ -8,6 +8,7 @@
 #include <string_view>
 #include <unistd.h>
 #include <vector>
+#include "terminal.hpp"
 
 namespace fs = std::filesystem;
 using namespace std::literals;
@@ -20,6 +21,8 @@ int run(const fs::path &program, std::vector<std::string> args, int count,
     argv.push_back(arg.data());
   argv.insert(argv.end(), values, values + count);
   argv.push_back(nullptr);
+  if (args.size() == 4 && args[1] == "--experimental-ffi")
+    return terminal::launch(argv.data());
   return execv(program.c_str(), argv.data());
 }
 
@@ -63,10 +66,11 @@ int main(int argc, char **argv) {
         if (const auto *saved = getenv("ACODE_WAYLAND_DISPLAY");
             saved && *saved && (!display || !*display))
           setenv("WAYLAND_DISPLAY", saved, 1);
-        run(runtime,
+        const int status = run(runtime,
             {runtime, "--experimental-ffi", "--no-warnings",
              (root / "scripts/start.mjs").string()},
             argc - 3, argv + 3);
+        if (status >= 0) return status;
       }
     }
   } catch (const fs::filesystem_error &) {

@@ -13,6 +13,13 @@ export function codexChildKey(input) {
   return "acp:" + id
 }
 
+// SQLite columns are dynamically typed. Keep malformed rollout values out of
+// the path functions and filesystem reads, including in child-thread records.
+export function rolloutPath(value) {
+  if(typeof value!=="string" || !value.endsWith(".jsonl") || value.includes("\0") || !path.isAbsolute(value))return
+  return path.resolve(value)
+}
+
 export function descendants(rows, roots) {
   const byParent = new Map()
   for (const row of rows) {
@@ -168,11 +175,9 @@ export async function workerRows(rows, roots, sessions) {
   for (const id of cache.keys()) if (!ids.has(id)) cache.delete(id)
   const result = []
   for (const { rollout_path, ...row } of children) {
-    if (rollout_path && path.isAbsolute(rollout_path)) {
-      const file = path.resolve(rollout_path)
-      if (file.startsWith(sessions) && file.endsWith(".jsonl")) {
-        try { Object.assign(row, await ingest(file, row)) } catch {}
-      }
+    const file = rolloutPath(rollout_path)
+    if (file?.startsWith(sessions)) {
+      try { Object.assign(row, await ingest(file, row)) } catch {}
     }
     result.push(row)
   }
