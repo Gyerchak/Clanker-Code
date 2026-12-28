@@ -1,33 +1,21 @@
 // An inspector may ask for a thumbnail by its row number only. Descriptors
 // are process-local and never enter a browser snapshot or a transcript.
 import { spawn } from "node:child_process"
-import { realpath } from "node:fs/promises"
+import { createHash } from "node:crypto"
+import { openScreen, projectScreens } from "./workscope.js"
 import path from "node:path"
 import { findBinary } from "./platform.js"
 
 const max=12*1024*1024
 const w=544,h=306
 export const screenSources=Symbol("session screenshots")
-const imageFile=name=>/\.(?:png|jpe?g|webp)$/i.test(name??"")
-export function screenCandidates(messages, files=[], root) {
-  const sources=[]
-  for(let m=messages.length-1;m>=0&&sources.length<8;--m) {
-    const row=messages[m]
-    if(row.type!=="user" || row.queued || row.unsent || row.fromChain || row.id==null)continue
-    for(const item of row.attachments??[]) {
-      if(item.kind!=="image" || !(imageFile(item.name)||imageFile(item.path)||/^image\/(?:png|jpeg|webp)$/.test(item.mime)))continue
-      sources.push({name:path.basename(item.name || item.path || "Chat image"),item})
-      if(sources.length>=8)break
-    }
-  }
-  for(const entry of files) {
-    if(!root || sources.length>=8)break
-    if(!imageFile(entry.name) || entry.size>max)continue
-    const file=path.resolve(root,entry.name)
-    if(!file.startsWith(path.resolve(root)+path.sep))continue
-    sources.push({name:path.basename(file),item:{kind:"image",path:file},root})
-  }
-  return sources
+export async function screenCandidates(projects, root, signal) {
+  const files=await projectScreens(root,projects,signal)
+  return files.map(entry=>{
+    const time=new Date(entry.mtime).toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"})
+    const key=createHash("sha256").update(entry.name+"\0"+entry.stamp).digest("hex").slice(0,16)
+    return {name:time+" · "+path.basename(entry.name),key,entry,root}
+  })
 }
 function codec(bytes) {
   if(bytes.length<16)return
@@ -38,11 +26,7 @@ function codec(bytes) {
 export async function thumbnail(source, signal) {
   const exe=findBinary("ffmpeg")
   if(!exe||!source||signal?.aborted)return
-  const {item,root}=source
-  if(root && await realpath(item.path).catch(()=>null)!==item.path)return
-  if(!item.path && item.data?.length>max*1.35)return
-  const {openChatImage}=await import("./originalimage.js")
-  const opened=await openChatImage([{id:"screen",type:"user",attachments:[item]}],new URLSearchParams({image:"screen",index:"0"}),true)
+  const opened=await openScreen(source.root,source.entry)
   if(!opened)return
   const {handle,size}=opened
   let bytes

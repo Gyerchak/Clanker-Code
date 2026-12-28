@@ -611,6 +611,31 @@ export function codexChildRows(db, parent, rollouts = false) {
   return parent ? query.all(parent) : query.all()
 }
 
+// Archived sessions are not in the live worker monitor. Read only their
+// local spawn tree, including nested workers, without opening child rollouts.
+export function recordedWorkers(id,cwd) {
+  let db
+  try {
+    const file=path.join(harnessHome("codex"),"state_5.sqlite")
+    const matches=historyMatcher(cwd,file)
+    db=new DatabaseSync(file,{readOnly:true})
+    if (!matches(db.prepare("SELECT cwd FROM threads WHERE id=?").get(id)?.cwd)) return []
+    const byParent=new Map()
+    for (const row of codexChildRows(db, undefined, true)) {
+      if (!byParent.has(row.parent)) byParent.set(row.parent,[])
+      byParent.get(row.parent).push(row)
+    }
+    const seen=new Set([id]), children=[]
+    for (const parent of seen) for (const row of byParent.get(parent) ?? []) {
+      if (seen.has(row.id) || !matches(row.cwd)) continue
+      seen.add(row.id)
+      children.push({...row,start:row.created_at*1000})
+    }
+    return children
+  } catch { return [] }
+  finally { db?.close() }
+}
+
 export function codexStats(id, cwd) {
   if (!id) return
   let db

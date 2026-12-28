@@ -10,11 +10,13 @@ struct Room {
   int workers=0;
   std::string project{};
   std::vector<std::string> agents{};
+  std::vector<std::string> states{};
+  std::vector<std::string> agentKeys{};
 };
 struct Buddy {
   std::string name="Mote", look="sky";
   bool speaking=false, animated=true;
-  bool visible=true;
+  bool visible=false;
   float amplitude=0;
 };
 class World {
@@ -25,11 +27,14 @@ public:
   ~World();
   // Coordinates in logical pixels relative to the window. Keep state across resize, refresh.
   void resize(View area);
+  void setExpanded(bool expanded); // switch before supplying the hall roster or returning to the catalog
   void updateRooms(const std::vector<Room>& rooms);
   void setBuddy(const Buddy& buddy);
   void setReducedMotion(bool reduced);
   void step(float dt, float dx, float dy); // dt seconds, each axis -1..1
   void walkTo(int room); // zero-based
+  void walkToAgent(int room,int agent);
+  int nearbyAgent() const;
   void click(float x,float y); // walk to a floor point or desk
   // (-2,-1) is the lobby computer; (-1,-1) is empty floor.
   std::pair<int,int> targetAt(float x,float y) const;

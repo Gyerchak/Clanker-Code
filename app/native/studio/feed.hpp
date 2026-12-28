@@ -12,6 +12,10 @@
 
 namespace studio {
 struct Card { std::string kind, title, detail; };
+struct Worker {
+  std::string key, name, status, info, task, progress;
+  bool operator==(const Worker&) const = default;
+};
 using Cards=std::array<std::vector<Card>,3>;
 
 // A local parent owns all path resolution. The client can request a numbered
@@ -21,7 +25,8 @@ class Feed {
   std::string pending, nextLabel, loadingId;
   std::vector<Room> next;
   Cards nextCards;
-  std::vector<std::string> nextScreens;
+  std::vector<std::string> nextScreens, screenKeys, nextScreenKeys;
+  std::vector<Worker> nextCrew;
   std::string nextProject, photoId;
   int photoIndex=-1;
   bool readingPhoto=false;
@@ -32,7 +37,8 @@ class Feed {
   }
 public:
   bool linked=false, quit=false, focus=false;
-  std::uint64_t revision=0, cardRevision=0;
+  std::uint64_t revision=0, cardRevision=0, crewRevision=0;
+  std::vector<Worker> crew;
   std::string workspace="Practice floor", detailId, bubble;
   std::vector<Room> rooms;
   Cards cards;
@@ -73,8 +79,10 @@ public:
       int n=0;
       for(char ch:v[4]) if(ch>='0'&&ch<='9')n=std::min(n*10+(ch-'0'),999);
       next.push_back({std::string(v[1]),std::string(v[2]),std::string(v[3]),n,std::string(v[5]),{}});
-    } else if(op=="N"&&catalog&&!next.empty()&&next.back().id==v[1]&&!v[2].empty()&&next.back().agents.size()<6) {
+    } else if(op=="N"&&catalog&&!next.empty()&&next.back().id==v[1]&&!v[2].empty()) {
       next.back().agents.emplace_back(v[2]);
+      next.back().states.emplace_back(v[3]);
+      next.back().agentKeys.emplace_back(v[4]);
     } else if(op=="END"&&catalog) {
       rooms.swap(next); next.clear(); workspace.swap(nextLabel);
       catalog=false; ++revision;
@@ -92,11 +100,16 @@ public:
       else if(v[3]==std::to_string(pixelBytes))readingPhoto=true;
       else throw std::runtime_error("Invalid screenshot frame");
     } else if(op=="D"&&handle(v[1])) {
-      loadingId=v[1];nextProject=v[2];nextScreens.clear();for(auto& a:nextCards)a.clear();
+      loadingId=v[1];nextProject=v[2];nextScreens.clear();nextScreenKeys.clear();nextCrew.clear();
+      for(auto& a:nextCards)a.clear();
     } else if(op=="S"&&!loadingId.empty()&&nextScreens.size()<8) {
-      nextScreens.emplace_back(v[1]);
+      nextScreens.emplace_back(v[1]);nextScreenKeys.emplace_back(v[2]);
+    } else if(op=="G"&&!loadingId.empty()&&!v[1].empty()) {
+      nextCrew.push_back({std::string(v[1]),std::string(v[2]),std::string(v[3]),std::string(v[4]),std::string(v[5]),std::string(v[6])});
     } else if(op=="DONE"&&!loadingId.empty()) {
-      if(detailId!=loadingId||screens!=nextScreens){photo.clear();photoOwner.clear();picture=-1;}
+      if(detailId!=loadingId||screens!=nextScreens||screenKeys!=nextScreenKeys){photo.clear();photoOwner.clear();picture=-1;}
+      if(detailId!=loadingId||crew!=nextCrew)++crewRevision;
+      crew.swap(nextCrew);screenKeys.swap(nextScreenKeys);
       detailId=loadingId;loadingId.clear();cards.swap(nextCards);screens.swap(nextScreens);
       project.swap(nextProject);++cardRevision;
     } else if(op=="FOCUS") focus=true;
@@ -139,7 +152,12 @@ public:
     const std::string names[]={"Nova","Bram","Io","Delta","Fern","Ada"};
     for(std::size_t i=0;i<rooms.size();++i){
       auto& room=rooms[i];room.project=room.title;
-      for(int j=0;j<std::max(1,room.workers);++j)room.agents.push_back(names[(i*3+j)%6]);
+      room.agents={"Director"};room.states={room.status};room.agentKeys={"0"};
+      for(int j=0;j<room.workers;++j){
+        room.agents.push_back(names[(i*3+j)%6]);
+        room.states.push_back(room.status=="Running"?"Running":"Done");
+        room.agentKeys.push_back(std::to_string(j+1));
+      }
     }
     ++revision; buddy={"Lumen","sky",false,true};
   }
@@ -148,7 +166,16 @@ public:
     detailId=room.id;project=room.project;
     cards={};
     cards[0].push_back({room.status,room.title,"Practice desk. Walk the aisles and collect every energy cell. Press R to start a new round."});
-    for(int n=0;n<room.workers;++n)cards[0].push_back({"Worker","Operator "+std::to_string(n+1),"Practice worker at "+room.title});
+    crew.clear();
+    static const char* jobs[]={"Review the interface","Check the build","Organize the project screens","Inspect the logs"};
+    for(int n=0;n<room.workers+18;++n) {
+      const auto i=std::size_t(n+1);
+      const auto name=i<room.agents.size()?room.agents[i]:"Unit "+std::to_string(i);
+      const auto status=i<room.states.size()?room.states[i]:std::string("Done");
+      crew.push_back({std::to_string(i),name,status,"Practice worker",jobs[n%4],status+" · "+room.title});
+      if(i<room.agents.size())cards[0].push_back({"Worker · "+status,name,jobs[n%4]});
+    }
+    ++crewRevision;
     cards[1].push_back({"Guide","Welcome to "+room.title,"Launch /game in Clanker-Code to explore your live session desks, messages and recorded work."});
     ++cardRevision;
   }

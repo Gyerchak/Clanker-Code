@@ -48,7 +48,7 @@ import { answerHistory, portableAppearance } from "./historysync.js"
 import { allCommands, runCommand } from "./keymap"
 import { dialog as dialogStack, dialogMirror, mirrorAct } from "../ui/dialog"
 import { createEffect, createRoot, createSignal } from "solid-js"
-import { limits as planLimits, liveWindow as planWindow, onSessionEvent } from "./session"
+import { limits as planLimits, liveWindow as planWindow, onSessionEvent, orchestrator } from "./session"
 import { machine, vc, whisperPython, speak, voice } from "./voice"
 import { announceSpeaker, speakerProfile, speakerSlots, speakerState } from "./companion.js"
 import { gameLines } from "../../phone/workflowworld.js"
@@ -235,6 +235,7 @@ function tabSummary(session) {
   const agent = session.currentAgent()
   return {
     key: session.key,
+    gameLimit: orchestrator(s.engine).maxAtOnce,
     transcriptDetail: sidebarChoice(config, s.sessionID, "transcriptDetail"),
     mode: agent.id === "fullauto" && s.automaticMode || agent.name, profile: mainProfile(config, s.sessionID),
     title: s.title ?? "New session",

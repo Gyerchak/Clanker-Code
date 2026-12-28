@@ -15,7 +15,7 @@ Run different coding agents in separate tabs. Follow their work in the terminal,
 
 ## Session controls
 
-- [Game visualisation](app/docs/workspace.md#session-studio) · open `/game` for a native C++23 and Vulkan game on Linux. Right-click to walk between project rooms. Left-click a computer to browse screenshots and messages or a named robot to ask about recorded work. Exploring uses no model tokens. Use `clanker --game` to browse saved sessions or `clanker-game` for practice.
+- [Game visualisation](app/docs/workspace.md#session-studio) · open `/game` for a native C++23 and Vulkan game on Linux. Studio shows current or recent workers. Press **H** for the session’s full Factory, newest workers nearest the entrance. Right-click to walk, left-click a workstation to see local test captures or a robot for its recorded work. Exploring uses no model tokens. Use `clanker --game` to browse saved sessions or `clanker-game` for practice.
 - [Usage history](app/docs/workspace.md#daily-usage-and-shared-quotas) · choose **Year** for a daily calendar. Quota history estimates the contribution from each named box and the main app.
 - [Speaking companion](app/docs/voice.md#speaking-companion) · toggle **Talk** with `/talk`. Right-click the avatar to choose a character, voice and personality or connect the current agent. Use `/cleanvoice` to review local recordings and `/voice` to change retention.
 - [Work cleanup](app/docs/workspace.md#review-temporary-files) · `/cleanprojekt` reviews one work folder. `/cleanprojekts` checks the current installation or box.

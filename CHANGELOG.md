@@ -1,5 +1,12 @@
 # Changelog
 
+## v6.7.0 — 2026-12-28
+
+- **Game · Studio / Factory** opens the same local game engine. Studio shows the standing orchestrator, seated workers who are active or were active most recently, and the enabled Talk companion. Changing the view never starts a model turn.
+- Select a session and choose **Factory** or press **H**. Every recorded subagent gets a desk. The newest sit nearest the entrance, with the orchestrator and main computer at the front center. Click a worker or computer to see that worker’s assignment, status and recorded details.
+- Native workstations check the matching work folders every five seconds for up to eight recent test and showcase screenshots. They refresh changed images in place without capturing the desktop, prompting an agent or reading chat attachments.
+- Added bounded retries for temporary launcher folder cleanup on Windows.
+
 ## v6.6.0 — 2026-12-28
 
 - Ctrl+click **Remove** to discard a waiting prompt immediately. An ordinary click still asks for confirmation.

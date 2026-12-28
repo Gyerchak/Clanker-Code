@@ -71,6 +71,7 @@ test("portable launchers use bundled Node and preserve the invocation", () => {
       run("acode-alias", "clanker-web")
     }
   } finally {
-    rmSync(scratch, { recursive: true, force: true })
+    // A just-exited launcher can keep its directory locked briefly on Windows.
+    rmSync(scratch, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 })
   }
 })

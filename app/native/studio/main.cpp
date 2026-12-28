@@ -96,6 +96,11 @@ std::vector<string> linesOf(Canvas& c,std::string_view text,float width) {
 
 class Game {
   Computer computer;
+  bool factory=false;
+  Room hall;
+  std::uint64_t crewRevision=0;
+  Clock::time_point pollAt{};
+  View factoryButton() const { return {w-307,14,126,35}; }
   Canvas& c;
   Feed& feed;
   World world;
@@ -107,7 +112,7 @@ class Game {
   std::optional<Card> reading;
   std::vector<string> wrapped;
   int readingTop=0;
-  double now=0,noticeUntil=0,roundStart=0,roundEnd=0,nextRefresh=0;
+  double now=0,noticeUntil=0,roundStart=0,roundEnd=0;
   std::uint64_t revision=0,cardRevision=0;
   const Room* room(int index) const {
     return index>=0&&index<int(feed.rooms.size())?&feed.rooms[index]:nullptr;
@@ -118,9 +123,10 @@ class Game {
     return it==feed.rooms.end()?nullptr:&*it;
   }
   View searchBox() const { return {left+16,top+49,side-32,36}; }
-  float listY() const {return top+(selected.empty()?99:113);}
+  float listY() const {return top+(factory?74:selected.empty()?99:113);}
   int visibleRows() const {return std::max(1,int((h-foot-listY()-8)/rowHeight));}
   int count() const {
+    if(factory)return int(hall.agents.size());
     if(selected.empty())return int(matches.size());
     return feed.detailId==selected?int(feed.cards[page].size()):0;
   }
@@ -150,7 +156,47 @@ class Game {
     if(on) SDL_StartTextInput();else SDL_StopTextInput();
   }
   void flash(string message,double seconds=3) {notice=std::move(message);noticeUntil=now+seconds;}
+  void arrangeFactory() {
+    const auto* entry=chosen();
+    if(!entry)return;
+    const auto focus=row<int(hall.agentKeys.size())?hall.agentKeys[row]:string{};
+    hall={entry->id,entry->title,entry->status,entry->workers,entry->project};
+    hall.agents.push_back(entry->agents.empty()?"Orchestrator":entry->agents[0]);
+    hall.states.push_back(entry->status);
+    hall.agentKeys.push_back("0");
+    if(feed.detailId==selected) {
+      if(!feed.project.empty())hall.project=feed.project;
+      for(const auto& worker:feed.crew) {
+        hall.agentKeys.push_back(worker.key);
+        hall.agents.push_back(worker.name);
+        hall.states.push_back(worker.status);
+        if(worker.key==focus)row=int(hall.agents.size())-1;
+      }
+    }
+    world.updateRooms({hall});
+    clampRows();
+  }
+  void leaveFactory() {
+    if(!factory)return;
+    factory=false;computer.close();reading.reset();
+    world.setExpanded(false);world.updateRooms(feed.rooms);
+    hall={};row=first=page=0;resize();
+  }
+  void switchFactory() {
+    if(factory){leaveFactory();return;}
+    if(selected.empty()) {
+      const auto near=world.nearby();
+      const int index=near>=0?near:row<int(matches.size())?matches[row]:-1;
+      if(index<0){flash("Choose a session first.");return;}
+      open(index,false);
+    }
+    if(!chosen())return;
+    factory=true;computer.close();reading.reset();search(false);
+    row=first=page=0;
+    world.setExpanded(true);resize();arrangeFactory();
+  }
   void showList(bool find=false) {
+    leaveFactory();
     auto from=selected;
     selected.clear();page=0;first=0;row=0;
     reading.reset();
@@ -167,7 +213,7 @@ class Game {
     if(travel)world.walkTo(index);
     selected=entry->id;
     page=first=row=0;
-    nextRefresh=now+5;
+    pollAt=Clock::now()+std::chrono::seconds(5);
     feed.inspect(*entry);
   }
   void wrap(){
@@ -176,7 +222,11 @@ class Game {
   }
   void activate(int i){
     if(i<0||i>=count())return;
-    if(selected.empty())open(matches[i],true);
+    if(factory) {
+      row=i;clampRows();
+      world.walkToAgent(0,i);
+      flash("Walking to "+hall.agents[i]+"   ·   E to inspect");
+    } else if(selected.empty())open(matches[i],true);
     else {reading=feed.cards[page][i];wrap();}
   }
   void changePage(int n) {page=(n+3)%3;first=row=0;}
@@ -206,6 +256,7 @@ class Game {
     first=row=0;refilter();
   }
   void key(SDL_Keycode k,bool held) {
+    if(!paused && !reading && !searching && k==SDLK_h && !held){switchFactory();return;}
     if(computer.visible){if(!held||k==SDLK_UP||k==SDLK_DOWN)computer.key(feed,k);return;}
     if(reading) {
       if(k==SDLK_ESCAPE||k==SDLK_RETURN){reading.reset();return;}
@@ -218,7 +269,7 @@ class Game {
       if(k==SDLK_ESCAPE||k==SDLK_RETURN||k==SDLK_p)pause();
       if(k==SDLK_q)feed.quit=true;
       if(k==SDLK_m){reduced=!reduced;world.setReducedMotion(reduced);}
-      if(k==SDLK_r)newRound();
+      if(k==SDLK_r&&!factory)newRound();
       return;
     }
     if(searching){
@@ -230,14 +281,14 @@ class Game {
     }
     if(held&&k!=SDLK_PAGEUP&&k!=SDLK_PAGEDOWN)return;
     switch(k) {
-    case SDLK_ESCAPE: if(!selected.empty())showList();else pause();break;
+    case SDLK_ESCAPE: if(factory)leaveFactory();else if(!selected.empty())showList();else pause();break;
     case SDLK_p: pause();break;
     case SDLK_c: say();break;
     case SDLK_f: case SDLK_SLASH: showList(true);break;
-    case SDLK_r: newRound();break;
+    case SDLK_r: if(!factory)newRound();break;
     case SDLK_F5: feed.command("REFRESH");flash(feed.linked?"Refreshing session list…":"Practice floor");break;
-    case SDLK_TAB: if(!selected.empty())changePage(page+1);else toggleRail();break;
-    case SDLK_e: case SDLK_SPACE: station(world.nearby(),-1);break;
+    case SDLK_TAB: if(!selected.empty()&&!factory)changePage(page+1);else toggleRail();break;
+    case SDLK_e: case SDLK_SPACE: station(world.nearby(),world.nearbyAgent());break;
     case SDLK_RETURN: case SDLK_KP_ENTER:
       if(!selected.empty())activate(row);
       else if(world.nearby()>=0)open(world.nearby(),false);
@@ -249,6 +300,11 @@ class Game {
     }
   }
   void station(int index,int agent) {
+    if(factory){
+      if(index>=0)computer.show(hall,agent);
+      else flash("Approach a workstation or select a worker in the list.");
+      return;
+    }
     if(index==-2){
       index=0;
       for(int i=0;i<int(feed.rooms.size());++i) if(selected==feed.rooms[i].id) {index=i;break;}
@@ -259,7 +315,10 @@ class Game {
     computer.show(*entry,agent);
   }
   void click(float x,float y) {
-    if(computer.visible){computer.click(feed,x,y);return;}
+    if(computer.visible){
+      if(hit(computer.switchView,x,y))switchFactory();else computer.click(feed,x,y);
+      return;
+    }
     if(reading){reading.reset();return;}
     if(paused){
       if(hit({w/2-145,h/2+5,290,38},x,y)){reduced=!reduced;world.setReducedMotion(reduced);}
@@ -268,15 +327,16 @@ class Game {
       return;
     }
     if(y<top){
-      if(x>w-72)pause();
+      if(hit(factoryButton(),x,y))switchFactory();
+      else if(x>w-72)pause();
       else if(x>w-174)toggleRail();
       return;
     }
     if(y>=h-foot){say();return;}
     if(x>=left&&!hideRail){
       if(selected.empty()&&hit(searchBox(),x,y)){search(true);return;}
-      if(!selected.empty()&&y<top+40){showList();return;}
-      if(!selected.empty()&&y>=top+65&&y<top+105){
+      if(!selected.empty()&&y<top+40){if(factory)leaveFactory();else showList();return;}
+      if(!factory&&!selected.empty()&&y>=top+65&&y<top+105){
         changePage(std::clamp(int(3*(x-left-14)/(side-28)),0,2));return;
       }
       if(y>=listY()){
@@ -286,7 +346,7 @@ class Game {
       return;
     }
     search(false);
-    if(won && hit({left/2-147,top+20,294,62},x,y)){newRound();return;}
+    if(!factory && won && hit({left/2-147,top+20,294,62},x,y)){newRound();return;}
     const auto [index,agent]=world.targetAt(x,y);
     if(index!=-1)station(index,agent);
     else flash("Right-click to walk. Left-click a computer or robot.");
@@ -297,7 +357,10 @@ class Game {
     c.rect(left,top,1,h-top-foot,line);
     const float x=left+16;
     const auto* current=chosen();
-    if(!current) {
+    if(factory){
+      c.text(x,top+13,14,"‹   Back to Studio",mint);
+      c.text(x,top+41,16,std::to_string(count()-1)+" subagents · Newest first",paper,side-30);
+    } else if(!current) {
       c.text(x,top+18,18,"Sessions",paper);
       string total=std::to_string(matches.size());
       c.text(w-17-c.measure(15,total),top+20,15,total,muted);
@@ -325,7 +388,12 @@ class Game {
       if(marked||hover)box(c,bounds,marked?raised:well,marked?0x3c566d:line);
       string title,label;
       Color mark;
-      if(!current){
+      if(factory) {
+        title=i==0?"Orchestrator":std::to_string(i)+"   "+hall.agents[i];
+        label=i==0?hall.agents[0]:hall.states[i];
+        if(i>0 && feed.detailId==selected && i<=int(feed.crew.size()))label+=" · "+feed.crew[i-1].info;
+        mark=lamp(hall.states[i]);
+      } else if(!current){
         const Room& entry=feed.rooms[matches[i]];
         title=entry.title;label=entry.status;
         if(entry.workers)label+="   ·   "+std::to_string(entry.workers)+(entry.workers==1?" worker":" workers");
@@ -352,7 +420,7 @@ class Game {
       box(c,{x-34,y-150,358,308},well,line);
       c.text(x,y-121,24,"Shift paused",paper);
       c.text(x,y-75,15,"WASD   Move     E   Inspect     C   Guide",muted);
-      c.text(x,y-48,15,"F   Search       R   New round",muted);
+      c.text(x,y-48,15,"F   Search       H   Studio / Factory",muted);
       box(c,{x,y+5,290,38},ink,line);
       c.text(x+13,y+15,15,reduced?"M   Reduced motion · On":"M   Reduced motion · Off",paper);
       box(c,{x,y+51,290,42},mint,mint);
@@ -406,31 +474,36 @@ public:
   }
   void advance(float dt,int width,int height,bool focused){
     if(w!=width||h!=height){w=width;h=height;resize();}
-    if(feed.revision!=revision){
+    const bool changed=feed.revision!=revision;
+    if(changed){
       revision=feed.revision;
-      world.updateRooms(feed.rooms);
+      if(!factory)world.updateRooms(feed.rooms);
       refilter();
       if(!selected.empty()&&!chosen()){computer.close();showList();}
     }
+    if(factory && (changed || crewRevision!=feed.crewRevision))arrangeFactory();
+    crewRevision=feed.crewRevision;
     if(cardRevision!=feed.cardRevision){cardRevision=feed.cardRevision;clampRows();}
     Buddy bot=feed.buddy;
     bot.speaking=bot.speaking||feed.level>.03f;
     bot.amplitude=feed.level;
     bot.animated=bot.animated&&!reduced;
     world.setBuddy(bot);
+    // File mtimes change independently of the session's running state
+    // and keyboard focus. Poll only the selected session, on a wall clock.
+    if(!paused && !selected.empty() && feed.linked && Clock::now()>=pollAt){
+      pollAt=Clock::now()+std::chrono::seconds(5);
+      if(const auto* entry=chosen())feed.inspect(*entry);
+    }
     if(paused || reading || (!focused && feed.level<.01f))return;
     now+=dt;
-    if(!selected.empty()&&now>nextRefresh&&feed.linked){
-      nextRefresh=now+5;
-      const auto* entry=chosen();
-      if(entry&&entry->status=="Running")feed.inspect(*entry);
-    }
     if(computer.visible)return;
     auto keys=SDL_GetKeyboardState(nullptr);
     auto down=[&](SDL_Scancode key, SDL_Scancode alt){return focused && !searching && (keys[key]||keys[alt]);};
     float x=down(SDL_SCANCODE_D,SDL_SCANCODE_RIGHT)-down(SDL_SCANCODE_A,SDL_SCANCODE_LEFT);
     float y=down(SDL_SCANCODE_S,SDL_SCANCODE_DOWN)-down(SDL_SCANCODE_W,SDL_SCANCODE_UP);
     world.step(dt,x,y);
+    if(factory)return;
     int current=world.collected();
     if(current>score)flash("Energy cell collected    "+std::to_string(current)+" / "+std::to_string(world.goal()),1.35);
     score=current;
@@ -446,19 +519,23 @@ public:
     // Compact app mark with a bracket and paired status pixels.
     c.rect(22,16,26,5,peach);c.rect(17,21,5,21,peach);c.rect(22,42,26,5,peach);
     c.rect(27,27,6,8,mint);c.rect(37,27,6,8,mint);
-    c.text(64,10,20,"Session studio",paper);
-    c.text(64,36,13,feed.linked?feed.workspace:"Practice   /   Open /game for your own sessions",muted,w-558);
-    const float x=w-443;
-    c.text(x,22,15,"Round "+std::to_string(round),muted);
-    chip(c,x+104,23,peach);
-    c.text(x+128,21,16,std::to_string(score)+" / "+std::to_string(world.goal()),peach);
-    int seconds=int((won?roundEnd:now)-roundStart);
-    c.text(x+197,23,14,std::to_string(seconds/60)+":"+(seconds%60<10?"0":"")+std::to_string(seconds%60),paper);
+    c.text(64,10,20,factory?"Factory":"Studio",paper);
+    c.text(64,36,13,factory?hall.title:feed.linked?feed.workspace:"Practice   /   Open /game for your own sessions",muted,w-613);
+    if(!factory){
+      const float x=w-532;
+      c.text(x,22,15,"Round "+std::to_string(round),muted);
+      chip(c,x+84,23,peach);
+      c.text(x+107,21,16,std::to_string(score)+" / "+std::to_string(world.goal()),peach);
+      int seconds=int((won?roundEnd:now)-roundStart);
+      c.text(x+166,23,14,std::to_string(seconds/60)+":"+(seconds%60<10?"0":"")+std::to_string(seconds%60),paper);
+    } else c.text(w-528,23,14,"Newest near the entrance",mint,210);
+    box(c,factoryButton(),factory?raised:well,mint);
+    c.text(w-293,24,14,factory?"H   Studio":"H   Factory",mint);
     box(c,{w-171,14,92,35},well,line);
-    c.text(w-157,24,14,hideRail?"Sessions":"Hide list",paper);
+    c.text(w-157,24,14,hideRail?(factory?"Show crew":"Sessions"):"Hide list",paper);
     box(c,{w-67,14,50,35},well,line);c.rect(w-48,25,4,13,mint);c.rect(w-40,25,4,13,mint);
     rail();
-    if(won){
+    if(won&&!factory){
       const float half=left/2;
       box(c,{half-147,top+20,294,62},ink,mint);
       c.text(half-126,top+29,17,"All cells collected!",mint);
@@ -466,22 +543,24 @@ public:
     }
     const auto* near=room(world.nearby());
     const auto* destination=room(world.target());
-    if(!won && (near||destination)){
+    if(!factory && !won && (near||destination)){
       const string text=destination?"Walking to   "+destination->title:"E   Inspect   "+near->title;
       const float width=std::min(left-40,c.measure(15,text)+28);
       box(c,{(left-width)/2,h-foot-49,width,36},ink,mint);
       c.text((left-width)/2+14,h-foot-39,15,text,paper,width-28);
     }
     c.rect(0,h-foot,w,foot,ink);c.rect(0,h-foot,w,1,line);
-    droid(c,20,h-39,feed.buddy,feed.buddy.speaking||now<noticeUntil,reduced?1:now);
-    c.text(65,h-47,14,feed.buddy.name+"    ·    C  Guide",mint,285);
+    const bool following=feed.enabled && feed.buddy.visible;
+    if(following)droid(c,20,h-39,feed.buddy,feed.buddy.speaking||now<noticeUntil,reduced?1:now);
+    const int tx=following?65:22;
+    c.text(tx,h-47,14,following?feed.buddy.name+"    ·    C  Guide":factory?"Factory   ·   All recorded subagents":"Studio   ·   Active or recent team",mint,w-250);
     const string hint=noticeUntil>now ? notice : feed.buddy.speaking&&!feed.bubble.empty()?feed.bubble:
-      "Right-click  Walk    Left-click  Inspect    F  Find    Esc  Pause";
-    c.text(65,h-26,14,hint,paper,w-270);
+      factory?"Right-click  Walk    Left-click  Inspect    Esc  Studio":"Right-click  Walk    Left-click  Inspect    F  Find    H  Factory";
+    c.text(tx,h-26,14,hint,paper,w-tx-210);
     const std::string_view badge=feed.linked?"Local  /  Read only":"Vulkan  /  Practice";
     c.text(w-c.measure(14,badge)-20,h-37,14,badge,muted);
     if(computer.visible){
-      if(const auto* chosenRoom=chosen()) computer.draw(c,feed,*chosenRoom,w,h,float(now),reduced);
+      if(const auto* chosenRoom=chosen()) computer.draw(c,feed,*chosenRoom,w,h,float(now),reduced,factory);
       else computer.close();
     }
     overlay();
@@ -543,9 +622,9 @@ int main(int argc,char** argv){
   for(int i=1;i<argc;++i){
     const std::string_view arg=argv[i];
     if(arg=="--help"||arg=="-h"){
-      std::cout<<"Clanker-Code · Session studio\nUsage: clanker-game [--demo] [--talk] [--reduced-motion] [--self-test]\n"
+      std::cout<<"Clanker-Code · Game · Studio / Factory\nUsage: clanker-game [--demo] [--talk] [--reduced-motion] [--self-test]\n"
                  "Run /game from Clanker-Code to connect your sessions.\n"
-                 "Right-click to walk, left-click a robot or computer, E to inspect and F to find a room.\n";
+                 "Right-click to walk, left-click a robot or computer, E to inspect, F to find a room and H for Factory.\n";
       return 0;
     }
     if(arg=="--self-test")smoke=true;
@@ -567,7 +646,7 @@ int main(int argc,char** argv){
     struct ExitSDL { ~ExitSDL(){SDL_Quit();} } exitSDL;
     const auto bounds=initialBounds(avatar);
     std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(SDL_CreateWindow(
-        avatar?"Clanker-Code · Talk":"Clanker-Code · Session studio",bounds.x,bounds.y,bounds.w,bounds.h,
+        avatar?"Clanker-Code · Talk":"Clanker-Code · Session studio / Factory",bounds.x,bounds.y,bounds.w,bounds.h,
         SDL_WINDOW_ALLOW_HIGHDPI|SDL_WINDOW_RESIZABLE|SDL_WINDOW_VULKAN|(avatar?SDL_WINDOW_ALWAYS_ON_TOP:0)),SDL_DestroyWindow);
     if(!window)throw std::runtime_error(SDL_GetError());
     SDL_SetWindowMinimumSize(window.get(),avatar?190:880,avatar?235:550);

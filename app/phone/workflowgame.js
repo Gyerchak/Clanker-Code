@@ -1,4 +1,4 @@
-import { arrival, cameraFor, closestRoom, drawWorld, gameLines, limitToWorld, makeWorld, worldPalette } from "./workflowworld.js"
+import { arrival, cameraFor, closestRoom, drawDesk, drawWorld, gameLines, limitToWorld, makeWorld, worldPalette } from "./workflowworld.js"
 
 const pageSize = 36
 const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
@@ -10,6 +10,8 @@ const timestamp = value => Number.isFinite(value) && value > 0 ? new Date(value)
   { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : ""
 const status = (item) => label(item.status, item.running ? "Running" : item.failed ? "Failed" : item.saved ? "Saved" : "Recorded", 48)
 const worker = item => item.worker || ["subagent", "remote", "agent"].includes(item.kind)
+const working = item => !!item.running || /^(running|working|live|active|busy)$/i.test(status(item))
+const workerName = item => label(item.name, label(item.title, "Worker"))
 const movement = key => Object.hasOwn(directions, key) ? directions[key] : undefined
 
 function element(tag, text, className) {
@@ -36,11 +38,19 @@ function currentOnly(tab) {
   if (!tab) return { folder: "Current session", sessions: [] }
   const nodes = array(tab.workflow?.nodes)
   const tasks = [...new Map([...nodes, ...array(tab.tasks)].map(item => [item.key, item])).values()]
+  const crew = tasks.filter(worker).sort((a,b) => Number(working(b)) - Number(working(a)) ||
+    (b.end ?? b.time ?? b.start ?? 0) - (a.end ?? a.time ?? a.start ?? 0))
+  const activeCount = crew.filter(working).length
+  const capacity = tab.gameLimit > 0 ? tab.gameLimit : activeCount || 3
+  const limit = activeCount ? Math.min(capacity, activeCount) : capacity
+  const desks = crew.slice(0, limit)
+  const lead = "Orchestrator"
   return {
     folder: "Current session",
     sessions: [{
       id: String(tab.sessionId ?? tab.key ?? "current"), title: label(tab.title, "Current session"),
-      status: tab.paused ? "Paused" : tab.status, tasks,
+      status: tab.paused ? "Paused" : tab.status, tasks, crew, lead, limit,
+      agents: [lead, ...desks.map(workerName)], states: [tab.status, ...desks.map(status)],
       messages: array(tab.messages).filter(message => message.type === "user" || message.type === "assistant")
         .map(message => ({ role: message.type, text: visibleText(message), time: message.time })),
     }],
@@ -62,7 +72,7 @@ function normalized(result) {
 
 export function createWorkflowGame(container, access) {
   container.className = "wf-game"
-  container.innerHTML = '<div class="wg-head"><div><h2>Session studio</h2><p></p></div><div class="wg-head-actions"></div></div>' +
+  container.innerHTML = '<div class="wg-head"><div><h2>Studio / Factory</h2><p></p></div><div class="wg-head-actions"></div></div>' +
     '<div class="wg-content"><div class="wg-world"><div class="wg-window">' +
     '<canvas width="440" height="244" tabindex="0" aria-label="Session studio map. Use arrows or WASD to move, Enter to inspect a studio."></canvas>' +
     '<div class="wg-location"></div></div><div class="wg-under">' +
@@ -102,10 +112,10 @@ export function createWorkflowGame(container, access) {
     companionBox.classList.toggle("wg-speaking", speaking && !motion.matches && helper?.animated !== false)
   }
   function applyCompanion(info) {
-    if (!info || typeof info !== "object") return
-    helper = info
-    companionBox.hidden = info.enabled === false
-    if (info.animated === false || companionBox.hidden) companionBox.classList.remove("wg-speaking")
+    helper = info?.enabled === true ? info : undefined
+    companionBox.hidden = !helper
+    if (!helper) return
+    if (info.animated === false) companionBox.classList.remove("wg-speaking")
     const name = label(info.name, "Mote", 40)
     friendName.textContent = name
     companionBox.querySelector("button")?.setAttribute("aria-label", "Talk to " + name)
@@ -114,12 +124,12 @@ export function createWorkflowGame(container, access) {
     if (info.line && (info.speaking || !speech.textContent)) say(info.line, info.speaking === true)
   }
   function talk() {
-    if (helper?.enabled === false) return
+    if (!helper) return
     const index = compliment++ % gameLines.length
     say(gameLines[index])
     if (network && allowed() && typeof access?.speak === "function") {
       void Promise.resolve().then(() => {
-        if (active && network && allowed() && !helper?.guide && helper?.enabled !== false) return access.speak(index)
+        if (active && network && allowed() && helper && !helper.guide) return access.speak(index)
       }).catch(() => {})
     }
     paint(performance.now())
@@ -166,7 +176,7 @@ export function createWorkflowGame(container, access) {
     if (!speaking) companionBox.classList.remove("wg-speaking")
     drawWorld(ctx, world, camera, actor, friend, {
       tick: motion.matches ? 0 : now, selected, near: highlight?.id, moving: held.size || !!target, speaking,
-      showCompanion: helper?.enabled !== false, animatedCompanion: helper?.animated !== false && !motion.matches,
+      showCompanion: !!helper, animatedCompanion: helper?.animated !== false && !motion.matches,
       tint: Object.hasOwn(worldPalette, helper?.look) ? worldPalette[helper.look] : worldPalette.sky,
     })
   }
@@ -179,7 +189,7 @@ export function createWorkflowGame(container, access) {
   }
   function run(now) {
     animation = undefined
-    if (!sameView() || motion.matches) return
+    if (!sameView() || motion.matches || page === "crew") return
     const cadence = held.size || target || now < speakUntil ? 38 : 110
     if (now - previousDraw >= cadence) {
       const dt = Math.min(60, now - (previousDraw || now - 20)) / 1000
@@ -289,6 +299,10 @@ export function createWorkflowGame(container, access) {
     page = next
     shown = pageSize
     expanded = undefined
+    if (page === "crew") {
+      stopMotion()
+      container.scrollTop = 0
+    } else if (container.classList.contains("wg-wide")) startMotion()
     records.scrollTop = 0
     renderPanel()
   }
@@ -313,9 +327,8 @@ export function createWorkflowGame(container, access) {
       const result = await access.inspect(room.id, { signal: request.signal })
       if (request.signal.aborted || roomRequest !== request || !active || !allowed() || selected !== room.id) return
       details = { ...room, ...result }
-      if (Array.isArray(result?.tasks)) room.tasks=result.tasks
+      if (result?.companion) applyCompanion(result.companion)
       paint(performance.now())
-      applyCompanion(result?.companion)
     } catch {
       if (request.signal.aborted || roomRequest !== request || !active) return
       roomProblem = "Could not load this studio."
@@ -382,11 +395,15 @@ export function createWorkflowGame(container, access) {
       const moving=old && next && (next.status==="Running" || next.status!==old.status || next.time!==old.time)
       const changed=current.length!==world.rooms.length || current.some((row,i)=>{
         const prev=world.rooms[i]
-        return prev.id!==row.id || prev.title!==row.title || prev.status!==row.status || prev.time!==row.time
+        return prev.id!==row.id || prev.title!==row.title || prev.status!==row.status || prev.time!==row.time ||
+          JSON.stringify(prev.agents)!==JSON.stringify(row.agents) || JSON.stringify(prev.states)!==JSON.stringify(row.states)
       })
       if (changed) applyWorld(result)
-      else applyCompanion(result?.companion)
-      if (moving && currentRoom() && !roomRequest && page==="tasks") void loadRoom(currentRoom())
+      else {
+        applyCompanion(result?.companion)
+        if (motion.matches) paint(performance.now())
+      }
+      if ((moving || changed) && currentRoom() && !roomRequest && (page==="tasks" || page==="crew")) void loadRoom(currentRoom())
     } catch { /* Leave the last successful snapshot in place. */ }
     finally { if(worldRequest===request) worldRequest=undefined }
   }
@@ -423,36 +440,53 @@ export function createWorkflowGame(container, access) {
         if (room && network && allowed()) void loadRoom(room)
       }, "wg-small"))
     }
-    const entries = array(details?.[page])
-    const agents = page === "tasks" ? entries.filter(worker) : []
-    const names = new Map(agents.map(agent => [agent.key, label(agent.title ?? agent.name, "Worker")]))
-    if (page === "tasks") {
-      const activeAssignments = new Map()
-      for (const entry of entries) {
-        if (entry.owner && !activeAssignments.has(entry.owner) && (entry.running || /running|working|live|active/i.test(status(entry))))
-          activeAssignments.set(entry.owner, entry)
+    const crew = Array.isArray(details?.crew) ? details.crew : []
+    if (page === "crew" || page === "tasks") {
+      const all = page === "crew"
+      const seats = all ? [...crew].sort((a,b)=>(b.time??b.end??b.start??0)-(a.time??a.end??a.start??0) || (b.order??0)-(a.order??0)) : crew
+      const limit = Number.isInteger(details?.limit) ? Math.max(0, details.limit) : 3
+      const start = all ? Math.min(shown - pageSize, Math.max(0, Math.ceil(crew.length / pageSize) - 1) * pageSize) : 0
+      const lead = label(details?.lead, label(currentRoom()?.agents?.[0], "Orchestrator"))
+      records.append(element("h3", lead + " · " + status(currentRoom()), "wg-sub"))
+      if (all) {
+        const bar = element("div", "", "wg-pages")
+        const turn = next => { shown = next + pageSize; records.scrollTop = 0; renderPanel() }
+        const prev = control("‹ Prev", () => turn(start - pageSize), "wg-small")
+        const next = control("Next ›", () => turn(start + pageSize), "wg-small")
+        prev.disabled = !start
+        next.disabled = start + pageSize >= crew.length
+        bar.append(prev, element("span", crew.length ? (start + 1) + "–" + Math.min(start + pageSize, crew.length) + " of " + crew.length : "No recorded workers"), next)
+        records.append(bar)
+      } else {
+        records.append(control("Factory · all subagents (" + crew.length + ") ›", () => setPage("crew"), "wg-small"))
       }
-      if (agents.length) {
-        records.append(element("h3", "Worker desks", "wg-sub"))
-        const desks = element("div", "", "wg-desks")
-        for (const [index, agent] of agents.slice(0, 12).entries()) {
-          const tile = control("", () => {
-            const middle = entries.indexOf(agent)
-            shown = Math.max(shown, middle + 1)
-            expanded = middle
-            renderPanel()
-            records.querySelector('[data-game-index="' + middle + '"]')?.scrollIntoView({ block: "nearest" })
-          }, "wg-desk")
-          tile.dataset.running = String(!!agent.running || /running|working|live|active/i.test(status(agent)))
-          const assignment = activeAssignments.get(agent.key)
-          tile.append(element("b", label(agent.title ?? agent.name, "Worker " + (index + 1))),
-            element("small", [status(agent), assignment && label(assignment.title ?? assignment.name, "", 70)].filter(Boolean).join(" · ")))
-          desks.append(tile)
+      const desks = element("div", "", "wg-desks")
+      for (const [i, agent] of seats.slice(start, all ? start + pageSize : limit).entries()) {
+        const tile = element("article", "", "wg-desk")
+        const picture = element("canvas")
+        picture.width = 20
+        picture.height = 26
+        picture.setAttribute("aria-hidden", "true")
+        const context = picture.getContext("2d")
+        if (context) {
+          drawDesk(context, start + i, status(agent))
+          tile.append(picture)
         }
-        records.append(desks)
-        if (agents.length > 12) records.append(element("small", "All workers are listed below.", "wg-note"))
+        const name = workerName(agent), title = label(agent.title)
+        tile.append(element("b", name), element("small", [status(agent), label(agent.role), label(agent.model)].filter(Boolean).join(" · ")))
+        if (title && title !== name) tile.append(element("p", title))
+        if (all) {
+          if (agent.detail) tile.append(element("p", label(agent.detail, "", 2400)))
+          tile.append(element("small", [timestamp(agent.time??agent.end??agent.start), label(agent.role)].filter(Boolean).join(" · ")))
+        }
+        desks.append(tile)
       }
+      records.append(desks)
+      if (all) return
     }
+    const raw = array(details?.[page])
+    const entries = page === "tasks" ? raw.filter(entry => !worker(entry)) : raw
+    const names = page === "tasks" && new Map(crew.map(agent => [agent.key, workerName(agent)]))
     for (const [index, entry] of entries.slice(0, shown).entries()) {
       if (page === "work") {
         const row = element("div", "", "wg-item wg-work")
@@ -487,13 +521,14 @@ export function createWorkflowGame(container, access) {
       records.append(row)
     }
     more(entries.length)
-    if (!entries.length && !roomRequest && !roomProblem)
+    if (!entries.length && !roomRequest && !roomProblem && !(page === "tasks" && crew.length))
       records.append(element("p", page === "work" ? "No recent work items recorded." : page === "messages" ?
         "No text messages available." : "No tasks recorded.", "wg-empty"))
   }
 
   function renderPanel() {
     if (!active) return
+    container.classList.toggle("wg-wide", page === "crew")
     const scroll = records.scrollTop
     records.replaceChildren()
     nav.replaceChildren()
@@ -507,7 +542,7 @@ export function createWorkflowGame(container, access) {
       const room = currentRoom()
       nav.append(control("‹ Sessions", () => setPage("sessions"), "wg-small"), element("h3", room?.title || "Studio"))
       const tabs = element("div", "", "wg-tabs")
-      for (const [key, title] of [["tasks", "Tasks"], ["messages", "Messages"], ["work", "Work"]]) {
+      for (const [key, title] of [["tasks", "Tasks"], ["crew", "Factory"], ["messages", "Messages"], ["work", "Work"]]) {
         if (key === "work" && !network) continue
         const button = control(title, () => setPage(key), "wg-small")
         button.setAttribute("aria-pressed", String(key === page))
@@ -538,7 +573,7 @@ export function createWorkflowGame(container, access) {
     nav.replaceChildren()
     records.replaceChildren()
     friendName.textContent = "Mote"
-    companionBox.hidden = false
+    companionBox.hidden = true
     companionBox.querySelector("button")?.setAttribute("aria-label", "Talk to Mote")
     companionBox.style.setProperty("--wg-tint", worldPalette.sky)
     say(gameLines[0], false)

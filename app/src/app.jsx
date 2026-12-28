@@ -4584,7 +4584,7 @@ export function App() {
     { id:"speaker.settings",title:"Talk · character, voice and agent",category:"Voice",slash:"talk-settings",slashAliases:["speaker","companion-voice"],run:openSpeaker },
     { id:"work.clean",title:"Clean one project’s temporary work",category:"Session",slash:"cleanprojekt",run:()=>openWorkCleanup(false) },
     { id:"work.cleanAll",title:"Clean all projects in this workspace",category:"Session",slash:"cleanprojekts",run:()=>openWorkCleanup(true) },
-    { id:"tasks.game",title:"Session studio · experimental Vulkan game",slash:"game",slashAliases:["game-visualisation","game-visualization"],category:"Session",
+    { id:"tasks.game",title:"Game · Studio / Factory",slash:"game",slashAliases:["game-visualisation","game-visualization"],category:"Session",
       run:()=>openStudio(()=>runCommand("tasks.compactGame")) },
     { id:"tasks.compactGame",title:"Browse sessions in the compact game view",slash:"game-compact",category:"Session",
       run:()=>dialog.replace(()=><Workflow initial="game" entries={taskEntries()} profiles={workerProfiles} engine={store.engine}

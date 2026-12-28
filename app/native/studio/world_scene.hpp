@@ -41,9 +41,21 @@ struct Scene {
       canvas.rect(left, top, right - left, bottom - top, color, a);
   }
   void center(Point p, float height, float width, std::string_view value, Color color) {
-    const float px = height * zoom;
-    const auto line = std::min(canvas.measure(px, value), width * zoom);
-    canvas.text(atX(p.x) - line / 2, atY(p.y), px, value, color, width * zoom);
+    const float limit=width*zoom;
+    float px=height*zoom;
+    auto line=canvas.measure(px,value);
+    if (line>limit && height>7) {
+      px=std::max(7*zoom,px*limit/line);
+      line=canvas.measure(px,value);
+    }
+    const float top=atY(p.y)+(height*zoom-px)/2;
+    if (line<=limit) {
+      canvas.text(atX(p.x)-line/2,top,px,value,color,limit);
+      return;
+    }
+    const auto tail=canvas.measure(px,"…");
+    canvas.text(atX(p.x)-limit/2,top,px,value,color,limit-tail);
+    canvas.text(atX(p.x)+limit/2-tail,top,px,"…",color,tail);
   }
 };
 
@@ -159,7 +171,7 @@ inline void flooring(Scene& scene, const Floor& floor) {
   // Light rugs and two-tone edges mark actual, unobstructed aisles.
   const int firstRow = std::max(0, floor.row(s.top.y)-2);
   for (int row = firstRow; row < floor.rows; ++row) {
-    const float y = firstY + row * pitchY + 44;
+    const float y = firstY + row * pitchY + 48;
     if (y > s.bottom()) break;
     s.rect(15,y,floor.width()-30,21,0x29414a);
     s.rect(15,y+1,floor.width()-30,1,0x547573);
@@ -172,21 +184,21 @@ inline void flooring(Scene& scene, const Floor& floor) {
   }
   windows(s, floor);
   lift(s, 0);
-  lobby(s);
+  if (!floor.expanded) lobby(s);
   plant(s, 104, 60, 1);
   plant(s, 11, firstY+22, 5);
   plant(s, floor.width()-12, firstY+18, 7);
   plant(s, floor.width()-20, 54, 2);
 }
 
-inline void roomShell(Scene& s, Point p, unsigned style, Color mark, bool focus) {
+inline void roomShell(Scene& s, Point p, unsigned style, Color mark, bool expanded, bool focus) {
   constexpr Color tiles[] = {0x344653,0x414459,0x3e4d44,0x4d464d,0x3b4e60};
   constexpr Color wallCaps[] = {0x708d96,0x90869e,0x829c84,0x9e8581,0x778da7};
   const auto tile=tiles[style%5], cap=wallCaps[style%5];
   const float x=p.x,y=p.y, left=x-roomHalf,right=x+roomHalf, top=y-roomBack,bottom=y+roomFront;
   s.rect(left-2,top+1,roomHalf*2+5,roomBack+roomFront+4,ink,.65F);
   s.rect(left,top,roomHalf*2,roomBack+roomFront,tile);
-  for (int row=0; row<5; ++row) {
+  for (int row=0; row<6; ++row) {
     const auto at=top+9+row*16;
     s.rect(left+5,at,roomHalf*2-10,1,cap,.18F);
     for (int col=0; col<4; ++col)
@@ -194,6 +206,13 @@ inline void roomShell(Scene& s, Point p, unsigned style, Color mark, bool focus)
   }
   s.rect(left+11,y-34,roomHalf*2-22,53,cap,.09F);
   s.rect(left+11,y-34,roomHalf*2-22,1,cap,.42F);
+  if (expanded) {
+    // The full roster shares a single open floor with rugs under the benches.
+    s.rect(left,top,roomHalf*2,2,focus?mark:cap);
+    s.rect(left,bottom-1,roomHalf*2,1,cap);
+    plant(s,left+10,top+20,style%7,true);
+    return;
+  }
   s.rect(left,top,roomHalf*2,wallDepth+3,cap);
   s.rect(left,top+6,roomHalf*2,2,ink,.5F);
   s.rect(left,top,wallDepth,bottom-top,cap);
@@ -325,55 +344,81 @@ inline void player(Scene& s, Point p, Point heading, int face, bool moving, floa
   s.rect(tail+(face<0?3:-1),y-8+gait*.5F,3,1,0xcc6e66);
 }
 
-inline void desk(Scene& s, Point p, Color mark, bool live, int count,
-                 const std::vector<std::string>& names, float clock, unsigned style) {
+inline void projectTerminal(Scene& s, Point p) {
+  const auto screen=projectComputer(p);
+  s.rect(screen.x-10,screen.y-10,20,20,ink);
+  s.rect(screen.x-8,screen.y-9,16,10,0x758f9a);
+  s.rect(screen.x-7,screen.y-8,14,7,0xa1caba);
+  s.rect(screen.x-5,screen.y-6,6,1,0x436d69);
+  s.rect(screen.x-5,screen.y-4,9,1,0x607d78);
+  s.rect(screen.x-2,screen.y+1,4,1,0x758f9a);
+  s.center({screen.x,screen.y+2},7.5F,18,"PC",ivory);
+}
+
+inline void sideTable(Scene& s, Point p, unsigned style) {
+  const float x=p.x,y=p.y+13;
+  s.rect(x-15,y,30,6,ink,.55F);
+  s.rect(x-13,y-8,26,10,0x645756);
+  s.rect(x-14,y-10,28,8,0x93786b);
+  s.rect(x-14,y-10,28,1,0xbfa48c);
+  if (style%2) plant(s,x,y-6,style,true);
+  else {
+    s.rect(x-8,y-10,12,6,0xc5827b);
+    s.rect(x-7,y-9,11,2,ivory);
+    s.rect(x-4,y-13,11,6,0x5c8791);
+    s.rect(x-3,y-12,9,2,ivory);
+  }
+}
+
+inline void station(Scene& s, Point p, std::string_view name, std::string_view status,
+                    bool lead, Color mark, bool running, float clock, unsigned style) {
   const float x=p.x,y=p.y;
   constexpr Color shells[] = {0x87b0bf,0xc995a4,0xa0b984,0xbe9ebc,0xa0accb};
-  const auto screen=projectComputer(p);
-  s.rect(screen.x-9,screen.y-8,16,14,0x26374a);
-  s.rect(screen.x-8,screen.y-7,14,9,0x758f9a);
-  s.rect(screen.x-7,screen.y-6,12,7,0xa1caba);
-  s.rect(screen.x-5,screen.y-5,6,1,0x436d69);
-  s.rect(screen.x-5,screen.y-3,8,1,0x607d78);
-  s.rect(screen.x-4,screen.y+2,7,3,0x4c6068);
-  s.center({screen.x-1,screen.y+7},5.6F,20,"Open",ivory);
+  s.rect(x-22,y-32,44,21,ink);
+  s.rect(x-22,y-32,44,1,lead?peach:mark);
+  s.center({x,y-31},8.3F,45,name,lead?peach:ivory);
+  s.center({x,y-21},8,42,status,mark);
 
-  for (int i=0;i<count;++i) {
-    const auto at=agentPosition(p,i,count);
-    s.rect(at.x-7,y-28,15,14,0x435261);
-    if (live || (static_cast<std::size_t>(i)<names.size() && !names[i].empty()))
-      worker(s,at,live,clock+static_cast<float>(i)*.37F,shells[(style+i)%5],mark);
-  }
-
-  s.rect(x-47,y-15,94,22,ink,.5F);
-  s.rect(x-46,y-17,92,16,0x6a7c84);
-  s.rect(x-45,y-16,90,2,0xa7aea6);
-  s.rect(x-44,y-2,88,3,0x536670);
-  s.rect(x-44,y+2,7,5,0x233141);
-  s.rect(x+37,y+2,7,5,0x233141);
-  const float lamp=x+(style%2?40:-40);
-  s.rect(lamp-11,y-16,22,13,peach,.12F);
-  s.rect(lamp-8,y-14,16,10,peach,.12F);
-  s.rect(lamp,y-18,1,11,0x99a59a);
-  s.rect(lamp-3,y-21,7,4,0xe2af82);
-  s.rect(lamp-4,y-17,9,1,peach);
-  for (int i=0;i<count;++i) {
-    const auto at=agentPosition(p,i,count);
-    const auto seat=at.x;
-    s.rect(seat-6,y-16,13,8,0x24374a);
-    s.rect(seat-5,y-15,11,5,0x425c70);
-    s.rect(seat-4,y-14,9,3,mark,.72F);
-    s.rect(seat-3,y-13,3+(style+static_cast<unsigned>(clock*7.F)+i)%5,1,dark,.72F);
-    s.rect(seat-1,y-8,3,2,0x2b4052);
-    s.rect(seat-4,y-6,9,3,0xa7b0a7);
-    for (int n=0;n<4;++n) s.rect(seat-3+n*2,y-6,1,1,0x465b68);
-    s.rect(seat+7,y-5,2,2,0xd4ac97);
-    if (static_cast<std::size_t>(i)<names.size() && !names[i].empty()) {
-      s.rect(seat-16,y+5,32,8,0x233448);
-      s.rect(seat-16,y+5,1,8,mark);
-      s.center({seat,y+6},6.2F,28,names[i],ivory);
+  if (lead) {
+    // A brass badge, long coat and two visible boots distinguish the standing lead.
+    s.rect(x-15,y+17,30,4,ink,.65F);
+    s.rect(x-14,y+16,28,2,peach,.45F);
+    for (int leg : {-5,2}) {
+      s.rect(x+leg,y+9,4,8,0x243448);
+      s.rect(x+leg-1,y+16,6,3,ink);
+      s.rect(x+leg-1,y+16,5,1,ivory);
     }
+    worker(s,p,false,0,peach,ivory);
+    s.rect(x-6,y+5,13,9,0x28586a);
+    s.rect(x-5,y+5,11,2,0x44978e);
+    s.rect(x,y+5,1,9,peach);
+    s.rect(x+2,y+7,2,2,peach);
+    s.rect(x+8,y+1,2,6,peach);
+    s.rect(x+9,y,3,2,ivory);
+    return;
   }
+
+  // Chair wings remain visible behind the operator and the desk.
+  s.rect(x-11,y-3,23,17,ink);
+  s.rect(x-10,y-2,21,13,0x536279);
+  s.rect(x-9,y,19,10,0x344256);
+  worker(s,p,running,clock+static_cast<float>(style%11)*.37F,shells[style%5],mark);
+  s.rect(x-19,y+18,39,5,ink,.6F);
+  s.rect(x-17,y+14,4,7,0x25384a);
+  s.rect(x+14,y+14,4,7,0x25384a);
+  s.rect(x-18,y+9,37,8,0x657d84);
+  s.rect(x-18,y+9,37,1,0xb0b9a8);
+  s.rect(x-18,y+17,37,2,0x41586b);
+  s.rect(x-8,y+4,17,10,ink);
+  s.rect(x-7,y+5,15,7,0x31495e);
+  s.rect(x-6,y+6,3,1,mark);
+  const unsigned tick=running?static_cast<unsigned>(clock*7.F):0;
+  s.rect(x-2,y+6,3+(style+tick)%5,1,mark);
+  s.rect(x-5,y+8,7,1,mark,.72F);
+  s.rect(x-1,y+13,3,2,0x2b4052);
+  s.rect(x-6,y+15,13,2,0xb1bcb9);
+  for (int n=0;n<5;++n) s.rect(x-5+n*2,y+15,1,1,0x465b68);
+  s.rect(x+10,y+13,3,3,peach);
 }
 
 inline void chip(Scene& s, Point p, float clock, unsigned n, bool motion) {

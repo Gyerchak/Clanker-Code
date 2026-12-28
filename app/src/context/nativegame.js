@@ -77,13 +77,14 @@ async function launchWindow(hooks) {
   const {promise,resolve,reject}=Promise.withResolvers()
   const ended=Promise.withResolvers()
   let started=false,closed=false,working=false,err="",inbox="",previous="",lastActor="",timer,deadline,identity=0,lastTip=0
-  let unfollow, screenJob, room, lastSpoken=0
+  let unfollow, screenJob, inspectJob, room, lastSpoken=0
   const stop=(error,byUser=false)=>{
     if(closed)return
     closed=true
     clearTimeout(deadline)
     clearInterval(timer)
     unfollow?.()
+    inspectJob?.abort()
     screenJob?.abort()
     child.stdin.destroy()
     if(child.exitCode===null && !child.killed)child.kill("SIGTERM")
@@ -125,11 +126,12 @@ async function launchWindow(hooks) {
     }
     if(action.type==="IMAGE"){
       if(action.key!==room?.key || index.session(action.key)!==room.id)return
-      const request=room
+      const request=room.images[action.index]
+      if (!request) return
       screenJob?.abort()
       const job=screenJob=new AbortController()
-      const bytes=await thumbnail(room.images[action.index],job.signal).catch(()=>undefined)
-      if(closed || job.signal.aborted || room!==request)return
+      const bytes=await thumbnail(request,job.signal).catch(()=>undefined)
+      if(closed || job.signal.aborted || action.key!==room?.key || room.images[action.index]?.key!==request.key)return
       const header=Buffer.from(["PIX",action.key,action.index,bytes?.length||0].join("\t")+"\n")
       write(bytes?Buffer.concat([header,bytes]):header)
       return
@@ -137,13 +139,18 @@ async function launchWindow(hooks) {
     if(action.type==="INSPECT"){
       const id=index.session(action.key)
       const serial=++identity
-      if(!id)return write(studioDetails(action.key))
-      const data=await inspectRoom(id,true,true)
+      inspectJob?.abort()
+      if(!id){room=undefined;return write(studioDetails(action.key))}
+      const job=inspectJob=new AbortController()
+      const data=await inspectRoom(id,true,true,job.signal).catch(error=>{
+        if (!job.signal.aborted) throw error
+      })
       if(!closed&&serial===identity&&index.session(action.key)===id){
         const images=data?.[screenSources]??[]
-        if(room?.id!==id)screenJob?.abort()
-        room={key:action.key,id,data,images}
-        write(studioDetails(action.key,data,images))
+        const details=studioDetails(action.key,data,images)
+        if(room?.id!==id || room.images.length!==images.length || images.some((image,i)=>image.key!==room.images[i]?.key))screenJob?.abort()
+        if (room?.details!==details) write(details)
+        room={key:action.key,id,data,images,details}
       }
       return
     }
@@ -152,8 +159,10 @@ async function launchWindow(hooks) {
     if(action.type==="ASK"){
       if(action.key!==room?.key || !room?.data || index.session(action.key)!==room.id ||
         !speakerSlots(sid)||voice.speaking||voice.thinking||voice.recording||Date.now()-lastSpoken<1200)return
-      const item=room.data.tasks.filter(t=>t.worker)[Math.max(0,action.agent-1)] ?? room.data.tasks[0]
-      const text=[item?.title,item?.detail,room.data.messages.findLast(m=>m.role==="assistant")?.text][action.index]
+      const item=action.agent==="0" ? null : room.data.crew.find(w=>w.key===action.agent)
+      if (action.agent!=="0" && !item) return
+      const text=item ? [item.title,item.detail || item.status,[item.role,item.model].filter(Boolean).join(" · ")][action.index] :
+        [room.data.project,room.data.workers+" active workers",room.data.messages.findLast(m=>m.role==="assistant")?.text][action.index]
       if(text){
         lastSpoken=Date.now()
         const short=text.slice(0,260)

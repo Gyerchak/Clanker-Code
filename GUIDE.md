@@ -91,7 +91,7 @@ Run `clanker --version` and `clanker --doctor`. The latter checks local files an
 
 ## Game and session tools
 
-Open [Session studio](app/docs/workspace.md#session-studio) with `/game`. On Linux desktops this starts a native Vulkan window. Right-click to walk, left-click a workstation to see images and messages, or choose a robot for recorded updates. You can also use WASD, E and F. Use `clanker --game` for saved sessions, `clanker-game` for practice or `/game-compact` for the inline view. **Workflow map** and **Usage history** remain directly below it. The Year view includes daily totals and the quota graph separates estimates by workspace. See [workspace tools](app/docs/workspace.md#review-temporary-files) for project cleanup and [voice settings](app/docs/voice.md#speaking-companion) to open `/talk` and replay spoken answers.
+Open [Session studio](app/docs/workspace.md#session-studio) with `/game`. On Linux desktops this starts a native Vulkan window. Select a room and press **H** to switch between Studio and Factory. The newest workers sit nearest the Factory entrance. Right-click to walk, left-click a workstation to see images and messages, or choose a robot for recorded updates. You can also use WASD, E and F. Use `clanker --game` for saved sessions, `clanker-game` for practice or `/game-compact` for the inline view. **Workflow map** and **Usage history** remain directly below it. The Year view includes daily totals and the quota graph separates estimates by workspace. See [workspace tools](app/docs/workspace.md#review-temporary-files) for project cleanup and [voice settings](app/docs/voice.md#speaking-companion) to open `/talk` and replay spoken answers.
 
 ## Starting small
 

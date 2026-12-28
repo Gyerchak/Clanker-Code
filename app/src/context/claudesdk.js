@@ -64,7 +64,7 @@ const validId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
 export async function listSessions(options) {
   const folder = project(options.dir)
   if (!existsSync(folder)) return []
-  if (hasClaudeSdk()) {
+  if (!options?.localOnly && hasClaudeSdk()) {
     try { return await claudeSdk().listSessions(options) } catch (error) {
       if (!failure) throw error
     }
@@ -111,7 +111,7 @@ export async function restoreBoundaryTypes(history, file) {
 }
 
 export async function getSessionMessages(id, options) {
-  if (hasClaudeSdk()) {
+  if (!options?.localOnly && hasClaudeSdk()) {
     const history = await claudeSdk().getSessionMessages(id, options)
     if (!options?.includeSystemMessages || !options.dir || !validId.test(id)) return history
     return restoreBoundaryTypes(history, path.join(project(options.dir), id + ".jsonl"))

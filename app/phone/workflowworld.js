@@ -113,11 +113,29 @@ function seated(ctx,x,y,color,typing,tick) {
   rect(ctx,"#ffdfb3",x+4,y+4-beat,3,2)
   rect(ctx,"#35455d",x-4,y+6,10,3)
 }
+function desk(ctx,dx,y,i,state,occupied,tick,paper) {
+  rect(ctx,"#121c32",dx-9,y-22,20,13)
+  rect(ctx,"#aa8874",dx-9,y-22,20,10)
+  rect(ctx,"#dfbc95",dx-9,y-22,20,1)
+  rect(ctx,"#1b2438",dx-7,y-28,14,9)
+  rect(ctx,occupied?roomColor(state):"#476071",dx-6,y-27,12,6)
+  rect(ctx,"#213752",dx-5,y-26,9,1)
+  rect(ctx,"#213752",dx-5,y-24,5,1)
+  rect(ctx,"#424458",dx-2,y-19,4,3)
+  rect(ctx,paper,dx-6,y-15,12,2)
+  if(occupied) seated(ctx,dx-3,y-11,palettes[(i+2)%5][0],active(state),tick)
+  else rect(ctx,"#374c62",dx-5,y-9,11,5)
+}
+
+export function drawDesk(ctx,index,state) {
+  desk(ctx,9,28,index,state,true,0,"#dfebec")
+}
+
 function studio(ctx, room, selected, nearby, tick) {
   const { x, y } = room
   const lamp = roomColor(room.status)
   const lit = active(room.status)
-  const workers = room.tasks?.filter(t=>t.worker || t.kind==="subagent") ?? []
+  const workers = Math.max(0, (room.agents?.length ?? 1) - 1)
   const [trim,wall,floor,paper] = palettes[noise(x,y)%palettes.length]
   // Recessed floor, cut-away walls, soft pool of light at the doorway.
   rect(ctx,"#132034",x-47,y-40,94,50)
@@ -142,27 +160,30 @@ function studio(ctx, room, selected, nearby, tick) {
     rect(ctx,"#567498",x-8+i*11,y-33-i,5,4+i)
     rect(ctx,"#d1e4d7",x-5+i*11,y-37,2,2)
   }
-  const population = Math.min(3,Math.max(1,workers.length+1))
+  const population = Math.min(3, workers)
   for(let i=0;i<3;i++){
-    const dx=x+(i-1)*23
-    rect(ctx,"#121c32",dx-9,y-22,20,13)
-    rect(ctx,"#aa8874",dx-9,y-22,20,10)
-    rect(ctx,"#dfbc95",dx-9,y-22,20,1)
-    rect(ctx,"#1b2438",dx-7,y-28,14,9)
-    rect(ctx,i<population?lamp:"#476071",dx-6,y-27,12,6)
-    rect(ctx,"#213752",dx-5,y-26,9,1)
-    rect(ctx,"#213752",dx-5,y-24,5,1)
-    rect(ctx,"#424458",dx-2,y-19,4,3)
-    rect(ctx,paper,dx-6,y-15,12,2)
-    if(i<population) seated(ctx,dx-3,y-11,i===0?trim:palettes[(i+2)%5][0],lit,tick+i*127)
-    else rect(ctx,"#374c62",dx-5,y-9,11,5)
+    const dx=x+(i-1)*21
+    const state=room.states?.[i+1]
+    desk(ctx,dx,y,i,state,i<population,tick+i*127,paper)
   }
-  // Fern and a file cabinet flank the entry.
-  rect(ctx,"#ca8d76",x-40,y-5,6,6)
-  rect(ctx,"#64ae87",x-41,y-10,8,6)
-  rect(ctx,"#93cf93",x-39,y-14,4,7)
-  rect(ctx,"#4f7390",x+34,y-12,7,12)
-  for(let n=0;n<3;n++)rect(ctx,"#b2d1d1",x+36,y-10+n*4,3,1)
+  // The lead stands in the aisle. Desk names and the full roster live in the inspector.
+  rect(ctx,"#11192b",x-40,y,12,2)
+  rect(ctx,"#425c70",x-38,y-4,3,5)
+  rect(ctx,"#425c70",x-33,y-4,3,5)
+  rect(ctx,trim,x-38,y-10,8,7)
+  rect(ctx,paper,x-35,y-10,2,5)
+  rect(ctx,"#eeb690",x-38,y-17,8,7)
+  rect(ctx,"#212439",x-35,y-14,1,1)
+  rect(ctx,"#212439",x-31,y-14,1,1)
+  rect(ctx,"#4f3646",x-39,y-18,8,3)
+  rect(ctx,"#4f3646",x-39,y-16,2,4)
+  rect(ctx,"#eeb690",x-30,y-9,3,2)
+  if (workers > population) {
+    ctx.font="bold 8px monospace"
+    ctx.textBaseline="middle"
+    ctx.fillStyle=paper
+    ctx.fillText("+"+(workers-population),x+27,y-4,15)
+  }
   for(const a of [-44,12])rect(ctx,trim,x+a,y+5,32,2)
   rect(ctx,selected||nearby?lamp:wall,x-12,y+5,24,4)
   const title=Array.from(room.title || "Session")

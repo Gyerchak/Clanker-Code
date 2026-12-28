@@ -1,17 +1,19 @@
 import path from "node:path"
 import { screenCandidates,screenSources } from "./studio-image.js"
-import { app, active, tabs, refreshSessions } from "./tabs"
+import { app, active, tabs } from "./tabs"
+import { orchestrator } from "./session"
+import { studioSeats, studioWorkers, studioWorkerKey } from "./studio-crew.js"
 import { taskEntries, isWorker, recentWork } from "./tasklist"
 import { indexedChildren } from "./codexusage"
-import { getSessionMessages } from "./claudesdk"
+import { getSessionMessages, listSessions } from "./claudesdk"
 import { readConversation } from "./conversations"
-import { nativeHistory } from "./harnesssessions"
+import { nativeHistory, listHarnessSessions, recordedWorkers } from "./harnesssessions"
 import { dataDir } from "./paths"
 import { listWork, projectFiles, workHint, workRoot } from "./workscope.js"
-import { speakerState } from "./companion.js"
+import { speakerState, speakerSlots } from "./companion.js"
 
-// Use the ordinary session picker as the authority for which histories are
-// part of this workspace. Opening a room never resumes a harness or a tab.
+// The studio owns a read-only index. Browsing does not refresh chat tabs,
+// append context to a prompt, or connect to a harness.
 const clean = (s,n=96) => String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f]+/g," ").trim().slice(0,n)
 const stamp = t => Number.isFinite(t) ? t : Date.parse(t) || 0
 const agentName = engine => ({acode:"Clanker",codex:"Codex",opencode:"OpenCode",claude:"Claude",dsh:"DeepSeek"})[engine] || clean(engine||"Claude",28)
@@ -35,7 +37,7 @@ const line = message => {
   const body = message.message?.content ?? message.parts ?? message.text
   const raw = typeof body==="string" ? body : Array.isArray(body) ? body.filter(p=>p?.type==="text" && !p.plan).map(p=>p.text).join(" ") : ""
   if (!raw || /^<attachment /.test(raw)) return
-  const text = clean(raw.replace(/^\[(?:Clanker-Code|Agent Code) (?:instructions|memory)\][\s\S]*?\[End of (?:Clanker-Code|Agent Code) (?:instructions|memory)\]\s*/g,""),1600)
+  const text = clean(raw.replace(/^\[(?:Clanker-Code|Agent Code) (?:instructions|memory)[^\]]*\][\s\S]*?\[End of (?:Clanker-Code|Agent Code) (?:instructions|memory)\]\s*/g,""),1600)
   if (text) return {role,id:message.id || message.uuid,text,time:stamp(message.time || message.end || message.start || message.timestamp)}
 }
 function taskRows(store, live) {
@@ -44,7 +46,23 @@ function taskRows(store, live) {
   return recentWork(entries,300).slice(0,300).map(row=>({key:row.key,owner:row.owner,parent:row.parent,worker:isWorker(row),running:!!(live && row.running),
     name:isWorker(row)?clean(row.name || row.role || row.title?.split(" — ")[0],32):undefined,
     title:clean(row.title),kind:isWorker(row)?"subagent":row.kind,
-    status:row.failed?"Failed":row.running && live?"Running":"Recorded",time:stamp(row.start),detail:clean(row.activity || row.detail,240)}))
+    status:row.failed?"Failed":row.running && live?"Running":row.end?"Done":"Recorded",time:stamp(row.start),detail:clean(row.activity || row.detail,240)}))
+}
+const savedSeats=new Map()
+const recentSeats=new WeakMap()
+let directory, refreshed=0, loading, savedRoom
+const seats=(engine,status,crew)=>studioSeats(agentName(engine),status,crew,orchestrator(engine).maxAtOnce)
+const companion=()=>{
+  const id=tabs().length ? active().store.sessionID : undefined
+  return id && speakerSlots(id) ? speakerState(id) : undefined
+}
+function activeSeats(s,status) {
+  const prior=recentSeats.get(s)
+  const now=Date.now()
+  if(prior && prior.status===status && prior.at+2500>now) return prior.seats
+  const result=seats(s.engine,status,studioWorkers(s,indexedChildren(s)))
+  recentSeats.set(s,{at:now,status,seats:result})
+  return result
 }
 export function localRooms(withHistory=true) {
   const rows=new Map()
@@ -52,45 +70,82 @@ export function localRooms(withHistory=true) {
     const s=t.store
     if (t.disposed || s.child || (!withHistory && t!==active())) continue
     const id=keyOf(t)
-    const agents=[agentName(s.engine),...Object.values(s.tasks??{}).filter(t=>t.worker).slice(0,5).map((t,i)=>clean(t.name || t.role || t.description || ("Worker "+(i+1)),28))]
-    rows.set(id,{id,agents,project:projectOf(s.title,s.messages,s.cwd),title:clean(s.title) || "New session",status:s.pause?"Paused":s.status==="running"?"Running":"Idle",
+    const status=s.pause?"Paused":s.status==="running"?"Running":"Idle"
+    rows.set(id,{id,...activeSeats(s,status),project:projectOf(s.title,s.messages,s.cwd),title:clean(s.title) || "New session",status,
       time:stamp(s.messages.at(-1)?.time || s.messages.at(-1)?.end), tasks:Object.entries(s.tasks ?? {}).slice(0,20).map(([key,row])=>({
         key,title:clean(row.description || row.type || "Working"),kind:row.worker?"subagent":"task",status:"Running"}))})
   }
-  if (withHistory) for (const item of app.sessions) {
-    if (!item.sessionId || rows.has(item.sessionId)) continue
-    rows.set(item.sessionId,{id:item.sessionId,agents:[agentName(item.engine)],project:projectOf(nameOf(item)),title:nameOf(item),time:stamp(item.lastModified),status:"Saved"})
+  if (withHistory) for (const item of directory?.values() ?? []) {
+    const id=item.sessionId
+    if (!id || rows.has(id)) continue
+    const known=savedSeats.get(id)
+    rows.set(id,{id,agents:[agentName(item.engine)],project:projectOf(nameOf(item)),title:nameOf(item),time:stamp(item.lastModified),
+      status:"Saved", ...(known?.modified===item.lastModified ? known?.summary : undefined)})
   }
-  return {folder:label(),sessions:[...rows.values()],companion:speakerState(tabs().length ? active().store.sessionID : undefined) ?? {name:"Mote",look:"sky",guide:true}}
+  return {folder:label(),sessions:[...rows.values()],companion:companion()}
 }
-let refreshed=0
 export async function officeCatalog(refresh=true) {
-  if (refresh && Date.now()-refreshed>20000) {
-    await refreshSessions()
-    refreshed=Date.now()
+  if (!directory || refresh && Date.now()-refreshed>20000) {
+    loading ??= (async()=>{
+      const names=new Map(app.sessions.map(item=>[item.sessionId,item]))
+      const claude=await listSessions({dir:app.cwd,localOnly:true}).catch(()=>[])
+      const items=[...claude,...listHarnessSessions(app.cwd)].sort((a,b)=>b.lastModified-a.lastModified)
+      directory=new Map(items.map(item=>[item.sessionId,{...item,...names.get(item.sessionId),lastModified:item.lastModified}]))
+      refreshed=Date.now()
+    })().finally(()=>{loading=undefined})
+    await loading
   }
   return localRooms()
 }
-export async function inspectRoom(id, withHistory=true, includeScreens=false) {
+
+// Remember only the most recently viewed saved room. Refreshing its test
+// images must not keep parsing a large transcript or opening the index.
+async function records(id,s,info) {
+  if (!s && savedRoom?.id===id && savedRoom.modified===info.lastModified) return savedRoom.record
+  const live=!!s?.messages.length
+  const engine=s?.engine ?? info?.engine
+  const messages=live ? s.messages : !info ? [] : readConversation(id,app.cwd) ?? (engine ?
+    nativeHistory(engine,id,app.cwd) : await getSessionMessages(id,{dir:app.cwd,localOnly:true}).catch(()=>[])) ?? []
+  const clipped=messages.slice(-500)
+  const rows=clipped.map(line).filter(Boolean).slice(-180)
+  const store=live ? s : {messages,engine,sessionID:id}
+  const children=live ? indexedChildren(s) : engine==="codex" ? recordedWorkers(id,app.cwd) : []
+  const crew=studioWorkers(store,children,live)
+  const tasks=taskRows(live ? s : {...store,messages:clipped.filter(m=>m.type!=="assistant"||Array.isArray(m.parts))},live)
+  const hints=[s?.title,info?.summary,...rows.slice(-32).map(r=>r.text),...tasks.slice(0,24).map(t=>t.title)]
+  // File references from local tool records are matching hints only. They
+  // cannot authorize a path or leave the application.
+  for (const msg of clipped) for (const part of msg.parts ?? []) {
+    if (part.type!=="tool") continue
+    for (const v of [part.input?.cwd,part.input?.path,part.input?.file_path,part.input?.command,part.input?.cmd])
+      if (typeof v==="string" && /work[/\\]/i.test(v)) hints.push(v.slice(0,4096))
+  }
+  const record={rows,tasks,crew,hints,project:projectOf(s?.title??info?.customTitle??info?.summary,clipped,s?.cwd)}
+  if (!s) savedRoom={id,modified:info.lastModified,record}
+  return record
+}
+
+export async function inspectRoom(id, withHistory=true, includeScreens=false, signal) {
   const tab=tabs().find(t=>!t.disposed && !t.store.child && keyOf(t)===id)
-  const info=withHistory && app.sessions.find(item=>item.sessionId===id)
+  const info=withHistory && directory?.get(id)
   if ((!tab && !info) || (!withHistory && tab!==active())) return
   const s=tab?.store
-  let messages=s?.messages
-  if (!messages?.length && info) {
-    messages=readConversation(info.sessionId,app.cwd) ?? (info.engine ?
-      nativeHistory(info.engine,info.sessionId,app.cwd) : await getSessionMessages(info.sessionId,{dir:app.cwd}).catch(()=>[]))
-  }
-  const clipped=(messages ?? []).slice(-500)
-  const rows=clipped.map(line).filter(Boolean).slice(-180)
-  const tasks=taskRows(messages===s?.messages && s ? s :
-    {messages:clipped.filter(m=>m.type!=="assistant"||Array.isArray(m.parts)),engine:info?.engine,sessionID:id},!!s)
-  const hints=[s?.title,info?.summary,...rows.slice(-32).map(r=>r.text),...tasks.slice(-24).map(t=>t.title)]
-  const inventory=withHistory ? await listWork(work()).catch(()=>[]) : []
-  const matches=inventory.filter(row=>workHint(row,hints,s?.cwd)).slice(0,18)
+  const {rows,tasks,crew,hints,project}=await records(id,s,info)
+  signal?.throwIfAborted()
+  const root=work()
+  const inventory=withHistory ? await listWork(root).catch(()=>[]) : []
+  const matches=inventory.filter(row=>workHint(row,hints,s?.cwd ?? app.cwd)).slice(0,18)
   const files=(await Promise.all(matches.slice(0,6).map(row=>projectFiles(row,16)))).flat()
-  const screens=includeScreens ? screenCandidates(clipped,files,work()) : []
-  return {tasks,messages:rows,project:matches[0]?.name || projectOf(s?.title??info?.customTitle??info?.summary,clipped,s?.cwd),
-    [screenSources]:screens,companion:speakerState(tabs().length ? active().store.sessionID : undefined),
+  const screens=includeScreens ? await screenCandidates(matches,root,signal) : []
+  const status=!s?"Saved":s.pause?"Paused":s.status==="running"?"Running":"Idle"
+  const summary=seats(s?.engine ?? info?.engine,status,crew)
+  if (!s) {
+    savedSeats.set(id,{modified:info.lastModified,summary:{...summary,project:matches[0]?.name?.replace(/^\d{8}-\d{4}-/,"") || project}})
+    if (savedSeats.size>500) savedSeats.delete(savedSeats.keys().next().value)
+  }
+  const occupied=new Set(summary.agentKeys)
+  const visibleTasks=tasks.filter(task=>!task.worker || occupied.has(studioWorkerKey(task.key)))
+  return {tasks:visibleTasks,messages:rows,project:matches[0]?.name?.replace(/^\d{8}-\d{4}-/,"") || project,crew,...summary,
+    [screenSources]:screens,companion:companion(),
     work:[...matches.map(({name,mtime})=>({name:name+"/",mtime})),...files]}
 }

@@ -2,6 +2,10 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { beginSpeech, followSpeech, needsSpeechLevels, speechLevels, wavLevels } from "../src/context/speechmotion.js"
 import { screenCandidates } from "../src/context/studio-image.js"
+import { listWork, openScreen } from "../src/context/workscope.js"
+import { mkdir, mkdtemp, rm, symlink, writeFile, utimes } from "node:fs/promises"
+import path from "node:path"
+import { tmpdir } from "node:os"
 import { studioAction, studioDetails, studioIndex } from "../src/context/studio-protocol.js"
 
 test("the avatar follows silence and speech on either stereo channel", () => {
@@ -46,23 +50,41 @@ test("replay seeks without a stale stop cancelling the next clip in either windo
   assert.equal(needsSpeechLevels(), false)
 })
 
-test("studio image choices exclude drafts, unsupported files and other projects", () => {
-  const chat = {type:"user", id:"one", attachments:[{kind:"image", path:"/a/example.png"}]}
-  const sources = screenCandidates([chat, {...chat, queued:true}, {...chat, unsent:true}, {...chat, fromChain:true}], [
-    {name:"../outside.png", size:234}, {name:"inside.png", size:450}, {name:"clip.mp4", size:4},
-    {name:"large.jpeg", size:20_000_000},
-  ], "/work/current")
-  assert.deepEqual(sources.map(s => s.name), ["example.png", "inside.png"])
-  const data = studioDetails("1", {project:"Quiet\nstudy"}, sources)
-  assert.equal(data, "D\t1\tQuiet study\nS\texample.png\nS\tinside.png\nDONE\n")
-  assert.equal(screenCandidates(Array(25).fill(chat)).length, 8)
+test("workstations use only recent captures from matched work folders and reject stale images", async t => {
+  const temp=await mkdtemp(path.join(tmpdir(),"clanker-scenes-"))
+  t.after(()=>rm(temp,{recursive:true,force:true}))
+  const root=path.join(temp,"work")
+  const screens=path.join(root,"Garden","tests","showcase")
+  await mkdir(screens,{recursive:true})
+  const bytes=Buffer.alloc(64)
+  for(const name of ["01.png","02.webp","private.png","demo.mov"])await writeFile(path.join(screens,name),bytes)
+  await writeFile(path.join(root,"Garden","portrait.png"),bytes)
+  const other=path.join(temp,"outside.png")
+  await writeFile(other,bytes)
+  if (process.platform!=="win32") await symlink(other,path.join(screens,"03.png"))
+  await utimes(path.join(screens,"02.webp"),700,700)
+  const projects=await listWork(root)
+  const choices=await screenCandidates(projects,root)
+  assert.equal(choices.length,2)
+  assert.match(choices[0].name,/01\.png$/)
+  const first=choices[0]
+  const data=studioDetails("1",{project:"Quiet\nstudy"},choices)
+  assert.ok(data.includes("D\t1\tQuiet study\nS\t") && !data.includes(root))
+  assert.deepEqual(await screenCandidates([{path:temp,name:".."}],root),[])
+  const opened=await openScreen(root,first.entry)
+  assert.equal(opened.size,bytes.length)
+  await opened.handle.close()
+  await writeFile(path.join(screens,"01.png"),Buffer.alloc(69))
+  assert.equal(await openScreen(root,first.entry),undefined)
+  const newer=await screenCandidates(projects,root)
+  assert.notEqual(newer[0].key,first.key)
 })
 
 test("a named robot can request only numbered local answers and images", () => {
   const studio = studioIndex()
   const records = studio.write({sessions:[{id:"private-id",title:"Room",project:"Garden",agents:["Lumen\t1"]}]})
   assert.match(records, /\tGarden\nN\t1\tLumen 1\nEND\n$/)
-  assert.deepEqual(studioAction("ASK\t20\t5\t2"), {type:"ASK",key:"20",agent:5,index:2})
+  assert.deepEqual(studioAction("ASK\t20\t0123456789abcdef\t2"), {type:"ASK",key:"20",agent:"0123456789abcdef",index:2})
   assert.deepEqual(studioAction("IMAGE\t2\t7"), {type:"IMAGE",key:"2",index:7})
   for (const action of ["ASK\t2\t6\t1","ASK\t3\t0\t3","IMAGE\t1\t8","IMAGE\t1\t../../unknown","REPLAY\tother","ASK\t0\t0\t0"])
     assert.equal(studioAction(action), undefined)

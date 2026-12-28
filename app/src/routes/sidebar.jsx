@@ -796,7 +796,7 @@ function SessionHeader(props) {
         </Slot>
       </box>
       <SideTabs compact={props.compact} running={props.running} />
-      <WorkflowButton command="tasks.game" label="▦  Game · experimental" />
+      <WorkflowButton command="tasks.game" label="▦ Game  Studio/Factory" />
       <WorkflowButton command="tasks.workflow" label="⑂  Workflow map" running={props.running} />
       <WorkflowButton command="usage.history" label="▥  Usage history" />
       <Show when={currentPlan()}>

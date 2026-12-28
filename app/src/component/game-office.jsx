@@ -2,14 +2,13 @@ import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack }
 import { useTerminalDimensions } from "@opentui/solid"
 import { TextAttributes } from "@opentui/core"
 import { officeCatalog, inspectRoom, localRooms } from "../context/gameoffice.js"
-import { active } from "../context/tabs"
-import { speakerState } from "../context/companion.js"
 import { isRemoteLinkInput } from "../context/filelinks.js"
 import { theme } from "../context/theme"
 import { useLayer } from "../context/keymap"
 import { dialog, DialogSelect, dialogWidth } from "../ui/dialog"
 
-const tabs=["Tasks","Messages","Work"]
+const tabs=["Tasks","Messages","Work","Factory"]
+const worker=row=>row.worker || ["subagent","remote","agent"].includes(row.kind)
 const activeStatus = s=>s==="Running"||s==="running"
 export function GameOffice(props) {
   const size=useTerminalDimensions()
@@ -23,10 +22,10 @@ export function GameOffice(props) {
   const [status,setStatus]=createSignal("")
   const [offset,setOffset]=createSignal(0)
   const [refresh,tick]=createSignal(0)
-  let catalogSeq=0,detailSeq=0
+  let catalogSeq=0,detailSeq=0,detailID
   const allowed=()=>!!props.local?.() && !isRemoteLinkInput()
   const current=createMemo(()=>rooms()[selected()])
-  const buddy=()=>speakerState(active().store.sessionID)
+  const [buddy,setBuddy]=createSignal()
   const go=i=>{ select(Math.max(0,Math.min(rooms().length-1,i)));setOffset(0) }
   const switchPage=i=>{setPage(i);setOffset(0)}
   const shown=createMemo(()=>{
@@ -40,6 +39,7 @@ export function GameOffice(props) {
       const result=privateView?await officeCatalog():localRooms(false)
       if (seq!==catalogSeq || privateView!==allowed()) return
       const id=current()?.id
+      setBuddy(result.companion?.enabled===true ? result.companion.name : undefined)
       setRooms(result.sessions)
       go(Math.max(0,result.sessions.findIndex(item=>item.id===id)))
       tick(n=>n+1)
@@ -48,13 +48,16 @@ export function GameOffice(props) {
   }
   createEffect(()=>{
     const priv=allowed()
+    setBuddy()
+    detailID=undefined
     setRooms([])
     untrack(()=>void load(priv))
   })
   createEffect(()=>{
     const item=current(), priv=allowed(), seq=++detailSeq
     refresh()
-    setDetail()
+    if (!item || item.id!==detailID)setDetail()
+    detailID=item?.id
     if (!item) return
     const id=setTimeout(async()=>{
       try {
@@ -67,9 +70,10 @@ export function GameOffice(props) {
   const timer=setInterval(()=>{
     if(rooms().some(room=>room.status!=="Saved")) {
       const live=localRooms(false)
+      setBuddy(live.companion?.enabled===true ? live.companion.name : undefined)
       const id=current()?.id
       const item=live.sessions.find(r=>r.id===id)
-      if(item && (activeStatus(item.status)||item.status!==current().status)) {
+      if(item && (activeStatus(item.status)||item.status!==current().status||item.time!==current().time)) {
         const position=selected()
         setRooms(list=>list.map((r,i)=>i===position?item:r))
       }
@@ -79,10 +83,29 @@ export function GameOffice(props) {
   const lines=createMemo(()=>{
     const d=detail()
     if(!d)return []
-    const entries=page()===0?d.tasks:page()===1?d.messages?.slice().reverse():d.work
-    return entries?.map(row=>page()===0?
-      [row.status,row.title,row.detail].filter(Boolean).join(" · "):page()===1?
-      (row.role==="assistant"?"Agent":"You")+"  "+row.text:row.name)??[]
+    if(page()===1)return d.messages?.slice().reverse().map(row=>(row.role==="assistant"?"Agent":"You")+"  "+row.text)??[]
+    if(page()===2)return d.work?.map(row=>row.name)??[]
+    const crew=d.crew??[]
+    if(page()===3)return [...crew].sort((a,b)=>b.time-a.time || b.order-a.order)
+    const desks=crew.slice(0,d.limit??3)
+    const result=desks.map(row=>[
+      "◉ ▣ "+(row.name||row.title||"Worker"),row.status,row.role,row.model,
+      row.name!==row.title && row.title,
+    ].filter(Boolean).join(" · "))
+    for(const row of d.tasks??[]) {
+      if(!worker(row))result.push([row.status,row.title,row.detail].filter(Boolean).join(" · "))
+    }
+    return result
+  })
+  const height=()=>Math.max(2,Math.floor(size().height*.74)-(page()===3?7:size().height>=35?18:12))
+  const visible=createMemo(()=>{
+    const start=Math.min(offset(),Math.max(0,lines().length-1))
+    const rows=lines().slice(start,start+height())
+    if(page()!==3)return rows
+    return rows.map((row,i)=>[
+      (start+i+1)+" ◉ ▣ "+(row.name||row.title||"Worker"),row.status,row.role,row.model,
+      row.name!==row.title && row.title,row.time && new Date(row.time).toLocaleString(),row.detail,
+    ].filter(Boolean).join(" · "))
   })
   const browse=()=>{
     if(!allowed())return
@@ -105,7 +128,8 @@ export function GameOffice(props) {
     else if(e.name==="right"||e.name==="d")go(selected()+1)
     else if(e.name==="up"||e.name==="w")go(selected()-columns())
     else if(e.name==="down"||e.name==="s")go(selected()+columns())
-    else if(e.name==="tab"||e.name==="return")switchPage((page()+1)%3)
+    else if(e.name==="tab"||e.name==="return")switchPage((page()+1)%tabs.length)
+    else if(e.name==="c" || e.name==="h")switchPage(page()===3?0:3)
     else if(e.name==="home")go(0)
     else if(e.name==="end")go(rooms().length-1)
     else if(e.name==="pageup")scroll(-1)
@@ -116,10 +140,9 @@ export function GameOffice(props) {
     else return false
     return true
   }})
-  const height=()=>Math.max(2,Math.floor(size().height*.74)-(size().height>=35?17:11))
   return <box paddingLeft={2} paddingRight={2} paddingBottom={1}>
     <box flexDirection="row" gap={2}>
-      <text fg={theme.primary} attributes={TextAttributes.BOLD} wrapMode="none" truncate flexGrow={1}>▦  Studio · experimental</text>
+      <text fg={theme.primary} attributes={TextAttributes.BOLD} wrapMode="none" truncate flexGrow={1}>▦  Game · Studio / Factory</text>
       <Show when={allowed()}><text fg={theme.secondary} onMouseUp={browse}>f Find</text></Show>
       <text fg={theme.secondary} onMouseUp={props.map}>m Map</text>
       <text fg={theme.textMuted} onMouseUp={()=>dialog.pop()}>esc</text>
@@ -128,31 +151,36 @@ export function GameOffice(props) {
       <text fg={theme.textMuted} flexGrow={1} wrapMode="none" truncate>{rooms().length?selected()+1:0}/{rooms().length} rooms · {status()}</text>
       <text fg={theme.primary} onMouseUp={()=>void load(allowed())}>r Refresh</text>
     </box>
-    <box flexDirection="row" flexWrap="wrap" marginTop={1}>
-      <For each={shown()}>{room=>{
-        const focus=()=>room.index===selected()
-        return <box width={Math.max(12,Math.floor(width()/columns())-1)} marginRight={1} marginBottom={1}
-          paddingLeft={1} paddingRight={1} backgroundColor={focus()?theme.backgroundElement:theme.background}
-          onMouseUp={e=>{if(!e.button)go(room.index)}}>
-          <text wrapMode="none" truncate fg={focus()?theme.primary:theme.textMuted}>{focus()?"◆ ":"◇ "}{room.title}</text>
-          <text fg={activeStatus(room.status)?theme.success:theme.textMuted} wrapMode="none" truncate>
-            {activeStatus(room.status)?"▣ ═╤═ ▣":"□ ─┬─ □"}{"   "+room.status}
-          </text>
-          <text fg={theme.secondary} wrapMode="none" truncate>{focus()?" ◉ ╱╲   ♢ "+(buddy()?.name||"Mote"):"   ░░   ░░"}</text>
-        </box>
-      }}</For>
-    </box>
+    <Show when={page()!==3}>
+      <box flexDirection="row" flexWrap="wrap" marginTop={1}>
+        <For each={shown()}>{room=>{
+          const focus=()=>room.index===selected()
+          return <box width={Math.max(12,Math.floor(width()/columns())-1)} marginRight={1} marginBottom={1}
+            paddingLeft={1} paddingRight={1} backgroundColor={focus()?theme.backgroundElement:theme.background}
+            onMouseUp={e=>{if(!e.button)go(room.index)}}>
+            <text wrapMode="none" truncate fg={focus()?theme.primary:theme.textMuted}>{focus()?"◆ ":"◇ "}{room.title}</text>
+            <text fg={activeStatus(room.status)?theme.success:theme.textMuted} wrapMode="none" truncate>
+              {activeStatus(room.status)?"▣ ═╤═ ▣":"□ ─┬─ □"}{"   "+room.status}
+            </text>
+            <text fg={theme.secondary} wrapMode="none" truncate>{" ◉ ╱╲ "+(room.agents?.[0]||"Orchestrator")}</text>
+          </box>
+        }}</For>
+      </box>
+    </Show>
+    <text fg={theme.secondary} wrapMode="none" truncate>
+      {page()===3 && current()?current().title+" · ":""}{detail()?.lead||current()?.agents?.[0]||"Orchestrator"}{buddy()?"  ♢ "+buddy():""}
+    </text>
     <box flexDirection="row" gap={2}>
       <For each={tabs}>{(label,i)=><text fg={page()===i()?theme.primary:theme.textMuted}
-        onMouseUp={()=>switchPage(i())}>{label}{page()===i()?" "+lines().length:""}</text>}</For>
+        onMouseUp={()=>switchPage(i())}>{i()===3?"h Factory "+(detail()?.crew?.length??0):label}</text>}</For>
     </box>
     <box height={height()} overflow="hidden" onMouseScroll={e=>scroll(e.scroll?.direction==="up"?-1:1)}>
       <Show when={lines().length} fallback={<text fg={theme.textMuted}>
-        {!detail()?"Opening room…":detail().error?"Could not read the saved history.":page()===2?"No linked work folders.":"No recorded "+tabs[page()].toLowerCase()+"."}
+        {!detail()?"Opening room…":detail().error?"Could not read the saved history.":page()===2?"No linked work folders.":page()===3?"No recorded workers.":"No recorded "+tabs[page()].toLowerCase()+"."}
       </text>}>
-        <For each={lines().slice(offset(),offset()+height())}>{line=><text fg={theme.text} wrapMode="word" flexShrink={0}>{line}</text>}</For>
+        <For each={visible()}>{line=><text fg={theme.text} wrapMode="word" flexShrink={0}>{line}</text>}</For>
       </Show>
     </box>
-    <text fg={theme.textMuted} truncate wrapMode="none">Arrows move · Tab view · PgUp/PgDn scroll · /game in clanker-web for the animated studio</text>
+    <text fg={theme.textMuted} truncate wrapMode="none">Arrows move · h Factory · Tab view · PgUp/PgDn scroll · /game in clanker-web for the animated studio</text>
   </box>
 }

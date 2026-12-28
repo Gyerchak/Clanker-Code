@@ -1,7 +1,8 @@
 // Files are always resolved below *one* installation's work directory.
 // Paths displayed by the game and proposed by a model are never accepted as input.
 import path from "node:path"
-import { lstat, opendir, realpath } from "node:fs/promises"
+import { constants } from "node:fs"
+import { lstat, open, opendir, realpath } from "node:fs/promises"
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 
@@ -58,6 +59,67 @@ export async function projectFiles(project, limit=16) {
     }
   } catch { return [] }
   return rows.sort((a,b)=>b.mtime-a.mtime)
+}
+
+// A game preview is only a local test or showcase image. Give capture
+// folders priority over unrelated build trees and never decode during a scan.
+const capture = /(?:^|[-_./ ])(?:tests?|testing|test-results|screens?(?:shots?)?|snapshots?|showcases?|previews?|captures?|proofs?|playwright|demos?|renders?|shots?|artifacts?|regression|comparison|before|after)(?:[-_./ 0-9]|$)/i
+const skipOutput = /^(?:build|target|vendor|dependencies|obj|dist|bin|src|source|raw|venv|__pycache__|CMakeFiles)$/i
+export async function projectScreens(root, projects, signal) {
+  const base = await realpath(root).catch(()=>null)
+  if (!base || (await stat(root))?.isSymbolicLink() !== false) return []
+  const device = (await stat(base))?.dev
+  const queue = []
+  for (const project of projects.slice(0,6)) {
+    if (!usable(project.name) || protectedName.test(project.name) || path.dirname(project.path)!==base ||
+        path.basename(project.path)!==project.name) continue
+    queue.push({dir:project.path,depth:0})
+  }
+  let remaining = 2400, budget = 120
+  const files = []
+  while (remaining>0 && budget-- && queue.length) {
+    signal?.throwIfAborted()
+    const {dir,depth} = queue.shift()
+    const parent = await stat(dir)
+    if (!parent?.isDirectory() || parent.dev!==device || await realpath(dir).catch(()=>null)!==dir) continue
+    const entries = await opendir(dir).catch(()=>null)
+    if (!entries) continue
+    const priority = []
+    try {
+      for await (const entry of entries) {
+        if (--remaining < 0) break
+        signal?.throwIfAborted()
+        if (!usable(entry.name) || protectedName.test(entry.name)) continue
+        const file=path.join(dir,entry.name)
+        if (entry.isDirectory()) {
+          if (depth>=6 || skipOutput.test(entry.name)) continue
+          const next = {dir:file,depth:depth+1}
+          if (capture.test(entry.name)) priority.push(next)
+          else queue.push(next)
+          continue
+        }
+        if (!entry.isFile() || !/\.(?:png|jpe?g|webp)$/i.test(entry.name)) continue
+        const name = path.relative(base,file).split(path.sep).join("/")
+        if (!capture.test(name)) continue
+        const info = await stat(file)
+        if (!info?.isFile() || info.dev!==device || info.nlink!==1 || info.size<16 || info.size>12*1024*1024) continue
+        files.push({name,mtime:info.mtimeMs,size:info.size,stamp:identity(info)})
+      }
+    } catch { signal?.throwIfAborted() }
+    queue.unshift(...priority)
+  }
+  return files.sort((a,b)=>b.mtime-a.mtime || a.name.localeCompare(b.name)).slice(0,8)
+}
+
+export async function openScreen(root, entry) {
+  const file=path.resolve(root,entry.name)
+  if (!file.startsWith(path.resolve(root)+path.sep) || await realpath(file).catch(()=>null)!==file) return
+  const handle=await open(file,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK).catch(()=>null)
+  if (!handle) return
+  const info=await handle.stat().catch(()=>null)
+  if (info?.isFile() && info.nlink===1 && identity(info)===entry.stamp &&
+      await realpath(file).catch(()=>null)===file) return {handle,size:info.size}
+  await handle.close()
 }
 
 // Bound both enumeration and output. Never follow links, mount boundaries,

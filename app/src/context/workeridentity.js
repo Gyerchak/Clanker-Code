@@ -3,6 +3,7 @@ import { acpClient } from "./acpclients.js"
 // Engine IDs describe the host, even when a worker uses a third-party model.
 export function workerHarness(engine) {
   if (!engine || engine === "claude") return "Claude Code"
+  if (engine === "acode") return "Clanker-Code"
   if (engine === "codex") return "Codex"
   if (engine === "opencode") return "OpenCode"
   if (engine === "dsh") return "DeepSeek Harness"

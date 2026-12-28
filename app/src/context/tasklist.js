@@ -198,6 +198,7 @@ export function taskEntries(store, indexed = [], prepared) {
     if (!store.engine) entry.task = live.get(key)?.id
     entries.push(entry)
     live.delete(key)
+    if (prepared?.workersOnly) continue
     const childId = entry.part
     const finished = !entry.running && (entry.end || -1)
     const child = prepared ? prepared.children.get(childId) : store.children?.[childId]
