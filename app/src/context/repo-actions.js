@@ -15,7 +15,7 @@ const info = file => lstat(file).catch(error => {
 })
 const scrub = text => String(text).replace(/(https?:\/\/)[^\s/]+@/gi,"$1").replace(/[\x00-\x1f]/g," ").trim().slice(0,320)
 async function run(cwd, file, args, extra={}) {
-  const env = {...process.env, GIT_TERMINAL_PROMPT:"0", GIT_LITERAL_PATHSPECS:"1", ...extra}
+  const env = {...process.env, GIT_TERMINAL_PROMPT:"0", GIT_LITERAL_PATHSPECS:"1", GIT_OPTIONAL_LOCKS:"0", ...extra}
   for (const key of ["GIT_DIR","GIT_WORK_TREE","GIT_INDEX_FILE","GIT_COMMON_DIR"]) delete env[key]
   try {
     const {stdout}=await execute(file,args,{cwd,env,timeout:600000,maxBuffer:16*1024*1024,windowsHide:true})
@@ -83,13 +83,72 @@ async function tree(dir) {
   if(rows.some(row=>/^(?:U.|.U|AA|DD)/.test(row.slice(0,2))))throw Error("Resolve Git conflicts first.")
   return {files,stamp:state.digest("hex")}
 }
-async function repoPlan(dir,release) {
+const validRemote = name => /^[a-zA-Z0-9][a-zA-Z0-9._/-]*$/.test(name)
+const preferredRemote = async (dir,branch) =>
+  await optionalGit(dir,"config","--get","branch."+branch+".remote") || "origin"
+
+function hostLabel(url) {
+  let host
+  try {
+    host=url.includes("://") ? new URL(url).hostname : url.match(/^(?:[^@/]+@)?([\w.-]+):/i)?.[1]
+  } catch { return "Git" }
+  if(!host || host.length===1)return "Git"
+  return ({__proto__:null,"github.com":"GitHub","gitlab.com":"GitLab","bitbucket.org":"Bitbucket","codeberg.org":"Codeberg"})[host.toLowerCase()] ?? host
+}
+
+export async function listRepoRemotes(folder) {
+  const choices=new Map()
+  for(const dir of await repositories(folder)) {
+    const branch=await optionalGit(dir,"symbolic-ref","--short","HEAD")
+    if(!branch)continue
+    const preferred=await preferredRemote(dir,branch)
+    for(const name of (await git(dir,"remote")).split("\n").filter(validRemote)) {
+      const url=await optionalGit(dir,"remote","get-url","--push","--all",name)
+      const label=url && !url.includes("\n") ? hostLabel(url) : ""
+      const current=choices.get(name)
+      if(!current)choices.set(name,{name,label,preferred:name===preferred})
+      else if(!label)current.label=""
+      else if(current.label && current.label!==label)current.label="Git"
+    }
+  }
+  return [...choices.values()].filter(item=>item.label)
+    .sort((a,b)=>Number(b.preferred)-Number(a.preferred))
+    .map(({name,label})=>({name,label}))
+}
+
+export async function versionAtHead(dir) {
+  return (await git(dir,"tag","--points-at","HEAD","--sort=-version:refname"))
+    .split("\n").find(tag=>/^v\d+\.\d+\.\d+$/.test(tag))
+}
+
+export async function aheadOfRemote({dir,remote,branch,head}) {
+  const ref="refs/remotes/"+remote+"/"+branch
+  const base=await optionalGit(dir,"rev-parse","--verify",ref)
+  return !!base && base!==head && await optionalGit(dir,"merge-base",base,head)===base
+}
+
+export async function prepareRelease(repo,observed) {
+  const {dir,current}=repo
+  const version=/^(\d+)\.(\d+)\.(\d+)$/.exec(current||"0.0.0")
+  if(!observed && !version)throw Error("Choose a numeric release version for "+path.basename(dir))
+  const tag=observed || "v"+version[1]+"."+version[2]+"."+(Number(version[3])+1)
+  if(!/^v\d+\.\d+\.\d+$/.test(tag))throw Error("Choose a numeric release tag.")
+  const existing=!!await git(dir,"tag","--list",tag)
+  if(existing && (!observed || repo.files.length || repo.mirrorOf || await versionAtHead(dir)!==tag))
+    throw Error(tag+" already exists locally. Review the tag and working tree.")
+  if(observed && !repo.mirrorOf && repo.versioned && tag!=="v"+current)
+    throw Error("The release tag must match the package version.")
+  Object.assign(repo,{tag,existing,observed})
+}
+
+async function repoPlan(dir,release,selected) {
   const branch=await optionalGit(dir,"symbolic-ref","--short","HEAD")
   if (!branch)throw Error("Select a branch in "+path.basename(dir))
-  const remote=await optionalGit(dir,"config","--get","branch."+branch+".remote")||"origin"
-  if(!/^[a-zA-Z0-9][a-zA-Z0-9._/-]*$/.test(remote))throw Error("Choose a named Git remote.")
+  const remote=selected || await preferredRemote(dir,branch)
+  if(!validRemote(remote))throw Error("Choose a named Git remote.")
   const url=await git(dir,"remote","get-url","--push","--all",remote)
-  if(url.includes("\n"))throw Error("Choose a single push destination per repository.")
+  if(!url || url.includes("\n"))throw Error("Choose a single push destination per repository.")
+  const fetchUrl=await git(dir,"remote","get-url",remote)
   const head=await git(dir,"rev-parse","HEAD")
   const pkg=await info(path.join(dir,"package.json")) ? "" : await info(path.join(dir,"app/package.json")) ? "app" : null
   const source=path.join(dir,pkg??"")
@@ -97,54 +156,68 @@ async function repoPlan(dir,release) {
   const build=manifest?.scripts?.build ? ["npm","run","build"] :
     await info(path.join(source,"Makefile")) ? ["make"] : []
   const current=manifest?.version ?? (await optionalGit(dir,"tag","--list","v*","--sort=-version:refname")).split("\n")[0].replace(/^v/,"")
-  let tag
-  if(release) {
-    const version=/^(\d+)\.(\d+)\.(\d+)$/.exec(current||"0.0.0")
-    if(!version)throw Error("Choose a numeric release version for "+path.basename(dir))
-    tag="v"+version[1]+"."+version[2]+"."+(Number(version[3])+1)
-    if(await git(dir,"tag","--list",tag))throw Error(tag+" already exists locally.")
-  }
-  return {dir,branch,remote,head,url,tag,build,source,versioned:!!manifest?.version,
+  const gitPath=await git(dir,"rev-parse","--absolute-git-dir")
+  const gitDir=await info(gitPath)
+  const checkout=[gitPath,gitDir.dev,gitDir.ino]
+  const scripts=createHash("sha256").update(JSON.stringify(manifest?.scripts??{})).digest("hex")
+  const repo={dir,branch,remote,selected,head,url,fetchUrl,build,source,checkout,scripts,current,versioned:!!manifest?.version,
     exporter:manifest?.name==="clanker-code" && !!manifest.scripts?.["public:export"] && !pkg,
     ...await tree(dir)}
+  if(release)await prepareRelease(repo)
+  return repo
 }
 
-export async function planRepos(folder, release=false) {
+export async function planRepos(folder, release=false, remote="") {
+  if(remote && !validRemote(remote))throw Error("Choose a named Git remote.")
   const targets=await repositories(folder)
   if(!targets.length)throw Error("No Git repositories found in this project.")
-  const repos=[]
+  const repos=[],skipped=[]
   for(const dir of targets) {
     if(repos.some(r=>r.dir===dir))continue
-    const repo=await repoPlan(dir,release)
+    if(remote && !(await git(dir,"remote")).split("\n").includes(remote)) {
+      skipped.push(dir)
+      continue
+    }
+    const repo=await repoPlan(dir,release,remote)
     repos.push(repo)
     if(!repo.exporter)continue
     const output=dir+"-public"
     if(!(await info(path.join(output,".git"))))throw Error("The separate public checkout is missing.")
-    const mirror=await repoPlan(output,release)
+    const mirror=await repoPlan(output,release,remote)
     if(mirror.files.length || mirror.url===repo.url || mirror.tag!==repo.tag)
       throw Error("Public export must be clean, use its own remote and match the source version.")
     repos.push({...mirror,mirrorOf:dir})
   }
-  return {folder,release,repos}
+  if(!repos.length)throw Error("No repository has the selected remote. Choose a Git destination.")
+  return {folder,release,repos,skipped}
 }
 
-const identity = p => [p.dir,p.head,p.branch,p.url,p.remote,p.stamp,p.tag,p.build]
+const identity = p => [p.dir,p.head,p.branch,p.url,p.fetchUrl,p.remote,p.stamp,p.tag,p.existing,p.build,p.scripts,p.checkout,p.exporter,p.source,p.current]
 async function checked(repo,release) {
-  const again=await repoPlan(repo.dir,release)
+  const again=await repoPlan(repo.dir,false,repo.selected)
+  if(release) {
+    again.mirrorOf=repo.mirrorOf
+    await prepareRelease(again,repo.observed)
+  }
   if (JSON.stringify(identity(again))!==JSON.stringify(identity(repo)))
     throw Error(path.basename(repo.dir)+" changed. Review the current files before continuing.")
 }
-async function update(repo) {
+async function update(repo,automatic) {
   const {dir,remote,branch,tag}=repo
   if(tag && await git(dir,"ls-remote","--tags",remote,"refs/tags/"+tag))throw Error(tag+" already exists on "+remote)
   const head=await git(dir,"ls-remote","--heads",remote,"refs/heads/"+branch)
-  if (!head || head.startsWith(repo.head+"\t"))return
+  if(!head)return
+  if(head.startsWith(repo.head+"\t")) {
+    if(automatic && !repo.files.length && !repo.mirrorOf && !repo.observed && tag)
+      throw Error("No outgoing change. Review the remote tracking branch before releasing.")
+    return
+  }
   await git(dir,"fetch","--quiet",remote,"refs/heads/"+branch)
   const behind=Number(await git(dir,"rev-list","--count","HEAD..FETCH_HEAD"))
   if(!behind)return
-  if(repo.files.length || repo.mirrorOf)throw Error("Incoming changes in "+path.basename(dir)+". Update that checkout and review again.")
+  if(automatic || repo.files.length || repo.mirrorOf)throw Error("Incoming changes in "+path.basename(dir)+". Update that checkout and review again.")
   await git(dir,"merge","--ff-only","FETCH_HEAD")
-  const updated=await repoPlan(dir,!!tag)
+  const updated=await repoPlan(dir,!!tag,repo.selected)
   if(updated.tag!==tag || updated.exporter!==repo.exporter || updated.url!==repo.url || updated.build.join(" ")!==repo.build.join(" "))
     throw Error(path.basename(dir)+" was updated. Review the new release or build settings.")
   Object.assign(repo,updated)
@@ -162,12 +235,13 @@ async function stage(dir,files) {
 }
 async function noteVersion(repo, message) {
   const {dir,source,tag,versioned}=repo
-  if (versioned) await run(source,"npm",["version",tag.slice(1),"--no-git-tag-version","--ignore-scripts"])
+  if (versioned && !repo.observed) await run(source,"npm",["version",tag.slice(1),"--no-git-tag-version","--ignore-scripts"])
   for(const relative of ["CHANGELOG.md",...(repo.exporter?["public/CHANGELOG.md"]:[])]) {
     const file=path.join(dir,relative)
     const stat=await info(file)
     if (stat && (!stat.isFile() || stat.nlink!==1))throw Error("Review the linked changelog first.")
     const raw=stat?await readFile(file,"utf8"):"# Changelog\n\n"
+    if(repo.observed && raw.split("\n").some(line=>line.match(/^## v?(\d+\.\d+\.\d+)\b/)?.[1]===tag.slice(1)))continue
     const where=raw.search(/^## /m)
     const at=where<0?raw.length:where
     await writeFile(file,raw.slice(0,at).trimEnd()+"\n\n## "+tag+" — "+new Date().toISOString().slice(0,10)+"\n\n- "+message+"\n"+(at<raw.length?"\n"+raw.slice(at):""))
@@ -177,7 +251,7 @@ async function noteVersion(repo, message) {
 async function commit(repo, dir, message, env) {
   if(await git(dir,"diff","--cached","--name-only"))
     await run(dir,"git",["commit","-m",message],env)
-  if(repo.tag)await run(dir,"git",["tag","-a",repo.tag,"-m",message],env)
+  if(repo.tag && !repo.existing)await run(dir,"git",["tag","-a",repo.tag,"-m",message],env)
 }
 
 async function publicExport(repo, message) {
@@ -220,18 +294,33 @@ async function publishTag(repo,message) {
 
 let busy=false
 export const repoBusy = () => busy
-export async function runRepos(plan, message, progress=()=>{}) {
+export async function runRepos(plan, message, progress=()=>{}, {signal,local=false}={}) {
   if(busy)throw Error("A repository action is already running.")
-  if(!message?.trim() || message.length>240 || /[\r\n]/.test(message))throw Error("Use one short commit message.")
   busy=true
+  const locks=[]
   try {
+    // All windows sharing a checkout must serialize builds and Git mutations.
     for(const repo of plan.repos) {
+      const lock=path.join(repo.checkout[0],"clanker-action.lock")
+      try {
+        await writeFile(lock,String(process.pid),{flag:"wx",mode:0o600})
+      } catch(error) {
+        if(error.code==="EEXIST")throw Error("Another action holds "+lock+". Check the owning process before removing a stale lock.")
+        throw error
+      }
+      locks.push(lock)
+    }
+    if(typeof message==="function")message=await message()
+    if(!message?.trim() || message.length>240 || /[\r\n]/.test(message))throw Error("Use one short commit message.")
+    for(const repo of plan.repos) {
+      signal?.throwIfAborted()
       progress("Checking "+path.basename(repo.dir))
       await checked(repo,plan.release)
-      await update(repo)
+      if(!local)await update(repo,!!signal)
     }
     const outgoing=[]
     for(const repo of plan.repos) {
+      signal?.throwIfAborted()
       const title=(repo.tag?repo.tag+" · ":"")+message.trim()
       if(repo.mirrorOf) {
         progress("Checking public export")
@@ -240,26 +329,36 @@ export async function runRepos(plan, message, progress=()=>{}) {
         continue
       }
       await checked(repo,plan.release)
-      if(repo.tag)await noteVersion(repo,message.trim())
+      signal?.throwIfAborted()
+      if(repo.tag && !repo.existing)await noteVersion(repo,message.trim())
       const approved=await tree(repo.dir)
       progress("Building "+path.basename(repo.dir))
       if(repo.build.length)await run(repo.source,repo.build[0],repo.build.slice(1))
       if((await tree(repo.dir)).stamp!==approved.stamp)throw Error("Build changed source files. Review the changes before publishing.")
       if(await git(repo.dir,"rev-parse","HEAD")!==repo.head || await git(repo.dir,"symbolic-ref","--short","HEAD")!==repo.branch)throw Error("The project branch changed during the build.")
+      signal?.throwIfAborted()
       await stage(repo.dir,approved.files)
+      signal?.throwIfAborted()
       await commit(repo,repo.dir,title)
       outgoing.push([repo,await git(repo.dir,"rev-parse","HEAD")])
     }
+    if(local)return outgoing.length+(outgoing.length===1?" repository committed":" repositories committed")
     for(const [repo,head] of outgoing){
-      const current=await repoPlan(repo.dir,false)
+      const current=await repoPlan(repo.dir,false,repo.selected)
       if(current.files.length || current.head!==head || current.branch!==repo.branch || current.remote!==repo.remote || current.url!==repo.url)
         throw Error("Working files or destination changed before push. Check "+path.basename(repo.dir))
+      if(repo.tag && await git(repo.dir,"rev-parse","refs/tags/"+repo.tag+"^{}")!==head)throw Error("Release tag changed before push.")
+      signal?.throwIfAborted()
       progress("Pushing "+path.basename(repo.dir))
       const refs=[head+":refs/heads/"+repo.branch]
       if(repo.tag)refs.push("refs/tags/"+repo.tag)
-      await git(repo.dir,"push","--atomic",repo.remote,...refs)
+      await git(repo.dir,"push","--atomic","--no-follow-tags",repo.remote,...refs)
+      signal?.throwIfAborted()
       if(repo.tag && !repo.exporter) await publishTag(repo,message)
     }
     return plan.repos.length+(plan.repos.length===1?" repository pushed":" repositories pushed")+(plan.release?" · release tags published":"")
-  }finally{busy=false}
+  }finally{
+    try { await Promise.all(locks.map(file=>rm(file,{force:true}))) }
+    finally { busy=false }
+  }
 }

@@ -10,32 +10,41 @@ export function studioIndex() {
     session: key=>sessionIds.get(key),
     write(snapshot) {
       const byId=new Map(), byNumber=new Map()
-      const lines=[row("C",clean(snapshot.folder,180))]
-      for(const item of snapshot.sessions) {
-        if(!item.id || byId.has(item.id)) continue
-        if(byId.size>=25000)break
-        const handle=handles.get(item.id) ?? String(next++)
-        byId.set(item.id,handle)
-        byNumber.set(handle,item.id)
-        const workers=item.workers ?? (item.tasks??[]).filter(t=>t.worker || ["remote","subagent","agent"].includes(t.kind)).length
-        const fields=["R",handle,clean(item.title,120)||"Untitled session",clean(item.status,32),workers]
-        if(item.project)fields.push(clean(item.project,64))
-        lines.push(row(...fields))
-        for(const [i,agent] of (item.agents??[]).entries()) {
-          const columns=["N",handle,clean(agent,40)]
-          if (item.states) columns.push(clean(item.states[i],16),item.agentKeys?.[i] ?? "")
-          lines.push(row(...columns))
+      const lines=[]
+      // Both catalogs use the same session pipe and stable numeric handles.
+      // Assign the project handles first so a Studio room can point to its hall.
+      const catalog=(prefix,items)=>{
+        lines.push(row(prefix+"C",clean(snapshot.folder,180)))
+        let count=0
+        for(const item of items) {
+          if(!item.id || byId.has(item.id)) continue
+          if(++count>25000)break
+          const handle=handles.get(item.id) ?? String(next++)
+          byId.set(item.id,handle)
+          byNumber.set(handle,item.id)
+          const workers=item.workers ?? (item.tasks??[]).filter(t=>t.worker || ["remote","subagent","agent"].includes(t.kind)).length
+          const fields=[prefix+"R",handle,clean(item.title,120)||"Untitled session",clean(item.status,32),workers]
+          if(item.project || item.factoryId)fields.push(clean(item.project,64))
+          if(item.factoryId && byId.has(item.factoryId))fields.push(byId.get(item.factoryId))
+          lines.push(row(...fields))
+          for(const [i,agent] of (item.agents??[]).entries()) {
+            const columns=[prefix+"N",handle,clean(agent,40)]
+            if (item.states) columns.push(clean(item.states[i],16),item.agentKeys?.[i] ?? "")
+            lines.push(row(...columns))
+          }
         }
+        lines.push(prefix+"END\n")
       }
+      if(snapshot.projects)catalog("F",snapshot.projects)
+      catalog("",snapshot.sessions)
       handles=byId;sessionIds=byNumber
-      lines.push("END\n")
       return lines.join("")
     },
   }
 }
 export function studioDetails(handle,result,screens=[]) {
   const parts=[result?.project ? row("D",handle,clean(result.project,64)) : row("D",handle)]
-  for(const item of screens.slice(0,8))parts.push(row("S",clean(item.name,96),item.key))
+  for(const item of screens.slice(0,128))parts.push(row("S",clean(item.name,96),item.key))
   // Studio gives active workers priority. The Factory floor uses time only.
   const history=[...(result?.crew ?? [])].sort((a,b)=>b.time-a.time || b.order-a.order)
   for (const worker of history) {
@@ -64,8 +73,8 @@ export function studioBuddy(actor,language) {
 }
 export function studioAction(line) {
   if(["READY","REFRESH","REPLAY","SETTINGS","HUSH"].includes(line))return {type:line}
-  const image=/^IMAGE\t([1-9][0-9]{0,9})\t([0-7])$/.exec(line)
-  if(image)return {type:"IMAGE",key:image[1],index:Number(image[2])}
+  const image=/^IMAGE\t([1-9][0-9]{0,9})\t(0|[1-9][0-9]{0,2})$/.exec(line)
+  if(image && Number(image[2])<128)return {type:"IMAGE",key:image[1],index:Number(image[2])}
   const question=/^ASK\t([1-9][0-9]{0,9})\t(0|[a-f0-9]{16})\t([0-2])$/.exec(line)
   if(question)return {type:"ASK",key:question[1],agent:question[2],index:Number(question[3])}
   const match=/^(INSPECT|TIP)\t([0-9]{1,10})$/.exec(line)

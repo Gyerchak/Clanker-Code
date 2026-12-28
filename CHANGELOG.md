@@ -1,5 +1,12 @@
 # Changelog
 
+## v6.8.0 — 2026-12-28
+
+- Open Factory directly from the sidebar, the workflow map, /factory or clanker --factory. One hall brings together each project’s workers and work runs. Press F to choose a project or use [ and ] to switch.
+- Factory automatically previews the latest local capture. Press G to browse up to 128 images. The scanner recognizes checks, verify and proof folders and can find an existing Clanker-Box when the main work directory is empty. Unmatched box images stay in Work captures.
+- Click the destination above Push and Release to choose a named remote. Right-click Auto to choose local commits, pushes or releases on stable edits, new versions or a timer. Auto starts off and requires a review for this window.
+- Git Auto can use a separate commit writer, initially GPT-6.2 Sol with low effort. Choose the model and effort independently or use a local summary without any model calls.
+
 ## v6.7.1 — 2026-12-28
 
 - Selecting a session in Studio now walks you to the standing orchestrator at the center. Look for the gold LEAD badge. The E prompt names the robot or computer you can inspect.

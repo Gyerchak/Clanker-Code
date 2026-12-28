@@ -3,7 +3,7 @@
 // room only. It has no filesystem or network access.
 struct Computer {
   bool visible=false,workerScreen=false;
-  int agent=-1, shot=0, message=0, scroll=0, requested=-1;
+  int agent=-1, shot=0, message=0, scroll=0;
   string room, name, workerKey, answer;
   int question=-1;
   std::uint64_t revision=0;
@@ -17,7 +17,7 @@ struct Computer {
     room=r.id;
     workerKey=worker==0 ? "0" : worker>0 && worker<int(r.agentKeys.size()) ? r.agentKeys[worker] : "";
     question=-1;answer.clear();
-    shot=message=scroll=0;requested=-1;revision=0;
+    shot=message=scroll=0;revision=0;
   }
   void close(){visible=false;}
   void openDesk() {
@@ -158,7 +158,6 @@ struct Computer {
     if(revision!=feed.cardRevision) {
       revision=feed.cardRevision;
       shot=std::clamp(shot,0,std::max(0,int(feed.screens.size())-1));
-      if(feed.picture<0)requested=-1;
     }
     const float imgW=std::min(split-x-38,(ph-174)*16/9),imgH=imgW*9/16;
     picture={x+21,body+31,imgW,imgH};
@@ -166,7 +165,7 @@ struct Computer {
     c.text(split-137,body+3,13,"Local · auto",muted,126);
     box(c,{picture.x-2,picture.y-2,imgW+4,imgH+4},ink,line);
     if(!feed.screens.empty()){
-      if(requested!=shot){feed.command("IMAGE",room+"\t"+std::to_string(shot));requested=shot;}
+      feed.requestImage(shot);
       if(feed.photoOwner==room && feed.picture==shot && !feed.photo.empty())
         c.image(picture.x,picture.y,imgW,imgH,544,306,feed.photo,feed.imageRevision);
       else c.text(picture.x+18,picture.y+18,15,feed.picture==shot?"Preview unavailable":"Loading preview…",muted,imgW-36);

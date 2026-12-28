@@ -580,21 +580,23 @@ const workflow = createWorkflow($("workflow"), showWorker, tab =>
     launch:openStudio,
     load:({signal,live})=>api("GET","api/web/game"+(live?"?live=1":""),undefined,signal),
     inspect:(id,{signal})=>api("GET","api/web/game?"+new URLSearchParams({id}),undefined,signal),
+    image:async(id,key,{signal})=>(await api("GET","api/web/game-image?"+new URLSearchParams({id,key}),undefined,signal)).image,
     speak:index=>post("web/game-speak",{index,tab:state.active,sessionId:state.tab?.sessionId}),
   })
-async function openStudio() {
+async function openStudio(factory=false) {
   const tab=state.active,sessionId=state.tab?.sessionId
   if(localBoxes() && tab){
     try {
-      const answer=await post("web/game-open",{tab,sessionId})
+      const answer=await post("web/game-open",{tab,sessionId,factory:factory===true})
       if(answer.opened)return
       if(answer.unavailable)toast("Vulkan window unavailable. Opening the browser studio.")
     }catch(error){toast(error.message)}
     if(tab!==state.active||sessionId!==state.tab?.sessionId)return
   }
-  workflow.open("game")
+  workflow.open(factory===true?"factory":"game")
 }
-$("game").onclick = $("open-game").onclick = openStudio
+$("game").onclick = $("open-game").onclick = ()=>openStudio()
+$("factory").onclick = ()=>openStudio(true)
 $("speaker-card").onclick=()=>runCommandId("speaker.settings")
 $("speaker-card").oncontextmenu=event=>{event.preventDefault();void runCommandId("speaker.settings")}
 $("usage-history").onclick = () => openUsageHistory(get)
@@ -903,8 +905,10 @@ function renderControls() {
   const box = $("controls")
   const rows = [...(state.tab?.controls ?? [])]
   if (localVoice()) rows.push({id:"speaker",icon:"◈",on:!!actor,label:"Talk",click:"speaker.toggle",right:"speaker.settings",hint:"Open a small character window that moves with spoken replies. Right-click for voice and agent settings."})
-  if (!box || sameSnapshot(box.rowsSnapshot, rows)) return
-  box.rowsSnapshot = rows
+  const git=localVoice() ? state.tab?.git : undefined
+  const snapshot={rows,git}
+  if (!box || sameSnapshot(box.rowsSnapshot, snapshot)) return
+  box.rowsSnapshot = snapshot
   const connections = $("connection-rows")
   const workspace = $("workspace-rows")
   connections.replaceChildren()
@@ -918,6 +922,7 @@ function renderControls() {
     div.dataset.dwellLabel = row.label
     div.dataset.dwellDetail = [...new Set([row.hint,row.action].filter(Boolean))].join(" · ") || div.title
     div.innerHTML = `<span class="icon">${escape(row.icon ?? "")}</span><span>${escape(row.label)}<span class="extra">${escape(row.extra ?? "")}</span></span>`
+    if (row.id === "autoresume" && localVoice()) div.children[1].textContent="Auto-resume"
     if (row.id === "followups" || row.id === "antislop") {
       const delivery = document.createElement("button")
       delivery.className = "ctl-delivery"
@@ -940,6 +945,19 @@ function renderControls() {
         void runCommandId(row.right)
       }
       div.append(options)
+    }
+    if ((row.id === "autoresume" || row.id === "break") && localVoice()) {
+      div.classList.add("ctl-git")
+      const button = document.createElement("button")
+      const remote = row.id === "autoresume"
+      button.className = remote ? "git-target" : "git-auto"
+      button.textContent = remote ? git?.label || "GitHub" : (git?.on?"●":"○")+" Auto"
+      if (!remote) button.dataset.lamp=git?.error?"error":git?.busy?"working":git?.on?"on":"off"
+      button.title = remote ? "Choose Git remote" : "Git Auto · right-click for settings"
+      button.dataset.dwellDetail = (remote ? git?.remote : git?.status) || button.title
+      button.onclick = event=>{event.stopPropagation(); void runCommandId(remote?"repo.remote":"repo.auto")}
+      button.oncontextmenu = event=>{event.preventDefault();event.stopPropagation();void runCommandId("repo.settings")}
+      div.append(button)
     }
     if (row.id === "break" && localVoice()) {
       div.classList.add("ctl-break")
@@ -964,6 +982,7 @@ async function runCommandId(id) {
   if (id === "boxes.manage") return openBoxSettings()
   if (id === "tasks.workflow") return workflow.open()
   if (id === "tasks.game") return openStudio()
+  if (id === "tasks.factory") return openStudio(true)
   if (id === "tasks.compactGame") return workflow.open("game")
   if (id === "usage.history") return openUsageHistory(get)
   if (id === "tab.close") return state.active ? closeTab(state.active) : toast("Select an open tab first.")
@@ -1683,10 +1702,11 @@ async function sendMessage() {
     autosize()
     return openBoxSettings()
   }
-  if (["/game","/game-compact","/game-visualisation","/game-visualization","/workflow", "/workflows", "/map"].includes(text.toLowerCase()) && !state.files.length && state.tab) {
+  if (["/factory","/game","/game-compact","/game-visualisation","/game-visualization","/workflow", "/workflows", "/map"].includes(text.toLowerCase()) && !state.files.length && state.tab) {
     input.value = ""
     autosize()
-    if(text.toLowerCase()==="/game-compact")workflow.open("game")
+    if(text.toLowerCase()==="/factory")void openStudio(true)
+    else if(text.toLowerCase()==="/game-compact")workflow.open("game")
     else if(text.toLowerCase().startsWith("/game"))void openStudio()
     else workflow.open("map")
     return

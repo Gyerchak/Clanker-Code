@@ -42,6 +42,7 @@ import { accessEngine, accessEngineName, accessFor, setAccess } from "./access"
 import { modelVariants } from "./variants"
 import { isSolInstant } from "./solinstant"
 import { controlRows } from "./controls"
+import { repoControl } from "./repo-control.js"
 import { catalog } from "./catalog"
 import { historyId, historyPeers, readUsageHistory } from "./usagehistory"
 import { answerHistory, portableAppearance } from "./historysync.js"
@@ -1004,7 +1005,7 @@ function checkChanges() {
     // The control rows (schedules, resume, stop, switches, access) change without any message.
     let controls = ""
     try {
-      controls = JSON.stringify(controlRows(session.store, phoneServerState()).map(({ color, ...row }) => row))
+      controls = JSON.stringify([repoControl(s.cwd||process.cwd()),controlRows(session.store, phoneServerState()).map(({ color, ...row }) => row)])
     } catch {}
     const sig = `${config.thinking}:${config.thinkingExpanded}:${sidebarChoice(config, session.store.sessionID, "transcriptDetail")}:${session.store.activityRevision}:${speakerSlots(s.sessionID)?JSON.stringify(speakerState(s.sessionID)):""}:${controls}:${Object.keys(session.store.tasks ?? {}).join(",")}:${messages.length}:${last?.type === "assistant" ? last.parts.length : 0}:${grows}:${last?.error ?? ""}:${flags}:${session.store.status}:${session.store.permissions.length}:${!!session.store.pause}`
     const previous = signatures.get(session.key)
@@ -2023,6 +2024,7 @@ function webTab(session, full, local = false) {
     sessionId: s.sessionID,
     modelValue: s.model,
     companion: local ? speakerState(s.sessionID) : undefined,
+    git: local && full ? repoControl(s.cwd||process.cwd()) : undefined,
     quota,
     effort: s.effort,
     agent: session.currentAgent().id,
@@ -2107,12 +2109,25 @@ async function webApi(request, response, url, parts, who) {
       response.setHeader("Cache-Control","private, no-store")
       return json(response,200,{image})
     }
-    if (what === "game") {
+    if (what === "game" || what === "game-image") {
       if (!who.local || !request.headers.authorization || parts.length!==3)
         return json(response,403,{error:"Local desktop access required"})
       const { officeCatalog, inspectRoom } = await import("./gameoffice.js")
       const id=url.searchParams.get("id")
-      const snapshot=id===null ? await officeCatalog(!url.searchParams.has("live")) : await inspectRoom(id)
+      response.setHeader("Cache-Control","private, no-store")
+      const key=url.searchParams.get("key")
+      const previews=what==="game-image"
+      if(previews && (!id || !/^[a-f0-9]{16}$/.test(key??"")))return json(response,400,{error:"Invalid preview"})
+      const cancel=new AbortController()
+      response.once("close",()=>cancel.abort())
+      const snapshot=id===null ? await officeCatalog(!url.searchParams.has("live")) : await inspectRoom(id,true,true,cancel.signal)
+      if(previews) {
+        const {screenSources,thumbnail}=await import("./studio-image.js")
+        const source=snapshot?.[screenSources]?.find(row=>row.key===key)
+        const bytes=source && await thumbnail(source,cancel.signal,true)
+        return bytes ? json(response,200,{image:"data:image/jpeg;base64,"+bytes.toString("base64")}) :
+          json(response,404,{error:"Preview unavailable"})
+      }
       return snapshot ? json(response,200,snapshot) : json(response,404,{error:"Session is no longer available"})
     }
     if (what === "workflow") return workflowResponse(findSession(url.searchParams.get("tab")), url, response)
@@ -2212,7 +2227,7 @@ async function webApi(request, response, url, parts, who) {
     if(!s || s.sessionID!==body.sessionId)return json(response,409,{error:"Session changed. Reopen Game."})
     try {
       const { launchStudio }=await import("./nativegame.js")
-      return json(response,200,{opened:await launchStudio()})
+      return json(response,200,{opened:await launchStudio(body.factory===true)})
     } catch (error) {
       log("session studio",error)
       return json(response,200,{opened:false,unavailable:true})
@@ -2385,6 +2400,8 @@ async function webApi(request, response, url, parts, who) {
       } catch (error) { return json(response,400,{error:error.message}) }
     }
     case "command": {
+      if(String(body.id).startsWith("repo.") && (!who.local || !session || !request.headers.authorization))
+        return json(response,403,{error:"Use the local app for Git actions."})
       if (body.id === "tools.setup" && body.newChat === true) {
         const { openToolSetup } = await import("../component/tool-setup")
         openToolSetup(undefined, {model:String(body.model??""),agent:String(body.agent??"")})

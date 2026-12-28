@@ -26,7 +26,31 @@ export function makeWorld(sessions) {
   }
 }
 
+// One hall per project. Pair the benches across a continuous center aisle.
+// Rows grow away from the entrance so a larger archive never hides the lead.
+const hallPitch = 74
+export function makeHall(project, workers) {
+  const width = 512, height = Math.max(344, Math.ceil(workers.length / 6) * hallPitch + 108)
+  const entrance = { x: width / 2, y: height - 23 }
+  const lead = { id: project.id, title: project.title, status: project.status, x: entrance.x, y: entrance.y - 27, seat: 0 }
+  const desks = workers.map((worker, i) => ({
+    ...worker, seat: i + 1,
+    x: entrance.x + (i % 2 ? 1 : -1) * (89 + Math.floor(i % 6 / 2) * 49),
+    y: lead.y - Math.floor(i / 6) * hallPitch,
+  }))
+  return { width, height, rooms: [project], entrance, stations: [lead, ...desks] }
+}
+
 export function closestRoom(world, x, y, reach = 33) {
+  if (world.stations) {
+    const row = Math.round((world.stations[0].y - y - 8) / hallPitch)
+    const start = row * 6 + 1
+    const hits = desk => Math.abs(x - desk.x) <= (desk.seat ? 23 : 55) &&
+      y >= desk.y - 44 && y <= desk.y + (reach === 35 ? 4 : 28)
+    if (hits(world.stations[0])) return world.stations[0]
+    if (row >= 0) return world.stations.slice(start, start + 6).find(hits)
+    return
+  }
   const col = Math.round((x - baseX) / strideX), row = Math.round((y - baseY + (reach===35?10:0)) / strideY)
   if (col < 0 || col >= world.columns || row < 0) return
   const room = world.rooms[row * world.columns + col]
@@ -131,6 +155,72 @@ export function drawDesk(ctx,index,state) {
   desk(ctx,9,28,index,state,true,0,"#dfebec")
 }
 
+function standing(ctx,x,y,trim,paper) {
+  rect(ctx,"#11192b",x-40,y,12,2)
+  rect(ctx,"#425c70",x-38,y-4,3,5)
+  rect(ctx,"#425c70",x-33,y-4,3,5)
+  rect(ctx,trim,x-38,y-10,8,7)
+  rect(ctx,paper,x-35,y-10,2,5)
+  rect(ctx,"#eeb690",x-38,y-17,8,7)
+  rect(ctx,"#212439",x-35,y-14,1,1)
+  rect(ctx,"#212439",x-31,y-14,1,1)
+  rect(ctx,"#4f3646",x-39,y-18,8,3)
+  rect(ctx,"#4f3646",x-39,y-16,2,4)
+  rect(ctx,"#eeb690",x-30,y-9,3,2)
+}
+
+function hallFloor(ctx, world, camera, tick, near) {
+  const { width, height, stations } = world
+  const lead = stations[0]
+  rect(ctx,"#1b2b3e",0,0,width,height)
+  for(let y=Math.floor(camera.y/32)*32;y<camera.y+ctx.canvas.height;y+=32){
+    for(let x=0;x<width;x+=32){
+      rect(ctx,noise(x,y)<48?"#253a4a":"#263c4d",x,y,31,31)
+      rect(ctx,"#385263",x+3,y+3,2,2)
+    }
+  }
+  rect(ctx,"#1d3344",lead.x-45,0,90,height)
+  for(const side of [-1,1]){
+    rect(ctx,"#528679",lead.x+side*45,0,2,height)
+    rect(ctx,"#669689",lead.x+side*45-2,height-10,6,9)
+  }
+  rect(ctx,"#ffc871",lead.x-42,height-6,84,3)
+  const first = Math.max(0, Math.floor((lead.y-camera.y-ctx.canvas.height)/hallPitch))
+  const last = Math.min(Math.ceil((stations.length-1)/6), Math.ceil((lead.y-camera.y+8)/hallPitch))
+  ctx.textAlign="center"
+  ctx.textBaseline="middle"
+  const title = (text,x,y,limit,color) => {
+    const letters = Array.from(text)
+    ctx.fillStyle=color
+    ctx.fillText(letters.length>limit?letters.slice(0,limit-1).join("")+"…":text,x,y,limit*6)
+  }
+  for(let row=first;row<last;row++){
+    const y=lead.y-row*hallPitch
+    for(const side of [-1,1]){
+      const x=lead.x+side*138
+      if(row*6+(side<0?1:2)>=stations.length)continue
+      rect(ctx,"#101a2d",x-67,y-22,134,18)
+      rect(ctx,"#855f50",x-67,y-22,134,11)
+      rect(ctx,"#d1ac83",x-67,y-22,134,2)
+    }
+    for(const spot of stations.slice(row*6+1,row*6+7)){
+      const color=spot.id===near?"#ffc871":roomColor(spot.status)
+      rect(ctx,"#132336",spot.x-23,y-45,46,14)
+      ctx.font="bold 10px monospace"
+      title(spot.title,spot.x,y-38,7,color)
+      desk(ctx,spot.x,y,spot.seat-1,spot.status,true,tick,"#dfebec")
+      if(spot.id===near)rect(ctx,color,spot.x-17,y+2,34,2)
+    }
+  }
+  rect(ctx,"#132336",lead.x-62,lead.y-54,124,21)
+  rect(ctx,"#ffc871",lead.x-62,lead.y-54,124,2)
+  ctx.font="bold 12px monospace"
+  title(lead.title,lead.x,lead.y-42,19,"#ffe1ab")
+  ctx.font="bold 10px monospace"
+  title("LEAD",lead.x,lead.y-25,5,"#ffc871")
+  standing(ctx,lead.x+34,lead.y,"#ffc871","#fff1d2")
+}
+
 function studio(ctx, room, selected, nearby, tick) {
   const { x, y } = room
   const lamp = roomColor(room.status)
@@ -166,18 +256,7 @@ function studio(ctx, room, selected, nearby, tick) {
     const state=room.states?.[i+1]
     desk(ctx,dx,y,i,state,i<population,tick+i*127,paper)
   }
-  // The lead stands in the aisle. Desk names and the full roster live in the inspector.
-  rect(ctx,"#11192b",x-40,y,12,2)
-  rect(ctx,"#425c70",x-38,y-4,3,5)
-  rect(ctx,"#425c70",x-33,y-4,3,5)
-  rect(ctx,trim,x-38,y-10,8,7)
-  rect(ctx,paper,x-35,y-10,2,5)
-  rect(ctx,"#eeb690",x-38,y-17,8,7)
-  rect(ctx,"#212439",x-35,y-14,1,1)
-  rect(ctx,"#212439",x-31,y-14,1,1)
-  rect(ctx,"#4f3646",x-39,y-18,8,3)
-  rect(ctx,"#4f3646",x-39,y-16,2,4)
-  rect(ctx,"#eeb690",x-30,y-9,3,2)
+  standing(ctx,x,y,trim,paper)
   if (workers > population) {
     ctx.font="bold 8px monospace"
     ctx.textBaseline="middle"
@@ -238,16 +317,19 @@ export function drawWorld(ctx, world, camera, actor, friend, options) {
   const { tick, selected, near, moving, speaking, tint, showCompanion, animatedCompanion } = options
   ctx.save()
   ctx.translate(-camera.x, -camera.y)
-  districtFloor(ctx, camera, width, height, world)
-  rect(ctx, "#37465e", 24, 48, 34, 17)
-  rect(ctx, "#425c70", 28, 50, 26, 13)
-  rect(ctx, "#afbcac", 34, 54, 14, 1)
-  const first = Math.max(0, Math.floor((camera.y - baseY - 40) / strideY)) * world.columns
-  const last = Math.min(world.rooms.length, (Math.ceil((camera.y + height - baseY + 40) / strideY) + 1) * world.columns)
-  for (let i = first; i < last; i++) {
-    const room = world.rooms[i]
-    if (room.x >= camera.x - 52 && room.x <= camera.x + width + 52)
-      studio(ctx, room, room.id === selected, room.id === near, tick)
+  if(world.stations) hallFloor(ctx,world,camera,tick,near)
+  else {
+    districtFloor(ctx, camera, width, height, world)
+    rect(ctx, "#37465e", 24, 48, 34, 17)
+    rect(ctx, "#425c70", 28, 50, 26, 13)
+    rect(ctx, "#afbcac", 34, 54, 14, 1)
+    const first = Math.max(0, Math.floor((camera.y - baseY - 40) / strideY)) * world.columns
+    const last = Math.min(world.rooms.length, (Math.ceil((camera.y + height - baseY + 40) / strideY) + 1) * world.columns)
+    for (let i = first; i < last; i++) {
+      const room = world.rooms[i]
+      if (room.x >= camera.x - 52 && room.x <= camera.x + width + 52)
+        studio(ctx, room, room.id === selected, room.id === near, tick)
+    }
   }
   if (showCompanion) companion(ctx, friend, animatedCompanion ? tick : 0, speaking && animatedCompanion, tint)
   face(ctx, actor, tick, moving)

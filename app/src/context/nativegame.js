@@ -38,8 +38,8 @@ function gameEnvironment() {
   return env
 }
 
-export async function playSavedStudio() {
-  if(!await launchStudio()) throw Error("Session studio needs a Linux graphics display. Use /game-compact in a terminal.")
+export async function playSavedStudio(factory=false) {
+  if(!await launchStudio(factory)) throw Error("Session studio needs a Linux graphics display. Use /game-compact in a terminal.")
   await instance?.ended
 }
 
@@ -57,20 +57,20 @@ export function launchTalk(hooks) {
   return launchWindow(hooks)
 }
 
-export function launchStudio() {return launchWindow()}
-async function launchWindow(hooks) {
+export function launchStudio(factory=false) {return launchWindow(undefined,factory)}
+async function launchWindow(hooks,factory=false) {
   const portraitOnly=!!hooks
   if(!gameAvailable()) return false
   const existing=portraitOnly?avatar:instance
   if(existing) {
-    existing.focus()
+    existing.focus(portraitOnly?"":factory?"FACTORY":"STUDIO")
     return existing.ready
   }
   // Resolve only the source and packaged launcher locations. Never search
   // a project's current directory or use a backend-provided executable.
   const exe=["../bin/clanker-game","../../bin/clanker-game"].map(rel=>fileURLToPath(new URL(rel,import.meta.url))).find(existsSync)
   if(!exe)return false
-  const args=["--session-pipe",...(portraitOnly?["--talk"]:[])]
+  const args=["--session-pipe",...(portraitOnly?["--talk"]:factory?["--factory"]:[])]
   if (process.env.ACODE_REDUCED_MOTION==="1")args.push("--reduced-motion")
   const child=spawn(exe,args,{cwd:path.dirname(exe),stdio:["pipe","pipe","pipe"],env:gameEnvironment(),windowsHide:true})
   const index=studioIndex()
@@ -102,7 +102,7 @@ async function launchWindow(hooks) {
   }
   const session={
     ready:promise, ended:ended.promise,
-    focus:()=>{if(started)write("FOCUS\n")},
+    focus:mode=>{void promise.then(()=>write((mode?mode+"\n":"")+"FOCUS\n")).catch(()=>{})},
     close:()=>stop(),
   }
   if(portraitOnly)avatar=session

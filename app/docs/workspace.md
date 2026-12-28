@@ -6,7 +6,7 @@ Choose **Game** above **Workflow map**, type `/game`, or press **G** in the term
 
 **Studio** puts the standing orchestrator at the center of each session’s first room. Look for the gold **LEAD** badge. Selecting a session walks you to that orchestrator. Subagents sit at their own computers. If nobody is running, it shows the most recently active workers instead. The number of worker seats follows the harness’s configured concurrent limit. With no limit, Studio shows all running workers or the last three when idle. An enabled **Talk** companion follows you separately.
 
-Select a session and click **Factory** or press **H**. The larger room uses the same controls. The orchestrator stands by its own computer at the center of the entrance. The newest subagents sit closest to the door, including completed workers. Click a name in the list to walk there, or click a robot or its screen for its own assignment, status, role and model. **H** or **Esc** returns to Studio and preserves the round. In the compact terminal and web views, select **Factory** to browse the recorded roster.
+Open **Factory** directly from the sidebar, the workflow map, `/factory` or `clanker --factory`. Each project has one open hall. Its lead stands at the entrance. Workers from related sessions share long workbenches, with recent assignments nearest the door. **F** opens project search. **[** and **]** switch projects. Click a name to walk to a worker or click their robot to inspect the assignment. **G** opens the gallery when a preview is available. **H** switches between Studio and Factory. From Studio, select a session first to visit its project.
 
 - **WASD** or **arrows** move your character. Right-click a floor tile to walk to it. Collect the gold energy cells around the office. **R** starts another round.
 - **Left-click** a project computer to browse screenshots alongside recent messages. Left-click a named robot to see its assignment, progress and details. The **E** prompt identifies the nearby role. Press **E** in the orchestrator’s panel for the project PC, or in a subagent’s panel for that worker’s own task and progress. Only the orchestrator can show the latest session reply. These answers come from the saved session. They leave the conversation unchanged.
@@ -17,7 +17,9 @@ Select a session and click **Factory** or press **H**. The larger room uses the 
 
 Run `clanker --game` from a project folder to open its saved session index without starting an agent. The separate `clanker-game` executable is a practice floor with fictional sessions. It can run independently. Use `clanker-game --self-test` to check the game logic without opening a display.
 
-The native client receives display text, metadata and local thumbnails through private pipes. It can request a numbered room, image or recorded answer, refresh the list or select a built-in tip. It cannot run session commands, open project files or submit chat messages. The session view shows up to 180 recent messages and 300 tasks from the last 500 transcript entries, prioritizing live work. The open workstation checks matching projects in this installation’s `work/` directory every five seconds. It shows up to eight recent test screenshots, snapshots, previews or showcase images sorted by file modification time. Put captures under a project’s `tests/screenshots/` or `showcase/` folder. A bounded scan skips links and protected names. Local FFmpeg decodes PNG, JPEG and WebP images up to 12 MiB. The game never takes screenshots, runs tests, adds instructions to chats or sends requests to a model. It only displays files that already exist.
+The native client receives display text, metadata and local thumbnails through private pipes. It can request a numbered room, image or recorded answer, refresh the list or select a built-in tip. It cannot run session commands, open project files or submit chat messages. The session view shows up to 180 recent messages and 300 tasks from the last 500 transcript entries, prioritizing live work. Factory displays the newest matching screenshot automatically. The workstation checks for updates every five seconds and shows up to 128 recent images. Clanker-Code groups dated runs in `work/` by project name and recorded tool paths. If the main work directory is empty, the game can use the current or registered Clanker-Box, including the default Desktop box. Runs without a reliable match to a box project appear in **Work captures**. Check this gallery if a run has a generic folder name.
+
+Local FFmpeg decodes PNG, JPEG and WebP files up to 12 MiB. The bounded scan looks for test and preview images in folders such as `checks/`, `verify/`, `tests/screenshots/` and `showcase/`. It skips links and protected names. The local browser receives thumbnails on demand. Paired clients cannot request the catalog or images. Browsing does not run tests, create new captures, resume conversations or contact a model.
 
 ### Graphics and other clients
 
@@ -127,12 +129,26 @@ Use Ctrl+A in an editor, Ctrl+C to copy and Ctrl+X to cut a selection. Pasting o
 
 ## Build and publish repositories
 
-**Push** and **Release** sit to the right of **Break**. Use these commands only in projects whose build scripts you trust. They run locally without a chat prompt. Your build scripts and hosting service control any outside resources they use.
+Click the destination above **Push** and **Release** or use `/git-remote` to choose an existing named remote. A GitHub remote displays **GitHub**. A workspace can have multiple destinations. After a selection, repositories without that remote appear as skipped. Review the branches and destinations in the preview. Only use these commands in projects whose build scripts you trust.
 
 - **Push** (`/push-all`) previews a project repository or the repositories below a workspace folder. In a box it uses the box’s `Projekt` directory. From a home-directory session it targets the installed source checkout. It never searches your whole home directory.
 - Check every branch, file list and build command. Edit **Commit message** if needed, then select **Build & push all**. The tool fast-forwards clean branches when possible, runs an npm build or Makefile where available, commits the reviewed changes and pushes the current branch. A project with no recognized build is marked in the preview.
 - **Release** (`/release-all`) also bumps the patch version, updates the changelog and pushes an annotated version tag. GitHub projects use their tag release workflow when present or the GitHub CLI. Other Git hosts receive the tag. A separate public edition of Clanker-Code uses its filtered export.
 - A changed file, unexpected branch, failed build or rejected push stops the job. Review the repository status before retrying. Each repository is pushed independently, so earlier changes or pushes may already be complete.
+
+### Git Auto
+
+Right-click **Auto** beside **Break** or open `/git-settings`. Select **Commit locally**, **Build, commit & push** or **Build, push & release**. Click **Auto** or enter `/git-auto` to review the scope and enable it for this window. A lit dot indicates Auto is on. Click again to stop future work. A running Git command may finish. Closing the window or changing the options turns Auto off. The workspace remembers the options.
+
+| Trigger | What happens |
+| --- | --- |
+| After changes settle | The first scan establishes a baseline. Later edits must stay unchanged for two checks, five seconds apart. |
+| On a new version | A numeric package version increase or a new higher `vX.Y.Z` tag at HEAD triggers the action. Release uses that version. |
+| On a timer | Choose 1–1,440 minutes. The first interval includes pending work. |
+
+Auto waits for idle agents by default. It runs build commands locally and stops on errors or changes to the reviewed destinations, repositories or branches. Check **Last activity** before starting again. Each repository can finish independently.
+
+**Commit writer** defaults to a separate GPT-6.2 Sol worker with low effort when you approve Auto. You can choose another available model and its effort level without changing the chat. The request includes the action, file count and up to 24 filtered relative file names. It can incur model usage. Choose **Local Git summary** for no model calls. The local summary also covers an unavailable writer. Manual Push and Release keep your editable commit message.
 
 ## Manage delivery
 

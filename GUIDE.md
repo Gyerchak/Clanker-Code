@@ -91,7 +91,7 @@ Run `clanker --version` and `clanker --doctor`. The latter checks local files an
 
 ## Game and session tools
 
-Open [Session studio](app/docs/workspace.md#session-studio) with `/game`. On Linux desktops this starts a native Vulkan window. Select a room and press **H** to switch between Studio and Factory. The newest workers sit nearest the Factory entrance. Right-click to walk, left-click a workstation to see images and messages, or choose a robot for recorded updates. You can also use WASD, E and F. Use `clanker --game` for saved sessions, `clanker-game` for practice or `/game-compact` for the inline view. **Workflow map** and **Usage history** remain directly below it. The Year view includes daily totals and the quota graph separates estimates by workspace. See [workspace tools](app/docs/workspace.md#review-temporary-files) for project cleanup and [voice settings](app/docs/voice.md#speaking-companion) to open `/talk` and replay spoken answers.
+Open [Session studio](app/docs/workspace.md#session-studio) with `/game`. On Linux desktops this starts a native Vulkan window. Open **Factory** or use `/factory` to enter one hall per project. **F** finds projects, **H** switches views and **G** opens the local screenshot gallery. The latest capture appears automatically. Use `clanker --game` or `clanker --factory` to browse saved work without launching an agent.
 
 ## Starting small
 
@@ -299,7 +299,7 @@ manual memory edits send no prompt. Model inference and content sent with a futu
 - **Session compacted** marks the point where the harness finished summarizing the conversation.
   The divider stays inside a long reply as new steps arrive. Reopening a chat restores each
   boundary recorded in its history.
-- **Break** sits below **Auto-resume**. Click to pause or resume and right-click to schedule. **Push** and **Release** share this row. Use `/push-all` or `/release-all` to review the current workspace’s repositories and build commands before publishing. Release adds a patch version and an annotated tag. These controls are local and do not send a model prompt.
+- **Break** pauses or resumes work. Click the Git destination above **Push** and **Release** to choose a remote. Review manual actions with `/push-all` or `/release-all`. Right-click **Auto** or use `/git-settings` to choose a trigger, action and commit writer. Auto starts off and requires a review for this window. See [Git Auto](app/docs/workspace.md#git-auto).
 - **Follow-ups** sits above **Auto-resume** in Codex sessions. Left-click to switch between **Queue** and **Steer** when supported. Right-click or type `/queue` to choose a mode. Phones have the same choices in Settings.
   - **Queue** is the default. Selecting Queue releases confirmed held messages on this tab.
   - **Send queued together** in `/queue` or phone Settings switches between **Yes** (join ready prompts into one message in queue order) and **No** (a separate turn for each). The terminal also has a quick switch beside Follow-ups. Changing it is local and never releases a held note. Sent messages and replies count toward normal usage. Native commands keep their own turn.

@@ -313,7 +313,7 @@ export function createWorkflow(button, inspect, loadAll, get, profiles, game) {
   dialog.className = "wf-dialog"
   dialog.setAttribute("aria-label", "Session workflow")
   dialog.innerHTML = '<div class="wf-head">' + icon + '<strong>Workflow</strong><button class="wf-close" aria-label="Close workflow" autofocus>×</button></div>' +
-    '<div class="wf-nav"><button data-page="game">Game</button><button data-page="map">Map</button><button data-page="timeline">Timeline</button><button data-page="agents">Subagents</button><button data-page="tasks">Tasks</button><button data-page="usage">Usage</button></div>' +
+    '<div class="wf-nav"><button data-page="game">Game</button><button data-page="factory">Factory</button><button data-page="map">Map</button><button data-page="timeline">Timeline</button><button data-page="agents">Subagents</button><button data-page="tasks">Tasks</button><button data-page="usage">Usage</button></div>' +
     '<div class="wf-game" hidden></div>' +
     '<div class="wf-scroll"><div class="wf-report"></div><div class="wf-ledger" hidden><button class="usage-link">Usage history ↗</button><div class="wf-spending"></div><div class="wf-limits"></div></div></div>' +
     '<div class="wf-time-controls" hidden><div class="wf-time-options">' + historyRanges.map(value =>
@@ -338,7 +338,7 @@ export function createWorkflow(button, inspect, loadAll, get, profiles, game) {
   document.body.append(workerInfo)
   const report = dialog.querySelector(".wf-report")
   const normalScroll = report.parentNode
-  const gameWorld = createWorkflowGame(dialog.querySelector(".wf-game"), game)
+  const gameWorld = createWorkflowGame(dialog.querySelector(".wf-game"), game, () => select("factory"))
   const ledger = dialog.querySelector(".wf-ledger")
   const limitBox = ledger.querySelector(".wf-limits")
   ledger.querySelector(".usage-link").onclick = () => openUsageHistory(get)
@@ -552,15 +552,15 @@ export function createWorkflow(button, inspect, loadAll, get, profiles, game) {
   report.onlostpointercapture = () => { drag = undefined }
   function render() {
     if (!dialog.open) return
-    const gaming = page === "game"
+    const gaming = page === "game" || page === "factory"
     const flow = tab?.workflow ?? { nodes: [] }
     const counts = flow.counts ?? tab?.counts
     const shells = page === "tasks"
     pages.forEach(node => {
       node.setAttribute("aria-pressed", String(node.dataset.page === (page === "history" ? "map" : page)))
-      node.disabled = !tab && node.dataset.page !== "game"
+      node.disabled = !tab && node.dataset.page !== "game" && node.dataset.page !== "factory"
       const count = node.dataset.page === "agents" ? counts?.workers : node.dataset.page === "tasks" ? counts?.tasks : null
-      const text = { game: "Game", map: "Map", timeline: "Timeline", agents: "Subagents", tasks: "Tasks", usage: "Usage" }[node.dataset.page]
+      const text = { game: "Game", factory: "Factory", map: "Map", timeline: "Timeline", agents: "Subagents", tasks: "Tasks", usage: "Usage" }[node.dataset.page]
       node.textContent = text + (count ? " " + count.running + "/" + count.total : "")
     })
     normalScroll.hidden = gaming
@@ -569,7 +569,7 @@ export function createWorkflow(button, inspect, loadAll, get, profiles, game) {
     report.hidden = !ledger.hidden
     timelineControls.hidden = page !== "timeline"
     dialog.classList.toggle("wf-temporal", page === "timeline")
-    if (gaming) return gameWorld.show(tab)
+    if (gaming) return gameWorld.show(tab, page === "factory")
     gameWorld.hide()
     if (!tab) return
     const tasks = (tab.tasks ?? []).filter(t => !t.worker)
@@ -628,7 +628,7 @@ export function createWorkflow(button, inspect, loadAll, get, profiles, game) {
     render()
   }
   function open(next = "map") {
-    if (!tab && next !== "game") return
+    if (!tab && next !== "game" && next !== "factory") return
     if (!dialog.open) {
       all = undefined
       dialog.showModal()
@@ -697,7 +697,11 @@ export function createWorkflow(button, inspect, loadAll, get, profiles, game) {
     fullscreen(false)
   }
   dialog.querySelector(".wf-close").onclick = () => dialog.close()
-  pages.forEach(node => node.onclick = () => node.dataset.page==="game" && game?.launch ? game.launch() : select(node.dataset.page))
+  pages.forEach(node => node.onclick = () => {
+    const next = node.dataset.page
+    if (next === "factory") return game?.launch ? game.launch(true) : open("factory")
+    return next === "game" && game?.launch ? game.launch() : select(next)
+  })
   report.oncontextmenu = event => {
     const target = event.target.closest(".wf-card, [data-entry]")
     if (!target) return

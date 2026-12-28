@@ -50,7 +50,7 @@ function parseArgs(argv          ) {
       } else args.resume = true
     } else if (arg === "-m" || arg === "--model") args.model = argv[++i]?.replace(/^(?:clanker|ccode)\//,"acode/")
     else if (arg === "-p" || arg === "--prompt") args.prompt = argv[++i]
-    else if (arg === "--game") args.game = true
+    else if (arg === "--game" || arg === "--factory") args.game = arg
     else if (arg === "--background") args.background = true
     else if (arg === "--pair") args.pair = true
     else if (arg === "-h" || arg === "--help") args.help = true
@@ -95,7 +95,7 @@ setApp("cwd", process.cwd())
 if (args.game) {
   try {
     const { playSavedStudio } = await import("./context/nativegame.js")
-    await playSavedStudio()
+    await playSavedStudio(args.game==="--factory")
     process.exit(0)
   } catch(error) {
     console.error("Clanker-Code · "+error.message)

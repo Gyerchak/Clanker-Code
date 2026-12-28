@@ -471,10 +471,24 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .9; }
 .left .panel + .panel { padding-top: 13px; border-top: 1px solid var(--border); }
 .controls .ctl { padding: 3px 4px; min-height: 30px; align-items: center; font-size: 13px; }
 .controls .ctl .icon { padding: 0; }
+.game-launch { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px; }
+.game-launch #factory { color:var(--primary); }
+.controls .ctl-git.off { opacity:1; }
+.controls .ctl-git.off > span { opacity:.63; }
+.controls .ctl-git { gap:3px; }
+.controls .ctl-git > span:nth-child(2) { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.controls .ctl-git .git-target { flex:none; white-space:nowrap; width:106px; padding:4px 2px; color:var(--primary); overflow:hidden; text-overflow:ellipsis; text-align:center; }
+.controls .ctl-git .git-target:hover { background:var(--element); }
 .controls .ctl-break > span:nth-child(2) { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .controls .ctl-break > button:not(.ctl-options) { flex: none; padding: 5px 3px; color: var(--secondary); font-size: 12px; }
 .controls .ctl-break > button:last-child { color: var(--primary); }
 .controls .ctl-break > button:hover { background: var(--element); }
+.controls .ctl-break > button.git-auto { color:var(--muted); white-space:nowrap; }
+.controls .ctl-break > button.git-auto[data-lamp="on"] { color:var(--success,#7ecc96); }
+.controls .ctl-break > button.git-auto[data-lamp="working"] { color:var(--primary); }
+.controls .ctl-break > button.git-auto[data-lamp="error"] { color:var(--error,#ff7886); }
+.controls .ctl-break > button.git-auto + button { width:43px; }
+.controls .ctl-break > button:last-child { width:60px; }
 .controls .ctl .ctl-delivery { align-items: center; }
 .sheet, .toast { background: var(--paper); box-shadow: var(--shadow); }
 .dlg-row.sel, .dlg-row:hover { background: var(--selected); }

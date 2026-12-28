@@ -54,7 +54,8 @@ import { autostartState, installAutostart, removeAutostart } from "./context/aut
 import { execFile } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { formatToolName } from "../phone/tool-names.js"
-import { openRepos } from "./component/repo-actions"
+import { openRepos, openGitRemote, openGitSettings, toggleGitAuto } from "./component/repo-actions"
+import { closeRepoControls, discoverRepos } from "./context/repo-control.js"
 import { dropsBlocked, selectionWithPaths, textWithPaths } from "./context/attachments"
 import { modelVariants } from "./context/variants"
 import { boxDir, ownSettings, resetBox, restartBox, setOwnSettings } from "./context/box"
@@ -1470,6 +1471,13 @@ function DialogModels(props) {
     const index = keys.indexOf(group())
     setGroup(keys[(Math.max(0, index) + delta + keys.length) % keys.length])
   }
+  if (props.repoPick) return <DialogSelect localOnly title="Commit writer model" modelPicker
+    tabs={modelTabs} tab={scope()} onTab={setScope} current={props.repoModel}
+    placeholder="Search models, providers or IDs" search={setQuery} initialFilter={navigation.query}
+    options={options().filter(row=>!(/^(install|setup):/.test(row.value)||row.value.includes("@current")))}
+    onSelect={row=>props.repoPick(...row.value.split(FAV_VARIANT))}
+    actions={[{keybind:"ctrl+r",label:"Refresh",header:true,requiresSelection:false,run:refresh}]}
+    footer={<text fg={theme.textMuted}>Used only for commit subjects. Your chat keeps its current model.</text>}/>
   const chooseModel = async (option) => {
     const source = active(), entry = dialog.top
     if (option.value.startsWith("setup:")) return dialog.replace(() => <DialogLogin />)
@@ -4226,6 +4234,8 @@ export function App() {
   const hoverHelp = useHoverHelp(renderer, () => [active(), route(), pluginRoute()])
 
   onMount(() => {
+    const timer=setTimeout(()=>void discoverRepos(active()?.store.cwd || process.cwd()).catch(()=>{}),1800)
+    onCleanup(()=>{clearTimeout(timer);closeRepoControls()})
     void refreshTools()
     const stop = watchProviders(() => configuredBrand(config, tabs(), HARNESSES, process.env))
     onCleanup(stop)
@@ -4586,6 +4596,10 @@ export function App() {
     { id:"work.cleanAll",title:"Clean all projects in this workspace",category:"Session",slash:"cleanprojekts",run:()=>openWorkCleanup(true) },
     { id:"tasks.game",title:"Game · Studio / Factory",slash:"game",slashAliases:["game-visualisation","game-visualization"],category:"Session",
       run:()=>openStudio(()=>runCommand("tasks.compactGame")) },
+    { id:"tasks.factory",title:"Game · Project Factory",category:"Session",slash:"factory",
+      run:()=>openStudio(()=>dialog.replace(()=><Workflow initial="game" factory entries={taskEntries()} profiles={workerProfiles} engine={store.engine}
+        preview={entry=>active()?.workerPreview(entry)} privateAllowed={()=>!remoteState().running}
+        main={{...mapContext(),model:modelLabel(),modelValue:store.model,variant:(store.engine && store.nativeEffort)||store.effort}}/>,undefined,"xlarge"),true) },
     { id:"tasks.compactGame",title:"Browse sessions in the compact game view",slash:"game-compact",category:"Session",
       run:()=>dialog.replace(()=><Workflow initial="game" entries={taskEntries()} profiles={workerProfiles} engine={store.engine}
         preview={entry=>active()?.workerPreview(entry)} privateAllowed={()=>!remoteState().running}
@@ -4782,6 +4796,11 @@ export function App() {
     { id: "history.sync", title:"Sync usage history with another computer", category:"System", slash:"sync", run:() => openHistorySync(renderer) },
     { id: "remote.connect", title: "Remote connect (another computer's Clanker-Code)…", category: "System", slash: "connect", run: () => dialog.replace(() => <DialogRemoteConnect />) },
     { id: "phone.show", title: "Remote server settings", category: "System", palette: false, run: () => dialog.replace(() => <DialogRemote />, undefined, "large") },
+    { id:"repo.remote",title:"Choose Git destination",category:"Git",slash:"git-remote",run:()=>openGitRemote() },
+    { id:"repo.auto",title:"Toggle Git Auto",category:"Git",slash:"git-auto",run:toggleGitAuto },
+    { id:"repo.settings",title:"Git Auto options",category:"Git",slash:"git-settings",run:()=>openGitSettings({
+        levels:variantsOf, pick:(model,select)=>dialog.push(()=><DialogModels repoModel={model} repoPick={select}/>,undefined,"large"),
+      }) },
     { id:"repo.push",title:"Build & push workspace repositories",category:"Git",slash:"push-all",run:()=>openRepos(false) },
     { id:"repo.release",title:"Build, push & release workspace repositories",category:"Git",slash:"release-all",run:()=>openRepos(true) },
     { id: "app.update", title: "Update Clanker-Code", category: "System", slash: "update", run: () => void updateAcode() },

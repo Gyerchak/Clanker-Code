@@ -9,7 +9,9 @@ import { getSessionMessages, listSessions } from "./claudesdk"
 import { readConversation } from "./conversations"
 import { nativeHistory, listHarnessSessions, recordedWorkers } from "./harnesssessions"
 import { dataDir } from "./paths"
-import { listWork, projectFiles, workHint, workRoot } from "./workscope.js"
+import { projectFiles } from "./workscope.js"
+import { matchProjects, projectFolders, studioInventory } from "./studio-projects.js"
+import { factoryCatalog, projectCrew } from "./studio-factory.js"
 import { speakerState, speakerSlots } from "./companion.js"
 
 // The studio owns a read-only index. Browsing does not refresh chat tabs,
@@ -29,7 +31,39 @@ function projectOf(title, messages=[], cwd=app.cwd) {
 }
 const nameOf = item => clean(item.customTitle || item.summary || item.firstPrompt || item.sessionId)
 const keyOf = tab => tab.store.sessionID || "tab:"+tab.key
-const work = () => workRoot(dataDir,process.env.ACODE_BOX_DIR)
+// Retain only verified directory names, never the tool inputs used to find them.
+const assignments=new Map()
+function identify(messages,title,cwd,available) {
+  const hints=[title,cwd]
+  for(const msg of messages.slice(-500)) {
+    if(msg.type==="user") hints.push(msg.text)
+    for(const part of msg.parts??[]) {
+      if(part.type!=="tool")continue
+      const input=part.input
+      for(const field of [input?.path,input?.file_path,input?.cwd,input?.command,input?.cmd])
+        if(typeof field==="string" && /(?:work|projekt|projects?)[/\\]/i.test(field))hints.push(field)
+    }
+  }
+  const paths=hints.slice(-160).filter(s=>typeof s==="string").map(s=>s.slice(0,4096).replaceAll("\\","/")).join("\n")
+  const folders=projectFolders(available)
+  const named=folders.map(name=>({name,at:paths.lastIndexOf("Projekt/"+name+"/")}))
+    .filter(row=>row.at>=0).sort((a,b)=>b.at-a.at)[0]?.name
+  const referenced=available.filter(row=>paths.includes("work/"+row.name+"/") || row.path===cwd)
+  const project=named ?? referenced.find(row=>row.project)?.project ?? (!folders.length && referenced[0]?.label)
+  return {project:project || undefined, paths:referenced.filter(r=>!r.project || r.project===project).map(r=>r.name)}
+}
+const savedCrews=new Map()
+let inventory=[], halls=new Map(), inventoryTime=0, scanning
+async function getInventory() {
+  if (Date.now()-inventoryTime>10000) {
+    scanning ??= studioInventory(dataDir,process.env.ACODE_BOX_DIR,app.cwd).then(rows=>{
+      inventory=rows
+      inventoryTime=Date.now()
+    }).catch(()=>{inventory=[];inventoryTime=Date.now()}).finally(()=>{scanning=undefined})
+    await scanning
+  }
+  return inventory
+}
 const label = () => path.basename(process.env.ACODE_BOX_DIR || app.cwd) || "Clanker-Code"
 const line = message => {
   const role = message.type
@@ -99,7 +133,25 @@ export async function officeCatalog(refresh=true) {
     })().finally(()=>{loading=undefined})
     await loading
   }
-  return localRooms()
+  const catalog=localRooms()
+  const available=await getInventory()
+  const generation=available.map(r=>r.id+"="+r.name).join("\0")
+  if(available.length || projectFolders(available).length) {
+    // Limit discovery to the recent local replay index. Older rooms resolve
+    // on inspection. Never request a session load from an adapter.
+    for(const room of catalog.sessions.slice(0,64)) {
+      const prior=assignments.get(room.id)
+      if(prior && prior.time===room.time && prior.title===room.title && prior.generation===generation)continue
+      const s=findTab(room.id)?.store
+      const messages=s?.messages ?? readConversation(room.id,app.cwd) ?? []
+      const links=identify(messages,room.title,s?.cwd??app.cwd,available)
+      assignments.set(room.id,{...links,generation,time:room.time,title:room.title})
+      if(!s && messages.length)await new Promise(resolve=>setImmediate(resolve))
+    }
+  }
+  const grouped=factoryCatalog(available,catalog.sessions,catalog.folder,assignments)
+  halls=grouped.index
+  return {...catalog,projects:grouped.projects}
 }
 
 // Remember only the most recently viewed saved room. Refreshing its test
@@ -125,34 +177,83 @@ async function records(id,s,info) {
   for (const msg of clipped) for (const part of msg.parts ?? []) {
     if (part.type!=="tool") continue
     for (const v of [part.input?.cwd,part.input?.path,part.input?.file_path,part.input?.command,part.input?.cmd])
-      if (typeof v==="string" && /work[/\\]/i.test(v)) hints.push(v.slice(0,4096))
+      if (typeof v==="string" && /(?:work|projekt|projects?)[/\\]/i.test(v)) hints.push(v.slice(0,4096))
   }
   const record={rows,tasks,crew,hints,project:projectOf(s?.title??info?.customTitle??info?.summary,clipped,s?.cwd)}
   if (!s) savedRoom={id,modified:info.lastModified,record}
   return record
 }
 
+function findTab(id) {
+  return tabs().find(t=>!t.disposed && !childTab(t.store) && keyOf(t)===id)
+}
+
+async function exhibition(matches,includeScreens,signal) {
+  signal?.throwIfAborted()
+  const files=(await Promise.all(matches.slice(0,6).map(row=>projectFiles(row,16)))).flat()
+  const screens=includeScreens ? await screenCandidates(matches,matches[0]?.root,signal) : []
+  return { [screenSources]:screens, screens:screens.map(({key,name})=>({key,name})), companion:companion(),
+    work:[...matches.slice(0,24).map(({name,mtime})=>({name:name+"/",mtime})),...files] }
+}
+
+async function inspectProject(group, includeScreens, signal) {
+  const members=[]
+  let primary
+  for (const room of group.sessions) {
+    signal?.throwIfAborted()
+    const {id}=room
+    const s=findTab(id)?.store
+    const info=directory?.get(id)
+    if(!s && !info)continue
+    const known=!s && savedCrews.get(id)
+    if(primary && known && known.modified===info.lastModified) {
+      members.push({id,crew:known.crew})
+      continue
+    }
+    const record=await records(id,s,info)
+    if(!primary) primary={record,room,engine:s?.engine ?? info?.engine}
+    if(!s) {
+      savedCrews.set(id,{crew:record.crew,modified:info.lastModified})
+      if(savedCrews.size>500)savedCrews.delete(savedCrews.keys().next().value)
+    }
+    members.push({id,crew:record.crew})
+    if(members.length%8===0)await new Promise(resolve=>setImmediate(resolve))
+  }
+  const crew=projectCrew(members)
+  const status=primary?.room.status || "Saved"
+  const summary=studioSeats(primary?.room.agents[0] || "Orchestrator",status,crew,orchestrator(primary?.engine).maxAtOnce)
+  return {project:group.name,crew,...summary,messages:primary?.record.rows??[],tasks:primary?.record.tasks??[],
+    ...await exhibition(group.runs,includeScreens,signal)}
+}
+
 export async function inspectRoom(id, withHistory=true, includeScreens=false, signal) {
-  const tab=tabs().find(t=>!t.disposed && !childTab(t.store) && keyOf(t)===id)
+  if(withHistory && halls.has(id))return inspectProject(halls.get(id),includeScreens,signal)
+  const tab=findTab(id)
   const info=withHistory && directory?.get(id)
   if ((!tab && !info) || (!withHistory && tab!==active())) return
   const s=tab?.store
   const {rows,tasks,crew,hints,project}=await records(id,s,info)
   signal?.throwIfAborted()
-  const root=work()
-  const inventory=withHistory ? await listWork(root).catch(()=>[]) : []
-  const matches=inventory.filter(row=>workHint(row,hints,s?.cwd ?? app.cwd)).slice(0,18)
-  const files=(await Promise.all(matches.slice(0,6).map(row=>projectFiles(row,16)))).flat()
-  const screens=includeScreens ? await screenCandidates(matches,root,signal) : []
+  const available=withHistory ? await getInventory() : []
+  const matches=matchProjects(available,hints,s?.cwd ?? app.cwd)
+  const known=projectFolders(available)
+  const named=known.find(name=>name===project) ?? known.find(name=>hints.some(text=>
+    typeof text==="string" && text.replaceAll("\\","/").includes("Projekt/"+name+"/")))
+  const actual=named ?? matches[0]?.project ?? (known.length?undefined:matches[0]?.label)
+  if(withHistory && actual) {
+    const title=s ? clean(s.title) || "New session" : nameOf(info)
+    const time=s ? stamp(s.messages.at(-1)?.time || s.messages.at(-1)?.end) : stamp(info.lastModified)
+    const prior=assignments.get(id)
+    assignments.set(id,{...prior,project:actual,paths:prior?.paths??[],time,title})
+  }
   const status=!s?"Saved":s.pause?"Paused":s.status==="running"?"Running":"Idle"
   const summary=seats(s?.engine ?? info?.engine,status,crew)
   if (!s) {
-    savedSeats.set(id,{modified:info.lastModified,summary:{...summary,project:matches[0]?.name?.replace(/^\d{8}-\d{4}-/,"") || project}})
+    savedSeats.set(id,{modified:info.lastModified,summary:{...summary,project:actual || project}})
     if (savedSeats.size>500) savedSeats.delete(savedSeats.keys().next().value)
   }
   const occupied=new Set(summary.agentKeys)
   const visibleTasks=tasks.filter(task=>!task.worker || occupied.has(studioWorkerKey(task.key)))
-  return {tasks:visibleTasks,messages:rows,project:matches[0]?.name?.replace(/^\d{8}-\d{4}-/,"") || project,crew,...summary,
-    [screenSources]:screens,companion:companion(),
-    work:[...matches.map(({name,mtime})=>({name:name+"/",mtime})),...files]}
+  return {tasks:visibleTasks,messages:rows,project:actual || project,crew,...summary,
+    ...await exhibition(matches.filter(row=>!row.project || row.project===actual),includeScreens,signal)}
 }

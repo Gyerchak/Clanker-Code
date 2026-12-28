@@ -36,6 +36,10 @@ test("studio projection carries only bounded display text and metadata",()=>{
 
 test("game input is limited to desk handles, fixed tips, refresh and readiness",()=>{
   for (const bad of ["","OPEN","DELETE","SEND\tmessage","INSPECT\t/folder","INSPECT\t-1","INSPECT\t0","INSPECT\t1\t2","TIP\t-1","TIP\t4","TIP\t00","TIP\tSomething"])assert.equal(studioAction(bad),undefined,bad)
+  assert.deepEqual(studioAction("IMAGE\t8\t127"),{type:"IMAGE",key:"8",index:127})
+  for(const index of ["00","128","999","-1","/run"])assert.equal(studioAction("IMAGE\t8\t"+index),undefined)
+  const screens=Array.from({length:135},(_,i)=>({name:"Photo "+i,key:"thumb"+i}))
+  assert.equal(studioDetails("8",{},screens).split("\n").filter(line=>line.startsWith("S\t")).length,128)
   assert.deepEqual(studioAction("READY"),{type:"READY"})
   assert.deepEqual(studioAction("REFRESH"),{type:"REFRESH"})
   assert.deepEqual(studioAction("INSPECT\t72"),{type:"INSPECT",key:"72"})

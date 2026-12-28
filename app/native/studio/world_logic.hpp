@@ -184,6 +184,19 @@ struct Floor {
     const auto add = [&](Point p) {
       if (length(result.empty() ? from : result.back(), p) > .05F) result.push_back(p);
     };
+    if(expanded) {
+      // Only worktops block the hall. Cross the row at the destination
+      // when clear, or approach from the nearest parallel aisle.
+      const float originLane=rail(from.x),endLane=rail(to.x);
+      const float deskY=firstY+std::clamp(row(to.y),0,rows-1)*pitchY;
+      const bool betweenBenches=to.y>deskY-deskBack-radius && to.y<deskY+deskFront+radius;
+      const float crossY=betweenBenches?deskY+apron:to.y;
+      add({originLane,from.y});
+      add({originLane,crossY});
+      if(betweenBenches){add({endLane,crossY});add({endLane,to.y});}
+      add(to);
+      return result;
+    }
     const auto startRoom = enclosure(from), endRoom = enclosure(to);
     const auto egress = [](Point p, Point c) {
       const auto side = c.x + (p.x < c.x ? -sideWalk : sideWalk);

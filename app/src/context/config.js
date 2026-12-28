@@ -148,6 +148,7 @@ export function reloadConfig() {
 // ---------------------------------------------------------------------------
 
 const STATE_KEYS = new Set([
+  "repoWorkspaces",
   "tabs",
   "harnessTitles",
   "sessionModels",

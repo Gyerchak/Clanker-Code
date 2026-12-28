@@ -147,6 +147,90 @@ inline void lobby(Scene& s) {
   s.center({x,y-24},6.6F,36,"Main PC",ivory);
 }
 
+// Keep floor joints continuous under the aisles. Stencilled chevrons and
+// flush service covers indicate the circulation lanes without partitions.
+inline void hallFloor(Scene& s,const Floor& floor,unsigned style) {
+  const float width=floor.width(),height=floor.height();
+  const float axis=floor.center(floor.columns/2).x;
+  constexpr Color accents[]={0x6eccbc,0x88b6df,0xe1aa81,0xa69bde,0x95c998};
+  const auto accent=accents[style%5];
+  s.rect(6,7,width-12,height-12,dark);
+  s.rect(12,46,width-24,height-58,0x2d414e);
+  for(int j=std::max(1,int(s.top.y/48)); j*48<height-12 && j*48<s.bottom(); ++j){
+    const int offset=j%2 ? 40 : 0;
+    for(int i=std::max(0,int((s.top.x-12+offset)/80)); i*80+12-offset<std::min(width-12,s.right()); ++i){
+      const float x=12+i*80-offset,y=j*48,l=std::max(12.f,x);
+      const float w=std::min(x+79,width-12)-l,h=std::min(47.f,height-y-12);
+      constexpr Color slabs[]={0x334955,0x344a56,0x324855,0x344955};
+      const unsigned variant=grain(i,j);
+      s.rect(l,y,w,h,slabs[variant%4]);
+      s.rect(l,y,w,1,0x3c535f);
+      if(w<30 || h<15)continue;
+      for(float bolt:{l+3,l+w-5})s.rect(bolt,y+3,2,1,0x233d48);
+      if(variant%3==0){
+        s.rect(l+8,y+9,6+variant%13,1,0x425963,.65f);
+        s.rect(l+6,y+11,5,1,0x425963,.65f);
+      }
+    }
+  }
+  for(int side:{-1,1}){
+    const float x=axis+side*pitchX/2;
+    const float wallX=side<0?6:width-12;
+    s.rect(wallX,46,6,height-52,0x506775);
+    s.rect(wallX+2,46,2,height-52,0x233440);
+    for(int row=std::max(0,floor.row(s.top.y)-1);row<floor.rows;++row){
+      const auto y=firstY+pitchY*row;
+      if(y>s.bottom()+70)break;
+      s.rect(wallX-2,y-46,10,52,ink);
+      s.rect(wallX,y-43,6,45,0x627889);
+      s.rect(wallX+2,y-38,2,35,accent);
+      for(int dy:{0,6})for(int sign:{-1,1})for(int n=0;n<4;++n)
+        s.rect(x+sign*(n*2)-1,y+51+dy+n,3,2,accent,.75f);
+      // Recessed grilles alternate sides along the marked routes.
+      if((row%2==0)==(side<0)){
+        s.rect(x-12,y-18,24,12,0x435b68);
+        s.rect(x-12,y-19,24,12,0x273b49);
+        for(int i=-9;i<=9;i+=3)s.rect(x+i,y-17,1,8,0x506573);
+      }
+    }
+    s.rect(axis+side*53-3,height-19,6,12,peach);
+    s.rect(side<0?12:axis+57,height-12,width/2-70,4,0x617786);
+  }
+  windows(s,floor);
+  s.rect(axis-50,height-12,100,4,peach);
+  for(int i=-5;i<=5;++i)for(int j=0;j<4;++j)
+    s.rect(axis+8*i+j-3,height-17-j,4,1,peach,.64f);
+}
+
+// A continuous worktop joins the three seats. Only the entrance carries
+// the project sign and terminal. Empty slots have no furniture or walls.
+inline void bench(Scene& s,Point p,bool lead) {
+  const auto x=p.x,y=p.y;
+  s.rect(x-66,y-10,134,21,ink,.42f);
+  if(lead) {
+    s.rect(x-65,y-10,130,16,0x274551);
+    s.rect(x-65,y+5,130,2,peach);
+    s.rect(x-27,y-11,54,18,0x395967);
+    for(int side:{-1,1}){
+      s.rect(x+side*62-3,y-17,6,20,ink);
+      s.rect(x+side*62-2,y-16,4,18,0xb38a62);
+      s.rect(x+side*62-2,y-16,4,4,peach);
+    }
+  } else {
+    // Shared plinth, brushed top and a single power strip along the edge.
+    s.rect(x-66,y-10,132,17,ink);
+    s.rect(x-65,y-9,130,10,0x657d84);
+    s.rect(x-65,y-9,130,2,0xb0b9a8);
+    s.rect(x-65,y+1,130,4,0x3e5967);
+    s.rect(x-65,y+1,130,1,0x73999c);
+    for(int side:{-1,1}){
+      s.rect(x+side*62-3,y+1,6,6,0x263b4b);
+      s.rect(x+side*62-2,y+2,4,1,mint);
+      for(int n=-2;n<=2;++n)s.rect(x+side*23+n*2,y+3,1,2,ink);
+    }
+  }
+}
+
 inline void flooring(Scene& scene, const Floor& floor) {
   auto& s = scene;
   s.rect(7,7,floor.width()-14,floor.height()-14,wall);
@@ -191,7 +275,7 @@ inline void flooring(Scene& scene, const Floor& floor) {
   plant(s, floor.width()-20, 54, 2);
 }
 
-inline void roomShell(Scene& s, Point p, unsigned style, Color mark, bool expanded, bool focus) {
+inline void roomShell(Scene& s, Point p, unsigned style, Color mark, bool focus) {
   constexpr Color tiles[] = {0x344653,0x414459,0x3e4d44,0x4d464d,0x3b4e60};
   constexpr Color wallCaps[] = {0x708d96,0x90869e,0x829c84,0x9e8581,0x778da7};
   const auto tile=tiles[style%5], cap=wallCaps[style%5];
@@ -206,13 +290,6 @@ inline void roomShell(Scene& s, Point p, unsigned style, Color mark, bool expand
   }
   s.rect(left+11,y-34,roomHalf*2-22,53,cap,.09F);
   s.rect(left+11,y-34,roomHalf*2-22,1,cap,.42F);
-  if (expanded) {
-    // The full roster shares a single open floor with rugs under the benches.
-    s.rect(left,top,roomHalf*2,2,focus?mark:cap);
-    s.rect(left,bottom-1,roomHalf*2,1,cap);
-    plant(s,left+10,top+20,style%7,true);
-    return;
-  }
   s.rect(left,top,roomHalf*2,wallDepth+3,cap);
   s.rect(left,top+6,roomHalf*2,2,ink,.5F);
   s.rect(left,top,wallDepth,bottom-top,cap);
@@ -370,14 +447,43 @@ inline void sideTable(Scene& s, Point p, unsigned style) {
   }
 }
 
+// Keep the identifying suffix when a worker name is too long for a
+// badge. Do not split UTF-8 code points. The rail carries the full name.
+inline std::string badgeName(std::string_view name) {
+  const auto next=[](std::string_view s,std::size_t n) {
+    while(n-- && !s.empty()) {
+      s.remove_prefix(1);
+      while(!s.empty() && (static_cast<unsigned char>(s.front())&0xc0)==0x80)s.remove_prefix(1);
+    }
+    return s;
+  };
+  if(next(name,7).empty())return std::string(name);
+  const auto last=name.find_last_not_of("0123456789");
+  if(last!=name.npos && last>0 && last+1<name.size() && name[last]==' ' && next(name,8).empty())
+    return std::string(name.substr(0,last))+std::string(name.substr(last+1));
+  auto tail=name.size();
+  for(int n=0;n<3 && tail;++n) {
+    --tail;
+    while(tail && (static_cast<unsigned char>(name[tail])&0xc0)==0x80)--tail;
+  }
+  return std::string(name.substr(0,name.size()-next(name,3).size()))+"…"+std::string(name.substr(tail));
+}
+
 inline void station(Scene& s, Point p, std::string_view name, std::string_view status,
-                    bool lead, Color mark, bool running, float clock, unsigned style) {
+                    bool lead, Color mark, bool running, float clock, unsigned style, bool hall) {
   const float x=p.x,y=p.y;
   constexpr Color shells[] = {0x87b0bf,0xc995a4,0xa0b984,0xbe9ebc,0xa0accb};
-  s.rect(x-22,y-32,44,21,ink);
-  s.rect(x-22,y-32,44,1,lead?peach:mark);
-  s.center({x,y-31},8.3F,45,name,lead?peach:ivory);
-  s.center({x,y-21},8,42,lead?"LEAD":status,lead?peach:mark);
+  if(hall && !lead){
+    s.rect(x-20,y-32,40,21,ink);
+    s.rect(x-18,y-32,36,1,mark);
+    s.center({x,y-31},8.5f,36,badgeName(name),ivory);
+    s.center({x,y-21},8,36,status,mark);
+  } else {
+    s.rect(x-22,y-32,44,21,ink);
+    s.rect(x-22,y-32,44,1,lead?peach:mark);
+    s.center({x,y-31},8.3F,45,name,lead?peach:ivory);
+    s.center({x,y-21},8,42,lead?"LEAD":status,lead?peach:mark);
+  }
 
   if (lead) {
     // A brass badge, long coat and two visible boots distinguish the standing lead.
@@ -403,12 +509,14 @@ inline void station(Scene& s, Point p, std::string_view name, std::string_view s
   s.rect(x-10,y-2,21,13,0x536279);
   s.rect(x-9,y,19,10,0x344256);
   worker(s,p,running,clock+static_cast<float>(style%11)*.37F,shells[style%5],mark);
-  s.rect(x-19,y+18,39,5,ink,.6F);
-  s.rect(x-17,y+14,4,7,0x25384a);
-  s.rect(x+14,y+14,4,7,0x25384a);
-  s.rect(x-18,y+9,37,8,0x657d84);
-  s.rect(x-18,y+9,37,1,0xb0b9a8);
-  s.rect(x-18,y+17,37,2,0x41586b);
+  if(!hall){
+    s.rect(x-19,y+18,39,5,ink,.6F);
+    s.rect(x-17,y+14,4,7,0x25384a);
+    s.rect(x+14,y+14,4,7,0x25384a);
+    s.rect(x-18,y+9,37,8,0x657d84);
+    s.rect(x-18,y+9,37,1,0xb0b9a8);
+    s.rect(x-18,y+17,37,2,0x41586b);
+  }
   s.rect(x-8,y+4,17,10,ink);
   s.rect(x-7,y+5,15,7,0x31495e);
   s.rect(x-6,y+6,3,1,mark);

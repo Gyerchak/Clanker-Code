@@ -146,3 +146,35 @@
 .wg-desk p, .wg-desks { margin-top: 6px; }
 .wg-sub, .wg-companion b { overflow-wrap: anywhere; }
 .wg-pages { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 12px; }
+
+.wg-factory .wg-head > div:first-child { flex: 1; }
+.wg-factory .wg-head p:empty, .wg-factory .wg-world[hidden], .wg-gallery[hidden] { display: none; }
+.wg-project {
+  box-sizing: border-box; margin-top: 6px; width: min(100%, 460px); min-height: 36px;
+  padding: 5px 9px; font: inherit; font-size: 14px; text-overflow: ellipsis;
+  border: 1px solid var(--wg-line); border-radius: 6px; background: var(--wg-panel); color: var(--wg-text);
+}
+.wg-project:disabled { opacity: 1; }
+.wg-factory .wg-desks { grid-template-columns: minmax(0, 1fr); }
+.wg-factory .wg-desk { line-height: 1.4; font-size: 13px; }
+.wg-factory .wg-desk canvas { float: right; width: 30px; margin-left: 6px; }
+.wg-factory .wg-desk:is(:hover, :focus-visible, [aria-pressed=true]) { border-color: var(--wg-accent); }
+.wg-factory .wg-pages { flex-wrap: wrap; margin-block: 8px; }
+.wg-gallery {
+  margin: 10px 0 0; border-radius: 8px; overflow: hidden;
+  border: 1px solid var(--wg-line); background: var(--wg-panel);
+}
+.wg-gallery img { display: block; width: 100%; max-height: 275px; object-fit: contain; background: #101927; }
+.wg-gallery figcaption { display: flex; align-items: center; padding: 6px; gap: 8px; }
+.wg-gallery figcaption span { flex: 1; font-size: 12px; text-align: center; overflow-wrap: anywhere; }
+.wg-gallery figcaption button { min-width: 40px; }
+@media (max-width: 660px) {
+  .wf-dialog .wf-nav { overflow-x: auto; }
+  .wf-dialog .wf-nav button[data-page] { flex: 1 0 auto; padding-inline: 8px; white-space: nowrap; }
+  .wg-factory .wg-head { align-items: end; }
+  .wg-factory .wg-under { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .wg-factory .wg-pad { grid-template-columns: auto repeat(4, minmax(28px, 1fr)); }
+  .wf-dialog .wg-factory .wg-pad .wg-interact, .wg-factory .wg-key:nth-of-type(2),
+  .wg-factory .wg-key:nth-of-type(3) { grid-column: auto; }
+  .wg-factory .wg-companion[hidden] { display: none; }
+}

@@ -96,7 +96,12 @@ std::vector<string> linesOf(Canvas& c,std::string_view text,float width) {
 
 class Game {
   Computer computer;
-  bool factory=false;
+  bool factory=false, picking=false;
+  string studioId;
+  std::uint64_t projectRevision=0;
+  View projectsButton() const { return {w-482,14,124,35}; }
+  View cycleButton(int step) const { return {w-(step<0?524.f:352.f),14,35,35}; }
+  const auto& catalog() const {return factory?feed.projects:feed.rooms;}
   Room hall;
   std::uint64_t crewRevision=0;
   Clock::time_point pollAt{};
@@ -119,13 +124,25 @@ class Game {
   }
   const Room* chosen() const {
     if(selected.empty())return nullptr;
-    auto it=std::find_if(feed.rooms.begin(),feed.rooms.end(),[&](const Room& r){return r.id==selected;});
-    return it==feed.rooms.end()?nullptr:&*it;
+    auto it=std::find_if(catalog().begin(),catalog().end(),[&](const Room& r){return r.id==selected;});
+    return it==catalog().end()?nullptr:&*it;
   }
   View searchBox() const { return {left+16,top+49,side-32,36}; }
-  float listY() const {return top+(factory?74:selected.empty()?99:113);}
+  bool hasGallery() const {
+    return factory&&!picking&&!selected.empty()&&feed.detailId==selected&&!feed.screens.empty();
+  }
+  View preview() const {
+    const float width=std::min(side-32,(h-top-foot-236)*16/9);
+    return {left+(side-width)/2,top+47,width,width*9/16};
+  }
+  float listY() const {
+    if(picking)return top+99;
+    if(factory)return top+74+(hasGallery()&&!hideRail?preview().h+44:0);
+    return top+(selected.empty()?99:113);
+  }
   int visibleRows() const {return std::max(1,int((h-foot-listY()-8)/rowHeight));}
   int count() const {
+    if(picking)return int(matches.size());
     if(factory)return int(hall.agents.size());
     if(selected.empty())return int(matches.size());
     return feed.detailId==selected?int(feed.cards[page].size()):0;
@@ -145,8 +162,8 @@ class Game {
   void refilter() {
     matches.clear();
     auto key=fold(filter);
-    for(int i=0;i<int(feed.rooms.size());++i) {
-      auto& room=feed.rooms[i];
+    for(int i=0;i<int(catalog().size());++i) {
+      const auto& room=catalog()[i];
       if(key.empty()||fold(room.title+" "+room.project+" "+room.status).find(key)!=string::npos)matches.push_back(i);
     }
     clampRows();
@@ -159,13 +176,14 @@ class Game {
   void arrangeFactory() {
     const auto* entry=chosen();
     if(!entry)return;
-    const auto focus=row<int(hall.agentKeys.size())?hall.agentKeys[row]:string{};
+    const auto focus=!picking && row<int(hall.agentKeys.size())?hall.agentKeys[row]:string{};
     hall={entry->id,entry->title,entry->status,entry->workers,entry->project};
+    if(!hall.project.empty())hall.title=hall.project;
     hall.agents.push_back(entry->agents.empty()?"Orchestrator":entry->agents[0]);
     hall.states.push_back(entry->status);
     hall.agentKeys.push_back("0");
     if(feed.detailId==selected) {
-      if(!feed.project.empty())hall.project=feed.project;
+      if(hall.project.empty()&&!feed.project.empty())hall.title=hall.project=feed.project;
       for(const auto& worker:feed.crew) {
         hall.agentKeys.push_back(worker.key);
         hall.agents.push_back(worker.name);
@@ -176,24 +194,55 @@ class Game {
     world.updateRooms({hall});
     clampRows();
   }
+  void pickProject(bool on) {
+    picking=on;filter.clear();search(on);
+    row=first=0;
+    if(on) {
+      hideRail=false;resize();refilter();
+      for(int i=0;i<int(matches.size());++i)if(feed.projects[matches[i]].id==selected)row=i;
+    }
+    clampRows();
+  }
+  void enterProject(int index) {
+    computer.close();reading.reset();pickProject(false);
+    noticeUntil=0;hall={};
+    if(feed.projects.empty()){
+      selected.clear();world.updateRooms({});return;
+    }
+    const auto& project=feed.projects.at(index);
+    selected=project.id;
+    pollAt=Clock::now()+std::chrono::seconds(5);
+    feed.inspect(project);
+    arrangeFactory();
+  }
+  void cycleProject(int step) {
+    const auto* current=chosen();
+    const int n=int(feed.projects.size());
+    if(n && current)enterProject((int(current-feed.projects.data())+step+n)%n);
+  }
   void leaveFactory() {
     if(!factory)return;
-    factory=false;computer.close();reading.reset();
+    pickProject(false);factory=false;computer.close();reading.reset();
     world.setExpanded(false);world.updateRooms(feed.rooms);
-    hall={};row=first=page=0;resize();
+    hall={};row=first=page=0;noticeUntil=0;
+    selected=studioId;resize();refilter();
+    if(const auto* entry=chosen())feed.inspect(*entry);
+    else selected.clear();
   }
   void switchFactory() {
     if(factory){leaveFactory();return;}
-    if(selected.empty()) {
-      const auto near=world.nearby();
-      const int index=near>=0?near:row<int(matches.size())?matches[row]:-1;
-      if(index<0){flash("Choose a session first.");return;}
-      open(index,false);
+    studioId=selected;
+    const auto* entry=chosen();
+    if(!entry)entry=room(world.nearby());
+    if(!entry && row<int(matches.size()))entry=room(matches[row]);
+    int index=0;
+    if(entry)for(int i=0;i<int(feed.projects.size());++i) {
+      const auto& candidate=feed.projects[i];
+      if(!entry->factoryId.empty()?candidate.id==entry->factoryId:
+         !entry->project.empty() && candidate.project==entry->project) {index=i;break;}
     }
-    if(!chosen())return;
-    factory=true;computer.close();reading.reset();search(false);
-    row=first=page=0;
-    world.setExpanded(true);resize();arrangeFactory();
+    factory=true;hideRail=false;
+    world.setExpanded(true);resize();enterProject(index);
   }
   void showList(bool find=false) {
     leaveFactory();
@@ -222,6 +271,7 @@ class Game {
   }
   void activate(int i){
     if(i<0||i>=count())return;
+    if(picking){enterProject(matches[i]);return;}
     if(factory) {
       row=i;clampRows();
       world.walkToAgent(0,i);
@@ -248,7 +298,7 @@ class Game {
     if(feed.enabled)feed.command("TIP",std::to_string(i));
   }
   void pause() {paused=!paused;search(false);}
-  void toggleRail() {hideRail=!hideRail;search(false);resize();}
+  void toggleRail() {if(picking)pickProject(false);hideRail=!hideRail;search(false);resize();}
   void textInput(const char* raw) {
     if(!searching || paused || reading)return;
     for(const unsigned char* p=(const unsigned char*)raw;*p;++p)
@@ -272,6 +322,7 @@ class Game {
       if(k==SDLK_r&&!factory)newRound();
       return;
     }
+    if(picking && k==SDLK_ESCAPE){pickProject(false);return;}
     if(searching){
       if(k==SDLK_ESCAPE){filter.clear();search(false);refilter();}
       else if(k==SDLK_BACKSPACE){popUtf8(filter);refilter();}
@@ -284,7 +335,11 @@ class Game {
     case SDLK_ESCAPE: if(factory)leaveFactory();else if(!selected.empty())showList();else pause();break;
     case SDLK_p: pause();break;
     case SDLK_c: say();break;
-    case SDLK_f: case SDLK_SLASH: showList(true);break;
+    case SDLK_f: case SDLK_SLASH: if(factory)pickProject(true);else showList(true);break;
+    case SDLK_LEFTBRACKET: case SDLK_RIGHTBRACKET:
+      if(factory)cycleProject(k==SDLK_LEFTBRACKET?-1:1);
+      break;
+    case SDLK_g: if(hasGallery())gallery();break;
     case SDLK_r: if(!factory)newRound();break;
     case SDLK_F5: feed.command("REFRESH");flash(feed.linked?"Refreshing session list…":"Practice floor");break;
     case SDLK_TAB: if(!selected.empty()&&!factory)changePage(page+1);else toggleRail();break;
@@ -298,6 +353,10 @@ class Game {
       row+=k==SDLK_PAGEUP?-1:1;clampRows();break;
     default:break;
     }
+  }
+  void gallery() {
+    computer.show(hall,-1);
+    computer.shot=std::max(0,feed.requestedImage);
   }
   void station(int index,int agent) {
     if(factory){
@@ -328,14 +387,19 @@ class Game {
     }
     if(y<top){
       if(hit(factoryButton(),x,y))switchFactory();
+      else if(factory && hit(projectsButton(),x,y))pickProject(!picking);
+      else if(factory && hit(cycleButton(-1),x,y))cycleProject(-1);
+      else if(factory && hit(cycleButton(1),x,y))cycleProject(1);
       else if(x>w-72)pause();
       else if(x>w-174)toggleRail();
       return;
     }
     if(y>=h-foot){say();return;}
     if(x>=left&&!hideRail){
-      if(selected.empty()&&hit(searchBox(),x,y)){search(true);return;}
-      if(!selected.empty()&&y<top+40){if(factory)leaveFactory();else showList();return;}
+      if(hasGallery() && y>=top+40 && y<listY()-36){gallery();return;}
+      if((picking||(!factory&&selected.empty()))&&hit(searchBox(),x,y)){search(true);return;}
+      if(picking && y<top+40){pickProject(false);return;}
+      if(!selected.empty()&&y<top+40){if(factory)pickProject(true);else showList();return;}
       if(!factory&&!selected.empty()&&y>=top+65&&y<top+105){
         changePage(std::clamp(int(3*(x-left-14)/(side-28)),0,2));return;
       }
@@ -345,11 +409,22 @@ class Game {
       }
       return;
     }
+    if(picking)pickProject(false);
     search(false);
     if(!factory && won && hit({left/2-147,top+20,294,62},x,y)){newRound();return;}
     const auto [index,agent]=world.targetAt(x,y);
     if(index!=-1)station(index,agent);
     else flash("Right-click to walk. Left-click a computer or robot.");
+  }
+  void drawPreview() {
+    const auto b=preview();
+    if(feed.requestedImage<0)feed.requestImage(0);
+    box(c,{b.x-2,b.y-2,b.w+4,b.h+4},ink,hit(b,mx,my)?mint:line);
+    const bool ready=feed.photoOwner==selected && feed.picture==feed.requestedImage;
+    if(ready&&!feed.photo.empty())
+      c.image(b.x,b.y,b.w,b.h,544,306,feed.photo,feed.imageRevision);
+    else c.text(b.x+12,b.y+12,14,ready?"Preview unavailable":"Loading preview…",muted,b.w-24);
+    c.text(left+16,b.y+b.h+10,14,"G   Project gallery   ·   "+std::to_string(feed.screens.size())+"   ›",mint,side-32);
   }
   void rail() {
     if(hideRail)return;
@@ -357,16 +432,19 @@ class Game {
     c.rect(left,top,1,h-top-foot,line);
     const float x=left+16;
     const auto* current=chosen();
-    if(factory){
-      c.text(x,top+13,14,"‹   Back to Studio",mint);
-      c.text(x,top+41,16,std::to_string(count()-1)+" subagents · Newest first",paper,side-30);
-    } else if(!current) {
-      c.text(x,top+18,18,"Sessions",paper);
+    if(factory&&!picking){
+      c.text(x,top+13,14,"‹   All projects",mint);
+      if(hasGallery()&&!computer.visible)drawPreview();
+      const int workers=std::max(0,count()-1);
+      if(current)c.text(x,listY()-33,16,feed.detailId==selected?
+        std::to_string(workers)+(workers==1?" worker":" workers")+" · Newest first":"Loading crew…",paper,side-30);
+    } else if(picking||!current) {
+      c.text(x,top+18,18,picking?"‹   Projects":"Sessions",picking?mint:paper);
       string total=std::to_string(matches.size());
       c.text(w-17-c.measure(15,total),top+20,15,total,muted);
       const auto q=searchBox();
       box(c,q,ink,searching?mint:line);
-      c.text(x+12,top+59,15,filter.empty()?(searching?"Type to filter…":"Find a session"):filter,filter.empty()?muted:paper,side-82);
+      c.text(x+12,top+59,15,filter.empty()?(searching?"Type to filter…":picking?"Find a project":"Find a session"):filter,filter.empty()?muted:paper,side-82);
       c.text(w-46,top+59,14,searching?"Esc":"F",mint);
     } else {
       c.text(x,top+13,14,"‹   All sessions",mint);
@@ -378,7 +456,11 @@ class Game {
       }
     }
     if(!count()) {
-      c.text(x,listY()+20,15,current?(feed.detailId==selected?"No items recorded":"Reading session…"):"No matching sessions",muted,side-32);
+      const char* empty="No matching sessions";
+      if(picking)empty="No matching projects";
+      else if(factory)empty=projectRevision?"No projects recorded":"Loading projects…";
+      else if(current)empty=feed.detailId==selected?"No items recorded":"Reading session…";
+      c.text(x,listY()+20,15,empty,muted,side-32);
       return;
     }
     for(int i=first;i<count()&&i<first+visibleRows();++i){
@@ -388,13 +470,13 @@ class Game {
       if(marked||hover)box(c,bounds,marked?raised:well,marked?0x3c566d:line);
       string title,label;
       Color mark;
-      if(factory) {
+      if(factory&&!picking) {
         title=i==0?"Orchestrator":std::to_string(i)+"   "+hall.agents[i];
         label=i==0?hall.agents[0]:hall.states[i];
         if(i>0 && feed.detailId==selected && i<=int(feed.crew.size()))label+=" · "+feed.crew[i-1].info;
         mark=lamp(hall.states[i]);
-      } else if(!current){
-        const Room& entry=feed.rooms[matches[i]];
+      } else if(picking||!current){
+        const Room& entry=catalog()[matches[i]];
         title=entry.title;label=entry.status;
         if(entry.workers)label+="   ·   "+std::to_string(entry.workers)+(entry.workers==1?" worker":" workers");
         mark=lamp(entry.status);
@@ -473,14 +555,26 @@ public:
     }
   }
   void syncRooms(){
-    const bool changed=feed.revision!=revision;
-    if(changed){
-      revision=feed.revision;
-      if(!factory)world.updateRooms(feed.rooms);
-      refilter();
-      if(!selected.empty()&&!chosen()){computer.close();showList();}
+    if(feed.request!=Feed::Request::none){
+      paused=false;computer.close();reading.reset();
+      if((feed.request==Feed::Request::factory)!=factory)switchFactory();
+      else if(picking)pickProject(false);
+      feed.request=Feed::Request::none;
     }
-    if(factory && (changed || crewRevision!=feed.crewRevision))arrangeFactory();
+    if(revision!=feed.revision){
+      revision=feed.revision;
+      if(!factory){
+        world.updateRooms(feed.rooms);refilter();
+        if(!selected.empty()&&!chosen()){computer.close();showList();}
+      }
+    }
+    const bool changed=projectRevision!=feed.projectRevision;
+    projectRevision=feed.projectRevision;
+    if(factory){
+      if(changed&&!chosen())enterProject(0);
+      else if(changed||crewRevision!=feed.crewRevision)arrangeFactory();
+      if(changed&&picking)refilter();
+    }
     crewRevision=feed.crewRevision;
     if(cardRevision!=feed.cardRevision){cardRevision=feed.cardRevision;clampRows();}
   }
@@ -515,7 +609,9 @@ public:
     c.begin(w,h);
     c.rect(0,0,w,h,ink);
     c.clip({0,top,left,h-top-foot});
-    world.draw(c);
+    if(factory&&selected.empty()){
+      c.text(32,top+36,21,projectRevision?"No projects recorded":"Opening Factory…",paper,left-64);
+    } else world.draw(c);
     c.unclip();
     c.rect(0,0,w,top,ink);c.rect(0,top-1,w,1,line);
     // Compact app mark with a bracket and paired status pixels.
@@ -530,7 +626,15 @@ public:
       c.text(x+107,21,16,std::to_string(score)+" / "+std::to_string(world.goal()),peach);
       int seconds=int((won?roundEnd:now)-roundStart);
       c.text(x+166,23,14,std::to_string(seconds/60)+":"+(seconds%60<10?"0":"")+std::to_string(seconds%60),paper);
-    } else c.text(w-528,23,14,"Newest near the entrance",mint,210);
+    } else {
+      box(c,projectsButton(),picking?raised:well,mint);
+      c.text(w-467,24,14,"F   Projects",mint);
+      for(int step:{-1,1}){
+        auto button=cycleButton(step);
+        box(c,button,hit(button,mx,my)?raised:well,line);
+        c.text(button.x+12,button.y+5,20,step<0?"‹":"›",paper);
+      }
+    }
     box(c,factoryButton(),factory?raised:well,mint);
     c.text(w-293,24,14,factory?"H   Studio":"H   Factory",mint);
     box(c,{w-171,14,92,35},well,line);
@@ -560,9 +664,9 @@ public:
     const bool following=feed.enabled && feed.buddy.visible;
     if(following)droid(c,20,h-39,feed.buddy,feed.buddy.speaking||now<noticeUntil,reduced?1:now);
     const int tx=following?65:22;
-    c.text(tx,h-47,14,following?feed.buddy.name+"    ·    C  Guide":factory?"Factory   ·   All recorded subagents":"Studio   ·   Active or recent team",mint,w-250);
+    c.text(tx,h-47,14,following?feed.buddy.name+"    ·    C  Guide":factory?"Factory   ·   Newest workers near the entrance":"Studio   ·   Active or recent team",mint,w-250);
     const string hint=noticeUntil>now ? notice : feed.buddy.speaking&&!feed.bubble.empty()?feed.bubble:
-      factory?"Right-click  Walk    Left-click  Inspect    Esc  Studio":"Right-click  Walk    Left-click  Inspect    F  Find    H  Factory";
+      factory?"Right-click  Walk    Left-click  Inspect    [ ]  Projects    Esc  Studio":"Right-click  Walk    Left-click  Inspect    F  Find    H  Factory";
     c.text(tx,h-26,14,hint,paper,w-tx-210);
     const std::string_view badge=feed.linked?"Local  /  Read only":"Vulkan  /  Practice";
     c.text(w-c.measure(14,badge)-20,h-37,14,badge,muted);
@@ -631,6 +735,26 @@ void selfTest(){
   desk.key(feed,SDLK_e);
   if(!desk.workerScreen || desk.answer!="Check build" || desk.member(feed)!=&feed.crew[1])
     throw std::runtime_error("Worker must keep its own record independently of Factory order");
+  feed.consume("FACTORY");
+  feed.consume("FC");feed.consume("FR\t7\tOrchard\tRunning\t1\tOrchard");
+  feed.consume("FN\t7\tLead\tRunning\t0");
+  if(!feed.projects.empty()||feed.request!=Feed::Request::factory||!feed.focus)
+    throw std::runtime_error("Factory launch must wait for an atomic project snapshot");
+  feed.consume("FEND");
+  feed.consume("C");feed.consume("R\t1\tNotes\tIdle\t0\tOrchard\t7");feed.consume("END");
+  if(feed.projects.size()!=1 || feed.projects[0].agents!=std::vector<string>{"Lead"} ||
+     feed.rooms.size()!=1 || feed.projects[0].id!=feed.rooms[0].factoryId)
+    throw std::runtime_error("Factory project links must survive a Studio snapshot");
+  const auto screens=[&](const char* frame){
+    feed.consume("D\t7\tOrchard");feed.consume(frame);feed.consume("DONE");
+  };
+  screens("S\tHome\tabc");feed.requestImage(0);
+  screens("S\tHome\tabc");
+  if(feed.requestedImage!=0)throw std::runtime_error("An unchanged capture must retain its pending request");
+  screens("S\tHome\txyz");
+  if(feed.requestedImage!=-1)throw std::runtime_error("A changed capture must invalidate the preview");
+  feed.consume("STUDIO");
+  if(feed.request!=Feed::Request::studio)throw std::runtime_error("Studio launch command failed");
   World::selfTest();
   std::cout<<"Clanker-Code game self-test passed\n";
 }
@@ -639,18 +763,19 @@ void selfTest(){
 
 int main(int argc,char** argv){
   using namespace studio;
-  bool connected=false,reduced=false,smoke=false,avatar=false;
+  bool connected=false,reduced=false,smoke=false,avatar=false,factory=false;
   std::string capture;
   for(int i=1;i<argc;++i){
     const std::string_view arg=argv[i];
     if(arg=="--help"||arg=="-h"){
-      std::cout<<"Clanker-Code · Game · Studio / Factory\nUsage: clanker-game [--demo] [--talk] [--reduced-motion] [--self-test]\n"
+      std::cout<<"Clanker-Code · Game · Studio / Factory\nUsage: clanker-game [--demo] [--factory] [--talk] [--reduced-motion] [--self-test]\n"
                  "Run /game from Clanker-Code to connect your sessions.\n"
-                 "Right-click to walk, left-click a robot or computer, E to inspect, F to find a room and H for Factory.\n";
+                 "Right-click to walk, left-click to inspect, F to search, H to switch views. Factory uses [ ] for projects and G for the gallery.\n";
       return 0;
     }
     if(arg=="--self-test")smoke=true;
     else if(arg=="--demo")continue;
+    else if(arg=="--factory")factory=true;
     else if(arg=="--talk")avatar=true;
     else if(arg=="--session-pipe")connected=true;
     else if(arg=="--reduced-motion")reduced=true;
@@ -663,6 +788,7 @@ int main(int argc,char** argv){
     std::signal(SIGPIPE,SIG_IGN);
     Feed feed;
     if(connected)feed.connect();else feed.practice();
+    if(factory)feed.request=Feed::Request::factory;
     SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR,"0");
     if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_EVENTS|SDL_INIT_TIMER)!=0)throw std::runtime_error(SDL_GetError());
     struct ExitSDL { ~ExitSDL(){SDL_Quit();} } exitSDL;

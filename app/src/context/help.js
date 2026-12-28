@@ -9,6 +9,7 @@ Options:
                         Also vibe/@current, omp/@current, hermes/@current, antigravity/@current
   -p, --prompt <text>   Send a prompt on start
       --game            Browse saved sessions in a native Vulkan game on Linux without starting an agent
+      --factory         Open the project Factory directly from the saved index
       --background      Run without a window (headless) with the Remote server on; stop it with SIGTERM
       --pair            Show the pairing code (and QR) of this user's running Remote servers
       --doctor          Check the local installation and harnesses without starting a session

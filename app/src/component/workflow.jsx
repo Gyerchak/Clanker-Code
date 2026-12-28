@@ -414,11 +414,11 @@ function WorkflowInstructions(props) {
   </box>
 }
 
-export function openStudio(fallback) {
+export function openStudio(fallback, factory=false) {
   if(isRemoteLinkInput())return fallback()
   const owner=active(), opened=dialog.top
   const alternate=()=>{if(owner===active() && dialog.top===opened)fallback()}
-  void launchStudio().then(shown=>{ if(!shown)alternate() }).catch(error=>{
+  void launchStudio(factory).then(shown=>{ if(!shown)alternate() }).catch(error=>{
     toast.show({variant:"warning",message:"Vulkan window unavailable · "+error.message,duration:7500})
     alternate()
   })
@@ -428,14 +428,14 @@ export function Workflow(props) {
   const owner = active()
   const dialogKey = dialog.top
   const saved = (dialogKey && workflowPanels.get(dialogKey)) ?? {
-    owner, sessionId: owner?.store.sessionID, view: props.initial ?? "map", all: false, timeline: {},
+    owner, sessionId: owner?.store.sessionID, factory: props.factory, view: props.initial ?? "map", all: false, timeline: {},
   }
   if (dialogKey) workflowPanels.set(dialogKey, saved)
   const [view, setView] = createSignal(saved.view)
   const [all, setAll] = createSignal(saved.all)
   const show = next => {
-    const choose=()=>{saved.view=next;setView(next)}
-    if(next==="game")openStudio(choose)
+    const choose=()=>{saved.factory=next==="factory";saved.view=saved.factory?"game":next;setView(saved.view)}
+    if(next==="game"||next==="factory")openStudio(choose,next==="factory")
     else choose()
   }
   const toggle = () => { saved.all = !all(); setAll(saved.all) }
@@ -523,6 +523,7 @@ function LiveMap(props) {
       if (event.name === "down" || event.name === "j") move(1)
       else if (event.name === "up" || event.name === "k") move(-1)
       else if (event.name === "g") view("game")
+      else if (event.name === "y") view("factory")
       else if (event.name === "a") toggle()
       else if (event.name === "f" || (event.name === "escape" && full())) fullscreen()
       else if (event.name === "0") zoomTo(0)
@@ -616,6 +617,7 @@ function LiveMap(props) {
     onMouseScroll={e => move(e.scroll?.direction === "up" ? -1 : 1)}>
     <box flexDirection="row" gap={2}>
       <text fg={theme.success} onMouseUp={() => view("game")}>{width()>=70?"g Game":"Game"}</text>
+      <text fg={theme.primary} onMouseUp={()=>view("factory")}>{width()>=70?"y Factory":"Factory"}</text>
       <text fg={theme.primary} attributes={TextAttributes.BOLD} flexGrow={1} wrapMode="none" truncate>⑂  {props.all ? "All work map" : "Live map"}</text>
       <box paddingLeft={1} paddingRight={1} backgroundColor={theme.backgroundElement} onMouseUp={toggle}>
         <text fg={theme.primary} attributes={TextAttributes.BOLD}>

@@ -30,13 +30,18 @@ class Feed {
   std::string nextProject, photoId;
   int photoIndex=-1;
   bool readingPhoto=false;
+  static constexpr int practiceArchive=18;
   static constexpr std::size_t pixelBytes=544u*306u*4u;
-  bool catalog=false;
+  bool catalog=false, factoryCatalog=false;
   static bool handle(std::string_view s) {
     return !s.empty() && s.size()<12 && s.find_first_not_of("0123456789")==s.npos;
   }
 public:
+  enum class Request { none, studio, factory };
+  Request request=Request::none;
   bool linked=false, quit=false, focus=false;
+  std::uint64_t projectRevision=0;
+  std::vector<Room> projects;
   std::uint64_t revision=0, cardRevision=0, crewRevision=0;
   std::vector<Worker> crew;
   std::string workspace="Practice floor", detailId, bubble;
@@ -46,7 +51,7 @@ public:
   std::vector<unsigned char> photo;
   std::string project, photoOwner;
   std::uint64_t imageRevision=0;
-  int picture=-1;
+  int picture=-1, requestedImage=-1;
   float level=0;
   Buddy buddy;
   bool enabled=false, polish=false;
@@ -57,6 +62,13 @@ public:
     if (!key.empty()) std::cout << '\t' << key;
     std::cout << '\n' << std::flush;
     if (!std::cout) quit=true;
+  }
+  // The rail and the computer share one local preview and one request.
+  // An unchanged detail snapshot must not reissue an in-flight IMAGE.
+  void requestImage(int index) {
+    if(index<0 || index>=int(screens.size()) || requestedImage==index)return;
+    command("IMAGE",detailId+"\t"+std::to_string(index));
+    requestedImage=index;
   }
   void connect() {
     int flags=fcntl(STDIN_FILENO,F_GETFL);
@@ -74,18 +86,25 @@ public:
       line.remove_prefix(pos+1);
     }
     const auto op=v[0];
-    if(op=="C") {next.clear(); nextLabel=v[1]; catalog=true;}
-    else if(op=="R"&&catalog&&handle(v[1])&&next.size()<25000) {
+    if(op=="C" || op=="FC") {
+      next.clear(); nextLabel=v[1]; catalog=true; factoryCatalog=op=="FC";
+    }
+    else if(op==(factoryCatalog?"FR":"R")&&catalog&&handle(v[1])&&next.size()<25000) {
       int n=0;
-      for(char ch:v[4]) if(ch>='0'&&ch<='9')n=std::min(n*10+(ch-'0'),999);
+      for(char ch:v[4]) if(ch>='0'&&ch<='9')n=std::min(n*10+(ch-'0'),factoryCatalog?99999999:999);
       next.push_back({std::string(v[1]),std::string(v[2]),std::string(v[3]),n,std::string(v[5]),{}});
-    } else if(op=="N"&&catalog&&!next.empty()&&next.back().id==v[1]&&!v[2].empty()) {
+      if(!factoryCatalog && handle(v[6])) next.back().factoryId=v[6];
+    } else if(op==(factoryCatalog?"FN":"N")&&catalog&&!next.empty()&&next.back().id==v[1]&&!v[2].empty()) {
       next.back().agents.emplace_back(v[2]);
       next.back().states.emplace_back(v[3]);
       next.back().agentKeys.emplace_back(v[4]);
-    } else if(op=="END"&&catalog) {
-      rooms.swap(next); next.clear(); workspace.swap(nextLabel);
-      catalog=false; ++revision;
+    } else if(op==(factoryCatalog?"FEND":"END")&&catalog) {
+      if(factoryCatalog){projects.swap(next);++projectRevision;}
+      else {rooms.swap(next);workspace.swap(nextLabel);++revision;}
+      next.clear();catalog=false;
+    } else if(op=="FACTORY" || op=="STUDIO") {
+      request=op=="FACTORY"?Request::factory:Request::studio;
+      focus=true;
     } else if(op=="P") {
       buddy={std::string(v[1]),std::string(v[2]),v[3]=="1",v[4]!="0"};
       bubble=v[5]; enabled=v[6]=="1"; polish=v[7]=="pl";
@@ -94,20 +113,26 @@ public:
       int n=0;
       for(char ch:v[1])if(ch>='0'&&ch<='9')n=std::min(n*10+(ch-'0'),100);
       level=float(n)*.01f;
-    } else if(op=="PIX" && handle(v[1]) && v[2].size()==1 && v[2][0]>='0' && v[2][0]<='7') {
-      photoId=v[1]; photoIndex=v[2][0]-'0';
-      if(v[3]=="0"){photo.clear();picture=photoIndex;photoOwner=photoId;++imageRevision;}
+    } else if(op=="PIX" && handle(v[1])) {
+      if(v[2].empty() || v[2].size()>3 || v[2].find_first_not_of("0123456789")!=v[2].npos)
+        throw std::runtime_error("Invalid screenshot index");
+      photoId=v[1]; photoIndex=0;
+      for(char digit:v[2])photoIndex=photoIndex*10+digit-'0';
+      if(photoIndex>=128)throw std::runtime_error("Invalid screenshot index");
+      if(v[3]=="0"){
+        if(photoId==detailId && photoIndex==requestedImage){photo.clear();picture=photoIndex;photoOwner=photoId;++imageRevision;}
+      }
       else if(v[3]==std::to_string(pixelBytes))readingPhoto=true;
       else throw std::runtime_error("Invalid screenshot frame");
     } else if(op=="D"&&handle(v[1])) {
       loadingId=v[1];nextProject=v[2];nextScreens.clear();nextScreenKeys.clear();nextCrew.clear();
       for(auto& a:nextCards)a.clear();
-    } else if(op=="S"&&!loadingId.empty()&&nextScreens.size()<8) {
+    } else if(op=="S"&&!loadingId.empty()&&nextScreens.size()<128) {
       nextScreens.emplace_back(v[1]);nextScreenKeys.emplace_back(v[2]);
     } else if(op=="G"&&!loadingId.empty()&&!v[1].empty()) {
       nextCrew.push_back({std::string(v[1]),std::string(v[2]),std::string(v[3]),std::string(v[4]),std::string(v[5]),std::string(v[6])});
     } else if(op=="DONE"&&!loadingId.empty()) {
-      if(detailId!=loadingId||screens!=nextScreens||screenKeys!=nextScreenKeys){photo.clear();photoOwner.clear();picture=-1;}
+      if(detailId!=loadingId||screens!=nextScreens||screenKeys!=nextScreenKeys){photo.clear();photoOwner.clear();picture=requestedImage=-1;}
       if(detailId!=loadingId||crew!=nextCrew)++crewRevision;
       crew.swap(nextCrew);screenKeys.swap(nextScreenKeys);
       detailId=loadingId;loadingId.clear();cards.swap(nextCards);screens.swap(nextScreens);
@@ -131,7 +156,7 @@ public:
       for(;;) {
         if(readingPhoto) {
           if(pending.size()-start<pixelBytes)break;
-          if(photoId==detailId){
+          if(photoId==detailId && photoIndex==requestedImage){
             photo.assign(pending.data()+start,pending.data()+start+pixelBytes);
             picture=photoIndex; photoOwner=photoId; ++imageRevision;
           }
@@ -159,6 +184,12 @@ public:
         room.agentKeys.push_back(std::to_string(j+1));
       }
     }
+    projects=rooms;
+    for(std::size_t i=0;i<projects.size();++i) {
+      rooms[i].factoryId=projects[i].id=std::to_string(i+101);
+      projects[i].workers+=practiceArchive;
+    }
+    ++projectRevision;
     ++revision; buddy={"Lumen","sky",false,true};
   }
   void inspect(const Room& room) {
@@ -168,7 +199,7 @@ public:
     cards[0].push_back({room.status,room.title,"Practice desk. Walk the aisles and collect every energy cell. Press R to start a new round."});
     crew.clear();
     static const char* jobs[]={"Review the interface","Check the build","Organize the project screens","Inspect the logs"};
-    for(int n=0;n<room.workers+18;++n) {
+    for(int n=0;n<int(room.agents.size())-1+practiceArchive;++n) {
       const auto i=std::size_t(n+1);
       const auto name=i<room.agents.size()?room.agents[i]:"Unit "+std::to_string(i);
       const auto status=i<room.states.size()?room.states[i]:std::string("Done");

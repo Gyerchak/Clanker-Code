@@ -12,6 +12,7 @@ struct Room {
   std::vector<std::string> agents{};
   std::vector<std::string> states{};
   std::vector<std::string> agentKeys{};
+  std::string factoryId{};
 };
 struct Buddy {
   std::string name="Mote", look="sky";

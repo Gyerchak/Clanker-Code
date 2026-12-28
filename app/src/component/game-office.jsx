@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js"
+import { batch, createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js"
 import { useTerminalDimensions } from "@opentui/solid"
 import { TextAttributes } from "@opentui/core"
 import { officeCatalog, inspectRoom, localRooms } from "../context/gameoffice.js"
@@ -15,9 +15,11 @@ export function GameOffice(props) {
   const width=()=>Math.min(size().width-5,dialogWidth("xlarge")-4)
   const columns=()=>Math.min(4,Math.max(1,Math.floor(width()/23)))
   const capacity=()=>columns()*(size().height>=35?2:1)
-  const [rooms,setRooms]=createSignal([])
+  const [sessions,setSessions]=createSignal([])
+  const [projects,setProjects]=createSignal([])
+  const rooms=()=>page()===3 && projects().length?projects():sessions()
   const [selected,select]=createSignal(0)
-  const [page,setPage]=createSignal(0)
+  const [page,setPage]=createSignal(props.saved.factory?3:0)
   const [detail,setDetail]=createSignal()
   const [status,setStatus]=createSignal("")
   const [offset,setOffset]=createSignal(0)
@@ -27,7 +29,16 @@ export function GameOffice(props) {
   const current=createMemo(()=>rooms()[selected()])
   const [buddy,setBuddy]=createSignal()
   const go=i=>{ select(Math.max(0,Math.min(rooms().length-1,i)));setOffset(0) }
-  const switchPage=i=>{setPage(i);setOffset(0)}
+  const switchPage=i=>batch(()=>{
+    const room=current()
+    const factory=i===3
+    if(factory!==(page()===3)) {
+      props.saved.factory=factory
+      setPage(i)
+      go(Math.max(0,rooms().findIndex(r=>r.id===room?.id || (factory?r.id===room?.factoryId:r.factoryId===room?.id))))
+    } else setPage(i)
+    setOffset(0)
+  })
   const shown=createMemo(()=>{
     const start=Math.floor(selected()/capacity())*capacity()
     return rooms().slice(start,start+capacity()).map((room,i)=>({...room,index:start+i}))
@@ -40,9 +51,12 @@ export function GameOffice(props) {
       if (seq!==catalogSeq || privateView!==allowed()) return
       const id=current()?.id
       setBuddy(result.companion?.enabled===true ? result.companion.name : undefined)
-      setRooms(result.sessions)
-      go(Math.max(0,result.sessions.findIndex(item=>item.id===id)))
-      tick(n=>n+1)
+      batch(()=>{
+        setSessions(result.sessions)
+        setProjects(result.projects??[])
+        go(Math.max(0,rooms().findIndex(item=>item.id===id)))
+        tick(n=>n+1)
+      })
       setStatus(privateView?"Local · no tokens":"Open tabs only")
     } catch { if(seq===catalogSeq)setStatus("Index unavailable · R to retry") }
   }
@@ -50,7 +64,8 @@ export function GameOffice(props) {
     const priv=allowed()
     setBuddy()
     detailID=undefined
-    setRooms([])
+    setSessions([])
+    setProjects([])
     untrack(()=>void load(priv))
   })
   createEffect(()=>{
@@ -68,6 +83,7 @@ export function GameOffice(props) {
     onCleanup(()=>clearTimeout(id))
   })
   const timer=setInterval(()=>{
+    if(page()===3 && allowed()) {void load(true);return}
     if(rooms().some(room=>room.status!=="Saved")) {
       const live=localRooms(false)
       setBuddy(live.companion?.enabled===true ? live.companion.name : undefined)
@@ -75,7 +91,7 @@ export function GameOffice(props) {
       const item=live.sessions.find(r=>r.id===id)
       if(item && (activeStatus(item.status)||item.status!==current().status||item.time!==current().time)) {
         const position=selected()
-        setRooms(list=>list.map((r,i)=>i===position?item:r))
+        setSessions(list=>list.map((r,i)=>i===position?item:r))
       }
     }
   },3000)
@@ -109,7 +125,7 @@ export function GameOffice(props) {
   })
   const browse=()=>{
     if(!allowed())return
-    dialog.push(()=><DialogSelect localOnly title="Find a session" options={rooms().map(room=>({
+    dialog.push(()=><DialogSelect localOnly title={page()===3?"Find a project":"Find a session"} options={rooms().map(room=>({
       value:room.id,title:room.title,footer:room.status}))} onSelect={row=>{
         const target=row.value
         props.saved.gameSelection=target
@@ -124,6 +140,7 @@ export function GameOffice(props) {
   const scroll=n=>setOffset(o=>Math.max(0,Math.min(lines().length-1,o+n)))
   useLayer({priority:101,commands:()=>[],handler:e=>{
     if(e.ctrl||e.meta)return false
+    if(e.name==="h"||e.name==="c"||e.name==="m") e.preventDefault?.()
     if(e.name==="left"||e.name==="a")go(selected()-1)
     else if(e.name==="right"||e.name==="d")go(selected()+1)
     else if(e.name==="up"||e.name==="w")go(selected()-columns())
@@ -148,7 +165,7 @@ export function GameOffice(props) {
       <text fg={theme.textMuted} onMouseUp={()=>dialog.pop()}>esc</text>
     </box>
     <box flexDirection="row" gap={1}>
-      <text fg={theme.textMuted} flexGrow={1} wrapMode="none" truncate>{rooms().length?selected()+1:0}/{rooms().length} rooms · {status()}</text>
+      <text fg={theme.textMuted} flexGrow={1} wrapMode="none" truncate>{rooms().length?selected()+1:0}/{rooms().length}{page()===3?" projects":" rooms"} · {status()}</text>
       <text fg={theme.primary} onMouseUp={()=>void load(allowed())}>r Refresh</text>
     </box>
     <Show when={page()!==3}>

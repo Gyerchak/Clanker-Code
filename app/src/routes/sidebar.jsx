@@ -7,6 +7,7 @@ import { quotaNote, quotaReset } from "../../phone/quota.js"
 import { thinkingText } from "../context/usagebreakdown.js"
 import { recentWork, workCounts } from "../context/tasklist"
 import { PlanRow } from "../component/control-row"
+import { repoControl } from "../context/repo-control.js"
 import { commandHelp, helpRef } from "../component/hover-help"
 import { RGBA, TextAttributes } from "@opentui/core"
 import { accessControl, harnessControl, followupControl, scheduleControls, showFableControls } from "../context/controls"
@@ -462,12 +463,18 @@ export const ResumeRow = () => <ControlRow id="resume" />
 export const StopAfterRow = () => <ControlRow id="stop" />
 /** Break (it was "Pause"): click to pause or resume, right click to schedule. */
 export function PauseBar() {
+  const git=()=>repoControl(store.cwd || process.cwd())
   const row = createMemo(() => (clock(),configRevision(),scheduleControls(store).find(item=>item.id==="break")))
   return <box flexDirection="row" height={1} gap={1} flexShrink={0}>
     <box flexGrow={1} minWidth={0} overflow="hidden">
       <PlanRow {...row()} label={row().on ? "Paused" : "Break"} shortLabel={row().on ? "Paused" : "Break"}
         color={theme[row().color] ?? theme.warning}/>
     </box>
+    <text fg={git().on?theme.text:theme.textMuted} selectable={false} flexShrink={0}
+      ref={commandHelp("repo.auto","Git Auto",()=>git().status||"Click to review automatic Git actions. Right-click for options.")}
+      onMouseUp={e=>{if(e.button===0||e.button===2)runCommand(e.button===2?"repo.settings":"repo.auto")}}>
+      <span style={{fg:git().error?theme.error:git().busy?theme.warning:git().on?theme.success:theme.textMuted}}>{git().on?"●":"○"}</span>{" Auto"}
+    </text>
     <text fg={theme.secondary} selectable={false} flexShrink={0} ref={commandHelp("repo.push","Build & push all","Review changed files and update all Git repositories in this workspace.")}
       onMouseUp={e=>{if(e.button===0)runCommand("repo.push")}}>↑ Push</text>
     <text fg={theme.primary} selectable={false} flexShrink={0} ref={commandHelp("repo.release","Build, push & release","Review, build and push the workspace with new release tags.")}
@@ -494,16 +501,17 @@ function SwitchRow(props) {
 export function AutoResumeToggle() {
   const on = () => (configRevision(), config.autoResume !== false)
   const one = () => (configRevision(), config.autoResumeMode === "one")
-  return (
-    <SwitchRow
-      on={on()}
-      label={on() ? `Auto-resume on · ${one() ? "one at a time" : "all tabs"}` : "Auto-resume off"}
-      shortLabel={on() ? "Auto-resume · " + (one() ? "one tab" : "all tabs") : "Auto-resume off"}
-      option="mode"
-      toggle="auto.resume.toggle"
-      settings="auto.resume.mode"
-    />
-  )
+  const git=()=>repoControl(store.cwd || process.cwd())
+  return <box flexDirection="row" height={1} flexShrink={0}>
+    <box flexGrow={1} minWidth={0} overflow="hidden">
+      <PlanRow icon={on()?"◉":"○"} on={on()} color={theme.success} label="Auto-resume"
+        action="Click to toggle · Right-click for mode" hint={on()?(one()?"On · one tab":"On · all tabs"):"Off"}
+        click="auto.resume.toggle" right="auto.resume.mode" />
+    </box>
+    <text width={16} textAlign="center" fg={theme.primary} selectable={false} flexShrink={0} wrapMode="none" truncate
+      ref={commandHelp("repo.remote","Git destination",()=>git().remote||"Choose a remote for Push and Release")}
+      onMouseUp={e=>{if(e.button===0||e.button===2)runCommand(e.button===2?"repo.settings":"repo.remote")}}>{git().label}</text>
+  </box>
 }
 
 
@@ -796,7 +804,10 @@ function SessionHeader(props) {
         </Slot>
       </box>
       <SideTabs compact={props.compact} running={props.running} />
-      <WorkflowButton command="tasks.game" label="▦ Game  Studio/Factory" />
+      <box flexDirection="row" flexShrink={0} backgroundColor={theme.backgroundElement}>
+        <box flexGrow={1}><WorkflowButton command="tasks.game" label="▦ Game  Studio" /></box>
+        <WorkflowButton command="tasks.factory" label="Factory" />
+      </box>
       <WorkflowButton command="tasks.workflow" label="⑂  Workflow map" running={props.running} />
       <WorkflowButton command="usage.history" label="▥  Usage history" />
       <Show when={currentPlan()}>

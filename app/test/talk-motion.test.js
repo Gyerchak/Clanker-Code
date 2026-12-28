@@ -86,6 +86,7 @@ test("a named robot can request only numbered local answers and images", () => {
   assert.match(records, /\tGarden\nN\t1\tLumen 1\nEND\n$/)
   assert.deepEqual(studioAction("ASK\t20\t0123456789abcdef\t2"), {type:"ASK",key:"20",agent:"0123456789abcdef",index:2})
   assert.deepEqual(studioAction("IMAGE\t2\t7"), {type:"IMAGE",key:"2",index:7})
-  for (const action of ["ASK\t2\t6\t1","ASK\t3\t0\t3","IMAGE\t1\t8","IMAGE\t1\t../../unknown","REPLAY\tother","ASK\t0\t0\t0"])
+  assert.deepEqual(studioAction("IMAGE\t1\t8"), {type:"IMAGE",key:"1",index:8})
+  for (const action of ["ASK\t2\t6\t1","ASK\t3\t0\t3","IMAGE\t1\t128","IMAGE\t1\t../../unknown","REPLAY\tother","ASK\t0\t0\t0"])
     assert.equal(studioAction(action), undefined)
 })

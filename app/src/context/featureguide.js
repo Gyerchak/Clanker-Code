@@ -1,6 +1,7 @@
 // The command registry supplies names, shortcuts and plugin commands. These
 // notes add the decisions, scope and consequences that short labels omit.
 const topics = [
+  ["git-remote git-auto git-settings", "Choose a destination above Push and Release. Right-click Auto to select an action, a schedule and a commit writer. Approve the repositories to enable Auto in this window. A model writer can use tokens. The local summary runs offline."],
   ["push-all release-all", "Review the current workspace’s repositories and build scripts. Push updates the branch and sends changes. Release also bumps the patch version and publishes an annotated tag. These local actions use no model tokens."],
   ["preset", "Start with Minimal, Coding or Investigation. The picker works locally. Coding and Investigation add instructions and inspections to later requests, which can use more tokens."],
   ["restore restoreall", "/restore brings back hidden built-ins and keeps edits. /restoreall also resets edited built-ins after backing them up. Both commands run locally. Your own setups remain separate."],
@@ -10,7 +11,7 @@ const topics = [
   ["tab new sessions close reopen rename", "Each tab has a conversation, a draft and an active model. The colored tab is where you type. Ctrl+Shift+1 through 9 focuses a numbered tab. Closing a tab leaves its conversation in the session list."],
   ["prompts queue", "Use the prompt queue to review waiting messages and merge compatible ones. Send now asks the adapter to steer an active turn. A separate turn is still waiting. If the adapter cannot confirm delivery, check the chat before resending."],
   ["pause breaknow resume resumeat schedules stopat send-at autoresume", "A manual break holds new prompts until you resume. A timed break ends at its scheduled time. Open /schedules to review this tab’s planned actions before adding a new one."],
-  ["game game-visualisation game-visualization", "Studio shows active or recent workers. Select a session and choose Factory (H) for every recorded worker, newest nearest the entrance. Right-click to walk. Click a robot for its records or a computer for messages and test screenshots. Browsing runs locally without model calls."],
+  ["game factory game-visualisation game-visualization", "Open /factory for project halls and automatic screenshot previews. F finds a project, G opens the gallery and H switches to Studio. Right-click to walk. Click a robot for its records or a computer for messages and test screenshots. Browsing runs locally without model calls."],
   ["cleanprojekt cleanprojekts", "Review stale scratch files in one work folder or all of them here. The app and each box have separate work roots. AI review sends only a draft list after you choose Send. Check the selection before moving files to Trash."],
   ["talk talk-settings speaker", "Talk opens a small 3D companion window with audio-driven speech. Right-click Talk to choose a voice, personality and character. Local reading uses no model. Advanced can request a speakable opening from your current agent or a separate Haiku summary. Both options use tokens."],
   ["cleanvoice", "Delete recorded and spoken audio after review while retaining chat text. In /voice, Voice retention controls the monthly sweep. It defaults to the 6th and keeps the current month."],

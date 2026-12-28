@@ -1,4 +1,4 @@
-import { arrival, cameraFor, closestRoom, drawDesk, drawWorld, gameLines, limitToWorld, makeWorld, worldPalette } from "./workflowworld.js"
+import { arrival, cameraFor, closestRoom, drawDesk, drawWorld, gameLines, limitToWorld, makeHall, makeWorld, worldPalette } from "./workflowworld.js"
 
 const pageSize = 36
 const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
@@ -11,6 +11,7 @@ const timestamp = value => Number.isFinite(value) && value > 0 ? new Date(value)
 const status = (item) => label(item.status, item.running ? "Running" : item.failed ? "Failed" : item.saved ? "Saved" : "Recorded", 48)
 const worker = item => item.worker || ["subagent", "remote", "agent"].includes(item.kind)
 const working = item => !!item.running || /^(running|working|live|active|busy)$/i.test(status(item))
+const byDate = (a,b) => (b.time??b.end??b.start??0)-(a.time??a.end??a.start??0) || (b.order??0)-(a.order??0)
 const workerName = item => label(item.name, label(item.title, "Worker"))
 const movement = key => Object.hasOwn(directions, key) ? directions[key] : undefined
 
@@ -57,9 +58,9 @@ function currentOnly(tab) {
   }
 }
 
-function normalized(result) {
+function normalized(result, factory = false) {
   const rooms = new Map()
-  for (const session of array(result?.sessions)) {
+  for (const session of array(factory ? result?.projects : result?.sessions)) {
     if (typeof session.id !== "string" || !session.id || rooms.has(session.id)) continue
     rooms.set(session.id, { ...session, title: label(session.title, "Untitled session"), status: status(session) })
   }
@@ -70,7 +71,7 @@ function normalized(result) {
   }
 }
 
-export function createWorkflowGame(container, access) {
+export function createWorkflowGame(container, access, enterFactory) {
   container.className = "wf-game"
   container.innerHTML = '<div class="wg-head"><div><h2>Studio / Factory</h2><p></p></div><div class="wg-head-actions"></div></div>' +
     '<div class="wg-content"><div class="wg-world"><div class="wg-window">' +
@@ -89,6 +90,12 @@ export function createWorkflowGame(container, access) {
   const friendName = companionBox.querySelector("b"), speech = companionBox.querySelector("p")
   const pad = container.querySelector(".wg-pad"), nav = container.querySelector(".wg-panel-nav")
   const lookup = container.querySelector(".wg-lookup"), records = container.querySelector(".wg-records")
+  const picker = element("select", "", "wg-project")
+  picker.setAttribute("aria-label", "Factory project")
+  folder.after(picker)
+  const gallery = element("figure", "", "wg-gallery")
+  container.querySelector(".wg-world").append(gallery)
+  gallery.hidden = picker.hidden = true
   const search = element("input")
   search.type = "search"
   search.placeholder = "Find a session"
@@ -97,6 +104,7 @@ export function createWorkflowGame(container, access) {
   const motion = matchMedia("(prefers-reduced-motion: reduce)")
   const held = new Set()
   let active = false, network = false, tab, world = makeWorld([])
+  let factory = false, projects = [], preferred, imageRequest, photoKey, captureList, focusedWorker
   let actor = { ...arrival, facing: 1 }, friend = { x: arrival.x - 12, y: arrival.y - 7 }, camera
   let selected, target, details, page = "sessions", shown = pageSize, expanded
   let roomRequest, worldRequest, roomProblem, worldProblem, busy = false, helper, compliment = 0, speakUntil = 0
@@ -140,10 +148,11 @@ export function createWorkflowGame(container, access) {
   const refresh = control("Refresh", () => {
     if (network && allowed()) void loadWorld()
   }, "wg-small")
-  head.append(refresh, control("Sessions", () => {
+  const sessionsButton = control("Sessions", () => {
     setPage("sessions")
     search.focus()
-  }, "wg-small"))
+  }, "wg-small")
+  head.append(refresh, sessionsButton)
   const inspectButton = control("Open nearby studio", () => { const room = nearest(); if (room) travel(room) }, "wg-interact")
   pad.append(inspectButton)
   for (const [key, title] of [["ArrowUp", "↑"], ["ArrowLeft", "←"], ["ArrowDown", "↓"], ["ArrowRight", "→"]]) {
@@ -160,12 +169,15 @@ export function createWorkflowGame(container, access) {
   }
 
   function paint(now) {
-    if (!sameView() || !ctx) return
+    if (!sameView() || !ctx || (factory && !world.stations)) return
     camera = cameraFor(world, actor, frame.width, frame.height)
     const room = nearest()
     const highlight = hoverRoom ?? room
     inspectButton.disabled = !room
-    if (liveKey !== highlight?.id) {
+    if (factory) {
+      const text = highlight ? (highlight.seat ? highlight.title : "Lead · " + highlight.title) + " · " + highlight.status : "Select a desk to inspect its worker"
+      if (location.textContent !== text) location.textContent = text
+    } else if (liveKey !== highlight?.id) {
       liveKey = highlight?.id
       location.textContent = highlight ? highlight.title + " · " + highlight.status : "Studio floor · walk to a door"
     } else if (!location.textContent) {
@@ -189,7 +201,7 @@ export function createWorkflowGame(container, access) {
   }
   function run(now) {
     animation = undefined
-    if (!sameView() || motion.matches || page === "crew") return
+    if (!sameView() || motion.matches || (!factory && page === "crew")) return
     const cadence = held.size || target || now < speakUntil ? 38 : 110
     if (now - previousDraw >= cadence) {
       const dt = Math.min(60, now - (previousDraw || now - 20)) / 1000
@@ -299,7 +311,7 @@ export function createWorkflowGame(container, access) {
     page = next
     shown = pageSize
     expanded = undefined
-    if (page === "crew") {
+    if (!factory && page === "crew") {
       stopMotion()
       container.scrollTop = 0
     } else if (container.classList.contains("wg-wide")) startMotion()
@@ -307,6 +319,21 @@ export function createWorkflowGame(container, access) {
     renderPanel()
   }
   function travel(room) {
+    if (factory) {
+      if (Math.abs(actor.y-room.y)>500) {
+        actor.y = room.y+24
+        friend.y = actor.y-7
+      }
+      go(room.x, room.y + 19)
+      focusedWorker = room.id
+      shown = (Math.floor(Math.max(0,room.seat-1)/pageSize)+1)*pageSize
+      page = "crew"
+      renderPanel()
+      const tile = records.querySelector("[aria-pressed=true]")
+      if (tile) tile.scrollIntoView({block:"nearest"})
+      else records.scrollTop = 0
+      return
+    }
     go(room.x, room.y + 13)
     if (selected === room.id && page !== "sessions") return
     if (selected === room.id) { setPage("tasks"); return }
@@ -326,12 +353,16 @@ export function createWorkflowGame(container, access) {
     try {
       const result = await access.inspect(room.id, { signal: request.signal })
       if (request.signal.aborted || roomRequest !== request || !active || !allowed() || selected !== room.id) return
-      details = { ...room, ...result }
+      details = { ...room, ...result, id:room.id, title:room.title }
+      if (factory) {
+        arrangeHall()
+        showCapture()
+      }
       if (result?.companion) applyCompanion(result.companion)
       paint(performance.now())
     } catch {
       if (request.signal.aborted || roomRequest !== request || !active) return
-      roomProblem = "Could not load this studio."
+      roomProblem = factory ? "Could not load this project." : "Could not load this studio."
     } finally {
       if (roomRequest === request) {
         roomRequest = undefined
@@ -339,8 +370,116 @@ export function createWorkflowGame(container, access) {
       }
     }
   }
+  function clearCapture() {
+    imageRequest?.abort()
+    imageRequest = photoKey = captureList = undefined
+    gallery.hidden = true
+    gallery.replaceChildren()
+  }
+  function showCapture(index) {
+    const screens = array(details?.screens).filter(screen => screen.key)
+    if (!network || !allowed() || !access.image || !screens.length) return clearCapture()
+    if (index === undefined) index = Math.max(0, screens.findIndex(item => item.key === photoKey))
+    const screen = screens[index]
+    const signature = JSON.stringify(screens.map(({key,name}) => [key,name]))
+    if (screen.key === photoKey && signature === captureList) return
+    clearCapture()
+    const request = imageRequest = new AbortController()
+    const id = selected
+    captureList = signature
+    photoKey = screen.key
+    gallery.hidden = false
+    const caption = element("figcaption")
+    const cycle = step => showCapture((index + step + screens.length) % screens.length)
+    const preview = element("img")
+    preview.alt = label(screen.name, "Project preview")
+    caption.append(element("span", preview.alt))
+    if (screens.length > 1) {
+      caption.prepend(control("‹", () => cycle(-1), "wg-small"))
+      caption.append(control("›", () => cycle(1), "wg-small"))
+      caption.firstChild.setAttribute("aria-label","Previous screenshot")
+      caption.lastChild.setAttribute("aria-label","Next screenshot")
+    }
+    const progress = element("p", "Loading preview…", "wg-note")
+    gallery.append(progress,caption)
+    void Promise.resolve().then(() => {
+      if (active && !request.signal.aborted && allowed()) return access.image(id, screen.key, {signal:request.signal})
+    }).then(url => {
+      if (!active || request.signal.aborted || selected !== id || !allowed()) return
+      if (typeof url !== "string" || !/^data:image\/(png|jpeg|webp);base64,/i.test(url)) throw new Error()
+      preview.src = url
+      progress.replaceWith(preview)
+    }).catch(() => { progress.textContent = "Preview unavailable" })
+  }
+  function arrangeHall() {
+    const crew = array(details.crew).sort(byDate)
+    hoverRoom = undefined
+    const previous = world.stations && world.rooms[0].id === selected && world.entrance
+    world = makeHall(details, crew.map((agent,index) => ({
+      id: "worker:" + (agent.key ?? index), title: workerName(agent), status:status(agent),
+    })))
+    details.crew = crew
+    if (!previous) {
+      actor = { ...world.entrance, facing: 1 }
+      friend = { x:actor.x-14, y:actor.y-7 }
+      target = hoverRoom = focusedWorker = undefined
+    } else if (previous.y !== world.entrance.y) {
+      actor.y = Math.max(22,actor.y+world.entrance.y-previous.y)
+      friend.y = actor.y-7
+      target = undefined
+    }
+    container.querySelector(".wg-world").hidden = false
+  }
+  function chooseProject(project) {
+    roomRequest?.abort()
+    roomRequest = roomProblem = undefined
+    clearCapture()
+    selected = picker.value = project.id
+    details = { ...project }
+    shown = pageSize
+    records.scrollTop = 0
+    page = "crew"
+    arrangeHall()
+    paint(performance.now())
+    renderPanel()
+    if (network && allowed() && access.inspect) void loadRoom(project)
+  }
+  picker.onchange = () => {
+    const project = projects.find(room => room.id === picker.value)
+    if (project) chooseProject(project)
+  }
+  function applyProjects(snapshot) {
+    const changed = projects.length !== snapshot.sessions.length || snapshot.sessions.some((project,i) =>
+      project.id !== projects[i].id || project.title !== projects[i].title)
+    projects = snapshot.sessions
+    if (changed) picker.replaceChildren(...projects.map(project => new Option(project.title,project.id)))
+    picker.hidden = !projects.length
+    picker.disabled = projects.length < 2
+    folder.textContent = ""
+    const project = projects.find(room => room.id === (selected ?? preferred)) ?? projects[0]
+    preferred = undefined
+    if (!project) {
+      roomRequest?.abort()
+      roomRequest = selected = details = undefined
+      clearCapture()
+      world = makeWorld([])
+      container.querySelector(".wg-world").hidden = true
+      return renderPanel()
+    }
+    if (selected !== project.id) return chooseProject(project)
+    picker.value = selected
+    if (network && details.title === project.title && details.status === project.status) return
+    details = network ? { ...details, title:project.title, status:project.status } : { ...project }
+    arrangeHall()
+    paint(performance.now())
+    renderPanel()
+  }
   function applyWorld(result) {
-    const snapshot = normalized(result)
+    const snapshot = normalized(result, factory && network)
+    if (factory) {
+      applyCompanion(snapshot.companion)
+      return applyProjects(snapshot)
+    }
     folder.textContent = snapshot.folder + " · " + snapshot.sessions.length + (snapshot.sessions.length === 1 ? " studio" : " studios")
     world = makeWorld(snapshot.sessions)
     liveKey = undefined
@@ -370,7 +509,7 @@ export function createWorkflowGame(container, access) {
       if (currentRoom() && !roomRequest && access.inspect) void loadRoom(currentRoom())
     } catch {
       if (request.signal.aborted || worldRequest !== request || !active) return
-      worldProblem = "Could not load studios."
+      worldProblem = factory ? "Could not load projects." : "Could not load studios."
     } finally {
       if (worldRequest === request) {
         worldRequest = undefined
@@ -389,6 +528,11 @@ export function createWorkflowGame(container, access) {
     try {
       const result=await access.load({signal:request.signal,live:true})
       if (request.signal.aborted || worldRequest!==request || !sameView() || !allowed()) return
+      if (factory) {
+        applyWorld(result)
+        if (currentRoom() && !roomRequest && access.inspect) await loadRoom(currentRoom())
+        return
+      }
       const old=currentRoom()
       const current=normalized(result).sessions
       const next=current.find(row=>row.id===selected)
@@ -433,7 +577,7 @@ export function createWorkflowGame(container, access) {
   }
 
   function renderDetails() {
-    if (roomRequest) records.append(element("p", "Loading recorded work…", "wg-empty"))
+    if (roomRequest && (!factory || !details?.crew)) records.append(element("p", "Loading recorded work…", "wg-empty"))
     if (roomProblem) {
       records.append(element("p", roomProblem, "wg-empty"), control("Retry", () => {
         const room = currentRoom()
@@ -443,7 +587,7 @@ export function createWorkflowGame(container, access) {
     const crew = Array.isArray(details?.crew) ? details.crew : []
     if (page === "crew" || page === "tasks") {
       const all = page === "crew"
-      const seats = all ? [...crew].sort((a,b)=>(b.time??b.end??b.start??0)-(a.time??a.end??a.start??0) || (b.order??0)-(a.order??0)) : crew
+      const seats = all && !factory ? [...crew].sort(byDate) : crew
       const limit = Number.isInteger(details?.limit) ? Math.max(0, details.limit) : 3
       const start = all ? Math.min(shown - pageSize, Math.max(0, Math.ceil(crew.length / pageSize) - 1) * pageSize) : 0
       const lead = label(details?.lead, label(currentRoom()?.agents?.[0], "Orchestrator"))
@@ -459,11 +603,14 @@ export function createWorkflowGame(container, access) {
         bar.append(prev, element("span", crew.length ? (start + 1) + "–" + Math.min(start + pageSize, crew.length) + " of " + crew.length : "No recorded workers"), next)
         records.append(bar)
       } else {
-        records.append(control("Factory · all subagents (" + crew.length + ") ›", () => setPage("crew"), "wg-small"))
+        const viewCrew = factory ? () => setPage("crew") : enterFactory ?? (() => setPage("crew"))
+        records.append(control((factory ? "All workers (" : "Factory · all subagents (") + crew.length + ") ›", viewCrew, "wg-small"))
       }
       const desks = element("div", "", "wg-desks")
       for (const [i, agent] of seats.slice(start, all ? start + pageSize : limit).entries()) {
-        const tile = element("article", "", "wg-desk")
+        const station = factory && world.stations[start+i+1]
+        const tile = station ? control("", () => travel(station), "wg-desk") : element("article", "", "wg-desk")
+        if (station) tile.setAttribute("aria-pressed", String(station.id === focusedWorker))
         const picture = element("canvas")
         picture.width = 20
         picture.height = 26
@@ -529,23 +676,28 @@ export function createWorkflowGame(container, access) {
 
   function renderPanel() {
     if (!active) return
-    container.classList.toggle("wg-wide", page === "crew")
+    container.classList.toggle("wg-wide", !factory && page === "crew")
     const scroll = records.scrollTop
     records.replaceChildren()
     nav.replaceChildren()
-    lookup.hidden = page !== "sessions"
-    if (page === "sessions") {
+    lookup.hidden = factory || page !== "sessions"
+    if (factory && !currentRoom()) {
+      records.append(element("p",worldProblem || (busy?"Loading projects…":"No projects recorded."),"wg-empty"))
+    } else if (page === "sessions") {
       nav.append(element("h3", "Studios"))
       if (busy) records.append(element("p", "Loading studios…", "wg-empty"))
       if (worldProblem) records.append(element("p", worldProblem, "wg-empty"))
       listSessions()
     } else {
       const room = currentRoom()
-      nav.append(control("‹ Sessions", () => setPage("sessions"), "wg-small"), element("h3", room?.title || "Studio"))
+      if (!factory) nav.append(control("‹ Sessions", () => setPage("sessions"), "wg-small"), element("h3", room?.title || "Studio"))
       const tabs = element("div", "", "wg-tabs")
       for (const [key, title] of [["tasks", "Tasks"], ["crew", "Factory"], ["messages", "Messages"], ["work", "Work"]]) {
         if (key === "work" && !network) continue
-        const button = control(title, () => setPage(key), "wg-small")
+        const button = control(factory && key === "crew" ? "Crew" : title, () => {
+          if (!factory && key === "crew" && enterFactory) enterFactory()
+          else setPage(key)
+        }, "wg-small")
         button.setAttribute("aria-pressed", String(key === page))
         tabs.append(button)
       }
@@ -558,6 +710,10 @@ export function createWorkflowGame(container, access) {
 
   function clear() {
     clearInterval(polling)
+    clearCapture()
+    projects = []
+    picker.replaceChildren()
+    picker.hidden = true
     worldRequest?.abort()
     roomRequest?.abort()
     worldRequest = roomRequest = undefined
@@ -582,16 +738,26 @@ export function createWorkflowGame(container, access) {
   }
 
   return {
-    show(next) {
+    show(next, asFactory = false) {
       const local = allowed() && typeof access?.load === "function"
-      if (!active || network !== local) {
+      if (!active || network !== local || factory !== asFactory) {
+        preferred = asFactory && currentRoom()?.factoryId
+        stopMotion()
         clear()
+        factory = asFactory
+        container.classList.toggle("wg-factory", factory)
+        container.querySelector("h2").textContent = factory ? "Factory" : "Studio"
+        container.querySelector(".wg-world").hidden = factory
+        sessionsButton.hidden = factory
+        frame.setAttribute("aria-label", factory ? "Factory hall. Use arrows or WASD to move, Enter to inspect a worker." :
+          "Session studio map. Use arrows or WASD to move, Enter to inspect a studio.")
+        inspectButton.textContent = factory ? "Inspect desk" : "Open nearby studio"
         tab = next
         active = true
         network = local
         refresh.hidden = !local
         container.hidden = false
-        applyWorld(currentOnly(next))
+        if (!factory || !local) applyWorld(currentOnly(next))
         if (local) {void loadWorld();polling=setInterval(refreshLive,7500)}
         startMotion()
       } else if (!network && tab !== next) {

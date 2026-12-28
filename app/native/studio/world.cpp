@@ -136,7 +136,7 @@ struct World::Impl {
 
   Point desiredCamera() const {
     const auto w = area.w / zoom, h = area.h / zoom;
-    return {std::clamp(avatar.x-w*.46F,0.F,std::max(0.F,floor.width()-w)),
+    return {std::clamp(avatar.x-w*(floor.expanded?.5F:.46F),0.F,std::max(0.F,floor.width()-w)),
       std::clamp(avatar.y-h*.51F,0.F,std::max(0.F,floor.height()-h))};
   }
   Point origin() const {
@@ -144,7 +144,8 @@ struct World::Impl {
       area.y + std::max(0.F,(area.h-floor.height()*zoom)/2)};
   }
   void setZoom() {
-    zoom = std::clamp(std::min(area.w/620.F, area.h/378.F),1.25F,2.1F);
+    zoom = floor.expanded ? std::clamp(std::min(area.w/710.F,area.h/396.F),1.12F,2.1F)
+                          : std::clamp(std::min(area.w/620.F, area.h/378.F),1.25F,2.1F);
   }
   int findRoom(const std::string& id) const {
     if (id.empty()) return -1;
@@ -287,19 +288,19 @@ struct World::Impl {
     const auto first=(slot-roomSlots[index])*office::seatsPerBay;
     const auto style=projectStyle(room);
     const auto title=room.title.empty()?std::string_view("Session"):std::string_view(room.title);
-    if (floor.expanded && slot!=roomSlots[index]) {
-      scene.center({p.x,p.y-67},9,126,"SUBAGENTS",office::mint);
-    } else if (first==0) {
-      if(floor.expanded) {
-        scene.rect(p.x-27,p.y+74,54,4,office::peach);
-        scene.rect(p.x-28,p.y+66,2,12,office::peach);
-        scene.rect(p.x+26,p.y+66,2,12,office::peach);
-        scene.center({p.x,p.y+62},8,50,"ENTRY",office::ivory);
+    if (floor.expanded) {
+      office::bench(scene,p,first==0);
+      if(first==0) {
+        scene.rect(p.x-70,p.y-73,116,22,office::ink);
+        scene.rect(p.x-70,p.y-73,116,2,office::peach);
+        scene.center({p.x-12,p.y-69},12,110,title,office::ivory);
+        office::projectTerminal(scene,p);
       }
+    } else if (first==0) {
       office::projectTerminal(scene,p);
       scene.rect(p.x-55,p.y-71,100,20,office::ink);
       scene.rect(p.x-55,p.y-71,2,20,signal(room.status,live(room.status)));
-      scene.center({p.x-4,p.y-70},9,94,floor.expanded?"ORCHESTRATOR":room.project.empty()?title:std::string_view(room.project),office::ivory);
+      scene.center({p.x-4,p.y-70},9,94,room.project.empty()?title:std::string_view(room.project),office::ivory);
       scene.center({p.x-4,p.y-60},8,94,room.project.empty()?std::string_view(room.status):title,0xb7c9df);
     } else {
       const auto range=std::to_string(first)+" – "+std::to_string(std::min(first+2,static_cast<int>(room.agents.size())-1));
@@ -310,7 +311,8 @@ struct World::Impl {
     for (int seat=0;seat<office::seatsPerBay;++seat) {
       const auto i=agentAt(slot,seat);
       if (i<0) {
-        office::sideTable(scene,office::agentPosition(p,seat),style+seat);
+        if(floor.expanded)office::plant(scene,office::agentPosition(p,seat).x,p.y-4,style+seat,true);
+        else office::sideTable(scene,office::agentPosition(p,seat),style+seat);
         continue;
       }
       const std::string_view status=static_cast<std::size_t>(i)<room.states.size() && !room.states[i].empty() ?
@@ -324,7 +326,7 @@ struct World::Impl {
         scene.rect(at.x+16,p.y+27,2,3,office::mint);
       }
       office::station(scene,at,room.agents[i],status,i==0,
-        signal(status,running),running,time,style+i);
+        signal(status,running),running,time,style+i,floor.expanded);
     }
   }
 };
@@ -423,7 +425,10 @@ void World::updateRooms(const std::vector<Room>& rooms) {
   }
   for (std::size_t i=0;i<rooms.size();++i)
     if (!placed[i]) order.push_back(static_cast<int>(i));
-  const bool entering=state.floor.expanded && state.rooms.empty();
+  const bool entering=state.floor.expanded && !rooms.empty() &&
+    (state.rooms.empty() || state.rooms.front().id!=rooms.front().id);
+  const Point oldEntrance=state.floor.expanded && !state.rooms.empty() ?
+    state.floor.center(state.roomSlots[0]) : Point{};
   state.floor.columns=state.floor.expanded ? std::max(5,logicalColumns(bays)|1) : logicalColumns(bays);
   state.rooms=rooms;
   state.roomSlots.resize(rooms.size());
@@ -434,18 +439,23 @@ void World::updateRooms(const std::vector<Room>& rooms) {
     state.roomSlots[index]=static_cast<int>(slots.size());
     slots.insert(slots.end(),bayCount(rooms[index]),index);
   }
-  state.floor.rows=std::max(state.floor.expanded?4:2,(static_cast<int>(bays)+(state.floor.expanded?1:0)+state.floor.columns-1)/state.floor.columns);
+  state.floor.rows=std::max(state.floor.expanded?3:2,(static_cast<int>(bays)+(state.floor.expanded?1:0)+state.floor.columns-1)/state.floor.columns);
   if (state.floor.expanded && !rooms.empty()) {
     state.factoryLayout();
-    if(entering) {
-      const auto door=state.floor.center(state.roomSlots[0]);
-      state.avatar={door.x,door.y+office::hallway};
-      state.follower={door.x-16,door.y+office::hallway};
+    const auto door=state.floor.center(state.roomSlots[0]);
+    if(entering || door!=oldEntrance) {
+      // The detail packet can arrive after the initial one-person hall.
+      // Keep the entire view anchored to the entry as the floor grows.
+      state.cancel();
+      state.avatar=entering ? Point{door.x,door.y+office::hallway} :
+        Point{state.avatar.x+door.x-oldEntrance.x,state.avatar.y+door.y-oldEntrance.y};
+      state.avatar=state.floor.nearestOpen(state.avatar);
+      state.follower={state.avatar.x-16,state.avatar.y};
       state.camera=state.desiredCamera();
     }
   }
   const int near=state.findRoom(nearID);
-  if (near>=0) {
+  if (!state.floor.expanded && near>=0) {
     const auto desk=state.floor.center(state.roomSlots[near]);
     const Point delta{desk.x-previousDesk.x,desk.y-previousDesk.y};
     state.avatar={state.avatar.x+delta.x,state.avatar.y+delta.y};
@@ -554,7 +564,27 @@ void World::draw(Canvas& canvas) {
   canvas.clip(area);
   canvas.rect(area.x,area.y,area.w,area.h,0x151f2c);
   office::Scene scene{canvas,area,state.camera,state.origin(),state.zoom};
-  office::flooring(scene,state.floor);
+  if(state.floor.expanded) {
+    if(state.rooms.empty()){canvas.unclip();return;}
+    office::hallFloor(scene,state.floor,projectStyle(state.rooms.front()));
+    // A short dotted path follows the actual aisle turns, including
+    // floor clicks. It never spans the full length of a large archive.
+    Point from=state.avatar;
+    float distance=10;
+    int dots=0;
+    for(auto i=state.next;i<state.route.size() && dots<8;++i){
+      const Point to=state.route[i];
+      const float span=length(from,to);
+      while(distance<=span && dots<8){
+        const float t=distance/span;
+        scene.rect(std::lerp(from.x,to.x,t)-1,std::lerp(from.y,to.y,t)-1,3,3,office::mint,.9f-dots*.08f);
+        distance+=10;
+        ++dots;
+      }
+      distance-=span;
+      from=to;
+    }
+  } else office::flooring(scene,state.floor);
   const float time=state.reduced?0:state.clock;
   const int near=state.nearby();
   const auto& floor=state.floor;
@@ -562,7 +592,7 @@ void World::draw(Canvas& canvas) {
   const int firstCol=std::max(0,floor.column(scene.top.x)-1);
   const int lastRow=std::min(floor.rows-1,floor.row(scene.bottom())+2);
   const int lastCol=std::min(floor.columns-1,floor.column(scene.right())+1);
-  for (int row=firstRow;row<=lastRow;++row) for (int col=firstCol;col<=lastCol;++col) {
+  if(!floor.expanded)for (int row=firstRow;row<=lastRow;++row) for (int col=firstCol;col<=lastCol;++col) {
     const int slot=row*floor.columns+col;
     const auto p=floor.center(slot);
     const int index=floor.room(slot);
@@ -571,7 +601,7 @@ void World::draw(Canvas& canvas) {
       continue;
     }
     const auto& room=state.rooms[index];
-    office::roomShell(scene,p,projectStyle(room),signal(room.status,live(room.status)),floor.expanded,
+    office::roomShell(scene,p,projectStyle(room),signal(room.status,live(room.status)),
       index==near || index==state.selected);
   }
   for (std::size_t i=0;i<state.chips.size();++i) {
@@ -621,6 +651,8 @@ void World::draw(Canvas& canvas) {
 }
 
 void World::selfTest() {
+  check(office::badgeName("Atlas 02")=="Atlas02" && office::badgeName("Finch")=="Finch" &&
+        office::badgeName("Żółty 101")=="Żół…101","Factory badges must preserve short names and identifying suffixes");
   World world;
   world.resize({17,62,925,654});
   world.updateRooms({{"review","Review desk","Running",2,"Orchard",{"Finch","Lumen"}},
@@ -737,14 +769,39 @@ void World::selfTest() {
   const auto score=world.collected();
   world.setExpanded(true);
   world.resize({0,0,1240,616});
+  world.updateRooms({crew});
+  const auto& hall=*world.impl;
+  const auto deskHit=[&](Point p) {
+    return world.targetAt(hall.origin().x+(p.x-hall.camera.x)*hall.zoom,
+                          hall.origin().y+(p.y-hall.camera.y)*hall.zoom);
+  };
+  const auto front=hall.floor.center(hall.roomSlots.at(0));
+  check(deskHit(office::projectComputer(front))==std::pair{0,-1},"Factory PC must open the active project");
+  check(deskHit(office::agentPosition(front,1))==std::pair{0,0},"Factory lead must own the center hit target");
+  check(!hall.floor.solid({front.x+office::roomHalf,front.y-30}),"Factory desks must have no enclosing walls");
+  for(int worker=1;worker<=7;++worker){
+    world.walkToAgent(0,worker);
+    for(int i=0;i<480 && world.target()>=0;++i)world.step(1.F/60,0,0);
+    check(world.nearbyAgent()==worker,"Open aisles must reach each worker");
+  }
+  world.walkToAgent(0,1);
+  std::swap(crew.agents[1],crew.agents[2]);
+  std::swap(crew.agentKeys[1],crew.agentKeys[2]);
+  world.updateRooms({crew});
+  for(int i=0;i<480 && world.target()>=0;++i)world.step(1.F/60,0,0);
+  check(world.nearbyAgent()==2,"Factory routes follow the worker after a refresh");
+  crew.id="6";
+  world.updateRooms({crew});
+  check(hall.avatar==Point{front.x,front.y+office::hallway},"Project changes must start at the entrance");
   crew.agents.resize(25001,"Archive");
   crew.states.resize(25001,"Recorded");
   world.updateRooms({crew});
   check(world.goal()==0 && world.impl->floor.expanded, "The hall must have an independent open floor");
+  const auto newFront=hall.floor.center(hall.roomSlots.at(0));
+  check(hall.avatar==Point{newFront.x,newFront.y+office::hallway},"Async roster growth must preserve the entrance");
   world.walkToAgent(0,25000);
   for (int i=0;i<480 && world.target()>=0;++i) world.step(1.F/60,0,0);
   check(world.nearbyAgent()==25000, "The last historical desk must scroll into view");
-  const auto& hall=*world.impl;
   const auto position=[&](int i){
     const int seat=hall.desks.at(i);
     return office::agentPosition(hall.floor.center(seat/office::seatsPerBay),seat%office::seatsPerBay);
@@ -754,9 +811,7 @@ void World::selfTest() {
   const Point entrance{center.x,center.y+office::hallway};
   check(position(0).x==center.x && hall.roomSlots[0]%hall.floor.columns==hall.floor.columns/2,"Factory lead must be centered at the entrance");
   for(int i=2;i<=25000;++i)check(length(entrance,position(i))>=length(entrance,position(i-1)),"Seat proximity must follow recency");
-  const auto hit=world.targetAt(hall.origin().x+(far.x-hall.camera.x)*hall.zoom,
-    hall.origin().y+(far.y-hall.camera.y)*hall.zoom);
-  check(hit==std::pair{0,25000}, "The hall must retain the original roster index after scrolling");
+  check(deskHit(far)==std::pair{0,25000}, "The hall must retain the original roster index after scrolling");
   world.step(1.F/60,1,0);
   world.setExpanded(false);
   check(world.impl->avatar==saved && world.collected()==score && world.nearbyAgent()==7,
