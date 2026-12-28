@@ -55,11 +55,12 @@ import { execFile } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { formatToolName } from "../phone/tool-names.js"
 import { openRepos, openGitRemote, openGitSettings, toggleGitAuto, restoreBoxAuto } from "./component/repo-actions"
-import { closeRepoControls, discoverRepos } from "./context/repo-control.js"
+import { closeRepoControls } from "./context/repo-control.js"
 import { dropsBlocked, selectionWithPaths, textWithPaths } from "./context/attachments"
 import { modelVariants } from "./context/variants"
 import { boxDir, ownSettings, resetBox, restartBox, setOwnSettings } from "./context/box"
 import { ensureMcpFile, importMcp, mcpFile } from "./context/mcp"
+import { activeMcp, isGithub, mcpLabel, mcpStatus } from "./context/mcp-routing.js"
 import { discoverMods, ensureModsDir, modEnabled, modsDir, modsEnabled, modsShows, setModEnabled, setModsSetting } from "./context/mods"
 import { batch, createEffect, createMemo, createResource, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js"
 import { spawn, spawnSync } from "node:child_process"
@@ -1094,7 +1095,7 @@ function DialogHarnessSettings() {
     add("access", "Access", "permissions and tool preferences", undefined, name)
     if (engine === "codex") add("codex.queue", "Follow-ups", "queue, steer or hold", followupMode(currentFollowupMode()).title, name)
     if (!engine && claudeHosted()) add("mods.list", "Claude Code mods", "configure installed mods", undefined, name)
-    if (!engine || store.mcp?.length) add("mcp.list", "MCP servers", "connections and status", undefined, name)
+    add("mcp.list", "MCP servers", "connections and status", undefined, name)
     add("orchestrator.settings", "Subagents", "delegation and model selection", undefined, "Clanker-Code")
     add("harness.status", "Session details", "engine, usage and local data", undefined, "Clanker-Code")
     add("reload-engine", "Restart this engine", "apply saved settings when idle", undefined, "Clanker-Code")
@@ -1902,46 +1903,72 @@ function DialogThemes() {
   void confirmed
 }
 
-function DialogMcp() {
+function DialogMcp(props) {
+  const owner = active()
+  const engine = store.engine || "claude"
+  const title = harnessById(engine)?.name ?? "Claude Code"
+  const local = () => !isRemoteLinkInput() && owner === active() && engine === (store.engine || "claude")
+  const notify = message => toast.show({variant:"info",message,duration:4500})
+  const settings = () => { if (local()) dialog.push(() => <DialogMcp settings />) }
+  const edit = () => { if (local()) { ensureMcpFile(); openURL(mcpFile) } }
   onMount(() => void refreshMcp())
-  return (
-    <DialogSelect
-      title="MCP servers"
-      options={store.mcp.map((server) => ({
-        title: server.name === "acode" ? "Clanker-Code" : server.name,
-        value: server.name,
-        description: server.scope ? `(${server.scope})` : undefined,
-        footer: server.status,
-        gutter: (
-          <text
-            fg={
-              server.status === "connected"
-                ? theme.success
-                : server.status === "failed"
-                  ? theme.error
-                  : server.status === "disabled"
-                    ? theme.textMuted
-                    : theme.warning
-            }
-          >
-            ⊙
-          </text>
-        ),
-      }))}
-      emptyText="No MCP servers yet — ctrl+e opens Clanker-Code's MCP file"
-      onSelect={(option) => {
-        const server = store.mcp.find((item) => item.name === option.value)
-        if (!server) return
-        void toggleMcp(server.name, server.status === "disabled")
-      }}
-      actions={[
-        { keybind: "ctrl+r", label: "reconnect", run: (option) => void reconnectMcp(option.value) },
-        // Clanker-Code's own servers live in its secrets file, auth.json (restart the tab after editing it).
-        { keybind: "ctrl+e", label: "edit Clanker-Code servers", run: () => (ensureMcpFile(), openURL(mcpFile)) },
-      ]}
-      footer={<text fg={theme.text}>enter <span style={{ fg: theme.textMuted }}>toggle</span></text>}
-    />
-  )
+  function choose({value}) {
+    if (!local()) return
+    if (value === ":manage") return settings()
+    if (value === ":edit" || value === ":github") return edit()
+    if (value === ":claude" || value === ":opencode") {
+      const count = importMcp(value.slice(1))
+      void refreshMcp()
+      return notify("Imported " + count + " servers. Reconnect to load newly shared tools.")
+    }
+    const server = store.mcp.find(item => item.name === value)
+    if (!server) return
+    if (server.locked) return notify("Disabled in the MCP file. Use Ctrl+E to edit it locally.")
+    if (server.status === "unsupported") return notify("This harness cannot use this server or transport.")
+    if (server.status === "missing") return notify("Server command unavailable. Check the command in the MCP file.")
+    const enable = server.status === "disabled" || server.status === "unshared"
+    const change = () => {
+      if (!local()) return
+      void toggleMcp(server.name,enable)
+      if (store.status==="running") notify("This turn keeps its tools. Changes apply when it finishes.")
+    }
+    if (!enable || !server.managed) return change()
+    // Never hand credentials to a new adapter just because its list was opened.
+    dialog.push(() => <DialogSelect localOnly title={"Share " + mcpLabel(value) + " with " + title + "?"}
+      options={[
+        {title:"Cancel",value:"no"},
+        {title:isGithub(value) ? "Allow on request" : "Share this server",value:"yes"},
+      ]} onSelect={option => { dialog.pop(); if (option.value === "yes") change() }}
+      footer={<text fg={theme.textMuted}>This harness can receive the server command, environment and headers{isGithub(value) ? " for an explicit GitHub request." : "."}</text>}/>)
+  }
+  const options = createMemo(() => {
+    const rows = store.mcp.map(server => ({
+      title:mcpLabel(server.name), value:server.name,
+      category:activeMcp(server) ? "Active" : "Servers",
+      description:server.status === "request" ? "Start a prompt with @github" : server.locked ? "Off in MCP file" : server.scope,
+      footer:mcpStatus[server.status] ?? server.status,
+      gutter:<text fg={activeMcp(server) ? theme.success : server.status==="failed" ? theme.error : theme.textMuted}>⊙</text>,
+    }))
+    if (props.settings) {
+      if (!store.mcp.some(row => isGithub(row.name))) rows.splice(store.mcp.filter(activeMcp).length,0,{title:"Set up GitHub",value:":github",category:"Servers",description:"Add mcp:github to the MCP file"})
+      rows.push(
+        {title:"Import from Claude Code",value:":claude",category:"Manage"},
+        {title:"Import from opencode",value:":opencode",category:"Manage"},
+        {title:"Edit local MCP file",value:":edit",category:"Manage",description:"Contains credentials"},
+      )
+    } else rows.push({title:"MCP settings",value:":manage",category:"Manage",description:"Share, import or configure servers"})
+    return rows
+  })
+  return <DialogSelect localOnly={!!props.settings} title={(props.settings ? "MCP settings" : "MCP servers") + " · " + title}
+    options={options()} onSelect={choose} onRightClick={props.settings ? choose : settings}
+    actions={[
+      {keybind:"ctrl+r",label:"reconnect",run:option => {
+        if (local() && store.mcp.some(s => s.name === option.value)) void reconnectMcp(option.value)
+      }},
+      {keybind:"ctrl+e",label:"edit file",run:edit},
+    ]}
+    footer={<text fg={theme.textMuted}>{engine === "acode" ? "Choose an external harness to use MCP servers." :
+      "Enter toggles sharing · GitHub runs only on request"}</text>}/>
 }
 
 function DialogStatus() {
@@ -1994,7 +2021,7 @@ function DialogStatus() {
                 <span style={{ fg: server.status === "connected" ? theme.success : server.status === "failed" ? theme.error : theme.textMuted }}>
                   •
                 </span>{" "}
-                {server.name === "acode" ? "Clanker-Code" : server.name} <span>{server.status}</span>
+                {mcpLabel(server.name)} <span>{mcpStatus[server.status] ?? server.status}</span>
               </text>
             )}
           </For>
@@ -3377,6 +3404,12 @@ function DialogSettings() {
         }
         const setting = settings.find((item) => item.key === option.value)
         if (!setting) return
+        if (["codexMcp","opencodeMcp"].includes(setting.key) && setting.get()) {
+          // Turning off sharing also revokes individual grants for this adapter.
+          const engine = setting.key.slice(0,-3)
+          const denied = Object.entries(config.mcpAccess?.[engine] ?? {}).filter(([,on]) => !on)
+          config.mcpAccess = { ...config.mcpAccess, [engine]: Object.fromEntries(denied) }
+        }
         setting.set(!setting.get())
         setTick((value) => value + 1)
         // Orchestrator mode turned on for the first time: open its setup right away.
@@ -3389,9 +3422,9 @@ function DialogSettings() {
           // Changing a connector should never reconnect another harness.
           const target = setting.key === "codexMcp" ? "codex" : setting.key === "opencodeMcp" ? "opencode" : undefined
           for (const tab of tabs()) {
-            if (!tab.live || tab.store.status !== "idle" || tab.updateBlocker()) continue
-            if (target ? tab.store.engine !== target : tab.store.engine) continue
-            void tab.restart()
+            if (target) {
+              if (tab.store.engine === target) void tab.reloadMcp()
+            } else if (tab.live && tab.store.status === "idle" && !tab.updateBlocker() && !tab.store.engine) void tab.restart()
           }
           toast.show({ variant: "info", message: "Applied to idle sessions; running ones pick it up when restarted", duration: 3000 })
         }
@@ -4235,8 +4268,7 @@ export function App() {
 
   onMount(() => {
     restoreBoxAuto()
-    const timer=setTimeout(()=>void discoverRepos(active()?.store.cwd || process.cwd()).catch(()=>{}),1800)
-    onCleanup(()=>{clearTimeout(timer);closeRepoControls()})
+    onCleanup(closeRepoControls)
     void refreshTools()
     const stop = watchProviders(() => configuredBrand(config, tabs(), HARNESSES, process.env))
     onCleanup(stop)
@@ -5026,6 +5058,7 @@ export function App() {
       run: () => void setMode(store.mode === "acceptEdits" ? "default" : "acceptEdits"),
     },
     { id: "mcp.list", title: "MCP servers", category: "Agent", slash: "mcps", slashAliases: ["mcp"], run: () => dialog.replace(() => <DialogMcp />) },
+    { id: "mcp.settings", title:"MCP server settings", category:"Agent", slash:"mcp-settings", run:() => { if (!isRemoteLinkInput()) dialog.replace(() => <DialogMcp settings />) } },
     { id: "theme.switch", title: "Switch theme", category: "System", slash: "themes", slashAliases: ["theme"], run: () => dialog.replace(() => <DialogThemes />) },
     { id: "status.show", title: "View status", category: "System", slash: "status", run: () => dialog.replace(() => <DialogStatus />) },
     { id:"guide.features",title:"Browse all features",category:"System",slash:"features",run:()=>openGuide() },

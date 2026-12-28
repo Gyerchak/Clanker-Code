@@ -2,7 +2,7 @@ import { createSignal } from "solid-js"
 import path from "node:path"
 import { config, configRevision, saveConfig } from "./config"
 import { dataDir } from "./paths.js"
-import { listRepoRemotes, planLocalRepos, repoRoot } from "./repo-actions.js"
+import { listRepoRemotes, NoRepositories, planLocalRepos, repoRoot } from "./repo-actions.js"
 import { autoScope, startRepoAuto } from "./repo-auto.js"
 import { boxApproval, boxWorkspace } from "./repo-box.js"
 
@@ -25,7 +25,7 @@ export function repoControl(cwd) {
   const ui=current()[repoWorkspace(cwd)]??{}
   const saved=repoSettings(cwd)
   const target=ui.targets?.find(row=>row.name===saved.remote) ?? (!saved.remote && ui.targets?.[0])
-  return {label:target?.label || saved.label || (ui.targets?"Git":"GitHub"),
+  return {label:target?.label || saved.label || "Git",
     remote:target?.name || saved.remote, on:!!ui.run, busy:!!ui.busy, status:ui.status, error:ui.error}
 }
 const setState=(cwd,patch)=>setCurrent(map=>({...map,[cwd]:{...map[cwd],...patch}}))
@@ -43,6 +43,10 @@ function detach(cwd) {
   const prior=current()[cwd]
   prior?.run?.stop?.()
   setState(cwd,{run:undefined,busy:false,error:false,status:prior?.busy?"Stopping after the current Git step":"Auto off"})
+}
+function missingRepos(cwd,revision) {
+  if(revision)approval.disable(revision)
+  setState(cwd,{run:undefined,busy:false,error:false,status:"Auto off · No reviewed repositories. Review Auto again when available."})
 }
 export function stopRepoAuto(cwd) {
   cwd=repoWorkspace(cwd)
@@ -92,6 +96,7 @@ function start(cwd,plan,settings,idle,notify,revision) {
       notify("success",message)
     },
     onError:error=>{
+      if(error instanceof NoRepositories)return missingRepos(cwd,revision)
       if(revision)approval.disable(revision)
       update({run:undefined,busy:false,error:true,status:error.message})
       notify("error","Git Auto stopped · "+error.message)
@@ -126,7 +131,7 @@ export function watchBoxAuto(idle,notify) {
         if(run?.revision)detach(box)
         return
       }
-      if(run?.revision===row.revision && run.stop)return
+      if(run?.revision===row.revision && (run.stop || run.retryAt>Date.now()))return
       const {revision,owner,targets,status,...settings}=row
       if(run?.revision!==revision)detach(box)
       if(!approval.claim(row)) {
@@ -139,7 +144,12 @@ export function watchBoxAuto(idle,notify) {
       const approved=new Set(targets)
       plan.repos=plan.repos.filter(r=>approved.has(fingerprint(plan,r)))
       if(!plan.repos.length) {
-        setState(box,{run:{revision,settings},status:"Waiting for a reviewed checkout",busy:false})
+        if(!plan.skipped.length)return missingRepos(box,revision)
+        // A detached or conflicted checkout can recover. Keep checking for
+        // changed approvals promptly without re-planning on every sync.
+        const status="Waiting for a reviewed checkout"
+        approval.update(revision,status)
+        setState(box,{run:{revision,settings,retryAt:Date.now()+60000},status,busy:false})
         return
       }
       start(box,plan,settings,idle,notify,revision)

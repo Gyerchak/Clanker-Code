@@ -1,8 +1,42 @@
 import { execFile } from "node:child_process"
-import { readdirSync } from "node:fs"
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs"
 import path from "node:path"
 
 let cache
+
+// Worktrees and submodules can have a .git file instead of a directory.
+function checkout(cwd) {
+  let dir
+  try { dir = realpathSync(cwd) } catch { return false }
+  const ceilings = process.env.GIT_CEILING_DIRECTORIES?.split(path.delimiter)
+  for (;;) {
+    if (existsSync(path.join(dir, ".git"))) return path.join(dir, ".git")
+    const parent = path.dirname(dir)
+    if (parent === dir || ceilings?.includes(parent)) return false
+    dir = parent
+  }
+}
+
+export const hasGitCheckout = cwd => !!checkout(cwd)
+
+// The branch badge only needs symbolic HEAD. Don't run Git or resolve a
+// remote on every tab start. A detached checkout has no branch to show.
+export function localBranch(cwd) {
+  function smallFile(file) {
+    const stat = lstatSync(file)
+    if (stat.isFile() && stat.size <= 4096) return readFileSync(file, "utf8").trim()
+  }
+  try {
+    let dir = checkout(cwd)
+    if (!dir) return
+    if (!lstatSync(dir).isDirectory()) {
+      const match = /^gitdir: (.+)$/.exec(smallFile(dir))
+      if (!match) return
+      dir = path.resolve(path.dirname(dir),match[1])
+    }
+    return /^ref: refs\/heads\/([^\x00-\x20\x7f]+)$/.exec(smallFile(path.join(dir,"HEAD")))?.[1]
+  } catch { return }
+}
 
 function git(cwd        , args          ) {
   return new Promise          ((resolve) => {
@@ -38,9 +72,12 @@ function walk(root        , limit = 5000) {
   return out
 }
 
-export async function listFiles(cwd        , fresh = false) {
+export async function listFiles(cwd, fresh = false, checkout) {
   if (!fresh && cache && cache.cwd === cwd && Date.now() - cache.at < 15_000) return cache.files
-  let files = [...(await git(cwd, ["ls-files"])), ...(await git(cwd, ["ls-files", "--others", "--exclude-standard"]))]
+  let files = []
+  if (checkout ?? hasGitCheckout(cwd)) {
+    files = [...(await git(cwd, ["ls-files"])), ...(await git(cwd, ["ls-files", "--others", "--exclude-standard"]))]
+  }
   if (!files.length) files = walk(cwd)
   const dirs = new Set        ()
   for (const file of files) {

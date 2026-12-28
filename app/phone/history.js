@@ -1,5 +1,5 @@
 // The same read-only report runs in the browser sidebar and the phone workflow.
-import { calendarCells, quotaSources, usageBins, usagePeak, usageScopes, usageSeries, usageSources, usageSourceValue, visibleUsageSources } from "./usagebins.js"
+import { calendarCells, quotaSources, usageBins, usageIntervals, usagePeak, usageScopes, usageSeries, usageSources, usageSourceValue, usageSplits, visibleUsageSources } from "./usagebins.js"
 
 const ranges = ["1h", "5h", "24h", "3d", "7d", "30d", "all"]
 const metrics = { quota: "Quota", tokens: "Tokens", amount: "API value" }
@@ -43,7 +43,11 @@ function draw(root, data, metric, cumulative, selected) {
     const grid = append(chart, "div", "", "uh-grid")
     grid.style.bottom = fraction * 100 + "%"
     append(grid, "span", fraction && !peak ? "" : scale(fraction * peak))
-    const label = append(chart, "small", ticks.format(start + fraction * (end - start)))
+    // Calendar buckets have equal widths, even for short first and last periods.
+    const position = fraction * bins.length
+    const bin = bins[Math.floor(position)]
+    const stamp = bin ? bin.start + (position % 1) * (bin.end - bin.start) : end
+    const label = append(chart, "small", ticks.format(stamp))
     label.style.left = fraction * 100 + "%"
     label.style.transform = "translateX(" + fraction * -100 + "%)"
   }
@@ -84,8 +88,10 @@ function draw(root, data, metric, cumulative, selected) {
   legend.hidden = quota
   for (const source of series) markSource(legend, source, source.label)
   const note = root.querySelector(".uh-note")
-  note.textContent = quota ? "One account reading. ~ splits observed increases by local logged token share in the same window. Paired machines are excluded. Dashed line marks a reset." :
-    "Estimated API value in USD · * partial · — unavailable"
+  note.textContent = quota ? data.split === "total" ? "Account readings. A dashed line marks a reset." :
+    "One account reading. ~ estimates each share of observed increases from local tokens. Paired machines are excluded. A dashed line marks a reset." :
+    metric === "amount" ? "Estimated API value in USD · * partial · — unavailable" :
+    data.split === "tokens" ? "Cached input and cache writes are counted separately from uncached input." : ""
   if (latest < 0) append(chart, "strong", quota ? "No quota readings" : metric === "amount" && data.total.partial ? "Pricing unavailable" : "No recorded usage")
   const cursor = append(chart, "input", "")
   cursor.type = "range"
@@ -257,10 +263,12 @@ export function openUsageHistory(get, meter = "") {
       <div class="uh-result" hidden>
         <div class="uh-metrics"></div>
         <div class="uh-chart-controls">
-          <select class="uh-split" aria-label="Split by"><option value="source">By workspace</option><option value="session">By session</option></select>
-          <select class="uh-view" aria-label="Chart view"><option value="stacked">Stacked</option><option value="compare">Compare</option></select>
+          <label>Split by<select class="uh-split" aria-label="Split by"></select></label>
+          <label>Interval<select class="uh-interval" aria-label="Interval"></select></label>
+          <label>View<select class="uh-view" aria-label="Chart view"><option value="stacked">Stacked</option><option value="compare">Compare</option></select></label>
           <label class="uh-cumulative"><input type="checkbox"> Cumulative</label>
         </div>
+        <small class="uh-interval-note" hidden></small>
         <div class="uh-chart"></div>
         <ol class="uh-compare" aria-label="Ranked usage" hidden></ol>
         <div class="uh-calendar" hidden></div>
@@ -286,14 +294,21 @@ export function openUsageHistory(get, meter = "") {
   form.querySelector("span").textContent = Intl.DateTimeFormat().resolvedOptions().timeZone
   const result = find(".uh-result")
   const status = find('[role="status"]')
-  const query = { range: "24h", offset: 0, meter, provider: "", engine: "", model: "", source: "all", split: "source", sourceIds: "", sessionIds: "", bins: 48,
+  const query = { range: "24h", offset: 0, meter, provider: "", engine: "", model: "", source: "all", split: "source", interval: "auto", sourceIds: "", sessionIds: "", bins: 48,
     year:new Date().getFullYear(),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone }
   let metric = meter ? "quota" : "tokens", request = 0, data, graph
   const buttons = {}
   const toggle = find(".uh-cumulative input")
   const view = find(".uh-view")
   const split = find(".uh-split")
-  split.onchange = () => load({ split: split.value }, true)
+  const interval = find(".uh-interval")
+  for (const [key, label] of Object.entries(usageSplits)) split.add(new Option(label, key))
+  for (const [key, label] of Object.entries(usageIntervals)) interval.add(new Option(label, key))
+  split.onchange = () => {
+    if (split.value === "tokens") metric = "tokens"
+    load({ split: split.value }, true)
+  }
+  interval.onchange = () => load({ interval: interval.value }, true)
   const redraw = () => updateChart(data?.year ? find(".uh-calendar").selected :
     find(".uh-chart").hidden ? undefined : find(".uh-chart input")?.valueAsNumber)
   toggle.onchange = redraw
@@ -311,10 +326,14 @@ export function openUsageHistory(get, meter = "") {
     }
     const quota = metric === "quota"
     const compare = !quota && !data.year && view.value === "compare"
-    find(".uh-chart-controls").hidden = quota
+    split.querySelector('[value="tokens"]').textContent = metric !== "tokens" ? "Token type (switch to Tokens)" : usageSplits.tokens
+    interval.parentElement.hidden = compare || !!data.year
+    const notice = find(".uh-interval-note")
+    notice.hidden = interval.parentElement.hidden || !data.interval || data.interval === query.interval
+    notice.textContent = notice.hidden ? "" : "Using Auto because this interval would produce more than 120 bars. Choose a shorter range to use " + usageIntervals[query.interval] + "."
     find(".uh-choices").hidden = quota
-    find(".uh-cumulative").hidden = compare || !!data.year
-    view.hidden = !!data.year
+    find(".uh-cumulative").hidden = quota || compare || !!data.year
+    view.parentElement.hidden = quota || !!data.year
     find(".uh-chart").hidden = compare || !!data.year
     find(".uh-calendar").hidden = !data.year
     find(".uh-compare").hidden = !compare
@@ -324,15 +343,16 @@ export function openUsageHistory(get, meter = "") {
       drawCompare(dialog, data, metric)
     } else if (data.year) drawCalendar(dialog, data, metric, selected)
     else draw(dialog, data, metric, !quota && toggle.checked, selected)
-    if (!quota && data.split === "session" && data.sessionSeries?.some(s => s.other))
+    if (data.split === "session" && data.sessionSeries?.some(s => s.other))
       find(".uh-note").append(" Smaller sessions are grouped by workspace. Select sessions to see them individually.")
   }
   for (const [key, label] of Object.entries(metrics)) {
     buttons[key] = append(find(".uh-metrics"), "button", label)
     buttons[key].onclick = () => {
       metric = key
-      if (key === "quota" && (!query.meter || query.sessionIds)) {
-        return load({ meter: query.meter || data.meters[0].id, sessionIds: "" })
+      if (key === "amount" && query.split === "tokens") return load({ split: "source" }, true)
+      if (key === "quota" && (!query.meter || query.sessionIds || query.split === "tokens")) {
+        return load({ meter: query.meter || data.meters[0].id, sessionIds: "", split:query.split === "tokens" ? "source" : query.split })
       }
       redraw()
     }
@@ -428,6 +448,10 @@ export function openUsageHistory(get, meter = "") {
       query.meter = graph.meter
     }
     Object.assign(query, changes)
+    if (query.split === "tokens") {
+      if (metric === "quota") query.split = "source"
+      else metric = "tokens"
+    }
     yearButton.textContent = query.range === "year" ? "Back to graph" : "Year"
     year.hidden = query.range !== "year"
     if (query.range !== "custom") {
@@ -475,6 +499,7 @@ export function openUsageHistory(get, meter = "") {
         source.value = "selected"
       }
       split.value = query.split = data.split || "source"
+      interval.value = query.interval
       showChoices()
       const format = query.range === "custom" ? fullDate : date
       find(".uh-dates span").textContent = data.year ? "" : format.format(data.start) + " – " + format.format(data.end)
@@ -491,7 +516,7 @@ export function openUsageHistory(get, meter = "") {
       result.hidden = false
       if (refocus) {
         find(".wf-scroll").scrollTop = 0
-        const control = changes.split ? split : buttons[metric]
+        const control = changes.interval ? interval : changes.split ? split : buttons[metric]
         control.focus({ preventScroll: true })
       }
     } catch (error) {

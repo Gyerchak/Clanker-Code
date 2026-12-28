@@ -4,6 +4,7 @@ import { currentMix } from "./workerprofiles.js"
 import { creatorState } from "../../tools/studio/creative.mjs"
 import { botControl } from "./botstatus.js"
 import { sidebarChoice, presetReaSettings } from "./setupchoices.js"
+import { mcpSummary } from "./mcp-routing.js"
 import { breakEnd } from "./weekly"
 // The control rows of a tab, as data: the terminal's sidebar draws them, the web app's side panel too, so both show
 // and do the same. Each row: { id, icon, label, extra, on, highlight, click, right, ctrl, hint } — click / right /
@@ -153,6 +154,7 @@ export function controlRows(s, phone) {
   const inspectFiles = presetReaSettings(config,s.sessionID)?.enabled === true
   const delivery = followupControl(s)
   const schedules = scheduleControls(s)
+  const mcp = mcpSummary(s.mcp)
   return [
     { id:"thinking", icon:sidebarChoice(config, s.sessionID, "thinking") === "hide"?"○":"◉", on:sidebarChoice(config, s.sessionID, "thinking") !== "hide", label:"Thinking summaries", click:"session.toggle.thinking", right:"session.expand.thinking" },
     { id:"thinking-expanded", icon:"▾", on:sidebarChoice(config, s.sessionID, "thinkingExpanded") ?? sidebarChoice(config, s.sessionID, "transcriptDetail")==="high", label:"Expand summaries", click:"session.expand.thinking" },
@@ -166,6 +168,7 @@ export function controlRows(s, phone) {
     { id:"rea-animation",icon:inspection.enabled?"◉":"○",on:!!inspection.enabled,label:"REA-Animation",extra:inspection.automatic?" · VideoCreator":"",click:"rea-animation.toggle",right:"rea-animation.settings" },
     ...[memoryControl(s)].filter((row) => row.available),
     { id:"auto-learn", icon:"◉", on:sidebarChoice(config, s.sessionID, "memoryLearn")!==false, label:"Auto-learn", click:"memory.learn", right:"memory.list" },
+    { id:"mcp", icon:"⊙", on:!!mcp.active, color:mcp.failed?"warning":"success", label:"MCP servers", extra:" · "+mcp.label, click:"mcp.list", right:"mcp.settings" },
     { id:"promptqueue", icon:"≡", on:true, label:"Prompt queue", click:"prompts.queue", right:"prompts.schedule" },
     ...(delivery ? [
       delivery,

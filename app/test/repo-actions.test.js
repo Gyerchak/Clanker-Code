@@ -1,11 +1,11 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {execFileSync} from "node:child_process"
-import {mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync} from "node:fs"
+import {existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync} from "node:fs"
 import path from "node:path"
 import {tmpdir} from "node:os"
 import {autoScope, repoAutoTask, startRepoAuto} from "../src/context/repo-auto.js"
-import {listRepoRemotes, planLocalRepos, planRepos, runRepos, repoBusy} from "../src/context/repo-actions.js"
+import {listRepoRemotes, NoRepositories, planLocalRepos, planRepos, runRepos, repoBusy} from "../src/context/repo-actions.js"
 
 const git=(cwd,...args)=>execFileSync("git",args,{cwd,encoding:"utf8",stdio:["ignore","pipe","pipe"]}).trim()
 function project(t) {
@@ -31,6 +31,41 @@ function project(t) {
   }
   return {folder,add}
 }
+
+test("plain folders support file browsing and manual discovery without spawning Git",async t=>{
+  const {folder}=project(t)
+  const trace=path.join(folder,"git.trace")
+  writeFileSync(path.join(folder,"notes.txt"),"fixture")
+  const script=`
+    import {hasGitCheckout,listFiles} from "${new URL("../src/context/files.js",import.meta.url).href}"
+    import {repoRoot,listRepoRemotes,planLocalRepos} from "${new URL("../src/context/repo-actions.js",import.meta.url).href}"
+    import {mkdirSync,writeFileSync} from "node:fs"
+    const root=await repoRoot(process.cwd())
+    const result=[await listFiles(root),await listRepoRemotes(root),(await planLocalRepos(root)).repos]
+    mkdirSync("nested")
+    result.push(hasGitCheckout("nested"))
+    writeFileSync(".git","gitdir: ../worktree")
+    result.push(hasGitCheckout("nested"))
+    console.log(JSON.stringify(result))
+  `
+  const result=execFileSync(process.execPath,["--input-type=module","-e",script],
+    {cwd:folder,env:{...process.env,GIT_TRACE:trace,GIT_CEILING_DIRECTORIES:path.dirname(folder)},encoding:"utf8"})
+  assert.deepEqual(JSON.parse(result),[["notes.txt"],[],[],false,true])
+  assert.equal(existsSync(trace),false)
+})
+
+test("Auto stops when the last reviewed repository disappears, including a missing project folder",async t=>{
+  const {folder,add}=project(t)
+  const {dir}=add("Reviewed")
+  const local=await automation(folder,{action:"commit"})
+  const push=await automation(folder)
+  rmSync(dir,{recursive:true})
+  add("Unreviewed")
+  await assert.rejects(local(5000),NoRepositories)
+  rmSync(folder,{recursive:true})
+  assert.deepEqual((await planLocalRepos(folder)).repos,[])
+  await assert.rejects(push(5000),NoRepositories)
+})
 
 test("workspace push and patch release use reviewed files and the current branch in both repos",async t=>{
   const {folder,add}=project(t)

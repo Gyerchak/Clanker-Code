@@ -1,3 +1,4 @@
+import { githubRequest, isGithub } from "../context/mcp-routing.js"
 import { commandHelp, helpRef } from "./hover-help"
 import { isRemoteLinkInput } from "../context/filelinks.js"
 import { VoiceNotePlayer } from "./voicenote"
@@ -273,6 +274,15 @@ export function Prompt(props                                         ) {
       openPromptRecall()
       return
     }
+    // A direct request for a configured integration must not silently go
+    // out with no tools. Keep the draft intact while the user opts in.
+    if (!isRemoteLinkInput() && githubRequest(trimmed) && store.ready) {
+      const github = store.mcp.find(s => s.managed && isGithub(s.name))
+      if (github && ["unshared","disabled"].includes(github.status)) {
+        toast.show({variant:"info", message:"Allow GitHub on request for this harness, then send your draft.", duration:4500})
+        return runCommand("mcp.settings")
+      }
+    }
     // Like opencode: up to 200 prompts; past the newest 100 only those without attachments or pastes.
     const placeholder = /\[(Image|PDF|File|Folder|Pasted) [^\]]*\]/
     config.promptHistory = [raw, ...history().filter((item) => item !== raw)]
@@ -309,6 +319,9 @@ export function Prompt(props                                         ) {
     const voiceNotes = capture.take()
     const attachments = [...draft.attachments.entries()].filter(([token]) => raw.includes(token)).map(([token, item]) => ({ ...item, token }))
     setText("")
+    // A tool change can replace the adapter before the editor emits its
+    // change event. Save the clear now so the sent draft isn't restored.
+    session.saveDraft?.("")
     clearPastes()
     clearAttachments()
     setRoute("session")

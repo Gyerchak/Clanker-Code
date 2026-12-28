@@ -263,5 +263,4 @@ export function openGitSettings(picker) {
       footer={<text fg={theme.textMuted} wrapMode="word">Changes wait for two stable checks. Version watches package.json or a new vX.Y.Z tag. Editing settings turns Auto off.</text>}/>
   }
   dialog.replace(()=><Settings/>,undefined,"large")
-  void discoverRepos(cwd).catch(()=>{})
 }

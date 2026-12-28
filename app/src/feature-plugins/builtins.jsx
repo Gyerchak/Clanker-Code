@@ -1,3 +1,4 @@
+import { mcpSummary } from "../context/mcp-routing.js"
 import { testingPlugin } from "./testing"
 import { helpRef } from "../component/hover-help"
 // Built-in features implemented on the plugin API, like opencode's packages/tui/src/feature-plugins.
@@ -43,8 +44,7 @@ function HomeFooter() {
     return dockedSidebarWidth(width) > 0 && (layout.combined || layout.right) && height >= (layout.combined ? 32 : 21)
   }
   const store = () => active().store
-  const connected = () => store().mcp.filter((server) => server.status === "connected").length
-  const failed = () => store().mcp.filter((server) => server.status === "failed").length
+  const summary = () => mcpSummary(store().mcp)
   return (
     <box
       width="100%"
@@ -56,27 +56,11 @@ function HomeFooter() {
       flexShrink={0}
       gap={2}
     >
-      <Show when={store().mcp.length}>
-        <box gap={1} flexDirection="row" flexShrink={0} onMouseUp={() => runCommand("mcp.list")}>
-          <text fg={theme.text}>
-            <Show
-              when={failed()}
-              fallback={
-                <>
-                  <span style={{ fg: connected() ? theme.success : theme.textMuted }}>⊙ </span>
-                  {connected()} MCP
-                </>
-              }
-            >
-              <span style={{ fg: theme.error }}>⊙ </span>
-              {failed()} MCP failed
-            </Show>
-          </text>
-          <Show when={dimensions().width >= 64}>
-            <text fg={theme.textMuted}>/mcps</text>
-          </Show>
-        </box>
-      </Show>
+      <text selectable={false} flexShrink={0} fg={summary().failed ? theme.error : summary().active ? theme.success : theme.textMuted}
+        ref={helpRef("MCP servers","Click for status. Right-click to manage servers.")}
+        onMouseUp={e => { if (e.button===0 || e.button===2) runCommand(e.button===2 ? "mcp.settings" : "mcp.list") }}>
+        ⊙ MCP {summary().active}/{summary().total}{summary().failed ? " !" : ""}
+      </text>
       <box flexGrow={1} />
       <Show when={dimensions().width >= 64 && !workspaceVersion()}>
         <text fg={theme.textMuted}>{APP_NAME} {appVersion()}</text>

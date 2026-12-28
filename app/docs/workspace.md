@@ -29,13 +29,18 @@ On a local desktop, the web app can also open the native window. `/game-compact`
 
 ## Daily usage and shared quotas
 
-Choose **Usage history** under Workflow map, or type `/usage`. **3d** shows the last 72 hours. **Stacked** colors Clanker-Code and each named box separately. Switch to **Compare** for horizontal bars ranked by the period total. Press **V** to change views.
+Choose **Usage history** under Workflow map or type `/usage`. Choose a range first. For example, **3d** covers the last 72 hours.
 
-- Use **By session** or press **B** for separate session colors within each workspace. The 12 largest sessions by token count are shown separately. Each workspace keeps its own **Other sessions** total. Select any session to see it individually.
+- **Split by** (**D**) changes what each color represents. Choose workspace, session, provider, harness, model, machine, agent role, token type or a single **Total**. For example, select two workspaces and split by model to compare their combined model usage.
+- **Interval** (**I**) sets the width of each period in time. Choose **Auto**, hour, day, week or month. Weeks start on Monday. Days and months follow your local calendar. First and last bars stop at the range boundaries. If the selection needs more than 120 bars, the graph uses **Auto** until the range is shorter.
+- **Stacked** shows each group over time. **Cumulative** (**G**) adds up each group as time passes. **Compare** ranks groups by period total. Press **V** to switch views and use the arrow keys to inspect intervals. At small widths, use the arrows next to the page number to move between pages.
+- **Agent role** separates the main agent from all subagents. **Token type** switches to Tokens and separates uncached input, cached input, cache writes and output. Counts with missing or inconsistent category details appear under **Unclassified**. Choosing API value from this split returns to Workspace.
+
+- Press **B** to switch quickly between Workspace and Session. The 12 largest sessions by token count are shown separately. Provider, model and harness charts also combine smaller groups beyond the first 12. Each workspace keeps its own **Other sessions** total. Select any session to see it individually.
 - Check rows or press **Space** to compare up to 80 sessions. Select a row by name to focus it, or use **Show all** to clear the selection. For multiple machines or boxes choose **Source → Choose workspaces** and apply your selection. On web and phone, open **Sessions** or **Workspaces**, select the rows and choose **Apply**.
 - Select **Year** and choose the year. **Back to graph** or **Y** returns to the previous time range. Each square represents a local calendar day. Move to a square for its totals. Empty cells can mean there is no recorded data.
 
-The quota line is an account reading. Named box and app percentages are **estimated percentage points** from positive changes between comparable readings, weighted by recorded tokens in that interval. Resets start a new window. A starting balance or usage without attributable activity stays unallocated. These numbers cannot predict an individual model’s exact cost against the shared limit.
+The quota graph shows account readings. **Split by** estimates each group’s contribution in **percentage points** from positive changes between comparable readings, weighted by local tokens recorded in that interval. Paired computers are excluded. Choose **Total** for the original account readings. Resets start a new window. A starting balance or usage without attributable activity stays unallocated. These numbers cannot predict an individual model’s exact cost against the shared limit.
 
 ## Review temporary files
 
@@ -137,6 +142,10 @@ Click the destination above **Push** and **Release** or use `/git-remote` to cho
 - A changed file, unexpected branch, failed build or rejected push stops the job. Review the repository status before retrying. Each repository is pushed independently, so earlier changes or pushes may already be complete.
 
 ### Git Auto
+
+With Auto off, Clanker-Code skips background remote discovery and waits until you open Files to fetch changed paths. If no reviewed checkouts remain, Auto stops. A temporarily conflicted checkout keeps its local approval while it recovers.
+
+GitHub MCP access works independently of Auto. Right-click **MCP servers** to allow GitHub on request for the current harness. Start a prompt with `@github` to ask about a repository even when the current folder has no Git checkout.
 
 Right-click **Auto** beside **Break** or open `/git-settings`. Select **Commit locally**, **Build, commit & push** or **Build, push & release**. Click **Auto** or enter `/git-auto` even during a running turn. Review the repositories and select **Enable Auto**. A lit dot indicates Auto is on. Click again to stop it. A Git command in progress may finish.
 

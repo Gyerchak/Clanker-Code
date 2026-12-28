@@ -1,6 +1,6 @@
 // Scheduling stays local. Persist only the fingerprint, never plans or remote URLs.
 import {createHash} from "node:crypto"
-import {aheadOfRemote, planLocalRepos, RepoWait, planRepos, prepareRelease, repoBusy, runRepos, versionAtHead} from "./repo-actions.js"
+import {aheadOfRemote, NoRepositories, planLocalRepos, RepoWait, planRepos, prepareRelease, repoBusy, runRepos, versionAtHead} from "./repo-actions.js"
 
 export function autoScope({folder,repos}) {
   const targets=repos.map(r=>[r.dir,r.checkout,r.branch,r.local,r.remote,r.url,r.fetchUrl,r.source,r.build,r.scripts,r.exporter,r.mirrorOf])
@@ -42,7 +42,7 @@ export function repoAutoTask({folder,remote,scope,trigger,action,minutes,generat
   const interval=trigger==="timer"?minutes*60000:0
   const states=new Map()
   const review=()=>{throw Error("Repositories, branches, build scripts or destinations changed. Review Auto again.")}
-  const scan=()=>local ? planLocalRepos(folder) : planRepos(folder,false,remote)
+  const scan=()=>local ? planLocalRepos(folder,states.size ? states : undefined) : planRepos(folder,false,remote)
   async function initialize(now) {
     const plan=initialPlan ?? await scan()
     if(plan.folder!==folder || !plan.repos.length || autoScope(plan)!==scope || !!plan.local!==local)review()
@@ -115,8 +115,7 @@ export function repoAutoTask({folder,remote,scope,trigger,action,minutes,generat
     if(![...states.values()].some(state=>now>=state.due))return
     const plan=await scan()
     if(local) {
-      // Only reviewed paths may resume. Never add newly discovered checkouts.
-      plan.repos=plan.repos.filter(repo=>states.has(repo.dir))
+      if(!plan.repos.length && !plan.skipped.length)throw new NoRepositories()
       const seen=new Set(plan.repos.map(r=>r.dir))
       for(const [dir,state] of states)if(!seen.has(dir)) {
         state.previous=undefined

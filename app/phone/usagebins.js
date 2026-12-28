@@ -1,3 +1,9 @@
+export const usageSplits = {
+  source:"Workspace", session:"Session", provider:"Provider", engine:"Harness", model:"Model",
+  machine:"Machine", role:"Agent role", tokens:"Token type", total:"Total",
+}
+export const usageIntervals = { auto:"Auto", hour:"Hour", day:"Day", week:"Week", month:"Month" }
+
 // The archive supplies a dense, filtered series, including empty intervals.
 // Keep the original bounds and quota snapshots for cursor and reset markers.
 export function usageBins(bins, metric, cumulative) {
@@ -12,15 +18,15 @@ export function usageBins(bins, metric, cumulative) {
     }
   }
   const acode = running(), box = running()
-  const sources = new Map(), sessions = new Map()
+  const sources = new Map(), sessions = new Map(), groups = new Map()
   function roll(series, rows) {
     for (const id of Object.keys(rows ?? {})) if (!series.has(id)) series.set(id, running())
     if (series.size) return Object.fromEntries([...series].map(([id, add]) => [id, add(ownRow(rows, id))]))
   }
   return bins.map(b => {
-    const bySource = roll(sources, b.bySource), bySession = roll(sessions, b.bySession)
+    const bySource = roll(sources, b.bySource), bySession = roll(sessions, b.bySession), byGroup = roll(groups, b.byGroup)
     return { ...b, acode: acode(b.acode), box: box(b.box),
-      ...(bySource && {bySource}), ...(bySession && {bySession}) }
+      ...(bySource && {bySource}), ...(bySession && {bySession}), ...(byGroup && {byGroup}) }
   })
 }
 
@@ -75,6 +81,23 @@ export function visibleUsageSources(sources, scope) {
 // Each segment has a workspace owner. Keep its name and swatch available
 // even when several sessions from the same box share a stack.
 export function usageSeries(data) {
+  if (data.groupSeries) {
+    const labels = new Map()
+    for (const {name} of data.groupSeries) labels.set(name, (labels.get(name) ?? 0)+1)
+    const used = new Set()
+    const colors = new Map()
+    // Rank can change between periods. Resolve clashes in ID order.
+    for (const {id, slot, other} of [...data.groupSeries].sort((a,b)=>a.id.localeCompare(b.id))) {
+      let index = slot ?? hash(id)
+      while (used.has(index % palette.length) && used.size < palette.length) index++
+      used.add(index % palette.length)
+      colors.set(id,other ? "#8793a7" : palette[index % palette.length])
+    }
+    return data.groupSeries.map(item => {
+      const label = labels.get(item.name)>1 ? item.name+" · "+hash(item.id).toString(16).slice(-5) : item.name
+      return {...item, label, name:label, group:true, color:colors.get(item.id)}
+    })
+  }
   const sources = visibleUsageSources(usageSources(data), data.source)
     .filter(s => !data.sourceIds?.length || data.sourceIds.includes(s.id))
   if (data.split !== "session" || !data.sessionSeries) {
@@ -111,7 +134,7 @@ function sessionTint(base, index, length) {
 }
 
 export function usageSourceValue(row, source) {
-  const values = source.sourceId ? row.bySession : row.bySource
+  const values = source.group ? row.byGroup : source.sourceId ? row.bySession : row.bySource
   return (source.aggregate ? row[source.id] : ownRow(values, source.id)) ?? emptyUsage
 }
 
@@ -136,10 +159,13 @@ export function calendarCells(bins, metric) {
 export function quotaSources(data, bin) {
   const split = bin?.quotaSplit
   if (!split) return []
-  const sources = usageSources(data).flatMap(source=>{
-    const value = split.bySource[source.id]
+  const grouped = data.split && !["source","tokens","total"].includes(data.split)
+  const values = grouped ? split.byGroup : split.bySource
+  const sources = (grouped ? usageSeries(data) : usageSources(data)).flatMap(source=>{
+    const value = values?.[source.id]
     return value>0 ? [{...source,value,estimated:true}] : []
   })
-  if (split.unallocated>0) sources.unshift({value:split.unallocated,color:"#8793a7",label:"Unallocated",estimated:false})
+  const unallocated = grouped ? bin.quota - sources.reduce((sum,row)=>sum+row.value,0) : split.unallocated
+  if (unallocated>1e-9) sources.unshift({value:unallocated,color:"#8793a7",label:"Unallocated",estimated:false})
   return sources
 }

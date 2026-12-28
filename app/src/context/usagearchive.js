@@ -1,5 +1,5 @@
 import { usagePeers } from "./usagepeers.js"
-import { calendarYear, quotaAttribution } from "./usagecalendar.js"
+import { calendarYear, intervalEdges, quotaAttribution } from "./usagecalendar.js"
 // Local history uses the same state root as the shared quota cache. Store
 // numeric readings and short session labels only. Never copy a transcript.
 import { createHash } from "node:crypto"
@@ -214,6 +214,27 @@ function selectedIds(value, limit, pattern) {
 
 const placeholders = keys => keys.map(() => "?").join(",")
 
+// A new breakdown never alters request ownership or the workspace and
+// session filters. Only these fixed expressions can enter the SQL statement.
+const dimensions = new Map([
+  ["provider","provider"], ["engine","engine"], ["model","model"], ["role","child"],
+  ["machine",null], ["total",null],
+  // Test consistency per request. A partial legacy record with no category
+  // counts must not erase the cache breakdown of another request in its bin.
+  ["tokens","cached + written <= input AND input + output <= tokens"],
+])
+const others = {provider:"Other providers", engine:"Other harnesses", model:"Other models"}
+const display = {
+  __proto__:null, acode:"Clanker-Code", claude:"Claude", codex:"Codex", dsh:"DeepSeek",
+  openai:"OpenAI", anthropic:"Anthropic", opencode:"OpenCode", ollama:"Ollama",
+  "opencode-zen":"OpenCode Zen", "opencode-go":"OpenCode Go",
+}
+function groupLabel(split, value) {
+  if (!value) return "Unknown " + (split === "engine" ? "harness" : split)
+  if (split === "model") return value.replace(/^acode[/]/,"Clanker-Code/")
+  return display[value] || value
+}
+
 // Time windows are half-open, with one additional millisecond at the live
 // edge so a just-arrived record is included. Only dated requests make bars.
 function queryHistory(db, locations, query = {}, now = Date.now()) {
@@ -231,8 +252,8 @@ function queryHistory(db, locations, query = {}, now = Date.now()) {
   const sessionIds = selectedIds(query.sessionIds, 80, /^[a-f0-9]{32}$/)
   const session = !sessionIds.length && /^[a-f0-9]{32}$/.test(query.session) ? query.session : ""
   const focus = session ? [session] : sessionIds
-  const split = query.split === "session" ? "session" : "source"
-  const count = calendar?.dates.length ?? field(query.bins, 6, 120, 48)
+  const split = query.split === "session" || dimensions.has(query.split) ? query.split : "source"
+  const requestedInterval = ["hour","day","week","month"].includes(query.interval) ? query.interval : "auto"
   // Discover choices across periods so an empty interval never loses the
   // active filter. Keep provider/model on requests, harness on sessions.
   const routes = db.prepare(`SELECT DISTINCT provider, engine, model
@@ -278,13 +299,16 @@ function queryHistory(db, locations, query = {}, now = Date.now()) {
   const earliest = Math.min(firstUsage || Infinity, firstMeter || Infinity)
   const end = calendar?.edges.at(-1) ?? ((custom ? until : now + 1) - (span ?? 0) * offset)
   const start = calendar?.edges[0] ?? (span ? end - span : Math.min(end - HOUR, Number.isFinite(earliest) ? earliest : end - 24 * HOUR))
-  const edge = index => calendar?.edges[index] ?? start + Math.ceil((end - start) * index / count)
+  const edges = calendar?.edges ?? intervalEdges(start,end,requestedInterval,query.timezone)
+  const count = edges ? edges.length-1 : field(query.bins, 6, 120, 48)
+  const edge = index => edges?.[index] ?? start + Math.ceil((end - start) * index / count)
   const bins = Array.from({ length: count }, (_, i) => ({
     start: edge(i), end: edge(i + 1), ...(calendar ? {date:calendar.dates[i]} : {}),
     quota: null, estimated: false, reset: false, bySource:{}, acode: totals(), box: totals(),
   }))
   const result = { start, end, earliest: Number.isFinite(earliest) ? earliest : null,
     range, offset, source, sourceIds, session, sessionIds, split, provider, providers, engine, engines, model, models, meter, meters,
+    requestedInterval, interval:calendar ? "day" : edges ? requestedInterval : "auto",
     ...(calendar ? {year:calendar.year,currentYear:calendar.currentYear,timezone:calendar.timezone} : {}),
     bins, sources, bySource:{}, acode: totals(), box: totals(), total: totals() }
   const interval = from + "at>=? AND at<?" + filter
@@ -300,16 +324,24 @@ function queryHistory(db, locations, query = {}, now = Date.now()) {
     return { ...s, source:origin?.kind ?? "box", sourceId:origin?.id,
       name:s.name || s.engine + " · " + s.id.slice(0, 8), partial:!!s.partial }
   })
-  const bucket = calendar ? "?" : "CAST((at-?)*? / ? AS INTEGER)"
-  // One grouped scan for both the overall stack and the session split. Keep
-  // the remainder for each workspace so no usage disappears from a busy day.
+  const bucket = edges ? "?" : "CAST((at-?)*? / ? AS INTEGER)"
   const divide = split === "session"
+  const dimension = dimensions.get(split)
+  const focused = focus.length ? " AND session IN (" + placeholders(focus) + ")" : ""
+  const scoped = interval + focused
   const leaders = divide && !focus.length ? result.sessions.slice(0,12).map(s => s.id) : []
-  const selector = leaders.length ? "CASE WHEN session IN (" + placeholders(leaders) + ") THEN session END" : "session"
+  // Cap high-cardinality stacks before aggregating bins. A filtered model
+  // always appears individually, even if it was previously in Other models.
+  if (others[split] && ({provider:providers, engine:engines, model:models})[split].length > 12) {
+    const top = db.prepare("SELECT " + dimension + " AS name" + scoped +
+      " GROUP BY 1 ORDER BY sum(tokens) DESC, 1 LIMIT 12").all(...params,...focus)
+    leaders.push(...top.map(row=>row.name))
+  }
+  const column = divide ? "session" : dimension
+  const selector = leaders.length ? "CASE WHEN " + column + " IN (" + placeholders(leaders) + ") THEN " + column + " END" : column
   const grouped = db.prepare(`SELECT coalesce(history_origin.code,sessions.source) AS source, ${bucket} AS bucket, ` +
-    (divide ? selector + " AS series, " : "") + aggregate +
-    interval + (focus.length ? " AND session IN (" + placeholders(focus) + ")" : "") +
-    " GROUP BY 1, bucket" + (divide ? ", series" : ""))
+    (selector ? selector + " AS series, " : "") + aggregate + scoped +
+    " GROUP BY 1, bucket" + (selector ? ", series" : ""))
   const series = new Map()
   if (divide) {
     const chosen = new Set(focus.length ? focus : leaders)
@@ -317,6 +349,14 @@ function queryHistory(db, locations, query = {}, now = Date.now()) {
       if (chosen.has(id)) series.set(id, {id, name, sourceId})
     }
     result.bySession = {}
+  }
+  if (dimensions.has(split)) result.byGroup = {}
+  function group(bin, key, name, amount, slot, other=false) {
+    const id = split + ":" + key
+    if (!series.has(id)) series.set(id, {id,name,slot,other})
+    bin.byGroup ??= {}
+    add(bin.byGroup[id] ??= totals(),amount)
+    add(result.byGroup[id] ??= totals(),amount)
   }
   function addBucket(row) {
     const origin = locations.get(row.source)
@@ -328,6 +368,26 @@ function queryHistory(db, locations, query = {}, now = Date.now()) {
       bin.bySession ??= {}
       add(bin.bySession[key] ??= totals(),row)
       add(result.bySession[key] ??= totals(),row)
+    } else if (split === "machine") {
+      group(bin,origin.machineId,origin.machine || "Unknown machine",row)
+    } else if (split === "role") {
+      group(bin,row.series,row.series ? "Subagents" : "Main agent",row,row.series)
+    } else if (split === "total") {
+      group(bin,"all","Total",row,0)
+    } else if (split === "tokens") {
+      const part = (key,name,tokens,slot) => {
+        if (tokens>0) group(bin,key,name,{tokens,partial:true},slot)
+      }
+      if (row.series) {
+        part("input","Uncached input",row.input-row.cached-row.write,0)
+        part("cached","Cached input",row.cached,2)
+        part("write","Cache writes",row.write,3)
+        part("output","Output",row.output,1)
+      }
+      part("unknown","Unclassified",row.series ? row.tokens-row.input-row.output : row.tokens,4)
+    } else if (dimension) {
+      if (row.series === null) group(bin,"other",others[split],row,undefined,true)
+      else group(bin,"value:"+row.series,groupLabel(split,row.series),row)
     }
     add(bin.bySource[origin.id] ??= totals(),row)
     add(result.bySource[origin.id] ??= totals(),row)
@@ -335,38 +395,56 @@ function queryHistory(db, locations, query = {}, now = Date.now()) {
     add(result[origin.kind], row)
     add(result.total, row)
   }
-  if (calendar) {
-    for (let i=0;i<bins.length && bins[i].start<=now;i++)
+  if (edges) {
+    for (let i=0;i<bins.length && (!calendar || bins[i].start<=now);i++)
       for (const row of grouped.iterate(i,...leaders,bins[i].start,bins[i].end,...args,...focus)) addBucket(row)
   } else {
     for (const row of grouped.iterate(start, count, end - start, ...leaders, ...params, ...focus)) addBucket(row)
   }
   if (divide) result.sessionSeries = [...series.values()]
+  if (result.byGroup) result.groupSeries = [...series.values()].sort((a,b) =>
+    Number(a.other)-Number(b.other) || (a.slot??0)-(b.slot??0) ||
+    result.byGroup[b.id].tokens-result.byGroup[a.id].tokens || a.id.localeCompare(b.id))
   if (meter) {
     let previous = db.prepare("SELECT deadline FROM readings WHERE meter=? AND at<? ORDER BY at DESC LIMIT 1").get(meter, start)
     const points = db.prepare("SELECT at,used,deadline,estimated FROM readings WHERE meter=? AND at>=? AND at<? ORDER BY at")
     const attributable = ["go","claude","codex"].includes(selected.engine)
     const weightArgs = selected.engine === "go" ? [selected.provider] : [selected.provider,selected.engine]
+    // Account totals always use all local activity in the same billing
+    // window. A narrower selection leaves the excluded share unallocated.
+    const breakdown = divide || split==="machine" || !!dimension && split!=="tokens"
+    const breakdownSQL = breakdown ? ", " + (column || "NULL") + " AS part, " +
+      "sum(CASE WHEN 1" + filter + focused + " THEN tokens ELSE 0 END) AS included" : ""
     const weightsQuery = attributable && db.prepare("SELECT coalesce(history_origin.code,sessions.source) AS source, sum(tokens) AS tokens" +
-      from + "at>? AND at<=? AND provider=?" + (selected.engine==="go" ? "" : " AND engine=?") + " GROUP BY 1")
-    const split = attributable && quotaAttribution((from,to)=>{
+      breakdownSQL + from + "at>? AND at<=? AND provider=?" + (selected.engine==="go" ? "" : " AND engine=?") +
+      " GROUP BY 1" + (breakdown ? ", part" : ""))
+    const selectedArgs = breakdown ? [...args,...focus] : []
+    const attribute = attributable && quotaAttribution((from,to)=>{
       let total = 0
-      const weights = []
-      for (const row of weightsQuery.iterate(from,to,...weightArgs)) {
+      const weights = [], portions = []
+      for (const row of weightsQuery.iterate(...selectedArgs,from,to,...weightArgs)) {
         const origin = locations.get(row.source)
         // Paired history identifies a machine, not its provider account.
         if (!origin?.local || !row.tokens) continue
         total += row.tokens
-        if (row.source!=="box") weights.push([origin.id,row.tokens])
+        if (row.source==="box") continue
+        weights.push([origin.id,row.tokens])
+        if (!row.included) continue
+        let key = divide ? row.part : split==="machine" ? "machine:"+origin.machineId :
+          split==="role" ? "role:"+row.part : split+":value:"+row.part
+        if (!series.has(key)) key = divide ? "other:"+origin.id : split+":other"
+        if (series.has(key)) portions.push([key,row.included])
       }
-      return {weights,total}
+      return {weights,total,breakdown:portions}
     })
+    let pointIndex = 0
     for (const point of points.iterate(meter, start, end)) {
-      const bucket = bins[Math.floor((point.at - start) * count / (end - start))]
+      while (pointIndex+1<bins.length && point.at>=bins[pointIndex].end) pointIndex++
+      const bucket = bins[pointIndex]
       if (previous?.deadline && point.deadline && Math.abs(point.deadline - previous.deadline) > 5000) bucket.reset = true
       bucket.quota = point.used
       bucket.estimated = !!point.estimated
-      if (split) bucket.quotaSplit = split(point)
+      if (attribute && split !== "total") bucket.quotaSplit = attribute(point)
       previous = point
     }
   }

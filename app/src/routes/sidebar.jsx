@@ -7,6 +7,7 @@ import { quotaNote, quotaReset } from "../../phone/quota.js"
 import { thinkingText } from "../context/usagebreakdown.js"
 import { recentWork, workCounts } from "../context/tasklist"
 import { PlanRow } from "../component/control-row"
+import { activeMcp, mcpLabel, mcpStatus, mcpSummary } from "../context/mcp-routing.js"
 import { repoControl } from "../context/repo-control.js"
 import { commandHelp, helpRef } from "../component/hover-help"
 import { RGBA, TextAttributes } from "@opentui/core"
@@ -236,45 +237,25 @@ export function UsageSection() {
 }
 
 export function McpSection() {
-  const mcp = createMemo(() => store.mcp.filter((server) => server.status !== "disabled"))
-  return (
-    <Show when={mcp().length}>
-      <Section title="MCP" collapsible={mcp().length > 2}>
-        <For each={mcp()}>
-          {(server) => (
-            <box flexDirection="row" gap={1}>
-              <text
-                flexShrink={0}
-                fg={
-                  server.status === "connected"
-                    ? theme.success
-                    : server.status === "failed"
-                      ? theme.error
-                      : server.status === "needs-auth"
-                        ? theme.warning
-                        : theme.textMuted
-                }
-              >
-                •
-              </text>
-              <text fg={theme.text} wrapMode="word">
-                {server.name === "acode" ? "Clanker-Code" : server.name}{" "}
-                <span style={{ fg: theme.textMuted }}>
-                  {server.status === "connected"
-                    ? "Connected"
-                    : server.status === "failed"
-                      ? (server.error ?? "Failed")
-                      : server.status === "needs-auth"
-                        ? "Needs auth"
-                        : "Connecting…"}
-                </span>
-              </text>
-            </box>
-          )}
-        </For>
-      </Section>
-    </Show>
-  )
+  const summary = createMemo(() => mcpSummary(store.mcp))
+  return <box>
+    <box flexDirection="row" height={1} gap={1}
+      ref={commandHelp("mcp.list","MCP servers","Left-click for status. Right-click to manage servers for this harness.")}
+      onMouseUp={e => { if (e.button===0 || e.button===2) runCommand(e.button===2 ? "mcp.settings" : "mcp.list") }}>
+      <text selectable={false} fg={summary().failed ? theme.error : summary().active ? theme.success : theme.textMuted}>⊙</text>
+      <text selectable={false} fg={theme.text} flexShrink={0}><b>MCP servers</b></text>
+      <text selectable={false} flexGrow={1} textAlign="right" fg={theme.textMuted} wrapMode="none" truncate>{summary().label}  ›</text>
+    </box>
+    <For each={store.mcp.slice(0,3)}>{server =>
+      <box flexDirection="row" height={1} gap={1} paddingLeft={2}
+        onMouseUp={e => { if (e.button===0 || e.button===2) runCommand(e.button===2 ? "mcp.settings" : "mcp.list") }}>
+        <text selectable={false} flexGrow={1} wrapMode="none" truncate fg={theme.text}>{mcpLabel(server.name)}</text>
+        <text selectable={false} flexShrink={0} fg={activeMcp(server) ? theme.success : server.status==="failed" ? theme.error : theme.textMuted}>
+          {mcpStatus[server.status] ?? server.status}
+        </text>
+      </box>
+    }</For>
+  </box>
 }
 
 export function TasksSection(props) {

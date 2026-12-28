@@ -11,8 +11,7 @@ import { theme, agentColor } from "../context/theme"
 import { agentIndex } from "../context/session"
 import { sidebarShown, toggleSidebarSide } from "../context/app"
 import { Spinner } from "./spinner"
-
-const MAX_TITLE = 22
+import { MAX_TITLE, tabLayout } from "./tab-layout.js"
 
 function label(session         ) {
   const title = session.store.title?.replace(/\s+/g, " ").trim() || (session.store.messages.length ? "Session" : "New session")
@@ -33,6 +32,26 @@ export function requestTabClose(session) {
       }
     }}/>
   ))
+}
+
+function TabOverflow(props) {
+  let pressed = false
+  return (
+    <box flexShrink={0} paddingLeft={props.side === "left" ? 1 : 0} paddingRight={props.side === "right" ? 1 : 0}
+      ref={helpRef(() => `${props.count} hidden ${props.count === 1 ? "tab" : "tabs"} to the ${props.side}`, () => `Click to switch to the nearest hidden tab on the ${props.side}.`)}
+      onMouseDown={event => { pressed = event.button === 0 }}
+      onMouseOut={() => { pressed = false }}
+      onMouseUp={event => {
+        const click = pressed && event.button === 0
+        pressed = false
+        const tab = props.tab
+        if (click && tab) focusTab(tab)
+      }}>
+      <text selectable={false} fg={theme.textMuted} wrapMode="none">
+        {props.side === "left" ? `<+${props.count}` : `+${props.count}>`}
+      </text>
+    </box>
+  )
 }
 
 /** One-row tab strip: open sessions, plus buttons for a new tab and the session list. */
@@ -72,8 +91,9 @@ export function TabBar() {
     const from = tabs().indexOf(session)
     // The farthest neighbour whose middle the floating tab has passed: take its place.
     let target = from
-    for (const [other, place] of boxes) {
-      if (other === session || place.isDestroyed) continue
+    for (const other of visible()) {
+      const place = boxes.get(other)
+      if (other === session || !place || place.isDestroyed) continue
       const to = tabs().indexOf(other)
       if (to < 0) continue
       const center = place.x + place.width / 2
@@ -90,25 +110,22 @@ export function TabBar() {
     setDragging(undefined)
     setFloatX(undefined)
   }
-  // Budget the always-visible controls before deciding which tabs fit.
+  // Budget the row padding and the three action buttons, including a wide Sessions icon.
   const showNames = () => dimensions().width >= 70
-  const actionsWidth = () => showNames() ? 29 : 12
+  const actionsWidth = () => showNames() ? 30 : 12
   const nextHint = () => hover() === "sidebars" ? "Left click · Session   Right click · Workspace  " : ""
-  // Keep a window of tabs around the focused one when they don't all fit.
-  const visible = createMemo(() => {
+  const layout = createMemo(() => {
     const list = tabs()
-    const per = MAX_TITLE + 8
-    const room = dimensions().width - actionsWidth()
-    const fit = Math.max(1, Math.floor((room - (list.length * per > room ? 9 : 0)) / per))
-    if (list.length <= fit) return list
-    // While a tab is held, the window stays around it (else it could scroll out from under the pointer).
-    const index = list.indexOf(floatX() !== undefined && dragging() ? dragging() : active())
-    const start = Math.max(0, Math.min(index - Math.floor(fit / 2), list.length - fit))
-    return list.slice(start, start + fit)
+    const held = floatX() !== undefined ? list.indexOf(dragging()) : -1
+    return tabLayout(list.length, list.indexOf(active()), dimensions().width - actionsWidth(), tabOffset(), held)
   })
-  const hidden = createMemo(() => tabs().length - visible().length)
+  const visible = createMemo(() => tabs().slice(layout().start, layout().end))
+  const hiddenRight = () => tabs().length - layout().end
   return (
     <box ref={(r) => (bar = r)} height={1} flexShrink={0} flexDirection="row" backgroundColor={theme.backgroundPanel} paddingLeft={1} paddingRight={1}>
+      <Show when={layout().start > 0}>
+        <TabOverflow side="left" count={layout().start} tab={tabs()[layout().start - 1]} />
+      </Show>
       <For each={visible()}>
         {(session) => {
           // Numbers go on from the windows opened before this one (1 2 there, 3 4 5 here).
@@ -129,6 +146,7 @@ export function TabBar() {
           return (
             <box
               flexDirection="row"
+              flexShrink={0}
               paddingLeft={1}
               paddingRight={1}
               gap={1}
@@ -186,9 +204,11 @@ export function TabBar() {
               >
                 <Spinner color={ink(attention() ? theme.warning : theme.textMuted)} />
               </Show>
-              <text selectable={false} fg={ink(modeInk())} attributes={focused() ? TextAttributes.BOLD : undefined} wrapMode="none">
-                {label(session)}
-              </text>
+              <Show when={layout().titleWidth > 0}>
+                <text selectable={false} fg={ink(modeInk())} attributes={focused() ? TextAttributes.BOLD : undefined} maxWidth={layout().titleWidth} wrapMode="none" truncate>
+                  {label(session)}
+                </text>
+              </Show>
               {/* The ✕ cell always exists, so moving onto it never collapses the tab under the pointer. */}
               <text
                 ref={helpRef("Close tab", "Close this tab and keep its conversation in the session list. Running work or a draft may need confirmation.")}
@@ -215,7 +235,7 @@ export function TabBar() {
         }}
       </For>
       {/* The grabbed tab, drawn where the pointer holds it. */}
-      <Show when={dragging() && floatX() !== undefined}>
+      <Show when={dragging() && floatX() !== undefined && visible().includes(dragging())}>
         <box
           position="absolute"
           zIndex={20}
@@ -230,16 +250,14 @@ export function TabBar() {
           backgroundColor={theme.backgroundElement}
         >
           <text selectable={false} fg={theme.primary}>{tabs().indexOf(dragging()) + 1 + tabOffset() <= 9 ? tabs().indexOf(dragging()) + 1 + tabOffset() : "·"}</text>
-          <text selectable={false} fg={theme.text} attributes={TextAttributes.BOLD} wrapMode="none">
+          <text selectable={false} fg={theme.text} attributes={TextAttributes.BOLD} wrapMode="none" truncate>
             {label(dragging())}
           </text>
           <text selectable={false} fg={theme.textMuted}>{" "}</text>
         </box>
       </Show>
-      <Show when={hidden() > 0}>
-        <text selectable={false} fg={theme.textMuted} ref={commandHelp("session.list", "More sessions")} onMouseUp={() => runCommand("session.list")}>
-          {" "}+{hidden()} more
-        </text>
+      <Show when={hiddenRight() > 0}>
+        <TabOverflow side="right" count={hiddenRight()} tab={tabs()[layout().end]} />
       </Show>
       <box
         ref={helpRef("New tab", "Start a new conversation in this workspace without closing the current one.")}
@@ -253,7 +271,7 @@ export function TabBar() {
         <text selectable={false} fg={theme.textMuted}>+</text>
       </box>
       <box flexGrow={1} />
-      <Show when={nextHint() && dimensions().width >= 110 && dimensions().width - actionsWidth() - visible().length * (MAX_TITLE + 8) - (hidden() ? 9 : 0) >= nextHint().length}>
+      <Show when={nextHint() && dimensions().width >= 110 && layout().remaining >= nextHint().length}>
         <text selectable={false} fg={theme.textMuted}>{nextHint()}</text>
       </Show>
       <box

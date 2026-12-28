@@ -188,7 +188,7 @@ Use **Restart this engine** when idle for settings marked “next engine start�
 
 In the terminal or local desktop chat, left-click a local file link to open its folder. Right-click to open the file. Links to directories open the directory. Selecting text leaves files closed. Remote viewers cannot launch files on the host.
 
-Select **Cumulative** in usage history to see running token or API cost totals over the filtered time range. In the terminal press **G**. The graph starts at the beginning of that range and keeps Clanker-Code and Clanker-Box separate. Quota readings stay as percentages at each point in time.
+Select **Cumulative** in usage history to see running token or API cost totals over the filtered time range. In the terminal press **G**. The graph keeps a running total for each group from the start of the selected range. Quota readings stay as percentages at each point in time.
 
 Use **Agents → Skills** for [Web Research and TopQuality](app/docs/research.md). Open `/references` to prepare a set of supplied materials before starting a project.
 
@@ -280,9 +280,9 @@ manual memory edits send no prompt. Model inference and content sent with a futu
 - Click a **Usage** bar in the left sidebar to graph the corresponding quota. Open **History** or `/usage` for activity across providers. On a phone, use **Map → Usage**. The graph reads local records without sending a model prompt.
   - Pick **1h**, **5h**, **24h**, **3d**, **7d**, **30d**, **All** or **Custom**. Choose **Year** for the calendar and **Back to graph** or **Y** to restore the previous period. Custom times use your local clock and exclude the end minute. Earlier and Later move by one full period. Hover over the chart or use the arrow keys to inspect an interval.
   - **Quota %** shows the last observed account reading in each interval. Gaps mean no reading. Changes of limit window are marked. The account may also include usage outside Clanker-Code. A plan selection narrows the activity list to the related provider and harness, which may have other billing arrangements.
-  - Choose **Tokens** or **API $** to compare Clanker-Code and named boxes on a shared time axis. Each source has its own color and computer label. **Stacked** plots activity over time. **Compare** ranks totals for the period. **V** switches views and **G** toggles cumulative activity in Stacked. Use **B** for a session split or **S** to select workspaces. Check rows with the mouse or Space to compare several sessions. Web and phone have **Workspaces** and **Sessions** selectors. Older box usage with no reliable match stays under **Earlier boxes**. Select a named session to focus its activity and inspect input, output, cached and subagent tokens. The API value is an estimate, including for subscriptions. Missing rates make a total partial. Cached and worker tokens are already included in the total.
+  - Choose **Tokens** or **API $** to compare Clanker-Code and named boxes on a shared time axis. Each source has its own color and computer label. **Stacked** plots activity over time. **Compare** ranks totals for the period. **V** switches views and **G** toggles cumulative activity in Stacked. Use **D** for **Split by**, **I** for **Interval**, **B** to switch between workspace and session, or **S** to select workspaces. Group by workspace, session, provider, model, harness, machine, agent role or token type. Choose **Total** for a single series. Check rows with the mouse or Space to compare several sessions. Web and phone have **Workspaces** and **Sessions** selectors. Older box usage with no reliable match stays under **Earlier boxes**. Select a named session to focus its activity and inspect input, output, cached and subagent tokens. The API value is an estimate, including for subscriptions. Missing rates make a total partial. Cached and worker tokens are already included in the total.
   - Click **All providers**, **All harnesses** or **All models** to search and select a filter. In the terminal **P**, **H** and **L** cycle through those choices. Hold **Shift** with the shortcut to search. **X** clears the activity filters and keeps the selected time period.
-  - Activity filters apply to the graph, totals and named sessions. Selecting a model hides account quota, since account readings cannot be divided between models.
+  - Activity filters apply to the graph, totals and named sessions. A model filter hides account quota. With all models visible, the quota breakdown estimates shares of observed increases from local token counts.
   - Press **Tab** to change the metric, **M** for the meter, **S** for the source, **C** for custom dates and **[** or **]** to change period. Use **↑/↓** and **Enter** to select a session.
   - Clanker-Code stores time, usage, model, source and short session labels in `usage-history.sqlite` in the shared state folder (normally `~/.local/state/clanker-code`). A label can come from the first line of a chat. Paired clients can view the same history. The log does not store transcripts, attachments or tool output. History stays after a chat closes or is deleted.
   - Opening history imports dated records from supported saved sessions in that installation or box. Older records without source or time information cannot be placed on the chart. To clear the log, close all windows and boxes and remove the database and any adjacent `-wal` and `-shm` files. Retained native histories can populate the graph again.
@@ -301,6 +301,7 @@ manual memory edits send no prompt. Model inference and content sent with a futu
 - **Session compacted** marks the point where the harness finished summarizing the conversation.
   The divider stays inside a long reply as new steps arrive. Reopening a chat restores each
   boundary recorded in its history.
+- When tabs overflow, **<+3** on the left means three earlier tabs are hidden. **+2>** on the right means two later tabs are hidden. Click either count to show the nearest hidden tab on that side.
 - **Break** pauses or resumes work. Click the Git destination above **Push** and **Release** to choose a remote. Review manual actions with `/push-all` or `/release-all`. Right-click **Auto** or use `/git-settings` to choose a trigger, action and commit writer. Auto starts off. Local commit approval applies across Clanker-Box sessions. Push and Release stay in the reviewed window. See [Git Auto](app/docs/workspace.md#git-auto).
 - **Follow-ups** sits above **Auto-resume** in Codex sessions. Left-click to switch between **Queue** and **Steer** when supported. Right-click or type `/queue` to choose a mode. Phones have the same choices in Settings.
   - **Queue** is the default. Selecting Queue releases confirmed held messages on this tab.
@@ -406,10 +407,9 @@ manual memory edits send no prompt. Model inference and content sent with a futu
 - The session state directory holds conversation links and open note names in `conversations/` and local
   replay copies in `harness-chats/`. All models in one project can search that project's library when
   memory tools are enabled. Open notes also work on harnesses without tool support.
-- Clanker-Code offers memory and checklist tools through a per-tab MCP server according to Settings.
-  External MCP servers are separate. DeepSeek receives enabled servers. For Codex and opencode, enable
-  the corresponding sharing switch in Settings only if the harness should receive their commands,
-  environment and headers.
+- Open **MCP servers** or type `/mcps` to see external servers for the current harness. Active servers appear first, with GitHub first in its group. **Connected** means the harness confirmed a connection. **Shared** means the adapter accepted the list but did not report individual connections. Clanker-Code's built-in checklist and memory tools are separate.
+- Right-click **MCP servers** or use `/mcp-settings` to import servers and choose which ones this harness can use. Sharing can pass a command, environment and headers to the harness. Codex and opencode start with sharing off. You can grant an individual server access without sharing all of them.
+- To use a configured GitHub server, choose **GitHub → Allow on request**. Start your message with `@github`, for example `@github list my repositories`. An explicit request such as “Use GitHub MCP to create a repository” works from a plain folder too. The adapter reconnects for that request and drops GitHub afterward. Git Auto can stay off. Servers installed directly in an external harness follow that harness’s settings.
 
 ## Use
 

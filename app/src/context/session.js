@@ -52,7 +52,9 @@ import { VARIANT } from "./local"
 import { log } from "./log"
 import { dataDir, stateDir } from "./paths"
 import { prepareClaudeBox } from "./box"
-import { acodeMcpServers } from "./mcp"
+import { sessionMcpPlan } from "./mcp"
+import { acpMcpRows, activeMcp, githubRequest, isGithub, mcpRows } from "./mcp-routing.js"
+import { localBranch } from "./files.js"
 import { apiKeyFor, harnessModel, opencodeModel, providerEnv, providerKind, providerName, providers, refreshHarnessModels, refreshProviders, routerEnv, splitModel, updateModelFavorites, workerModelOptions } from "./providers"
 import { codexModels, acpEffort, acpModels, acpModes, harnessById, harnessLaunch, harnessModelName, rememberHarnessModels } from "./harnesses"
 import { ensureHarnessSession, markHarnessSession } from "./harnesshome"
@@ -563,11 +565,6 @@ export function agentIndex(id        ) {
 
 export function agentName(id) {
   return agentList().find((agent) => agent.id === id)?.name ?? (id === "plan" ? "Plan" : "Build")
-}
-
-function readBranch(cwd, done) {
-  execFile("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, timeout: 5000 },
-    (error, output) => done(error ? undefined : output.trim()))
 }
 
 let claudeVersion
@@ -2542,19 +2539,6 @@ function writeHarnessInstructions(id, text, sessionId) {
   return dir
 }
 
-/** Clanker-Code's MCP servers in ACP's form (stdio with an absolute command, or http); others are left out. */
-function acpMcpServers() {
-  const out = []
-  for (const [name, server] of Object.entries(acodeMcpServers())) {
-    const pairs = (record) => Object.entries(record ?? {}).map(([key, value]) => ({ name: key, value: String(value) }))
-    if ((server.type ?? "stdio") === "stdio" && server.command) {
-      const command = path.isAbsolute(server.command) ? server.command : findBinary(server.command)
-      if (command) out.push({ name, command, args: server.args ?? [], env: pairs(server.env) })
-    } else if (server.type === "http" && server.url) out.push({ type: "http", name, url: server.url, headers: pairs(server.headers) })
-  }
-  return out
-}
-
 export function storedEffort(model        )                          {
   if (!config.modelEffort) {
     config.modelEffort = config.effort && config.model ? { [config.model]: config.effort } : {}
@@ -2955,9 +2939,7 @@ export function createSession(seed             ) {
       setStore("permissions", [])
       setStore("questions", [])
       setStore("elicitations", [])
-      readBranch(store.cwd, branch => {
-        if (!disposed && gen === generation) setStore("branch", branch)
-      })
+      setStore("branch", localBranch(store.cwd))
       setStore("fatal", undefined)
       // total_cost_usd restarts with every process.
       setStore("lastResultCost", 0)
@@ -3086,6 +3068,8 @@ export function createSession(seed             ) {
       ...(policy.enabled ? [] : ["Agent", "Task"]),
     ]
     const own = acodeServer(api)
+    const mcp = sessionMcpPlan("claude", options.github)
+    showMcp(mcp.rows)
     log("start", JSON.stringify({ model: store.model, resume: options.resume, resumeAt: options.resumeAt, sessionId: options.sessionId, fork: options.fork, continue: options.continue }))
     const q = query({
       prompt: input,
@@ -3110,7 +3094,7 @@ export function createSession(seed             ) {
           ...(policy.enabled ? agentLimitHooks(orch ? agentLimits : undefined, roleLimits) : {}),
         },
         // Clanker-Code's own MCP servers (mcp.ts) win over same-named ones in ~/.claude.json.
-        mcpServers: { ...acodeMcpServers(), ...(own ? { [ACODE_MCP]: own.server } : {}) },
+        mcpServers: { ...mcp.entries, ...(own ? { [ACODE_MCP]: own.server } : {}) },
         plugins: modPlugins(),
         allowedTools: own?.allowed.length ? own.allowed : undefined,
         resume: options.resume,
@@ -3143,7 +3127,7 @@ export function createSession(seed             ) {
         },
       },
     })
-    current = { q, input, generation: gen, shapedByModel: !!(orch || routes) }
+    current = { q, input, github:!!options.github, generation: gen, shapedByModel: !!(orch || routes) }
     if (!external) releasePlan = startPlanPoll()
     if (options.sessionId && !store.sessionID) setStore("sessionID", options.sessionId)
     primeSubagentRead()
@@ -3249,6 +3233,7 @@ export function createSession(seed             ) {
   let releasePlan
   function stop() {
     clearTimeout(draftTimer)
+    clearTimeout(mcpPoll)
     pendingDraft?.()
     releasePlan?.()
     releasePlan = undefined
@@ -3377,7 +3362,8 @@ export function createSession(seed             ) {
     setStore("version", undefined)
     if (harness.id === "codex") startCodexLedger(codexActivity, allSessions)
     setStore("commands", [])
-    setStore("mcp", [])
+    const mcp = sessionMcpPlan(harness.id, options.github)
+    showMcp(mcp.rows)
     setStore("agents", [])
     setStore("engineVersion", undefined)
     let launch
@@ -3437,8 +3423,7 @@ export function createSession(seed             ) {
       return (!harness.builtin || name.startsWith("memory_")) && memoryEnabled(store.sessionID) &&
         (name !== "memory_save" || store.mode !== "plan")
     }
-    const shareMcp = harness.mcp || config[harness.id + "Mcp"] === true
-    const mcpServers = shareMcp ? acpMcpServers().filter((server) => server.name !== ACODE_MCP) : []
+    const mcpServers = Object.values(mcp.entries)
     let client
     let bridge
     let baseline
@@ -3567,7 +3552,7 @@ export function createSession(seed             ) {
       client = new AcpClient(store.cwd, handlers, launch, harness.name)
       client.proc.once("close", () => { expiry?.close(); quotaSync?.close(); bridge?.close() })
     }
-    oc = { client, agents: new Map(), id: resume ?? "", harness: harness.id, caps: {}, tools, bridge, baseline, contextQueue: [], finishedCompactions: new Set() }
+    oc = { client, github:!!options.github, agents: new Map(), id: resume ?? "", harness: harness.id, caps: {}, tools, bridge, baseline, contextQueue: [], finishedCompactions: new Set() }
     if (harness.id === "codex") oc.contextWindow = launch.contextWindow
     setStore("localTools", harness.builtin ? client.availableTools().map(t => t.name) : bridge ? tools.map((t) => t.name) : [])
     const learn = (result     ) => {
@@ -3595,6 +3580,7 @@ export function createSession(seed             ) {
       oc.steering = harness.id === "codex" && supportsSteering(hello)
       setStore("canSteer", oc.steering)
       const setup = { cwd: store.cwd, mcpServers }
+      showMcp(oc.mcp = acpMcpRows(mcp.rows, mcpServers))
       if (caps.sessionCapabilities?.systemPrompt && !harness.instructions) {
         const parts = harnessParts(resume ?? store.sessionID, tools, bridge)
         if (parts.length) {
@@ -3733,6 +3719,7 @@ export function createSession(seed             ) {
       const restored = harness.id === "codex" && resume === id && !store.context?.tokens && !oc.contextReported
         ? await savedCodexTokens(id, store.cwd) : undefined
       if (gen !== generation || oc?.client !== client) return
+      showMcp(oc.mcp = acpMcpRows(mcp.rows, mcpServers, true))
       // Do not move any saved work until the replacement is actually usable.
       // If model selection failed, /restart must retry the original thread.
       if (id !== resume) {
@@ -5386,10 +5373,10 @@ export function createSession(seed             ) {
   }
 
   /** Start Claude Code again for this tab: resume its conversation, or begin it. */
-  async function revive() {
+  async function revive(github = false) {
     const started = store.messages.some((m) => m.type === "user" && !m.unsent && !m.fromChain)
-    if (store.sessionID && started) await start({ resume: store.sessionID })
-    else await start({ sessionId: store.sessionID ?? randomUUID() })
+    if (store.sessionID && started) await start({ resume: store.sessionID, github })
+    else await start({ sessionId: store.sessionID ?? randomUUID(), github })
   }
 
   /** Send what waited, in order, now that the process runs. */
@@ -5413,6 +5400,8 @@ export function createSession(seed             ) {
     // The first idle send starts synchronously. Group the ready prefix before
     // sending it, or the first message would escape a simultaneous release.
     // Once busy, leave each subsequent row editable until normal dispatch.
+    const privateTurn = items.findIndex(item => item.extra?.github)
+    if (privateTurn >= 0) items = items.slice(0, Math.max(1, privateTurn))
     if (items.length > 1 && store.status === "idle" && !ocQueue.length && !ocPrompting) {
       const { count } = nextPromptBatch(items, oc?.harness ?? store.engine ?? "claude",
         oc ? nativeCommand : sdkCommand, queuePolicy(store))
@@ -5625,7 +5614,13 @@ export function createSession(seed             ) {
       pushNotice("Open "+text.trim()+" in a local Clanker-Code window.", "info")
       return
     }
-    if (extra.manual) alertProvider(selectedBrand())
+    if (extra.manual) {
+      alertProvider(selectedBrand())
+      // Keep the permission tied to this user turn, never to the thread,
+      // an automatic continuation, pasted instructions or a Git timer.
+      if (githubRequest(text) && (!extra.pastes?.length || /^@github\b/i.test(text)))
+        extra = { ...extra, github:store.mcp.some(row => row.managed && isGithub(row.name) && row.access === "enabled") }
+    }
     if (dispatchBlocked(oc)) {
       pushNotice("Prompt held. Choose an allowed model in /models.", "warning")
       return holdUnsent(text, extra, true)
@@ -5643,6 +5638,16 @@ export function createSession(seed             ) {
     if (store.pause) {
       if (!extra.manual && [NETWORK_PROMPT, RESUME_PROMPT, FABLE_RESUME_PROMPT, "Continue where you stopped."].includes(text)) return
       return holdUnsent(text, extra, true)
+    }
+    // ACP adapters receive their MCP list on session/new or session/load.
+    // Wait for the active turn before changing that list. Never steer an
+    // unrelated prompt into a turn which has access to a private server.
+    const adapter = oc || current
+    if (adapter && store.ready && !store.fatal && !store.authRequired && !store.revert &&
+        (!!extra.github !== !!adapter.github || (adapter.github && store.status === "running"))) {
+      holdUnsent(text, extra, true)
+      if (store.status === "idle") void revive(!!extra.github)
+      return
     }
     if (deferFollowup(text, extra)) return
     // A message from the user: orchestrator mode's per-message count starts again.
@@ -6061,20 +6066,57 @@ export function createSession(seed             ) {
     return prettyModel(value)
   }
 
+  // ACP has no equivalent of Claude's mcpServerStatus. Track only what
+  // was actually offered to this adapter, independently of saved choices.
+  function showMcp(rows) {
+    // Solid reconciles by mutating the old objects in place. Keep the
+    // immutable plan and adapter report independent of that UI state.
+    setStore("mcp", reconcile(rows.map(row => ({...row})), { key:"name" }))
+  }
+
   async function refreshMcp() {
+    const source = current
+    const saved = sessionMcpPlan(store.engine, (oc || source)?.github).rows
+    if (!source) {
+      const reported = oc?.mcp?.filter(row =>
+        ["shared","pending","unsupported","missing"].includes(row.status) && (!isGithub(row.name) || oc.github)) ?? []
+      showMcp(mcpRows(saved, reported))
+      return
+    }
     try {
-      const list = await current?.q.mcpServerStatus()
-      // Clanker-Code's own in-process server is an implementation detail, not a user MCP.
-      if (list) setStore("mcp", reconcile(list.filter((server) => server.name !== ACODE_MCP)))
-      // Servers connect asynchronously; keep polling while any is still pending.
+      const list = await source.q.mcpServerStatus()
+      if (disposed || source !== current) return
+      showMcp(mcpRows(saved, list))
       clearTimeout(mcpPoll)
-      if (!disposed && list?.some((server) => server.status === "pending")) mcpPoll = setTimeout(() => void refreshMcp(), 1500)
+      if (list?.some(server => server.status === "pending")) mcpPoll = setTimeout(() => void refreshMcp(), 1500)
     } catch (error) {
       log("mcp error", error)
     }
   }
 
-  async function toggleMcp(name        , enabled         ) {
+  // Reconnect only the affected harness. A running task must finish with
+  // its current tool list, even if a different tab changed the settings.
+  function reloadMcp() {
+    if (!current && !oc) return refreshMcp()
+    if (store.status === "running") { restartAfterTurn = true; return }
+    if (store.booting || store.pause || store.authRequired || store.fatal) return refreshMcp()
+    return restart()
+  }
+
+  async function toggleMcp(name, enabled) {
+    const server = store.mcp.find(item => item.name === name)
+    if (!server) return
+    if (server.managed) {
+      const engine = store.engine || "claude"
+      config.mcpAccess = { ...config.mcpAccess, [engine]:{...config.mcpAccess?.[engine], [name]:enabled} }
+      saveConfig()
+      for (const tab of allSessions) {
+        if (tab.disposed || (tab.store.engine || "claude") !== engine) continue
+        if (isGithub(name) && !(tab.store.mcp.some(row => row.name===name && activeMcp(row)))) void tab.refreshMcp()
+        else void tab.reloadMcp()
+      }
+      return
+    }
     try {
       await current?.q.toggleMcpServer(name, enabled)
     } catch (error) {
@@ -6083,7 +6125,8 @@ export function createSession(seed             ) {
     await refreshMcp()
   }
 
-  async function reconnectMcp(name        ) {
+  async function reconnectMcp(name) {
+    if (store.mcp.some(row => row.name === name && row.managed)) return reloadMcp()
     try {
       await current?.q.reconnectMcpServer(name)
     } catch (error) {
@@ -6892,7 +6935,10 @@ export function createSession(seed             ) {
     if (store.status === "idle") {
       emit("idle", { error: info.error })
       emit("status", { status: "idle" })
-      if (restartAfterTurn) {
+      if (!info.error && unsent.find(item => !item.followup)?.extra?.github) {
+        queueMicrotask(() => { if (!disposed && atEnd === generation && store.status === "idle") flushUnsent() })
+      }
+      if (restartAfterTurn || (oc || current)?.github) {
         restartAfterTurn = false
         void restart()
         return
@@ -7062,12 +7108,7 @@ export function createSession(seed             ) {
           const pluginErrors = JSON.stringify(message.plugin_errors ?? [])
           if (message.plugin_errors?.length && current && current.pluginErrors !== pluginErrors && (current.pluginErrors = pluginErrors))
             pushNotice(`Plugins that did not load: ${message.plugin_errors.map((item) => `${item.plugin} (${item.message || item.type})`).join("; ")}`, "warning")
-          setStore(
-            "mcp",
-            reconcile(
-              (message.mcp_servers ?? []).map((server     ) => ({ name: server.name, status: server.status, scope: server.source })),
-            ),
-          )
+          showMcp(mcpRows(store.mcp.filter(row => row.managed), message.mcp_servers))
         })
         void refreshMcp()
         return
@@ -8277,6 +8318,7 @@ export function createSession(seed             ) {
     currentModel,
     modelLabel,
     refreshMcp,
+    reloadMcp,
     toggleMcp,
     reconnectMcp,
     refreshUsage,

@@ -5,7 +5,7 @@ import { readFile, stat } from "node:fs/promises"
 import path from "node:path"
 import { createEffect, createMemo, createSignal, For, on, onMount, Show } from "solid-js"
 import { createStore } from "solid-js/store"
-import { listFiles } from "../context/files"
+import { hasGitCheckout, listFiles } from "../context/files"
 import { sidebarLayout } from "../context/app"
 import { useLayer } from "../context/keymap"
 import { store } from "../context/tabs"
@@ -86,7 +86,8 @@ export async function refreshTree(force = false) {
   if (tree.loading) return
   setTree("loading", true)
   try {
-    const [files, git] = await Promise.all([listFiles(cwd, force), gitStatus(cwd)])
+    const checkout = hasGitCheckout(cwd)
+    const [files, git] = await Promise.all([listFiles(cwd, force, checkout), checkout ? gitStatus(cwd) : {}])
     if (tree.cwd !== cwd) setTree("expanded", {})
     setTree({ cwd, root: build(files), git })
   } finally {
@@ -204,14 +205,13 @@ export function FileTreeSection() {
   const dimensions = useTerminalDimensions()
   const rowWidth = () => sidebarLayout(dimensions().width).content - 1
   const list = createMemo(() => (sectionOpen() ? rows() : []))
-  const changed = createMemo(() => Object.keys(tree.git).length)
+  const changed = createMemo(() => tree.cwd === store.cwd ? Object.keys(tree.git).length : 0)
   // Pick up edits Claude makes and anything that changed while a turn ran.
   createEffect(
     on(
       () => [sectionOpen(), store.cwd, Object.keys(store.files).length, store.status]         ,
-      ([open, cwd, , status]) => {
-        // Collapsed: only the first load, for the "N changed" count.
-        if (status !== "running" && (open || tree.cwd !== cwd)) void refreshTree(true)
+      ([open, , , status]) => {
+        if (open && status !== "running") void refreshTree(true)
       },
     ),
   )

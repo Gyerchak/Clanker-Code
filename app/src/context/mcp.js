@@ -7,11 +7,13 @@ import { log } from "./log"
 import { authFile, readAuthFile, writeAuthEntries } from "./auth"
 import { dataDir } from "./paths"
 import { applyPersonalSeed } from "./personal"
+import { findBinary } from "./platform"
+import { mcpPlan } from "./mcp-routing.js"
 
 // ---------------------------------------------------------------------------
 // Clanker-Code's own MCP servers live in its secrets file (auth.ts, auth.json; server env often holds tokens):
 //   "mcp:<name>": { "type": "mcp", "server": { command, args, env } | { type, url, headers }, "disabled": true? }
-// The server part has Claude Code's `mcpServers` shape; `"disabled": true` keeps one without starting it. Clanker-Code hands them to every Claude Code process;
+// The server part has Claude Code's mcpServers shape. A disabled entry is never offered.
 // an Clanker-Code server overrides a same-named one from ~/.claude.json. Project `.mcp.json`, plugin and claude.ai
 // servers still load as Claude Code decides (and approves) them.
 // Use /connect to import servers from Claude Code and opencode explicitly.
@@ -26,7 +28,7 @@ const isMcp = (id        , value     ) => id.startsWith(PREFIX) && value?.type =
 
 function read()                        {
   migrate()
-  const out                        = {}
+  const out = Object.create(null)
   for (const [id, value] of Object.entries     (readAuthFile()))
     if (isMcp(id, value) && value.server && typeof value.server === "object") out[id.slice(PREFIX.length)] = { ...value.server, ...(value.disabled ? { disabled: true } : {}) }
   return out
@@ -120,11 +122,11 @@ export function importMcp(source) {
   return added
 }
 
-/** The servers to start (without `disabled` ones), for Claude Code's `mcpServers` option. */
-export function acodeMcpServers()                                  {
+export function sessionMcpPlan(engine = "claude", github = false) {
   applyPersonalSeed()
-  const out                                  = {}
-  for (const [name, { disabled, ...entry }] of Object.entries(read())) if (!disabled) out[name] = entry
-  return out
+  const resolveCommand = name => path.isAbsolute(name)
+    ? existsSync(name) ? name : undefined
+    : findBinary(name,{refresh:true})
+  return mcpPlan(read(), config, engine, github, resolveCommand)
 }
 

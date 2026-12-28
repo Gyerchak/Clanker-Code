@@ -42,8 +42,10 @@
 .uh-dates button { min-width: 36px; min-height: 44px; font-size: 22px; }
 .uh-metrics button { color: var(--hint); font-size: 13px; }
 .uh-metrics b { display: block; color: var(--text); font-size: clamp(14px, 3.8vw, 19px); }
-.uh-chart-controls:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 12px; margin-top: 6px; }
-.uh-chart-controls select { flex: 1 1 auto; min-height: 34px; padding: 3px 6px; font-size: 13px; }
+.uh-chart-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 8px; margin-top: 8px; }
+.uh-chart-controls label:not(.uh-cumulative) { flex: 1 1 124px; min-width: 0; color: var(--hint); font-size: 12px; }
+.uh-chart-controls select { display: block; width: 100%; margin-top: 3px; min-height: 36px; padding: 3px 6px; font-size: 13px; }
+.uh-interval-note:not([hidden]) { display: block; margin-top: 6px; }
 .uh-cumulative:not([hidden]) { display: flex; align-items: center; gap: 6px; min-height: 36px; width: fit-content; cursor: pointer; font-size: 13px; }
 .uh-cumulative input { accent-color: var(--wf-blue); width: 16px; height: 16px; }
 .uh-chart { position: relative; margin: 24px 6px 32px 55px; height: clamp(124px, 22vh, 194px); }

@@ -7,6 +7,7 @@ import path from "node:path"
 import os from "node:os"
 import { fileURLToPath } from "node:url"
 import { createHash } from "node:crypto"
+import { hasGitCheckout } from "./files.js"
 
 const execute = promisify(execFile)
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
@@ -37,17 +38,20 @@ export async function repoRoot(cwd) {
   const here=await realpath(cwd)
   if (process.env.ACODE_BOX_DIR && here===await realpath(process.env.ACODE_BOX_DIR)) return path.join(here,"Projekt")
   if (here===home) {
-    const source=await optionalGit(root,"rev-parse","--show-toplevel")
+    const source=hasGitCheckout(root) && await optionalGit(root,"rev-parse","--show-toplevel")
     if (!source || source===home) throw Error("Open a project folder with Git repositories.")
     return source
   }
-  const repo=await optionalGit(here,"rev-parse","--show-toplevel")
+  const repo=hasGitCheckout(here) && await optionalGit(here,"rev-parse","--show-toplevel")
   return repo && repo!==home ? repo : here
 }
 
 async function repositories(folder) {
   const home=await realpath(os.homedir())
-  const base=await realpath(folder)
+  const base=await realpath(folder).catch(error=>{
+    if(error.code!=="ENOENT" && error.code!=="ENOTDIR")throw error
+  })
+  if(!base)return []
   if (base===home || base===path.parse(base).root) throw Error("Choose a project folder.")
   // Respect Git boundaries. Never stage a nested project as a gitlink.
   const found=[], pending=[base]
@@ -178,9 +182,10 @@ async function repoPlan(dir,release,selected,local=false) {
 }
 
 // A local commit never needs a remote, a build or a paired public checkout.
-export async function planLocalRepos(folder) {
+export async function planLocalRepos(folder,reviewed) {
   const repos=[],skipped=[]
   for(const dir of await repositories(folder)) {
+    if(reviewed && !reviewed.has(dir))continue
     try {
       repos.push(await repoPlan(dir,false,undefined,true))
     } catch {
@@ -192,10 +197,14 @@ export async function planLocalRepos(folder) {
   return {folder,repos,skipped,release:false,local:true}
 }
 
+export class NoRepositories extends Error {
+  constructor(){super("No Git repositories found in this project.")}
+}
+
 export async function planRepos(folder, release=false, remote="") {
   if(remote && !validRemote(remote))throw Error("Choose a named Git remote.")
   const targets=await repositories(folder)
-  if(!targets.length)throw Error("No Git repositories found in this project.")
+  if(!targets.length)throw new NoRepositories()
   const repos=[],skipped=[]
   for(const dir of targets) {
     if(repos.some(r=>r.dir===dir))continue

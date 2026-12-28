@@ -1,5 +1,17 @@
 # Changelog
 
+## v6.11.0 — 2026-12-28
+
+- The terminal tab bar shows a separate count on each side. Click either count to move to the nearest hidden tab there.
+- Open `/mcps` for MCP status or right-click MCP servers for `/mcp-settings`. Active servers appear first. Share one server with a harness or import more. Start a prompt with `@github` to use GitHub for that request, even outside a Git checkout.
+- Git Auto and the GitHub MCP server work independently. Turning Auto off leaves manual actions available. Opening an ordinary folder no longer triggers automatic Git commands. Auto stops when no reviewed repositories remain.
+
+## v6.10.0 — 2026-12-28
+
+- Open Usage history and choose Split by (D) to group by workspace, session, provider, harness, model, machine, agent role or token type. Choose Total for a single series. Filters and multi-selection still narrow the records.
+- Choose Interval (I) to show hours, local days, weeks or months. Auto fits the selected period. Narrow terminals can page through long charts with the arrows.
+- Compare main-agent and subagent use, see cache reads and writes separately, and inspect daily groups in Year. Shared quota graphs keep the original account readings and label estimated shares and unallocated usage.
+
 ## v6.9.1 — 2026-12-28
 
 - Validate Codex transcript paths before reading usage, including worker records. An invalid path now leaves a partial count without blocking valid records.

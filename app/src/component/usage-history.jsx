@@ -1,7 +1,7 @@
 import { RGBA, TextAttributes } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { batch, createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
-import { calendarCells, quotaSources, usageBins, usagePeak, usageScopes, usageSeries, usageSources, usageSourceValue } from "../../phone/usagebins.js"
+import { calendarCells, quotaSources, usageBins, usageIntervals, usagePeak, usageScopes, usageSeries, usageSources, usageSourceValue, usageSplits } from "../../phone/usagebins.js"
 import { useLayer } from "../context/keymap"
 import { theme } from "../context/theme"
 import { readUsageHistory, usageSessionId } from "../context/usagehistory"
@@ -72,7 +72,7 @@ function RangeEditor(props) {
   </box>
 }
 
-// Use both colors of a block at workspace boundaries, so adjacent slices
+// Use both colors of a block at series boundaries, so adjacent slices
 // can share a terminal cell even on the shortest charts.
 function stackedColumn(parts, peak, height) {
   let total = 0
@@ -189,10 +189,10 @@ function Calendar(props) {
     <text fg={theme.text} wrapMode="none" truncate>{cursor().bin.date}{" · "}
       {props.metric==="amount"?money(amount()):tokens(cursor().bin.acode.tokens+cursor().bin.box.tokens)+" tokens"}
     </text>
-    <Show when={!props.compact}><SourceLegend width={props.width} sources={props.sources} value={source=>{
+    <SourceLegend width={props.width} limit={props.compact ? 1 : 2} sources={props.sources} value={source=>{
       const row=usageSourceValue(cursor().bin,source)
       return props.metric==="amount"?money(row,true):compact.format(row.tokens)
-    }} /></Show>
+    }} />
   </box>
 }
 
@@ -214,12 +214,25 @@ function Chart(props) {
       return n.padStart(7) + " │"
     }).join("\n")
   }
+  // Keep the full series for cumulative totals and the peak. Page by whole
+  // buckets so moving the mouse across a page never shifts bars under it.
+  const capacity = () => Math.max(1, Math.floor((props.width - 9) / 3))
+  const pages = () => Math.max(1, Math.ceil(bins().length / capacity()))
+  const page = () => Math.floor(props.index * pages() / bins().length)
+  const boundary = n => Math.ceil(n * bins().length / pages())
+  const startIndex = () => boundary(page())
+  const endIndex = () => boundary(page()+1)
+  const visible = createMemo(() => bins().slice(startIndex(), endIndex()))
+  const columnWidth = () => Math.max(3, Math.min(12, Math.floor((props.width - 9) / visible().length)))
   const ticks = () => {
-    const { start, end } = props.data
-    const width = bins().length * 3
+    if (!visible().length) return ""
+    const start = visible()[0].start
+    const end = visible().at(-1).end
+    const width = visible().length * columnWidth()
     const label = t => stamp(t, end - start >= 86400000, end - start < 7 * 86400000, end - start >= 365 * 86400000)
     const left = label(start)
-    const middle = label((start + end) / 2)
+    const mid = visible()[Math.floor(visible().length / 2)]
+    const middle = label(visible().length % 2 ? (mid.start + mid.end) / 2 : mid.start)
     const right = label(end)
     if (width < left.length + right.length + 1) return left
     return (width >= 3 * middle.length + 4 ? left.padEnd(Math.floor((width - middle.length) / 2)) + middle : left)
@@ -247,21 +260,32 @@ function Chart(props) {
   }>
     <box flexDirection="row" height={props.height}>
       <text width={9} fg={theme.textMuted} wrapMode="none">{axis()}</text>
-      <For each={bins()}>{(b, i) =>
-        <box flexDirection="row" width={3} height={props.height}
-          backgroundColor={props.index === i() ? theme.backgroundElement : undefined}
-          onMouseOver={() => props.select(i())} onMouseUp={() => props.select(i())}>
-          <box width={2} flexDirection="column">
-            <For each={marks()[i()] ?? []}>{mark => <text height={1} fg={mark.color ?? theme.textMuted} bg={mark.bg} wrapMode="none">
-              {mark.glyph.repeat(2)}
+      <For each={visible()}>{(b, i) => {
+        const index = () => startIndex() + i()
+        return <box flexDirection="row" width={columnWidth()} height={props.height}
+          backgroundColor={props.index === index() ? theme.backgroundElement : undefined}
+          onMouseOver={() => props.select(index())} onMouseUp={() => props.select(index())}>
+          <box width={columnWidth()-1} flexDirection="column">
+            <For each={marks()[index()] ?? []}>{mark => <text height={1} fg={mark.color ?? theme.textMuted} bg={mark.bg} wrapMode="none">
+              {mark.glyph.repeat(columnWidth()-1)}
             </text>}</For>
           </box>
-          <text width={1} fg={props.index === i() ? theme.text : theme.border}>{"\n".repeat(props.height-1) +
-            (quota() && b.reset ? "↻" : props.index === i() ? "▴" : quota() && b.quota === 0 ? "₀" : "·")}</text>
+          <text width={1} fg={props.index === index() ? theme.text : theme.border}>{"\n".repeat(props.height-1) +
+            (quota() && b.reset ? "↻" : props.index === index() ? "▴" : quota() && b.quota === 0 ? "₀" : "·")}</text>
         </box>
-      }</For>
+      }}</For>
     </box>
-    <text fg={theme.textMuted} wrapMode="none" truncate>{" ".repeat(9) + ticks()}</text>
+    <box flexDirection="row" height={1}>
+      <box width={9} flexDirection="row">
+        <Show when={pages() > 1}>
+          <text fg={startIndex() ? theme.secondary : theme.textMuted} onMouseUp={()=>props.select(Math.max(0,startIndex()-1))}>‹ </text>
+          <text fg={theme.textMuted} width={5} wrapMode="none">{page()+1}/{pages()}</text>
+          <text fg={endIndex()<bins().length ? theme.secondary : theme.textMuted}
+            onMouseUp={()=>props.select(Math.min(bins().length-1,endIndex()))}> ›</text>
+        </Show>
+      </box>
+      <text fg={theme.textMuted} wrapMode="none" truncate>{ticks()}</text>
+    </box>
     <text fg={theme.text} wrapMode="none" truncate>{detail()}</text>
     <Show when={quota() && bins()[props.index]?.quotaSplit}>
       <SourceLegend width={props.width} limit={4} sources={quotaSources(props.data,bins()[props.index])
@@ -287,7 +311,7 @@ export function UsageHistory(props) {
   const height = () => Math.max(2, Math.min(14, Math.floor((budget() - 13) * .55)))
   const capacity = () => Math.max(1, Math.min(15, budget() - (yearly()?10:height()) - 14))
   const [filters, setFilters] = createSignal({ ...allActivity, range: "24h", offset: 0, meter: props.meter || "", source: "all",
-    sourceIds:[], sessionIds:[], split:"source", year:new Date().getFullYear(),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone })
+    sourceIds:[], sessionIds:[], split:"source", interval:"auto", year:new Date().getFullYear(),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone })
   const yearly = () => filters().range==="year"
   const [metric, setMetric] = createSignal(props.meter ? "quota" : "tokens")
   const [cumulative, setCumulative] = createSignal(false)
@@ -320,11 +344,6 @@ export function UsageHistory(props) {
   const sourceLabel = () => filters().sourceIds.length ? filters().sourceIds.length + " workspaces" :
     usageScopes[filters().source] ?? catalog().get(filters().source)?.label ?? "Source"
   const selectedIds = createMemo(() => new Set(filters().sessionIds))
-  const workspaceTotals = createMemo(() => {
-    const d = data()
-    if (!d) return []
-    return sourceCatalog().filter(source => usageSourceValue(d,source).tokens || usageSourceValue(d,source).amount)
-  })
   const [error, setError] = createSignal("")
   const [refresh, retry] = createSignal(0)
   const count = createMemo(() => Math.max(1, Math.floor((width() - 9) / 3)))
@@ -371,7 +390,7 @@ export function UsageHistory(props) {
   const change = patch => batch(() => {
     const reset = ["provider","engine","model","source","sourceIds","meter"].some(key => key in patch)
     setFilters(old => ({ ...old, ...(reset && {sessionIds:[]}), ...patch }))
-    setCursor(undefined)
+    if (!("split" in patch)) setCursor(undefined)
     setSelectionError("")
     setOffset(0)
     if (reset) setRow(undefined)
@@ -394,7 +413,7 @@ export function UsageHistory(props) {
     const {range,from,to,offset,meter,provider,engine,model} = prior
     const compatible = provider === filters().provider && engine === filters().engine && model === filters().model
     const restore = compatible && !selectedIds().size
-    if (restore || prior.metric !== "quota") setMetric(prior.metric)
+    if (filters().split !== "tokens" && (prior.metric !== "quota" || restore)) setMetric(prior.metric)
     change({range,from,to,offset,meter:restore ? meter : "",sessionIds:filters().sessionIds})
   })
   const toggleYear = () => yearly() ? backToGraph() : chooseYear(filters().year)
@@ -402,7 +421,21 @@ export function UsageHistory(props) {
     const now=new Date().getFullYear()
     setPicker({key:"year",label:"Calendar year",options:Array.from({length:now-1969},(_,i)=>({title:String(now-i),value:now-i}))})
   }
+  const graphPicker = key => {
+    const split = key === "split"
+    setPicker({key, label:split ? "Split by" : "Interval", options:
+      Object.entries(split ? usageSplits : usageIntervals).map(([value,title]) => ({
+        title, value, description:value === "tokens" && metric() !== "tokens" ? "Switch to Tokens" : "",
+      })),
+    })
+  }
+  const chooseGraph = (key,value) => batch(() => {
+    setPicker()
+    if (key === "split" && value === "tokens") setMetric("tokens")
+    if (filters()[key] !== value) change({[key]:value})
+  })
   const chooseMetric = value => batch(() => {
+    if (value !== "tokens" && filters().split === "tokens") change({split:"source"})
     if (value === "quota" && !filters().meter) {
       const id = data()?.meters[0]?.id
       if (!id) return
@@ -503,7 +536,9 @@ export function UsageHistory(props) {
       else if (e.name === "v" && !yearly() && metric() !== "quota") toggleChart()
       else if (e.name === "y") e.shift && yearly() ? browseYears() : toggleYear()
       else if (e.name === "escape" && yearly()) backToGraph()
-      else if (e.name === "b" && metric() !== "quota" && !yearly()) toggleSplit()
+      else if (e.name === "b") toggleSplit()
+      else if (e.name === "d") graphPicker("split")
+      else if (e.name === "i" && !yearly() && !comparing()) graphPicker("interval")
       else if (e.name === "c") edit()
       else if (e.name === "m") cycleMeter()
       else if (e.name === "s") sourcePicker()
@@ -525,20 +560,30 @@ export function UsageHistory(props) {
       width() >= 72 && n(s.write) + " writes", width() >= 86 && n(s.subTokens) + " worker tokens"].filter(Boolean).join(" · ")
   }
   const value = row => metric() === "tokens" ? (width() < 68 ? compact.format(row.tokens) : tokens(row.tokens)) : money(row, width() < 68)
+  const intervalLabel = () => {
+    const requested = filters().interval
+    const effective = data()?.interval ?? requested
+    const prefix = width() >= 65 ? "Interval (i) " : "i "
+    const fallback = effective !== requested && width() >= 48 ? usageIntervals[requested] + "→" : ""
+    return prefix + fallback + usageIntervals[effective] + " ▾"
+  }
   const shortcuts = () => selectionError() || (yearly() ?
     "y back to graph   [ ] year   ←→ day   ↑↓ session   Space select" :
-    width() >= 95 ? "↑↓ session   Space select   Enter focus   x clear   b split   v view   ←→ inspect   1–7 range" :
-    width() >= 63 ? "Space select  Enter focus  x clear  b split  v view  ←→ inspect" :
-    "Space select  x clear  b split  v view")
+    metric() === "quota" ? "d split  i interval  ←→ inspect  m plan  x clear  1–7 range" :
+    width() >= 95 ? "↑↓ session  Space select  Enter focus  x clear  b session/workspace  v view  ←→ inspect  1–7 range" :
+    width() >= 63 ? "Space select  Enter focus  x clear  b session  v view  ←→ inspect" :
+    "Space select  x clear  d split  v view")
   return <box paddingLeft={2} paddingRight={2} paddingBottom={1}
     onMouseScroll={e => move(e.scroll?.direction === "up" ? -1 : 1)}>
     <Show when={editor()}>{times => <RangeEditor start={times().start} end={times().end}
       cancel={() => setEditor()} apply={patch => { change(patch); setEditor() }} />}</Show>
     <Show when={picker()} keyed>{field => <DialogSelect
       title={"Usage · " + field.label.toLowerCase()} current={filters()[field.key]}
-      footer={field.key==="sources"?<text fg={theme.textMuted} wrapMode="none" truncate>Toggle rows, then apply · up to 48 workspaces</text>:undefined}
-      options={field.key==="source"?workspaceOptions():field.key==="sources"?checkboxes():field.key==="year" ? field.options : [{title:field.label,value:""}, ...field.options.map(value=>({title:value,value}))]}
+      footer={field.key==="sources" ? <text fg={theme.textMuted} wrapMode="none" truncate>Toggle rows, then apply · up to 48 workspaces</text> :
+        field.key==="interval" ? <text fg={theme.textMuted} wrapMode="none" truncate>Over 120 intervals, the chart uses Auto</text> : undefined}
+      options={field.key==="source"?workspaceOptions():field.key==="sources"?checkboxes():["year","split","interval"].includes(field.key) ? field.options : [{title:field.label,value:""}, ...field.options.map(value=>({title:value,value}))]}
       onDismiss={()=>setPicker()} onSelect={option=>field.key === "year" ? chooseYear(option.value) :
+        ["split","interval"].includes(field.key) ? chooseGraph(field.key,option.value) :
         ["source","sources"].includes(field.key) ? changeSource(option.value) : pickActivity(field.key,option.value)}
     />}</Show>
     <Show when={!editor() && !picker()}>
@@ -584,24 +629,27 @@ export function UsageHistory(props) {
       <For each={Object.keys(metrics)}>{key =>
         <Show when={key !== "quota" || !yearly() && (data()?.meters.length || filters().meter)}>
           <text flexShrink={0} fg={metric() === key ? theme.text : theme.textMuted} onMouseUp={() => chooseMetric(key)}>
-            {width() < 43 ? "" : metric() === key ? "● " : "○ "}{metrics[key]}
+            {width() < 48 ? "" : metric() === key ? "● " : "○ "}{width() < 40 && key === "quota" ? "%" : metrics[key]}
           </text>
         </Show>
       }</For>
+      <Show when={!yearly() && !comparing()}>
+        <text fg={theme.secondary} flexShrink={0} wrapMode="none" onMouseUp={()=>graphPicker("interval")}>{intervalLabel()}</text>
+      </Show>
       <Show when={selectedIds().size}><text fg={theme.warning} wrapMode="none" truncate onMouseUp={() => change({sessionIds:[]})}>
-        {selectedIds().size} selected{width()>=52 ? " · Show all" : " ×"}
+        {selectedIds().size}{width()>=90 ? " selected · Show all" : width()>=66 ? " selected ×" : " ×"}
       </text></Show>
     </box>
     <box flexDirection="row" gap={1} height={1}>
       <text fg={theme.secondary} flexGrow={1} flexShrink={1} minWidth={0} wrapMode="none" truncate onMouseUp={sourcePicker}>
-        {width() >= 62 ? "Source (s) · " : "s "}{width() < 48 && filters().source==="all" && !filters().sourceIds.length ? "All" : sourceLabel()} ▾
+        {width() >= 83 ? "Source (s) · " : "s "}{width() < 48 && filters().source==="all" && !filters().sourceIds.length ? "All" : sourceLabel()} ▾
+      </text>
+      <text fg={theme.secondary} wrapMode="none" flexShrink={0} onMouseUp={()=>graphPicker("split")}>
+        {width()>=54 ? "Split by (d) " : "d "}{usageSplits[filters().split]} ▾
       </text>
       <Show when={!yearly()}>
         <Show when={metric() !== "quota"}>
-          <text fg={theme.secondary} wrapMode="none" flexShrink={0} onMouseUp={toggleSplit}>
-            {width() >= 49 ? "By " : ""}{filters().split==="session"?"session":"workspace"}{width()>=62?" (b)":" ▾"}
-          </text>
-          <Show when={width()>=61} fallback={<text fg={theme.secondary} flexShrink={0} wrapMode="none" onMouseUp={toggleChart}>{comparing()?"Compare":"Stacked"} ▾</text>}>
+          <Show when={width()>=61} fallback={<text fg={theme.secondary} flexShrink={0} wrapMode="none" onMouseUp={toggleChart}>{width()<39?"v":comparing()?"Compare":"Stacked"} ▾</text>}>
             <text fg={!comparing()?theme.primary:theme.textMuted} flexShrink={0} onMouseUp={()=>setChartMode("stacked")}>Stacked</text>
             <text fg={comparing()?theme.primary:theme.textMuted} flexShrink={0} onMouseUp={()=>setChartMode("compare")}>Compare</text>
           </Show>
@@ -622,7 +670,7 @@ export function UsageHistory(props) {
             <Show when={!yearly() && width()>=58}>{"    " + stamp(d().start,true,true) + " – " + stamp(d().end,true,true)}</Show>
           </text>
           <Show when={metric() !== "quota" && !comparing() && (!yearly() || screen().height>=28)}>
-            <SourceLegend width={width()} limit={compactHeight()?1:2} condensed={compactHeight()} sources={workspaceTotals()} value={source => value(usageSourceValue(d(), source))} />
+            <SourceLegend width={width()} limit={compactHeight()?1:2} condensed={compactHeight()} sources={series()} value={source => value(usageSourceValue(d(), source))} />
           </Show>
           <Show when={d().year} fallback={
             <Show when={comparing()} fallback={<Chart data={d()} sources={series()} mode="stacked" compact={compactHeight()} cumulative={metric() !== "quota" && cumulative()}
@@ -630,7 +678,7 @@ export function UsageHistory(props) {
               <Compare data={d()} sources={series()} metric={metric()} height={height()} width={width()} offset={offset()} move={moveCompare} />
             </Show>
           }>
-            <Calendar data={d()} compact={compactHeight()} sources={workspaceTotals()} index={index()} select={setCursor} width={width()} metric={metric()} />
+            <Calendar data={d()} compact={compactHeight()} sources={series()} index={index()} select={setCursor} width={width()} metric={metric()} />
           </Show>
           <Show when={!yearly() || screen().height>=24}><box flexDirection="row">
             <text fg={theme.textMuted} flexGrow={1} wrapMode="none" truncate>
