@@ -63,7 +63,7 @@ def inspect(mode, source):
             if not (Path("report") / name).is_file():
                 raise ValueError(f"Missing report output {name}.")
     else:
-        raise ValueError("Unknown REA-Animation analysis.")
+        raise ValueError("Unknown REA-Media analysis.")
     result.update(shots=len(shots), timeline=[timing(row) for row in shots[:100]])
     return result
 

@@ -897,8 +897,7 @@ async function refreshLimits() {
 }
 setInterval(refreshLimits, 500)
 
-const workspaceToggles = new Set(["creative", "video", "negative-prompts", "image-match", "video-match", "brief"])
-const generationRows = new Set(["image-sources", "video-sources"])
+const workspaceToggles = new Set(["creative", "video", "brief"])
 
 /** The terminal sidebar's control rows: a click, a right click and ctrl+click run the same commands as there. */
 function renderControls() {
@@ -980,7 +979,7 @@ function renderControls() {
       }
     }
     if (["remote", "remoteconnect", "discord", "companion"].includes(row.id)) connections.append(div)
-    else if (generationRows.has(row.id) || workspaceToggles.has(row.id) || ["preferences", "studio", "styles", "antislop", "rea", "rea-animation", "memory", "auto-learn", "access", "harness", "sessioncost"].includes(row.id)) workspace.append(div)
+    else if (workspaceToggles.has(row.id) || ["preferences", "studio", "styles", "antislop", "rea", "rea-animation", "memory", "auto-learn", "access", "harness", "sessioncost"].includes(row.id)) workspace.append(div)
     else box.append(div)
   }
   $("workspace-controls").hidden = !workspace.childElementCount

@@ -40,37 +40,44 @@ export function calendarYear(year, zone, now) {
   return {...calendar,currentYear}
 }
 
-// Clip the first and last interval to the user's range. An hourly chart
-// retains both occurrences of a repeated hour, days follow local midnight,
-// weeks start on Monday and months start on the first.
-export function intervalEdges(start, end, interval, zone, limit = 120) {
+// Index the range by local calendar units. Only materialize the boundaries
+// being displayed, even for an hourly selection spanning many years.
+export function intervalAxis(start, end, interval, zone) {
   if (!["hour", "day", "week", "month"].includes(interval)) return
   const date = dateFormat(zone)
-  const edges = [start]
+  const timezone = date.resolvedOptions().timeZone
+  const hour = 3600000
+  let slot, boundary
   if (interval === "hour") {
-    const clock = new Intl.DateTimeFormat("en-GB", {timeZone: date.resolvedOptions().timeZone, hour:"2-digit", minute:"2-digit"})
-    while (edges.length <= limit) {
-      const last = edges.at(-1)
-      const minute = Number(clock.format(last).slice(-2))
-      const next = (Math.floor(last / 60000) + 60 - minute) * 60000
-      if (next >= end) break
-      edges.push(next)
-    }
+    const clock = new Intl.DateTimeFormat("en-GB", {timeZone:timezone, minute:"2-digit"})
+    const offset = (Math.floor(start/60000) - Number(clock.format(start))) * 60000 % hour
+    // Index by elapsed hours so the two occurrences of 02:00 in autumn
+    // remain distinct. The origin also handles fractional time-zone offsets.
+    slot = at => Math.floor((at-offset)/hour)
+    boundary = n => n*hour + offset
   } else {
-    const local = new Date(date.format(start) + "T00:00:00Z")
-    if (interval === "week") local.setUTCDate(local.getUTCDate() - (local.getUTCDay()+6)%7)
-    if (interval === "month") local.setUTCDate(1)
-    while (edges.length <= limit) {
-      if (interval === "month") local.setUTCMonth(local.getUTCMonth()+1)
-      else local.setUTCDate(local.getUTCDate() + (interval === "week" ? 7 : 1))
-      const next = midnight(date, +local, local.toISOString().slice(0,10))
-      if (next >= end) break
-      if (next > edges.at(-1)) edges.push(next)
+    slot = at => {
+      const iso = date.format(at)
+      if (interval === "month") return Number(iso.slice(0,4))*12 + Number(iso.slice(5,7))-1
+      const ordinal = Date.parse(iso + "T00:00:00Z")/day
+      return interval === "week" ? Math.floor((ordinal+3)/7) : ordinal
+    }
+    boundary = n => {
+      const nominal = interval === "month" ? Date.UTC(Math.floor(n/12),n%12,1) :
+        (interval === "week" ? 7*n-3 : n)*day
+      return midnight(date,nominal,new Date(nominal).toISOString().slice(0,10))
     }
   }
-  if (edges.length > limit) return
-  edges.push(end)
-  return edges
+  const first = slot(start), count = slot(end-1)-first+1
+  const edge = index => index === 0 ? start : index === count ? end : boundary(first+index)
+  return {count, edge, slot, timezone, interval}
+}
+
+// Retain the small-range convenience API for callers requesting a whole grid.
+export function intervalEdges(start, end, interval, zone, limit = 120) {
+  const axis = intervalAxis(start,end,interval,zone)
+  if (!axis || axis.count > limit) return
+  return Array.from({length:axis.count+1},(_,i)=>axis.edge(i))
 }
 
 /** Split only measured increases in a comparable plan window. */

@@ -1,6 +1,6 @@
 import { CLANKER_ENGINE } from "./identity.js"
 import { usagePeers } from "./usagepeers.js"
-import { calendarYear, intervalEdges, quotaAttribution } from "./usagecalendar.js"
+import { calendarYear, intervalAxis, quotaAttribution } from "./usagecalendar.js"
 // Local history uses the same state root as the shared quota cache. Store
 // numeric readings and short session labels only. Never copy a transcript.
 import { createHash } from "node:crypto"
@@ -9,7 +9,7 @@ import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 
 const HOUR = 3600000
-const ranges = new Map([["1h", HOUR], ["5h", 5 * HOUR], ["24h", 24 * HOUR], ["3d", 72 * HOUR], ["7d", 168 * HOUR], ["30d", 720 * HOUR], ["all", 0]])
+const ranges = new Map([["1h", HOUR], ["5h", 5 * HOUR], ["24h", 24 * HOUR], ["3d", 72 * HOUR], ["7d", 168 * HOUR], ["30d", 720 * HOUR], ["90d", 2160 * HOUR], ["365d", 8760 * HOUR], ["all", 0]])
 const hash = text => createHash("sha256").update(text).digest("hex").slice(0, 32)
 const short = (value, size = 100) => String(value ?? "").replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim().slice(0, size)
 // Titles can be generated from the start of the first prompt. Only keep
@@ -200,7 +200,53 @@ export function usageArchive(directory, source) {
   const mark = db.prepare("INSERT OR REPLACE INTO imports VALUES (?, ?)")
   function indexed(id, at) { return imported.get(sessionKey(source, id))?.modified === at }
   function markIndexed(id, at) { mark.run(sessionKey(source, id), at) }
-  return { observe, record, rename, indexed, markIndexed, identify, hasEarlierBoxes, peers, read: (query, now) => queryHistory(db, peers.locations(), query, now), close: () => db.close() }
+  // A trackpad can send many ticks for a single gesture. Read one bounded
+  // block and reuse it while the user moves within it. Never reuse another
+  // filter's rows, or data preceding a local/paired history update.
+  let page
+  function read(query = {}, now) {
+    if (query.pageSize == null || query.range === "year") return queryHistory(db, peers.locations(), query, now)
+    const {pan:requested, pageSize, ...filters} = query
+    const size = field(pageSize,1,120,120)
+    const pan = field(requested,0,Number.MAX_SAFE_INTEGER,0)
+    const key = JSON.stringify([filters,now,revision(db)])
+    if (page?.key === key && Date.now() < page.expires) {
+      const view = sliceWindow(page.block,size,pan)
+      if (view) return view
+    }
+    const offset = Math.max(0,pan-Math.floor((120-size)/2))
+    const block = queryHistory(db, peers.locations(), {...filters,pan:offset}, now)
+    page = {key,block,expires:Date.now()+10000}
+    return sliceWindow(block,size,pan)
+  }
+  return { observe, record, rename, indexed, markIndexed, identify, hasEarlierBoxes, peers, read, close: () => db.close() }
+}
+
+function revision(db) {
+  return db.prepare("SELECT total_changes() local, data_version peer FROM pragma_data_version").get()
+}
+
+function sliceWindow(data, limit, pan) {
+  const {count,offset} = data.viewport
+  const size = Math.min(count,limit), max = count-size
+  const skip = Math.min(max,pan)
+  const left = data.bins.length-size-(skip-offset)
+  if (left<0 || left+size>data.bins.length) return
+  const bins = data.bins.slice(left,left+size)
+  const viewport = {count,size,max,offset:skip,start:bins[0].start,end:bins.at(-1).end}
+  if (!left) return {...data,bins,viewport}
+  const before = {acode:totals(),box:totals(),bySource:{}}
+  for (const row of [data.before,...data.bins.slice(0,left)]) {
+    if (!row) continue
+    add(before.acode,row.acode)
+    add(before.box,row.box)
+    for (const kind of ["bySource","byGroup","bySession"]) {
+      if (!row[kind]) continue
+      before[kind] ??= {}
+      for (const [id,part] of Object.entries(row[kind])) add(before[kind][id] ??= totals(),part)
+    }
+  }
+  return {...data,bins,viewport,before}
 }
 
 // The web client sends comma-separated IDs. The terminal sends arrays.
@@ -235,6 +281,47 @@ function groupLabel(split, value) {
   if (!value) return "Unknown " + (split === "engine" ? "harness" : split)
   if (split === "model") return value.replace(/^acode[/]/,"Clanker-Code/")
   return display[value] || value
+}
+
+// Global scale is independent of the selected dates, filters and split.
+// Cache just the peaks, never histories. Invalidate for writes on this
+// connection and commits made by a different Clanker window.
+const scales = new WeakMap()
+function archiveScale(db, axis, width) {
+  const change = revision(db)
+  let cache = scales.get(db)
+  if (!cache || change.local !== cache.local || change.peer !== cache.peer) {
+    cache = { ...change, peaks:new Map() }
+    scales.set(db,cache)
+  }
+  const key = axis ? axis.interval+"@"+axis.timezone : "auto/"+width
+  if (cache.peaks.has(key)) return cache.peaks.get(key)
+  let tokens = 0, amount = 0
+  if (axis) {
+    // All calendar edges occur on minute boundaries. Iterate occupied
+    // minutes only, including archived periods outside the visible range.
+    const rows = db.prepare("SELECT (at/60000)*60000 at_min, sum(tokens) tokens, sum(coalesce(amount,0)) amount FROM activity GROUP BY at_min ORDER BY at_min")
+    let prior, count = 0, cost = 0
+    for (const row of rows.iterate()) {
+      const current = axis.slot(row.at_min)
+      if (current !== prior) { prior = current; count = cost = 0 }
+      tokens = Math.max(tokens, count += row.tokens)
+      amount = Math.max(amount, cost += row.amount)
+    }
+  } else {
+    // Auto bins move with the live clock. Use the largest rolling sum of
+    // the same duration so shifting the view cannot clip a peak.
+    const peak = db.prepare(`SELECT max(n) tokens, max(cost) amount FROM (
+      SELECT sum(tokens) OVER span n, sum(coalesce(amount,0)) OVER span cost
+      FROM activity WINDOW span AS (ORDER BY at RANGE BETWEEN ? PRECEDING AND CURRENT ROW))`).get(width-1)
+    tokens = peak.tokens ?? 0
+    amount = peak.amount ?? 0
+  }
+  const total = db.prepare("SELECT total(tokens) tokens, total(amount) amount FROM activity").get()
+  const scale = {globalPeak:{tokens,amount,quota:100}, globalTotal:{...total}}
+  if (cache.peaks.size >= 12) cache.peaks.delete(cache.peaks.keys().next().value)
+  cache.peaks.set(key,scale)
+  return scale
 }
 
 // Time windows are half-open, with one additional millisecond at the live
@@ -301,32 +388,40 @@ function queryHistory(db, locations, query = {}, now = Date.now()) {
   const earliest = Math.min(firstUsage || Infinity, firstMeter || Infinity)
   const end = calendar?.edges.at(-1) ?? ((custom ? until : now + 1) - (span ?? 0) * offset)
   const start = calendar?.edges[0] ?? (span ? end - span : Math.min(end - HOUR, Number.isFinite(earliest) ? earliest : end - 24 * HOUR))
-  const edges = calendar?.edges ?? intervalEdges(start,end,requestedInterval,query.timezone)
-  const count = edges ? edges.length-1 : field(query.bins, 6, 120, 48)
-  const edge = index => edges?.[index] ?? start + Math.ceil((end - start) * index / count)
-  const bins = Array.from({ length: count }, (_, i) => ({
-    start: edge(i), end: edge(i + 1), ...(calendar ? {date:calendar.dates[i]} : {}),
-    quota: null, estimated: false, reset: false, bySource:{}, acode: totals(), box: totals(),
+  const resolution = requestedInterval === "auto" && end-start > 30*24*HOUR ? "day" : requestedInterval
+  const axis = !calendar && intervalAxis(start,end,resolution,query.timezone)
+  const count = calendar?.dates.length ?? axis?.count ?? field(query.bins, 6, 120, 48)
+  const size = calendar ? count : Math.min(count,120)
+  const max = count-size
+  const pan = field(query.pan,0,max,0)
+  const left = max-pan
+  const edge = i => calendar?.edges[i] ?? axis?.edge(i) ?? start + Math.ceil((end-start)*i/count)
+  const edges = Array.from({length:size+1},(_,i)=>edge(left+i))
+  const viewport = {offset:pan,max,count,size,start:edges[0],end:edges.at(-1)}
+  const empty = () => ({bySource:{},acode:totals(),box:totals()})
+  const bins = Array.from({length:size}, (_,i) => ({
+    start:edges[i], end:edges[i+1], ...(calendar ? {date:calendar.dates[i]} : {}),
+    quota:null, estimated:false, reset:false, ...empty(),
   }))
   const result = { start, end, earliest: Number.isFinite(earliest) ? earliest : null,
     range, offset, source, sourceIds, session, sessionIds, split, provider, providers, engine, engines, model, models, meter, meters,
-    requestedInterval, interval:calendar ? "day" : edges ? requestedInterval : "auto",
+    requestedInterval, interval:calendar ? "day" : resolution, viewport,
+    ...(query.scale==="global" && !calendar ? archiveScale(db,axis,Math.ceil((end-start)/count)) : {}),
     ...(calendar ? {year:calendar.year,currentYear:calendar.currentYear,timezone:calendar.timezone} : {}),
     bins, sources, bySource:{}, acode: totals(), box: totals(), total: totals() }
   const interval = from + "at>=? AND at<?" + filter
   const params = [start, end, ...args]
-  // Keep the picker unfiltered so more rows can be added without losing focus.
-  // Reserve space in a long calendar list for explicitly selected sessions.
-  const pinned = calendar && focus.length ? focus : []
+  // A page or selection must never hide other sessions in this period.
   const sessions = db.prepare(`SELECT session AS id, coalesce(history_origin.code,sessions.source) AS source, engine, name, max(at) AS last, ${aggregate}` +
-    interval + " GROUP BY session ORDER BY " + (pinned.length ? "session IN (" + placeholders(pinned) + ") DESC, " : "") +
-    "tokens DESC, last DESC, session" + (calendar ? " LIMIT 500" : "")).all(...params, ...pinned)
+    interval + " GROUP BY session ORDER BY tokens DESC, last DESC, session").all(...params)
+  const names = new Map()
+  for (const {name} of sessions) names.set(name,(names.get(name) ?? 0)+1)
   result.sessions = sessions.map(s => {
     const origin = locations.get(s.source)
-    return { ...s, source:origin?.kind ?? "box", sourceId:origin?.id,
-      name:s.name || s.engine + " · " + s.id.slice(0, 8), partial:!!s.partial }
+    const name = s.name || s.engine + " · " + s.id.slice(0,8)
+    return { ...s, source:origin?.kind ?? "box", sourceId:origin?.id, name,
+      ...(s.name && names.get(s.name)>1 ? {label:name+" · "+s.id.slice(-6)} : {}), partial:!!s.partial }
   })
-  const bucket = edges ? "?" : "CAST((at-?)*? / ? AS INTEGER)"
   const divide = split === "session"
   const dimension = dimensions.get(split)
   const focused = focus.length ? " AND session IN (" + placeholders(focus) + ")" : ""
@@ -341,14 +436,14 @@ function queryHistory(db, locations, query = {}, now = Date.now()) {
   }
   const column = divide ? "session" : dimension
   const selector = leaders.length ? "CASE WHEN " + column + " IN (" + placeholders(leaders) + ") THEN " + column + " END" : column
-  const grouped = db.prepare(`SELECT coalesce(history_origin.code,sessions.source) AS source, ${bucket} AS bucket, ` +
+  const grouped = db.prepare(`SELECT coalesce(history_origin.code,sessions.source) AS source, ` +
     (selector ? selector + " AS series, " : "") + aggregate + scoped +
-    " GROUP BY 1, bucket" + (selector ? ", series" : ""))
+    " GROUP BY 1" + (selector ? ", series" : ""))
   const series = new Map()
   if (divide) {
     const chosen = new Set(focus.length ? focus : leaders)
-    for (const {id, name, sourceId} of result.sessions) {
-      if (chosen.has(id)) series.set(id, {id, name, sourceId})
+    for (const {id, name, label, sourceId} of result.sessions) {
+      if (chosen.has(id)) series.set(id, {id, name, sourceId, ...(label && {label})})
     }
     result.bySession = {}
   }
@@ -360,10 +455,9 @@ function queryHistory(db, locations, query = {}, now = Date.now()) {
     add(bin.byGroup[id] ??= totals(),amount)
     add(result.byGroup[id] ??= totals(),amount)
   }
-  function addBucket(row) {
+  function addBucket(bin,row) {
     const origin = locations.get(row.source)
     if (!origin) return
-    const bin = bins[Math.floor(row.bucket)]
     if (divide) {
       const key = row.series ?? "other:" + origin.id
       if (!series.has(key)) series.set(key, {id:key, sourceId:origin.id, name:"Other sessions", other:true})
@@ -397,12 +491,15 @@ function queryHistory(db, locations, query = {}, now = Date.now()) {
     add(result[origin.kind], row)
     add(result.total, row)
   }
-  if (edges) {
-    for (let i=0;i<bins.length && (!calendar || bins[i].start<=now);i++)
-      for (const row of grouped.iterate(i,...leaders,bins[i].start,bins[i].end,...args,...focus)) addBucket(row)
-  } else {
-    for (const row of grouped.iterate(start, count, end - start, ...leaders, ...params, ...focus)) addBucket(row)
+  function collect(bin,lo,hi) {
+    if (lo>=hi) return
+    for (const row of grouped.iterate(...leaders,lo,hi,...args,...focus)) addBucket(bin,row)
   }
+  // Aggregate both hidden tails only once each. Keep full-period totals,
+  // series and session ordering stable without returning off-screen bins.
+  if (viewport.start>start) collect(result.before=empty(), start, viewport.start)
+  for (const bin of bins) if (!calendar || bin.start<=now) collect(bin,bin.start,bin.end)
+  if (viewport.end<end) collect(empty(),viewport.end,end)
   if (divide) result.sessionSeries = [...series.values()]
   if (result.byGroup) result.groupSeries = [...series.values()].sort((a,b) =>
     Number(a.other)-Number(b.other) || (a.slot??0)-(b.slot??0) ||
@@ -440,7 +537,12 @@ function queryHistory(db, locations, query = {}, now = Date.now()) {
       return {weights,total,breakdown:portions}
     })
     let pointIndex = 0
-    for (const point of points.iterate(meter, start, end)) {
+    for (const point of points.iterate(meter, start, viewport.end)) {
+      if (point.at < viewport.start) {
+        if (attribute && split !== "total") attribute(point)
+        previous = point
+        continue
+      }
       while (pointIndex+1<bins.length && point.at>=bins[pointIndex].end) pointIndex++
       const bucket = bins[pointIndex]
       if (previous?.deadline && point.deadline && Math.abs(point.deadline - previous.deadline) > 5000) bucket.reset = true

@@ -9,8 +9,8 @@
 .uh .wf-scroll { padding-top: 6px; }
 .uh small { color: var(--hint); font-size: 12px; }
 .uh button:disabled { opacity: .48; cursor: default; }
-.uh-period, .uh-ranges, .uh-metrics { display: flex; gap: 5px; }
-.uh select, .uh-period button, .uh-metrics button, .uh-list button {
+.uh-period, .uh-ranges, .uh-metrics, .uh-splits { display: flex; gap: 5px; }
+.uh select, .uh-period button, .uh-metrics button, .uh-list button, .uh-splits button {
   font: inherit; text-align: center; padding: 6px; background: var(--element);
   color: var(--text); border-radius: 9px; border: 1px solid transparent;
   min-height: 38px; min-width: 0; flex: 1; overflow-wrap: anywhere;
@@ -43,11 +43,16 @@
 .uh-metrics button { color: var(--hint); font-size: 13px; }
 .uh-metrics b { display: block; color: var(--text); font-size: clamp(14px, 3.8vw, 19px); }
 .uh-chart-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 8px; margin-top: 8px; }
-.uh-chart-controls label:not(.uh-cumulative) { flex: 1 1 124px; min-width: 0; color: var(--hint); font-size: 12px; }
+.uh-splits { margin-top: 8px; }
+.uh-splits button { padding: 3px 1px; min-height: 34px; font-size: 13px; }
+.uh-chart-controls label:not(.uh-check) { flex: 1 1 100px; min-width: 0; color: var(--hint); font-size: 12px; }
 .uh-chart-controls select { display: block; width: 100%; margin-top: 3px; min-height: 36px; padding: 3px 6px; font-size: 13px; }
-.uh-interval-note:not([hidden]) { display: block; margin-top: 6px; }
-.uh-cumulative:not([hidden]) { display: flex; align-items: center; gap: 6px; min-height: 36px; width: fit-content; cursor: pointer; font-size: 13px; }
-.uh-cumulative input { accent-color: var(--wf-blue); width: 16px; height: 16px; }
+.uh-window:not([hidden]), #uh-pan-help:not([hidden]) { display: block; margin: 6px 0; }
+.uh-pan:not([hidden]) { display: flex; align-items: center; gap: 6px; }
+.uh-pan button { width: 40px; height: 40px; border-radius: 9px; font-size: 22px; background: var(--element); }
+.uh-pan input { flex: 1; min-width: 0; height: 36px; accent-color: var(--wf-blue); }
+.uh-check:not([hidden]) { display: flex; align-items: center; gap: 6px; min-height: 36px; width: fit-content; cursor: pointer; font-size: 13px; }
+.uh-check input { accent-color: var(--wf-blue); width: 16px; height: 16px; margin: 0; }
 .uh-chart { position: relative; margin: 24px 6px 32px 55px; height: clamp(124px, 22vh, 194px); }
 .uh-grid { position: absolute; width: 100%; border-top: 1px solid var(--border); }
 .uh-grid span { position: absolute; right: calc(100% + 6px); transform: translateY(-50%); color: var(--hint); font-size: 11px; }
@@ -86,6 +91,9 @@
 .uh-heading { min-height: 44px; }
 .uh-heading button, .uh [role=status] button { color: var(--wf-blue); min-height: 44px; }
 .uh-list { display: grid; gap: 6px; }
+.uh-session-row { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: stretch; }
+.uh-session-row label { display: grid; place-items: center; cursor: pointer; }
+.uh-session-row input { width: 17px; height: 17px; margin: 0; cursor: pointer; }
 .uh-list button { display: flex; flex-wrap: wrap; gap: 3px 12px; justify-content: space-between; text-align: left; padding: 10px; }
 .uh-list small { width: 100%; }
 .uh-choices:not([hidden]) { display: flex; flex-wrap: wrap; gap: 5px; }
@@ -114,12 +122,14 @@
   .uh select, #uh-custom input { font-size: 16px; }
   .uh-period, .uh-ranges { gap: 3px; }
   .uh-period button { font-size: 13px; }
+  .uh-chart-controls label:not(.uh-check) { flex-basis: 45%; }
+  .uh-chart-controls select { font-size: 16px; }
   .uh-ranges { flex-wrap: wrap; }
-  .uh-ranges button { flex-basis: 21%; }
+  .uh-ranges button { flex-basis: 17%; }
   #uh-custom label { flex-basis: 100%; }
   #uh-custom button { width: 100%; }
   .uh-filters select:last-child { min-width: 124px; }
-  .uh-ranges [value=year][aria-pressed=true] { flex: 1 1 21%; }
+  .uh-ranges [value=year][aria-pressed=true] { flex: 1 1 17%; }
   .uh-readout b { flex-basis: 100%; }
   .uh-metrics button { padding: 6px 2px; }
 }

@@ -9,9 +9,9 @@ Use any installed harness. Codex, DeepSeek Harness and OpenCode work independent
 - Run `box/scripts/clanker-box.sh` in a terminal. Add `run continue` to take over a running instance.
 - Check the setup with `box/scripts/clanker-box.sh doctor`.
 
-## Follow the brief
+## Follow my request
 
-**Follow brief** starts off with **Balanced** selected in `/brief`. Shared settings can override these defaults. In Creative mode, choose picture and video sources separately with `/image-sources` and `/video-sources`. Both visual reviews start at Strict.
+**Follow my request** starts off and first enables at **Key details** in `/brief`. Shared settings can override these defaults. Right-click **Creative mode** or use `/creative` for settings. Choose picture and video sources separately with `/image-sources` and `/video-sources`. Both visual reviews start at Strict.
 
 ## What's inside
 

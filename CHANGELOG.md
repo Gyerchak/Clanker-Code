@@ -1,5 +1,22 @@
 # Changelog
 
+## v6.20.0 — 2026-12-29
+
+- Grouped picture and video generation, negative prompts, match controls and 3D & animation inside Creative mode. Patch history now lives in REA.
+- Renamed REA-Animation to REA-Media. Open it with `/rea-media`. The previous command, settings and reports still work.
+- Renamed Follow brief to Follow my request. The level descriptions explain what stays unchanged and when to ask.
+- Added Reuse local media under Creative mode. A repeated selection in References can reuse the previous set after checking its roles, original files, stored copies and study sheets.
+
+## v6.19.0 — 2026-12-29
+
+- Added the optional Patch history switch below REA and the `/patch-history` command. It asks agents and workers to check earlier fixes, distinguish independent reports and verify which changes reached a release. It starts off.
+
+## v6.18.0 — 2026-12-29
+
+- Usage History now separates selected sessions on the graph. Use T to search sessions, check individual rows or choose Session, Provider, Harness or Model. Sessions with matching titles have short IDs and distinct colors.
+- Choose 90d, 365d, All or custom dates and keep the interval you picked. Auto uses local days over 30 days. I sets the interval and visible bar limit. Scroll up over the graph for newer bars, down for older bars, or drag the timeline slider on mobile.
+- Local scale starts checked and runs from zero to the highest visible stack. Uncheck it or press Z to keep the same scale across dates and filters. Cumulative values include activity before the visible bars.
+
 ## v6.17.0 — 2026-12-29
 
 - Added **Download fallback** to `/rea`. It starts on and guides the agent to check the creator’s other official sources before giving one result. Web and download permissions still apply.

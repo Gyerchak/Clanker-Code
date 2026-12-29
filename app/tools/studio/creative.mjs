@@ -3,6 +3,7 @@
 import { negativeModes, matchLevels, promptInstructions } from "./brief.mjs"
 
 export const creativeOptions = Object.freeze(Object.fromEntries(Object.entries({
+  reuseLocalMedia: ["on","off"],
   negativePrompts: negativeModes.map(option=>option.value),
   imageMatch: matchLevels.map(option=>option.value),
   videoMatch: matchLevels.map(option=>option.value),
@@ -138,18 +139,19 @@ export function creativeBrief(input, timing) {
   const q=qualityOptions(input)
   const fps=timing?.fps ?? q.fps
   const seconds=timing?.frames ? +(timing.frames/fps).toFixed(3) : q.seconds
+  const reuse=q.reuseLocalMedia==="on" && "Reuse local media · Use the reuse-local-media skill to check already selected files and verified reference sets before requesting the same material again. Preserve its origin and permissions. Never turn a download into a user upload. If a required upload is missing, state the gap once and continue only with eligible work."
   const audio=q.audio==="silent" ? "Deliver silent picture unless explicitly requested. Never fill gaps with stock beeps, placeholder synthesizers or a generic bed."
     : q.audio==="approved stems" ? "Use only approved original or licensed stems. Check perspective and sync against specific on-screen events. Leave unsupported cues silent."
     : "Preserve the provided source audio and verify sync. Leave new sections silent without approved material."
   if(q.renderer==="Blender" && ["model","still"].includes(q.output))return [
-    "## Creative mode", methodNote(q),
+    "## Creative mode", methodNote(q), reuse,
     "Direction · "+q.fidelity+". Check normals, pivot, units, material slots, topology and linked textures. Compare the silhouette at front, side and three-quarter views. No soundtrack or time-based deliverable is needed unless requested.",
     q.output==="still" && promptInstructions({...q,videoMatch:"off"}),
     q.output==="still" && "Render a still at "+q.resolution+" using "+q.renderSamples+" samples for the first study. Inspect surface detail at full size.",
   ].filter(Boolean).join("\n\n")
   return [
     "## Creative mode",
-    methodNote(q),
+    methodNote(q), reuse,
     `Direction · ${q.fidelity}. Renderer · ${q.renderer}. Finish · ${q.finish}. Default delivery · ${q.resolution} at ${fps} fps, ${seconds}s study. The brief controls duration, format and subject.`,
     `Staging · ${q.cast}, ${q.animation}, ${q.depth}, ${q.camera}. Editing · ${q.edit}. Establish intent, obstacle, physical action, reaction and a consequence. Tie each cut and each graphic to a specific change in meaning.`,
     `Inspect ${q.samples} reference frames and both sides of cuts. Compare ${q.alternatives} rehearsals with one variable changed at a time. Review · ${q.review}. Check composition, anatomy, contact, timing, style and continuity before scaling. Compare the encoded result to the evidence and a plausible alternative. Keep rejected drafts and a correction log.`,

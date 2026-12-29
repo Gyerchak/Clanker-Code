@@ -1,13 +1,15 @@
 import { RGBA, TextAttributes } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { batch, createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
-import { calendarCells, quotaSources, usageBins, usageIntervals, usagePeak, usageScopes, usageSeries, usageSources, usageSourceValue, usageSplits } from "../../phone/usagebins.js"
+import { calendarCells, quotaSources, usageBins, usageIntervals, usageScalePeak, usageScopes, usageSeries, usageSessionColors, usageSources, usageSourceValue, usageSplits } from "../../phone/usagebins.js"
 import { useLayer } from "../context/keymap"
 import { theme } from "../context/theme"
 import { readUsageHistory, usageSessionId } from "../context/usagehistory"
 import { dialog, DialogSelect, dialogWidth, truncate } from "../ui/dialog"
 
-const ranges = ["1h", "5h", "24h", "3d", "7d", "30d", "all"]
+const ranges = ["1h", "5h", "24h", "3d", "7d", "30d", "90d", "365d", "all"]
+// Preserve 7 for All when adding longer graph presets.
+const rangeKeys = ["1h", "5h", "24h", "3d", "7d", "30d", "all", "90d", "365d"]
 const dimensions = [
   { key: "provider", shortcut: "p", label: "All providers" },
   { key: "engine", shortcut: "h", label: "All harnesses" },
@@ -198,8 +200,9 @@ function Calendar(props) {
 
 function Chart(props) {
   const quota = () => props.metric === "quota"
-  const bins = createMemo(() => usageBins(props.data.bins, props.metric, props.cumulative))
-  const peak = createMemo(() => quota() ? 100 : usagePeak(bins(), props.sources, props.metric, props.mode))
+  const bins = createMemo(() => usageBins(props.data.bins, props.metric, props.cumulative, props.data.before))
+  const peak = createMemo(() => usageScalePeak(props.data, bins(), props.sources, props.metric, props.mode, props.localScale, props.cumulative))
+  const viewport = () => props.data.viewport
   const marks = createMemo(() => !peak() ? [] : bins().map(bin => {
     const parts = quota() ? bin.quotaSplit ? quotaSources(props.data,bin) :
       [{color:bin.estimated?"#dbaf55":"#a88fe9",value:bin.quota}] :
@@ -214,31 +217,23 @@ function Chart(props) {
       return n.padStart(7) + " │"
     }).join("\n")
   }
-  // Keep the full series for cumulative totals and the peak. Page by whole
-  // buckets so moving the mouse across a page never shifts bars under it.
-  const capacity = () => Math.max(1, Math.floor((props.width - 9) / 3))
-  const pages = () => Math.max(1, Math.ceil(bins().length / capacity()))
-  const page = () => Math.floor(props.index * pages() / bins().length)
-  const boundary = n => Math.ceil(n * bins().length / pages())
-  const startIndex = () => boundary(page())
-  const endIndex = () => boundary(page()+1)
-  const visible = createMemo(() => bins().slice(startIndex(), endIndex()))
-  const columnWidth = () => Math.max(3, Math.min(12, Math.floor((props.width - 9) / visible().length)))
+  const columnWidth = () => Math.max(3, Math.min(12, Math.floor((props.width - 9) / bins().length)))
   const ticks = () => {
-    if (!visible().length) return ""
-    const start = visible()[0].start
-    const end = visible().at(-1).end
-    const width = visible().length * columnWidth()
-    const label = t => stamp(t, end - start >= 86400000, end - start < 7 * 86400000, end - start >= 365 * 86400000)
+    if (!bins().length) return ""
+    const start = bins()[0].start
+    const end = bins().at(-1).end
+    const width = bins().length * columnWidth()
+    const label = t => stamp(t, end - start >= 86400000 || props.data.interval === "day",
+      end - start < 7 * 86400000 && props.data.interval !== "day", props.data.end - props.data.start >= 365 * 86400000)
     const left = label(start)
-    const mid = visible()[Math.floor(visible().length / 2)]
-    const middle = label(visible().length % 2 ? (mid.start + mid.end) / 2 : mid.start)
-    const right = label(end)
+    const mid = bins()[Math.floor(bins().length / 2)]
+    const middle = label(bins().length % 2 ? (mid.start + mid.end) / 2 : mid.start)
+    const right = label(props.data.interval === "day" ? bins().at(-1).start : end)
     if (width < left.length + right.length + 1) return left
     return (width >= 3 * middle.length + 4 ? left.padEnd(Math.floor((width - middle.length) / 2)) + middle : left)
       .padEnd(width - right.length) + right
   }
-  const available = () => quota() ? bins().some(b => b.quota != null) : peak() > 0
+  const available = createMemo(() => viewport()?.max || (quota() ? bins().some(b => b.quota != null) : props.data.total[props.metric] > 0))
   const detail = () => {
     const b = bins()[props.index]
     if (!b) return ""
@@ -260,28 +255,28 @@ function Chart(props) {
   }>
     <box flexDirection="row" height={props.height}>
       <text width={9} fg={theme.textMuted} wrapMode="none">{axis()}</text>
-      <For each={visible()}>{(b, i) => {
-        const index = () => startIndex() + i()
+      <For each={bins()}>{(b, i) => {
         return <box flexDirection="row" width={columnWidth()} height={props.height}
-          backgroundColor={props.index === index() ? theme.backgroundElement : undefined}
-          onMouseOver={() => props.select(index())} onMouseUp={() => props.select(index())}>
+          backgroundColor={props.index === i() ? theme.backgroundElement : undefined}
+          onMouseOver={() => props.select(i())} onMouseUp={() => props.select(i())}>
           <box width={columnWidth()-1} flexDirection="column">
-            <For each={marks()[index()] ?? []}>{mark => <text height={1} fg={mark.color ?? theme.textMuted} bg={mark.bg} wrapMode="none">
+            <For each={marks()[i()] ?? []}>{mark => <text height={1} fg={mark.color ?? theme.textMuted} bg={mark.bg} wrapMode="none">
               {mark.glyph.repeat(columnWidth()-1)}
             </text>}</For>
           </box>
-          <text width={1} fg={props.index === index() ? theme.text : theme.border}>{"\n".repeat(props.height-1) +
-            (quota() && b.reset ? "↻" : props.index === index() ? "▴" : quota() && b.quota === 0 ? "₀" : "·")}</text>
+          <text width={1} fg={props.index === i() ? theme.text : theme.border}>{"\n".repeat(props.height-1) +
+            (quota() && b.reset ? "↻" : props.index === i() ? "▴" : quota() && b.quota === 0 ? "₀" : "·")}</text>
         </box>
       }}</For>
     </box>
     <box flexDirection="row" height={1}>
       <box width={9} flexDirection="row">
-        <Show when={pages() > 1}>
-          <text fg={startIndex() ? theme.secondary : theme.textMuted} onMouseUp={()=>props.select(Math.max(0,startIndex()-1))}>‹ </text>
-          <text fg={theme.textMuted} width={5} wrapMode="none">{page()+1}/{pages()}</text>
-          <text fg={endIndex()<bins().length ? theme.secondary : theme.textMuted}
-            onMouseUp={()=>props.select(Math.min(bins().length-1,endIndex()))}> ›</text>
+        <Show when={viewport()?.max}>
+          <text fg={viewport().offset < viewport().max ? theme.secondary : theme.textMuted}
+            onMouseUp={() => props.pan(viewport().size)}>‹ </text>
+          <text fg={theme.textMuted}>wheel</text>
+          <text fg={viewport().offset ? theme.secondary : theme.textMuted}
+            onMouseUp={() => props.pan(-viewport().size)}> ›</text>
         </Show>
       </box>
       <text fg={theme.textMuted} wrapMode="none" truncate>{ticks()}</text>
@@ -315,6 +310,10 @@ export function UsageHistory(props) {
   const yearly = () => filters().range==="year"
   const [metric, setMetric] = createSignal(props.meter ? "quota" : "tokens")
   const [cumulative, setCumulative] = createSignal(false)
+  const [barLimit, setBarLimit] = createSignal(0)
+  const [pan, setPan] = createSignal(0)
+  const [localScale, setLocalScale] = createSignal(true)
+  const toggleScale = () => setLocalScale(local => !local)
   const [chartMode, setChartMode] = createSignal("stacked")
   const [offset,setOffset] = createSignal(0)
   const comparing = () => !yearly() && metric() !== "quota" && chartMode() === "compare"
@@ -322,8 +321,9 @@ export function UsageHistory(props) {
   const toggleChart = () => { setOffset(0); setChartMode(comparing() ? "stacked" : "compare") }
   const toggleSplit = () => change({split:filters().split === "session" ? "source" : "session"})
   const toggleCumulative = () => setCumulative(value => !value)
-  const toggleLabel = () => width() < 45 ? " Σ (g)" : " Cumulative (g)"
-  const meterWidth = () => Math.max(8, width() - 23 - (metric() === "quota" ? 0 : toggleLabel().length + 5))
+  const toggleLabel = () => width() < 64 ? " Σ (g)" : " Cumulative (g)"
+  const scaleLabel = () => width() < 64 ? " Local (z)" : " Local scale (z)"
+  const meterWidth = () => Math.max(6, width() - 23 - (comparing() ? 0 : scaleLabel().length + 5 + (metric() === "quota" ? 0 : toggleLabel().length + 5)))
   const [editor, setEditor] = createSignal()
   const [picker, setPicker] = createSignal()
   const edit = () => {
@@ -339,21 +339,23 @@ export function UsageHistory(props) {
   const [sourceCatalog, setSourceCatalog] = createSignal(usageSources())
   const catalog = createMemo(() => new Map(sourceCatalog().map(source => [source.id,source])))
   const series = createMemo(() => data() ? usageSeries(data()) : [])
-  const sessionColors = createMemo(() => new Map(series().map(item=>[item.sessionId,item.color])))
+  const sessionColors = createMemo(() => usageSessionColors(data()))
   const sourceFor = session => catalog().get(session.sourceId ?? session.source)
   const sourceLabel = () => filters().sourceIds.length ? filters().sourceIds.length + " workspaces" :
     usageScopes[filters().source] ?? catalog().get(filters().source)?.label ?? "Source"
   const selectedIds = createMemo(() => new Set(filters().sessionIds))
   const [error, setError] = createSignal("")
   const [refresh, retry] = createSignal(0)
-  const count = createMemo(() => Math.max(1, Math.floor((width() - 9) / 3)))
-  const query = createMemo(() => ({ ...filters(), bins: count() }))
-  createEffect(() => {
-    const request = query()
+  const count = createMemo(() => Math.min(120, Math.max(1, Math.floor((width() - 9) / 3))))
+  const pageSize = () => Math.min(count(), barLimit() || count())
+  createEffect(previous => {
+    const current = filters()
+    const request = { ...current, bins: count(), pageSize: pageSize(), pan: pan(), scale: localScale() ? "local" : "global" }
     refresh()
     let closed = false
     let timer
-    setData(undefined)
+    // Keep the wheel target mounted while fetching a neighboring window.
+    if (previous !== current) setData(undefined)
     setError("")
     async function load() {
       try {
@@ -371,6 +373,7 @@ export function UsageHistory(props) {
     }
     load()
     onCleanup(() => { closed = true; clearTimeout(timer) })
+    return current
   })
   const index = createMemo(() => {
     const bins = data()?.bins ?? []
@@ -390,7 +393,10 @@ export function UsageHistory(props) {
   const change = patch => batch(() => {
     const reset = ["provider","engine","model","source","sourceIds","meter"].some(key => key in patch)
     setFilters(old => ({ ...old, ...(reset && {sessionIds:[]}), ...patch }))
-    if (!("split" in patch)) setCursor(undefined)
+    if (Object.keys(patch).some(key => key !== "split" && key !== "sessionIds")) {
+      setCursor(undefined)
+      setPan(0)
+    }
     setSelectionError("")
     setOffset(0)
     if (reset) setRow(undefined)
@@ -398,11 +404,30 @@ export function UsageHistory(props) {
   const period = offset => {
     if (!yearly() && filters().range !== "all" && offset >= 0) change({ offset })
   }
+  const panGraph = steps => {
+    const max = data()?.viewport?.max ?? 0
+    setPan(n => Math.max(0, Math.min(max, Math.min(max, n) + steps)))
+  }
+  const scrollGraph = event => {
+    event.stopPropagation()
+    const direction = event.scroll?.direction
+    if (direction !== "up" && direction !== "down") return
+    const steps = direction === "up" ? -1 : 1
+    if (yearly()) chooseYear(Math.max(1970, Math.min(new Date().getFullYear(), filters().year - steps)))
+    else if (!comparing() && data()?.viewport?.max) panGraph(steps)
+    else period(filters().offset + steps)
+  }
+  const moveCursor = delta => {
+    const last = (data()?.bins.length ?? count()) - 1
+    const target = index() + delta
+    if (!yearly() && (target < 0 || target > last)) panGraph(-delta)
+    setCursor(Math.max(0, Math.min(last, target)))
+  }
   let prior
   const chooseYear = year => batch(() => {
     if (!yearly()) {
       const {range,from,to,offset,meter,provider,engine,model} = filters()
-      prior = {range,from,to,offset,meter,provider,engine,model,metric:metric()}
+      prior = {range,from,to,offset,meter,provider,engine,model,metric:metric(),pan:pan()}
     }
     if (metric()==="quota") setMetric("tokens")
     change({range:"year",year:Number(year),offset:0,meter:"",sessionIds:filters().sessionIds})
@@ -415,6 +440,7 @@ export function UsageHistory(props) {
     const restore = compatible && !selectedIds().size
     if (filters().split !== "tokens" && (prior.metric !== "quota" || restore)) setMetric(prior.metric)
     change({range,from,to,offset,meter:restore ? meter : "",sessionIds:filters().sessionIds})
+    if (compatible) setPan(prior.pan)
   })
   const toggleYear = () => yearly() ? backToGraph() : chooseYear(filters().year)
   const browseYears = () => {
@@ -423,14 +449,24 @@ export function UsageHistory(props) {
   }
   const graphPicker = key => {
     const split = key === "split"
-    setPicker({key, label:split ? "Split by" : "Interval", options:
-      Object.entries(split ? usageSplits : usageIntervals).map(([value,title]) => ({
-        title, value, description:value === "tokens" && metric() !== "tokens" ? "Switch to Tokens" : "",
-      })),
+    const options = Object.entries(split ? usageSplits : usageIntervals).map(([value,title]) => ({
+      title, value, description:value === "tokens" && metric() !== "tokens" ? "Switch to Tokens" : "",
+    }))
+    if (!split) for (const limit of [0,7,14,30,60]) options.push({
+      title: limit ? "Up to " + limit + " bars" : "Fit bars to width",
+      value: "bars:" + limit,
+      footer: limit === barLimit() ? "✓ Selected" : "",
     })
+    setPicker({key, label:split ? "Split by" : "Interval and visible bars", options})
   }
   const chooseGraph = (key,value) => batch(() => {
     setPicker()
+    if (key === "interval" && value.startsWith("bars:")) {
+      setBarLimit(Number(value.slice(5)))
+      setCursor(undefined)
+      setPan(0)
+      return
+    }
     if (key === "split" && value === "tokens") setMetric("tokens")
     if (filters()[key] !== value) change({[key]:value})
   })
@@ -475,8 +511,39 @@ export function UsageHistory(props) {
     batch(() => {
       if (metric() === "quota") setMetric("tokens")
       setRow(s.id)
-      change({sessionIds:next})
+      change(next.length ? {sessionIds:next, split:"session"} : {sessionIds:next})
     })
+  }
+  // Keep the entire period searchable, including sessions hidden in
+  // a remainder on the graph. Changes are local until Apply.
+  const [sessionDraft, setSessionDraft] = createSignal([])
+  const sessionPicker = () => {
+    if (!rows().length && !selectedIds().size) return
+    setSessionDraft(filters().sessionIds)
+    setPicker({key:"sessions",label:"Select sessions"})
+  }
+  const sessionOptions = () => {
+    const ids = new Set(sessionDraft())
+    return [
+      {value:"@apply",title:ids.size ? "Apply selection · "+ids.size : "Show all sessions"},
+      ...(ids.size ? [{value:"@clear", title:"Clear selection"}] : []),
+      ...rows().map(s=>({ value:s.id, title:s.label ?? s.name,
+        description:[sourceFor(s)?.label ?? usageScopes[s.source],s.engine].join(" · "),
+        footer:ids.has(s.id) ? "✓ Selected" : value(s) }))
+    ]
+  }
+  const applySessions = () => batch(()=>{
+    const sessionIds = sessionDraft()
+    setPicker()
+    if (sessionIds.length && metric()==="quota") setMetric("tokens")
+    change(sessionIds.length ? {sessionIds,split:"session"} : {sessionIds})
+  })
+  const chooseSession = id => {
+    if (id==="@apply") return applySessions()
+    if (id==="@clear") return setSessionDraft([])
+    const ids = sessionDraft()
+    if (ids.includes(id)) setSessionDraft(ids.filter(value=>value!==id))
+    else if (ids.length<80) setSessionDraft([...ids,id])
   }
   const sourcePicker = () => {
     setSourceDraft(filters().sourceIds)
@@ -519,12 +586,16 @@ export function UsageHistory(props) {
       if (editor() || e.ctrl || e.meta) return false
       const dimension = dimensions.find(d => d.shortcut === e.name)
       if (dimension) e.shift ? browse(dimension) : cycleActivity(dimension.key)
-      else if (/^[1-7]$/.test(e.name)) change({ range: ranges[Number(e.name) - 1], offset: 0 })
+      else if (/^[1-9]$/.test(e.name)) change({ range: rangeKeys[Number(e.name) - 1], offset: 0 })
       else if (e.name === "[" || e.sequence === "[") yearly() ? chooseYear(Math.max(1970,filters().year-1)) : period(filters().offset + 1)
       else if (e.name === "]" || e.sequence === "]") yearly() ? chooseYear(Math.min(new Date().getFullYear(),filters().year+1)) : period(filters().offset - 1)
       else if (comparing() && (e.name === "left" || e.name === "right")) moveCompare(offset() + (e.name==="left"?-1:1))
-      else if (e.name === "left") setCursor(Math.max(0, index() - 1))
-      else if (e.name === "right") setCursor(Math.min((data()?.bins.length ?? count()) - 1, index() + 1))
+      else if (!yearly() && !comparing() && (e.name==="home" || e.name==="end")) {
+        const first = e.name==="home"
+        setPan(first ? data()?.viewport?.max ?? 0 : 0)
+        setCursor(first ? 0 : Math.max(0,(data()?.bins.length ?? 1)-1))
+      }
+      else if (e.name === "left" || e.name === "right") moveCursor(e.name === "left" ? -1 : 1)
       else if (e.name === "up" || e.name === "k") move(-1)
       else if (e.name === "down" || e.name === "j") move(1)
       else if (e.name === "pagedown") move(capacity())
@@ -533,6 +604,7 @@ export function UsageHistory(props) {
       else if (e.name === "enter" || e.name === "return") inspect(selected())
       else if (e.name === "tab") chooseMetric(next(!yearly() && data()?.meters.length ? Object.keys(metrics) : ["tokens", "amount"], metric()))
       else if (e.name === "g" && !comparing() && !yearly() && metric() !== "quota") toggleCumulative()
+      else if (e.name === "z" && !comparing() && !yearly()) toggleScale()
       else if (e.name === "v" && !yearly() && metric() !== "quota") toggleChart()
       else if (e.name === "y") e.shift && yearly() ? browseYears() : toggleYear()
       else if (e.name === "escape" && yearly()) backToGraph()
@@ -542,6 +614,7 @@ export function UsageHistory(props) {
       else if (e.name === "c") edit()
       else if (e.name === "m") cycleMeter()
       else if (e.name === "s") sourcePicker()
+      else if (e.name === "t") sessionPicker()
       else if (e.name === "r") retry(n => n + 1)
       else if (e.name === "x") {
         if (metric() === "quota") setMetric("tokens")
@@ -565,12 +638,12 @@ export function UsageHistory(props) {
     const effective = data()?.interval ?? requested
     const prefix = width() >= 65 ? "Interval (i) " : "i "
     const fallback = effective !== requested && width() >= 48 ? usageIntervals[requested] + "→" : ""
-    return prefix + fallback + usageIntervals[effective] + " ▾"
+    return prefix + fallback + usageIntervals[effective] + (barLimit() ? " ×" + pageSize() : "") + " ▾"
   }
   const shortcuts = () => selectionError() || (yearly() ?
     "y back to graph   [ ] year   ←→ day   ↑↓ session   Space select" :
-    metric() === "quota" ? "d split  i interval  ←→ inspect  m plan  x clear  1–7 range" :
-    width() >= 95 ? "↑↓ session  Space select  Enter focus  x clear  b session/workspace  v view  ←→ inspect  1–7 range" :
+    metric() === "quota" ? "d split  i interval  ←→ inspect  m plan  x clear  1–9 range" :
+    width() >= 95 ? "↑↓ session  Space select  Enter focus  x clear  b session/workspace  v view  ←→ inspect  1–9 range" :
     width() >= 63 ? "Space select  Enter focus  x clear  b session  v view  ←→ inspect" :
     "Space select  x clear  d split  v view")
   return <box paddingLeft={2} paddingRight={2} paddingBottom={1}
@@ -579,16 +652,24 @@ export function UsageHistory(props) {
       cancel={() => setEditor()} apply={patch => { change(patch); setEditor() }} />}</Show>
     <Show when={picker()} keyed>{field => <DialogSelect
       title={"Usage · " + field.label.toLowerCase()} current={filters()[field.key]}
-      footer={field.key==="sources" ? <text fg={theme.textMuted} wrapMode="none" truncate>Toggle rows, then apply · up to 48 workspaces</text> :
-        field.key==="interval" ? <text fg={theme.textMuted} wrapMode="none" truncate>Over 120 intervals, the chart uses Auto</text> : undefined}
-      options={field.key==="source"?workspaceOptions():field.key==="sources"?checkboxes():["year","split","interval"].includes(field.key) ? field.options : [{title:field.label,value:""}, ...field.options.map(value=>({title:value,value}))]}
-      onDismiss={()=>setPicker()} onSelect={option=>field.key === "year" ? chooseYear(option.value) :
+      actions={field.key==="sessions" ? [{keybind:"ctrl+s",label:"Apply",requiresSelection:false,run:applySessions}] : []}
+      footer={field.key==="sessions" ? <text fg={theme.secondary} wrapMode="none" truncate onMouseUp={applySessions}>
+        {sessionDraft().length+"/80 · Enter toggles · Apply (Ctrl+S)"}
+      </text> : field.key==="sources" ? <text fg={theme.textMuted} wrapMode="none" truncate>Toggle rows, then apply · up to 48 workspaces</text> :
+        field.key==="interval" ? <text fg={theme.textMuted} wrapMode="none" truncate>Fits {count()} bars · Wheel over graph to browse dates</text> : undefined}
+      options={field.key==="sessions"?sessionOptions():field.key==="source"?workspaceOptions():field.key==="sources"?checkboxes():["year","split","interval"].includes(field.key) ? field.options : [{title:field.label,value:""}, ...field.options.map(value=>({title:value,value}))]}
+      onDismiss={()=>setPicker()} onSelect={option=>field.key === "sessions" ? chooseSession(option.value) : field.key === "year" ? chooseYear(option.value) :
         ["split","interval"].includes(field.key) ? chooseGraph(field.key,option.value) :
         ["source","sources"].includes(field.key) ? changeSource(option.value) : pickActivity(field.key,option.value)}
     />}</Show>
     <Show when={!editor() && !picker()}>
     <box flexDirection="row" gap={width()<50 ? 1 : 2} height={1}>
       <text fg={theme.primary} attributes={TextAttributes.BOLD} flexGrow={1} wrapMode="none" truncate>Usage history</text>
+      <Show when={!yearly() && !comparing()}>
+        <text fg={localScale() ? theme.primary : theme.secondary} flexShrink={0} onMouseUp={toggleScale}>
+          {localScale() ? "[x]" : "[ ]"}{scaleLabel()}{!localScale() && width()>=86 ? " · Global" : ""}
+        </text>
+      </Show>
       <Show when={!yearly() && !comparing() && metric() !== "quota"}>
         <text fg={cumulative() ? theme.primary : theme.secondary} flexShrink={0} onMouseUp={toggleCumulative}>
           {cumulative() ? "[x]" : "[ ]"}{toggleLabel()}
@@ -607,15 +688,15 @@ export function UsageHistory(props) {
         </text>
       }</For>
     </box>
-    <box flexDirection="row" gap={roomy() ? 2 : 1}>
+    <box flexDirection="row" gap={width() >= 100 ? 2 : 1}>
       <Show when={yearly()} fallback={<>
         <For each={ranges}>{range => <text fg={filters().range === range ? theme.primary : theme.textMuted}
           backgroundColor={filters().range === range ? theme.backgroundElement : undefined}
-          onMouseUp={() => change({range,offset:0})}>{roomy() ? " " + range + " " : range}</text>}</For>
-        <text fg={filters().range==="custom"?theme.primary:theme.secondary} onMouseUp={edit}>{width()>=58?"Custom (c)":"Custom"}</text>
-        <Show when={filters().range !== "all" && width()>=40}>
-          <text fg={theme.secondary} onMouseUp={() => period(filters().offset + 1)}>{width() >= 65 ? "[ Earlier" : "‹"}</text>
-          <text fg={filters().offset ? theme.secondary : theme.textMuted} onMouseUp={() => period(filters().offset - 1)}>{width() >= 65 ? "Later ]" : "›"}</text>
+          onMouseUp={() => change({range,offset:0})}>{width() >= 100 ? " " + range + " " : range}</text>}</For>
+        <text fg={filters().range==="custom"?theme.primary:theme.secondary} onMouseUp={edit}>{width()>=68?"Custom (c)":width()<41?"(c)":"Custom"}</text>
+        <Show when={filters().range !== "all" && width()>=50}>
+          <text fg={theme.secondary} onMouseUp={() => period(filters().offset + 1)}>{width() >= 70 ? "[ Earlier" : "‹"}</text>
+          <text fg={filters().offset ? theme.secondary : theme.textMuted} onMouseUp={() => period(filters().offset - 1)}>{width() >= 70 ? "Later ]" : "›"}</text>
           <text fg={theme.textMuted} onMouseUp={() => period(0)}>{filters().range === "custom" ? "Base" : filters().offset ? "Now" : "● Now"}</text>
         </Show>
       </>}>
@@ -647,6 +728,12 @@ export function UsageHistory(props) {
       <text fg={theme.secondary} wrapMode="none" flexShrink={0} onMouseUp={()=>graphPicker("split")}>
         {width()>=54 ? "Split by (d) " : "d "}{usageSplits[filters().split]} ▾
       </text>
+      <Show when={width() >= 105}>
+        <For each={["session","provider","engine","model"]}>{key =>
+          <text fg={filters().split === key ? theme.primary : theme.textMuted} flexShrink={0}
+            onMouseUp={()=>chooseGraph("split",key)}>{usageSplits[key]}</text>
+        }</For>
+      </Show>
       <Show when={!yearly()}>
         <Show when={metric() !== "quota"}>
           <Show when={width()>=61} fallback={<text fg={theme.secondary} flexShrink={0} wrapMode="none" onMouseUp={toggleChart}>{width()<39?"v":comparing()?"Compare":"Stacked"} ▾</text>}>
@@ -672,18 +759,20 @@ export function UsageHistory(props) {
           <Show when={metric() !== "quota" && !comparing() && (!yearly() || screen().height>=28)}>
             <SourceLegend width={width()} limit={compactHeight()?1:2} condensed={compactHeight()} sources={series()} value={source => value(usageSourceValue(d(), source))} />
           </Show>
-          <Show when={d().year} fallback={
-            <Show when={comparing()} fallback={<Chart data={d()} sources={series()} mode="stacked" compact={compactHeight()} cumulative={metric() !== "quota" && cumulative()}
-              index={index()} select={setCursor} height={height()} width={width()} metric={metric()} />}>
-              <Compare data={d()} sources={series()} metric={metric()} height={height()} width={width()} offset={offset()} move={moveCompare} />
+          <box onMouseScroll={scrollGraph}>
+            <Show when={d().year} fallback={
+              <Show when={comparing()} fallback={<Chart data={d()} sources={series()} localScale={localScale()} pan={panGraph} mode="stacked" compact={compactHeight()} cumulative={metric() !== "quota" && cumulative()}
+                index={index()} select={setCursor} height={height()} width={width()} metric={metric()} />}>
+                <Compare data={d()} sources={series()} metric={metric()} height={height()} width={width()} offset={offset()} move={moveCompare} />
+              </Show>
+            }>
+              <Calendar data={d()} compact={compactHeight()} sources={series()} index={index()} select={setCursor} width={width()} metric={metric()} />
             </Show>
-          }>
-            <Calendar data={d()} compact={compactHeight()} sources={series()} index={index()} select={setCursor} width={width()} metric={metric()} />
-          </Show>
+          </box>
           <Show when={!yearly() || screen().height>=24}><box flexDirection="row">
-            <text fg={theme.textMuted} flexGrow={1} wrapMode="none" truncate>
-              Sessions {rows().length ? current() + 1 + "/" + rows().length : "· none in this period"}
-              {rows().length && width() >= 58 ? " · Space to select" : ""}
+            <text fg={rows().length ? theme.secondary : theme.textMuted} flexGrow={1} wrapMode="none" truncate onMouseUp={sessionPicker}>
+              Sessions (t) ▾ {rows().length ? current() + 1 + "/" + rows().length : "· none in this period"}
+              {rows().length && width() >= 58 ? width() >= 76 ? " · Space select" : " · Space select" : ""}
               {d().total.partial ? "   * partial prices" : ""}
             </text>
             <Show when={rows().length}>
@@ -695,7 +784,7 @@ export function UsageHistory(props) {
               onMouseUp={event => inspect(s,event.button===2 || event.modifiers?.ctrl)}>
               <text fg={sessionColors().get(s.id) ?? sourceFor(s)?.color ?? theme.textMuted} width={4}
                 onMouseUp={event=>{event.stopPropagation();inspect(s,true)}}>{selectedIds().has(s.id) ? "[✓] " : "[ ] "}</text>
-              <text fg={theme.text} marginRight={1} flexGrow={1} flexShrink={1} truncate wrapMode="none">{s.id === here() ? "● " : ""}{s.name}</text>
+              <text fg={theme.text} marginRight={1} flexGrow={1} flexShrink={1} truncate wrapMode="none">{s.id === here() ? "● " : ""}{s.label ?? s.name}</text>
               <Show when={width()>=54}><text width={12} fg={sourceFor(s)?.color ?? theme.textMuted} wrapMode="none" truncate>{sourceFor(s)?.name ?? usageScopes[s.source]}</text></Show>
               <text fg={theme.text} width={20} wrapMode="none">{compact.format(s.tokens).padStart(8) + money(s, true).padStart(12)}</text>
             </box>

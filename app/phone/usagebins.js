@@ -6,10 +6,10 @@ export const usageIntervals = { auto:"Auto", hour:"Hour", day:"Day", week:"Week"
 
 // The archive supplies a dense, filtered series, including empty intervals.
 // Keep the original bounds and quota snapshots for cursor and reset markers.
-export function usageBins(bins, metric, cumulative) {
+export function usageBins(bins, metric, cumulative, before) {
   if (!cumulative || metric === "quota") return bins
-  const running = () => {
-    let tokens = 0, amount = 0, partial = false
+  const running = (seed = emptyUsage) => {
+    let tokens = seed.tokens, amount = seed.amount, partial = !!seed.partial
     return (row = emptyUsage) => {
       tokens += row.tokens ?? 0
       amount += row.amount ?? 0
@@ -17,8 +17,11 @@ export function usageBins(bins, metric, cumulative) {
       return { tokens, amount, partial }
     }
   }
-  const clanker = running(), box = running()
-  const sources = new Map(), sessions = new Map(), groups = new Map()
+  // A page is a view into the selected period. Carry earlier activity into
+  // its first column, including series with no events on this page.
+  const clanker = running(before?.acode), box = running(before?.box)
+  const init = rows => new Map(Object.entries(rows ?? {}).map(([id,row])=>[id,running(row)]))
+  const sources = init(before?.bySource), sessions = init(before?.bySession), groups = init(before?.byGroup)
   function roll(series, rows) {
     for (const id of Object.keys(rows ?? {})) if (!series.has(id)) series.set(id, running())
     if (series.size) return Object.fromEntries([...series].map(([id, add]) => [id, add(ownRow(rows, id))]))
@@ -55,14 +58,7 @@ export function usageSources(data) {
   const order = item => !item.local ? 2 : item.kind === "acode" ? 0 : 1
   for (const source of [...data.sources].sort((a, b) => order(a)-order(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
     const seed = hash((source.machineId ?? "") + "\0" + source.id)
-    let color = palette[colors.size]
-    if (!color) {
-      let candidate = seed
-      do {
-        color = "#" + ((candidate & 0x7f7f7f) | 0x808080).toString(16).padStart(6, "0")
-        candidate = (candidate + 0x9e3779b9) >>> 0
-      } while (taken.has(color))
-    }
+    const color = seriesColor(taken, seed)
     colors.set(source.id, color)
     taken.add(color)
   }
@@ -105,33 +101,47 @@ export function usageSeries(data) {
     const active = sources.filter(s => s.aggregate || ownRow(data.bySource, s.id))
     return active.length ? active : sources
   }
+  const colors = usageSessionColors(data)
   const groups = new Map(sources.map(s => [s.id, []]))
   for (const session of data.sessionSeries) groups.get(session.sourceId)?.push(session)
   return sources.flatMap(source => {
     const group = groups.get(source.id)
     const counts = new Map()
     for (const {name} of group) counts.set(name, 1 + (counts.get(name) ?? 0))
-    // Assign alternating light and dark shades. Keep them stable when the
-    // order changes because a session’s total overtakes another's.
-    const order = new Map(group.map(item=>item.id).sort().map((id,i)=>[id,i]))
     return group.map(item => {
       const suffix = counts.get(item.name) > 1 ? " · " + item.id.slice(-5) : ""
-      const name = item.name + suffix
-      const color = group.length === 1 ? source.color : sessionTint(source.color, order.get(item.id), group.length)
+      const name = item.label ?? item.name + suffix
+      const color = colors.get(item.id) ?? source.color
       return {...item, name, kind:source.kind, sessionId:item.other ? undefined : item.id,
         sourceLabel:source.label, sourceColor:source.color, color, label:name + " · " + source.label}
     })
   })
 }
 
-function sessionTint(base, index, length) {
-  const step = Math.floor(index / 2)
-  const rank = index % 2 ? length - step - 1 : step
-  const blend = -.25 + .78 * rank / (length - 1)
-  return "#" + base.slice(1).match(/../g).map(channel => {
-    const n = parseInt(channel, 16)
-    return Math.round(n + (blend > 0 ? 255 - n : n) * blend).toString(16).padStart(2, "0")
-  }).join("")
+function seriesColor(taken, seed) {
+  let color = palette[taken.size]
+  while (!color || taken.has(color)) {
+    color = "#" + ((seed & 0x7f7f7f) | 0x808080).toString(16).padStart(6, "0")
+    seed = (seed + 0x9e3779b9) >>> 0
+  }
+  return color
+}
+
+// Use distinct hues, including for chats from one workspace. Build from the
+// unfiltered picker so checking a neighbor or panning doesn't recolor a series.
+const sessionPalettes = new WeakMap()
+export function usageSessionColors(data) {
+  const rows = data?.sessions ?? data?.sessionSeries
+  if (!rows) return new Map()
+  if (sessionPalettes.has(rows)) return sessionPalettes.get(rows)
+  const taken = new Set(), colors = new Map()
+  for (const id of rows.map(row=>row.id).sort()) {
+    const color = seriesColor(taken, hash(id))
+    colors.set(id,color)
+    taken.add(color)
+  }
+  sessionPalettes.set(rows,colors)
+  return colors
 }
 
 export function usageSourceValue(row, source) {
@@ -144,6 +154,16 @@ export function usagePeak(bins, sources, metric, mode) {
     const values = sources.map(source => usageSourceValue(bin, source)[metric] || 0)
     return Math.max(peak, mode === "stacked" ? values.reduce((total, value) => total + value, 0) : Math.max(0, ...values))
   }, 0)
+}
+
+// Both clients pass the displayed, optionally accumulated columns. The
+// fixed scale uses all recorded workspaces for the same unit of time.
+export function usageScalePeak(data, bins, sources, metric, mode, local = true, cumulative = false) {
+  if (metric === "quota") return local ? bins.reduce((n,b)=>Math.max(n,b.quota ?? 0),0) : 100
+  const visible = usagePeak(bins, sources, metric, mode)
+  if (local) return visible
+  const global = cumulative ? data.globalTotal : data.globalPeak
+  return Math.max(visible, global?.[metric] ?? 0)
 }
 
 export function calendarCells(bins, metric) {

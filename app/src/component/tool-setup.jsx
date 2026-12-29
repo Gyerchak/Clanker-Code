@@ -14,7 +14,7 @@ import { useLayer } from "../context/keymap"
 import { dialog, dialogWidth, mirrorPanel, truncate } from "../ui/dialog"
 import { toast } from "../ui/toast"
 
-const labels={ voice:"Local voice", creator:"Creative tools", audio:"Audio", bots:"Companions", rea:"REA", "rea-animation":"REA-Animation", local:"Local inference", development:"Development", desktop:"Desktop", documents:"Documents", gpu:"Graphics" }
+const labels={ voice:"Local voice", creator:"Creative tools", audio:"Audio", bots:"Companions", rea:"REA", "rea-animation":"REA-Media", local:"Local inference", development:"Development", desktop:"Desktop", documents:"Documents", gpu:"Graphics" }
 const kinds=["install","setup"]
 
 export function openToolSetup(feature, newChat) {

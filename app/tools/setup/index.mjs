@@ -15,8 +15,9 @@ export async function setupCommand(args) {
     only:{type:"string"},feature:{type:"string"},help:{type:"boolean"}}})
   if(v.help)return console.log("setup-tools [--feature voice] [--list | --json | --only ID,ID | --all]\nList and print only. Nothing is installed or sent.")
   if([v.only!==undefined,v.all,v.json,v.list].filter(Boolean).length>1)throw Error("Choose one output mode.")
+  if(v.feature==="rea-media")v.feature="rea-animation"
   if(v.feature!==undefined && !["development","voice","creator","audio","analysis","desktop","documents","local","rea","rea-animation","bots","gpu"].includes(v.feature))
-    throw Error("Unknown setup feature. Choose development, voice, creator, audio, analysis, desktop, documents, local, rea, rea-animation, bots or gpu.")
+    throw Error("Unknown setup feature. Choose development, voice, creator, audio, analysis, desktop, documents, local, rea, rea-media, bots or gpu.")
   const {hardware,rows:all}=await scanTools()
   const rows=scopeRows(all,v.feature)
   if(v.json)return console.log(JSON.stringify({hardware,rows},null,2))

@@ -54,7 +54,7 @@ const labels = [
   ["src/component/tool-setup.jsx", "labels", "Tool setup categories", "/setup-tools"],
   ["src/context/communication.js", "emojiLevels", "Emoji use", "/answers"],
   ["src/context/communication.js", "emojiPalettes", "Emoji palettes", "/answers"],
-  ["tools/rea-animation/index.js", "modes", "Video inspection analyses", "/rea-animation", "description"],
+  ["tools/rea-animation/index.js", "modes", "Video inspection analyses", "/rea-media", "description"],
 ]
 
 const pickers = [
@@ -88,7 +88,7 @@ const pickers = [
   ["src/component/production.jsx", "openProduction", "Animation and production", "/animation"],
   ["src/component/queue.jsx", "promptActions", "Prompt queue actions", "/prompts"],
   ["src/component/rea.jsx", "ReaSettings", "REA file inspection", "/rea"],
-  ["src/component/rea-animation.jsx", "AnimationSettings", "REA-Animation inspection", "/rea-animation"],
+  ["src/component/rea-animation.jsx", "AnimationSettings", "REA-Media inspection", "/rea-media"],
   ["src/component/references.jsx", "openReferences", "Reference inputs", "/references"],
   ["src/component/repo-actions.jsx", "openGitSettings", "Git Auto", "/git-settings"],
   ["src/component/speaker.jsx", "SpeakerMenu", "Talk companion", "/talk-settings"],

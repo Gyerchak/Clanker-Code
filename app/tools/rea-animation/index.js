@@ -47,17 +47,17 @@ function invoke(python, args, dir, signal) {
       if (stdout.length > 256 * 1024) { overflow = true; stop() }
     })
     child.stderr.setEncoding("utf8").on("data", chunk => { stderr = (stderr + chunk).slice(-600) })
-    child.once("error", err => reject(Error("Cannot start REA-Animation Python (" + err.code + "). Check /rea-animation or /setup-tools.")))
+    child.once("error", err => reject(Error("Cannot start REA-Media Python (" + err.code + "). Check /rea-media or /setup-tools.")))
     child.once("close", code => {
       signal.removeEventListener("abort", stop)
       if (signal.aborted) return reject(signal.reason)
-      if (overflow) return reject(Error("REA-Animation summary exceeded its size limit."))
-      if (code !== 0) return reject(Error("REA-Animation failed. " + (stderr.trim().replace(/[\p{Cc}\p{Cf}]/gu," ") || "Check the runtime and video.")))
+      if (overflow) return reject(Error("REA-Media summary exceeded its size limit."))
+      if (code !== 0) return reject(Error("REA-Media failed. " + (stderr.trim().replace(/[\p{Cc}\p{Cf}]/gu," ") || "Check the runtime and video.")))
       try {
         const response = JSON.parse(stdout)
         if (response.version !== "0.1.0") throw Error()
         accept(response)
-      } catch { reject(Error("Expected JuneYaooo/rea-video 0.1.0. Check the Python path in /rea-animation.")) }
+      } catch { reject(Error("Expected JuneYaooo/rea-video 0.1.0. Check the Python path in /rea-media.")) }
     })
   })
 }
@@ -141,7 +141,7 @@ function summarize(result, mode, guideFps) {
 }
 
 export async function runReaAnimation(id, file, options = {}) {
-  if (!Object.hasOwn(modes,id)) throw Error("Unknown REA-Animation analysis.")
+  if (!Object.hasOwn(modes,id)) throw Error("Unknown REA-Media analysis.")
   if (typeof file !== "string" || !file.trim() || /[\p{Cc}\p{Cf}]/u.test(file) ||
       (/^(?:[a-z][\w+.-]*:|[\\/]{2})/i.test(file) && !(windows && /^[A-Za-z]:[\\/]/.test(file))))
     throw Error("Choose one local video file.")
@@ -173,7 +173,7 @@ export async function runReaAnimation(id, file, options = {}) {
     }
     return { id, file:path, ...summary }
   } catch (error) {
-    if (timeout.aborted) throw Error("REA-Animation timed out. Use a shorter clip or raise the time limit.")
+    if (timeout.aborted) throw Error("REA-Media timed out. Use a shorter clip or raise the time limit.")
     signal.throwIfAborted()
     throw error
   } finally { await rm(dir,{recursive:true,force:true}) }
@@ -189,7 +189,7 @@ if (import.meta.url.endsWith("/rea-animation/index.js") && process.argv[1] && im
     if (action === "status" && !id) value = await reaAnimationStatus(options)
     else if (action === "list" && !id) value = reaAnimationCapabilities()
     else if (action === "run" && file && !extra.length) value = await runReaAnimation(id,file,options)
-    else throw Error("Usage: rea-animation status | list | run breakdown|timing|probe FILE")
+    else throw Error("Usage: rea-media status | list | run breakdown|timing|probe FILE")
     console.log(JSON.stringify(value))
   } catch (error) { console.error(JSON.stringify({error:error.message})); process.exitCode = 1 }
 }

@@ -44,6 +44,7 @@ async function reaDialog() {
   let dialog
   const mocks = {
     "../context/rea-policy.js":policy,
+    "../context/patch-history":{patchHistoryControl:()=>({on:false})},
     "../context/access.js":{ accessFor:store => store.access },
     "../context/config":{ config, configRevision() {}, saveConfig:() => saved.push({ ...config.rea }) },
     "../context/tabs":{

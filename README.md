@@ -32,10 +32,10 @@ Run different coding agents in separate tabs. Follow their work in the terminal,
 - [Web Research and TopQuality](app/docs/research.md) · verify sources, check project settings and prepare local inputs with `/references`.
 - [Blood and Bloodshot](app/docs/blood.md) · start an app, render an editable film, check motion and verify a portable handoff.
 - [VideoCreator rehearsal](app/docs/creator.md#videocreator-rehearsal) · start without a style, compare C++ camera and timing choices, and inspect guide and final frames together.
-- [Follow brief and prompt review](docs/creator.md#follow-brief-and-visual-prompt-review) · preserve the requested subject with /brief. In Creative mode, set negative prompts and separate image and video checks.
-- [Creative mode](app/docs/creator.md) · open `/animation` for Blender models, stills, turntables and video or C++23 animation with Vulkan. Test your renderer with `/render-check`.
+- [Follow my request and prompt review](app/docs/creator.md#follow-brief-and-visual-prompt-review) · preserve the requested subject with `/brief`. Open `/creative` to configure negative prompts and separate image and video checks.
+- [Creative mode](app/docs/creator.md) · right-click Creative mode or open `/creative` for settings. Open `/animation` for Blender models, stills, turntables and video or C++23 animation with Vulkan. Test your renderer with `/render-check`.
 - [REA](app/docs/rea.md) · local file inspection and [Download fallback](app/docs/rea.md#download-fallback) in `/rea`.
-- [REA-Animation](app/docs/rea-animation.md) · shot timing, storyboards and local video breakdowns from `/rea-animation`.
+- [REA-Media](app/docs/rea-animation.md) · shot timing, storyboards and local video breakdowns from `/rea-media` (alias `/rea-animation`).
 - [Commands and shortcuts](GUIDE.md#find-commands-and-shortcuts) · browse `/features`, open `/shortcuts` or switch key labels with `/hints`.
 - [Worker teams](GUIDE.md#configure-a-worker-team) · plan roles and defaults with `/worker-profiles`.
 - [Prompt queue](GUIDE.md#manage-waiting-prompts) · select, merge and retry waiting prompts with `/prompts`.

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Reuse local media"
+  short_description: "Reuse exact eligible local media references"
+  default_prompt: "Use $reuse-local-media to find and reuse the exact eligible local file I referenced."

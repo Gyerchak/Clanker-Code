@@ -94,7 +94,7 @@ function describe(request                   )                                  {
   const builtIn = [request.tool, request.title, request.displayName].find(isClankerToolLabel)
   const inspection = builtIn ? formatToolName(builtIn).split(" · ")[1]?.split(/[ (]/)[0] : request.tool
   if (["rea_inspect","rea_animation_inspect"].includes(inspection) && typeof input?.file === "string") {
-    const name = inspection === "rea_inspect" ? "REA" : "REA-Animation"
+    const name = inspection === "rea_inspect" ? "REA" : "REA-Media"
     const analysis = ["artifact","javascript","api","probe","timing","breakdown"].includes(input.analysis) ? input.analysis : "auto"
     return { icon:"⚙", title:name + " · " + analysis + " · " + relative(input.file) }
   }

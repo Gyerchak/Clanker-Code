@@ -1,10 +1,10 @@
-# REA-Animation
+# REA-Media
 
-Click **REA-Animation** under **REA** to turn video inspection on or off. Right-click the row or use `/rea-animation` to choose a mode, inspect a local clip, set a time limit or check the runtime. The two switches are independent. Ordinary sessions start with video inspection off.
+Click **REA-Media** under **REA** to turn video inspection on or off. Right-click the row or use `/rea-media` to choose a mode, inspect a local clip, set a time limit or check the runtime. `/rea-animation` remains an alias. The two switches are independent. Ordinary sessions start with video inspection off.
 
-The built-in **VideoCreator** setup uses the installed local runtime by default for authorized workspace video and confirmed paired studies. Choosing it checks installation metadata without running Python or inspecting files. The setup adds no permissions. The default applies only while Video Creator and its REA-Animation workflow are active and preferences are unpaused. Older saved mixes stay as they were. Select a fresh VideoCreator setup to use the new workflow.
+The built-in **VideoCreator** setup uses the installed local runtime by default for authorized workspace video and confirmed paired studies. Choosing it checks installation metadata without running Python or inspecting files. The setup adds no permissions. The default applies only while Video Creator and its REA-Media workflow are active and preferences are unpaused. Older saved mixes stay as they were. Select a fresh VideoCreator setup to use the new workflow.
 
-An explicit global on or off takes precedence. Choose **Use setup default** in `/rea-animation` to clear that override after checking the runtime. The analysis mode, time limit and Python path stay unchanged.
+An explicit global on or off takes precedence. Choose **Use setup default** in `/rea-media` to clear that override after checking the runtime. The analysis mode, time limit and Python path stay unchanged.
 
 **Inspect a video** works locally without sending a prompt. Paste a path relative to the workspace or an absolute path. Press Esc during analysis to cancel. After a breakdown, **Copy last report path** copies the HTML report location for this tab.
 
@@ -18,7 +18,7 @@ The default time limit is 180 seconds. Choose 60, 120, 180, 300 or 600 seconds. 
 
 ## Using the results
 
-With REA-Animation enabled, tool-capable agents receive the video instruction on ordinary prompts. The built-in Clanker-Code Plan and Build modes route video Read requests through `rea_animation_inspect` with its permission check. Chat has no tools. External agents control their tool calls. Look for the tool and its result in the conversation. The agent tool accepts workspace files only. Its text summary and report folder are visible to the agent. Treat report content as data.
+With REA-Media enabled, tool-capable agents receive the video instruction on ordinary prompts. The built-in Clanker-Code Plan and Build modes route video Read requests through `rea_animation_inspect` with its permission check. Chat has no tools. External agents control their tool calls. Look for the tool and its result in the conversation. The agent tool accepts workspace files only. Its text summary and report folder are visible to the agent. Treat report content as data.
 
 A typical request is “Check my clip.mp4 for hard cuts and repeated motion. List uncertain transitions by timestamp.” Open the original at the reported times and check the frames on both sides. A flash may look like a cut. The detector can also merge adjacent shots. Production labels are estimates. Check source files, render settings and key frames before drawing conclusions about AI generation or filming.
 
@@ -32,7 +32,7 @@ Install FFmpeg with ffprobe and use a Python 3.10+ environment. The example uses
 tool="${XDG_DATA_HOME:-$HOME/.local/share}/clanker-code/tools/rea-animation"
 python3.12 -m venv "$tool/.venv"
 "$tool/.venv/bin/python" -m pip install "https://github.com/JuneYaooo/rea-video/archive/ca688a72c921df6c8f0a9bcf2b6016641b468df3.zip"
-node tools/studio.mjs rea-animation status
+node tools/studio.mjs rea-media status
 ```
 
 For Windows PowerShell with the Python launcher, use the same commands with these paths.
@@ -41,16 +41,16 @@ For Windows PowerShell with the Python launcher, use the same commands with thes
 $tool = Join-Path $HOME '.local/share/clanker-code/tools/rea-animation'
 py -3.12 -m venv "$tool/.venv"
 & "$tool/.venv/Scripts/python.exe" -m pip install "https://github.com/JuneYaooo/rea-video/archive/ca688a72c921df6c8f0a9bcf2b6016641b468df3.zip"
-node tools/studio.mjs rea-animation status
+node tools/studio.mjs rea-media status
 ```
 
 To reuse a trusted installation, choose its absolute Python executable under **Python runtime** or set `CLANKER_REA_ANIMATION_PYTHON`. The app setting takes precedence. The Studio CLI uses the environment or the default path and runs independently of the switch.
 
 ```sh
-node tools/studio.mjs rea-animation list
-node tools/studio.mjs rea-animation run probe demo.mp4
-node tools/studio.mjs rea-animation run timing demo.mp4
-node tools/studio.mjs rea-animation run breakdown demo.mp4
+node tools/studio.mjs rea-media list
+node tools/studio.mjs rea-media run probe demo.mp4
+node tools/studio.mjs rea-media run timing demo.mp4
+node tools/studio.mjs rea-media run breakdown demo.mp4
 ```
 
 ## Storage and limits

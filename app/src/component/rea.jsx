@@ -8,6 +8,7 @@ import { realpath } from "node:fs/promises"
 import { reaCapabilities, reaStatus, runRea } from "../../tools/rea/index.js"
 import { config, configRevision, saveConfig } from "../context/config"
 import { presetOption, presetReaSettings } from "../context/setupchoices.js"
+import { patchHistoryCommand, patchHistoryControl } from "../context/patch-history"
 import { accessFor } from "../context/access.js"
 import { downloadFallback, downloadGuidance, reaAnalysis, reaInstructions } from "../context/rea-policy.js"
 import { active, tabs } from "../context/tabs"
@@ -41,7 +42,7 @@ function save(change,id = activeId()) {
 export const reaControl = () => ({
   id:"rea", icon:reaOn() ? "◉" : "○", on:reaOn(), label:"REA",
   extra:reaOn() ? " · " + current().id : " · off",
-  click:"rea.toggle", right:"rea.settings", action:"Toggle · Right settings",
+  click:"rea.toggle", right:"rea.settings", action:"Toggle · Right settings", hint:"File inspection, Patch history and Download fallback",
 })
 
 export async function toggleRea(id = activeId()) {
@@ -115,6 +116,8 @@ function ReaSettings(props) {
       { title:"REA", value:"enabled", footer:reaOn(props.sessionId)?"on":"off", description:config.rea?.needsCheck ? "Runtime changed · enable to verify it for all profiles" :
         presetOption(config,props.sessionId,"rea")!==undefined ? "Preset override for this profile · reports visible to the agent" :
         boxDir && ownSettings() ? "Box settings · reports visible to the agent" : "Shared setting · reports visible to the agent" },
+      { title:"Patch history", value:"patch-history", footer:patchHistoryControl({sessionID:props.sessionId}).on?"on":"off",
+        description:"Check previous fixes when a bug returns. Works even with file inspection off." },
       { title:"Download fallback", value:"downloadFallback", footer:downloadFallback(config.rea)?"on":"off",
         description:"For requested downloads, check official cross-posts before answering. Requires web and download access." },
       { title:"Inspect a file…", value:"run", description:busy() ? "Reading…" : "Local report · Artifact detects source files automatically" },
@@ -128,7 +131,9 @@ function ReaSettings(props) {
       { title:"Setup and supported files", value:"help", category:"Runtime", description:"Optional rea-agents package · local reports" },
     ]
   }
-  return <DialogSelect title="REA · Reverse Engineer Anything" options={items()} filter={false} onSelect={async item => {
+  return <DialogSelect profilePicker title="REA · Reverse Engineer Anything" options={items()} filter={false} onSelect={async item => {
+    if (props.sessionId!==activeId())return
+    if (item.value==="patch-history")return patchHistoryCommand.run()
     if (item.value==="enabled") return toggleRea(props.sessionId)
     if (item.value==="downloadFallback") return save({downloadFallback:!downloadFallback(config.rea)},props.sessionId)
     if (item.value===":setup-tools") return openToolSetup("rea")

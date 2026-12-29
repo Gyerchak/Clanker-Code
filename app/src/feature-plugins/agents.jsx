@@ -53,6 +53,7 @@ import { mediaGuidance, mediaTools } from "../context/generation"
 import { generationInstruction } from "../../tools/studio/generation-policy.mjs"
 import { briefCommands } from "../component/brief"
 import { briefFor } from "../context/brief"
+import { patchHistoryCommand, patchHistoryInstructions } from "../context/patch-history"
 import { briefInstructions } from "../../tools/studio/brief.mjs"
 import { CreativeRows, CreatorDialog } from "../component/creative"
 import { creativeBrief, creatorState, productionMix, toggleVideo } from "../../tools/studio/creative.mjs"
@@ -291,7 +292,7 @@ function referenceGroups(mix) {
     key:layer.key, title:layer.title,
     domain:layer.key === "preferences" ? "preferences" : "library",
     items:() => layer.key === "toolWorkflows"
-      ? publishedCards(layer).filter(row => !mix.toolSkills?.includes(row.slug))
+      ? publishedCards(layer).filter(row => row.slug !== "patch-history" && !mix.toolSkills?.includes(row.slug))
       : publishedCards(layer),
   }))
   if (knowledgeFor(mix).options !== "none") {
@@ -336,10 +337,10 @@ export function compose(mix = scopeMix(), sessionId) {
   const tools = picked({key:"instruments"},mix)
   for (const layer of profileLayers(LAYERS, mix)) {
     if (layer.preference && mix.preferencesPaused) continue
-    // Brief and visual-review guidance is supplied by the live switches.
+    // These methods are supplied by their live switches.
     // Avoid duplicating entire skill texts or reviving a disabled switch.
     const chosen = picked(layer, mix).filter(slug =>
-      !(["toolSkills","toolWorkflows"].includes(layer.key) && ["follow-brief","visual-prompt-review"].includes(slug)) &&
+      !(["toolSkills","toolWorkflows"].includes(layer.key) && ["follow-brief","visual-prompt-review","patch-history","reuse-local-media"].includes(slug)) &&
       (layer.key!=="toolWorkflows" || !mix.toolSkills?.includes(slug)))
     if (!chosen.length) continue
     const all = options(layer, chosen)
@@ -1248,6 +1249,8 @@ export const agentsPlugin         = (api) => {
   registerReaAnimation(api, registerToolPart, registerPromptPart, showProduction)
   api.lifecycle.onDispose(registerToolPart("creative-generation",mediaTools))
   api.lifecycle.onDispose(registerPromptPart("generation-sources",mediaGuidance))
+  api.lifecycle.onDispose(registerPromptPart("patch-history", context =>
+    patchHistoryInstructions(context?.sessionId ?? context?.session?.store?.sessionID)))
   api.lifecycle.onDispose(registerPromptPart("follow-brief", context => {
     const store=context?.session?.store
     return briefInstructions(briefFor({sessionID:context?.sessionId ?? store?.sessionID}), accessFor(store).askQuestions)
@@ -1270,7 +1273,8 @@ export const agentsPlugin         = (api) => {
       const store = tabs().find(tab => tab.store.sessionID===context.sessionId)?.store
       const access=accessFor(store)
       const media=store ? mediaGuidance({session:{store}}) : generationInstruction(creatorState(context.workerMix),access.web)
-      return [briefInstructions(policy,access.askQuestions),media,compose(context.workerMix)].filter(Boolean).join("\n\n")
+      return [patchHistoryInstructions(context.sessionId,context.workerMix),
+        briefInstructions(policy,access.askQuestions),media,compose(context.workerMix)].filter(Boolean).join("\n\n")
     }
     if (target() === "prompt") return compose(sessionMix(context?.sessionId), context?.sessionId)
     // Codex and DeepSeek do not read opencode's global file or Claude's import.
@@ -1296,7 +1300,12 @@ export const agentsPlugin         = (api) => {
       { name:"blood.tools", title:"Blood · develop and test", category:"Tools", slashName:"blood", run:()=>openBlood("app",showProduction) },
       { name:"blood.studio", title:"Bloodshot · film and media", category:"Tools", slashName:"bloodshot", run:()=>openBlood("film",showProduction) },
       { name:"creative.continuity", title:"Review continuity", category:"Tools", slashName:"continuity", run:()=>openBlood("continuity",showProduction) },
-      { name:"creative.references", title:"Prepare references", category:"Tools", slashName:"references", run:()=>openReferences(showProduction) },
+      { name:"creative.references", title:"Prepare references", category:"Tools", slashName:"references", run:()=>openReferences(showProduction,()=>{
+        const mix=perSession()?sessionMix(sessionId()):config.agentMix ?? {}
+        const c=creatorState(mix)
+        return c.enabled && c.reuseLocalMedia==="on" && !mix.preferencesPaused &&
+          typeof mix.handwritten!=="string" && !!profilePartMode(mix,"creative")
+      }) },
       { name:"creative.production", title:"3D models and animation", category:"Tools", slashName:"animation", slashAliases:["3d"],
         run:()=>{ sidebarScope(); openProduction(scopeMix,editCreator,showProduction) } },
       { name:"creative.drivers", title:"Check renderers and drivers", category:"Tools", slashName:"render-check",
@@ -1316,8 +1325,9 @@ export const agentsPlugin         = (api) => {
       ...sourceCommands(scopeMix,editCreator,sidebarScope),
       { name:"rea.toggle", title:"Toggle REA", category:"Tools", run:toggleRea },
       { name:"rea.settings", title:"REA · inspect a file or configure", category:"Tools", slashName:"rea", run:openRea },
-      { name:"rea-animation.toggle", title:"Toggle REA-Animation", category:"Tools", run:toggleReaAnimation },
-      { name:"rea-animation.settings", title:"REA-Animation · inspect a video or configure", category:"Tools", slashName:"rea-animation", run:openReaAnimation },
+      patchHistoryCommand,
+      { name:"rea-animation.toggle", title:"Toggle REA-Media", category:"Tools", run:toggleReaAnimation },
+      { name:"rea-animation.settings", title:"REA-Media · inspect a video or configure", category:"Tools", slashName:"rea-media", slashAliases:["rea-animation"], run:openReaAnimation },
       { name:"setup.list", title:"Saved setups", category:"Agent", slashName:"setups",run:openSetups },
       { name:"setup.preset", title:"Choose recommended settings", category:"Agent", slashName:"preset", slashAliases:["present","prebuild"], run:()=>openPreset() },
       { name:"setup.preset.new", title:"Starter settings for new chats", hidden:true, run:()=>openPreset(true) },

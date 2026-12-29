@@ -1,0 +1,4 @@
+interface:
+  display_name: "Patch history"
+  short_description: "Trace recurring bugs and verify fixes across versions"
+  default_prompt: "Use $patch-history to check whether a reported bug has appeared before and verify the affected versions."

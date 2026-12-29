@@ -16,7 +16,7 @@ import {plan, styles, resolveDirection, selectedQuality} from "./studio/directio
 const help = `Clanker-Code Studio · all file arguments are relative to your working directory
   creator-post --creator HANDLE --title TEXT --seconds N [--limit N] [--out NEW.mp4]
   instructions [--root DIR] [TARGET …]   list relevant project guidance for TopQuality
-  assets prepare --out NEW_FOLDER [--subject LABEL] FILE|own-NAME … [--needs LABEL]
+  assets prepare --out NEW_FOLDER [--reuse MANIFEST] [--subject LABEL] FILE|own-NAME … [--needs LABEL]
   assets init | list | find own-NAME | add FAMILY NAME FILE …
   map DEM.tif --center LON LAT --km WIDTH --title NAME --out NEW_FOLDER
   edit VIDEO [--layer FILE … --audio FILE …] --out NEW_FOLDER
@@ -52,7 +52,7 @@ const help = `Clanker-Code Studio · all file arguments are relative to your wor
   render --direction SESSION.json|--project PLAN_DIR [--input FILE | --demo] --out NEW_FOLDER [--draft] [--paired | --pass guide|depth|ids|beauty]
   figure --out NEW_FOLDER [--size HEIGHT --samples N --render]
   rea status | list | run ANALYSIS FILE
-  rea-animation status | list | run breakdown|timing|probe VIDEO
+  rea-media status | list | run breakdown|timing|probe VIDEO  (alias: rea-animation)
   audio | vst | voice | replace | utility | film  …     pass --help for tool options
   No installs, account changes or uploads occur when browsing. See tools/README.md.`
 const config=join(process.env.XDG_CONFIG_HOME || join(homedir(),".config"),"clanker-code")
@@ -155,7 +155,7 @@ async function run([command,...args]) {
     "anti-slop":[js,"anti-slop/cli.mjs"], "compact-log":[js,"quality/compact.mjs"],
     diagnose:[py,"studio/diagnose.py"], atelier:[js,"studio/atelier.mjs"],
     figure:[js,"studio/figure.mjs"], rea:[js,"rea/index.js"], map:[py,"studio/terrain.py"],
-    "rea-animation":[js,"rea-animation/index.js"],
+    "rea-media":[js,"rea-animation/index.js"], "rea-animation":[js,"rea-animation/index.js"],
     voice:[js,"voice/voice.mjs"],audio:[js,"audio/audio.js"],replace:[py,"replacement/replace.py"],
     compare:[py,"visual/compare.py"],utility:[js,"utility/run.mjs"],vst:[join(local,"venv/bin/python"),"fl/render.py"]
   }

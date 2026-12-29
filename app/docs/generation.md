@@ -2,7 +2,7 @@
 
 Choose **VideoCreator** in `/prebuild` for video work. For a different profile, turn on **Creative mode**. The ordinary Coding preset keeps it off until you need it.
 
-1. Choose **Picture generation** (`/image-sources`) or **Video generation** (`/video-sources`). Check as many sources as you want. Uncheck them all to block that medium in Clanker's generator.
+1. Right-click **Creative mode** or open `/creative`, then choose **Picture generation** (`/image-sources`) or **Video generation** (`/video-sources`). Check as many sources as you want. Uncheck them all to block that medium in Clanker's generator.
 2. Right-click a checked source for its model, connection and parameters. **Advanced** shows checked sources only. Unchecking a source preserves its choices for later and removes their effect. The short instruction lists only eligible source names. It includes no keys or model options.
 3. Choose **Auto** to prefer a configured, enabled media MCP server, **Direct** for a local service, CLI or API, or **MCP** to require the connector. A failed request stops with its error. Clanker never retries on a different provider or automates a browser.
 4. Ask for the picture or video. Review the proposed model, prompt, exclusions and settings before approving a connected request. Each revision through a remote service or MCP needs separate approval and may be billed. Closing a request stops waiting, but an accepted job may finish at the provider or in ComfyUI.
@@ -22,7 +22,7 @@ Choose **VideoCreator** in `/prebuild` for video work. For a different profile, 
 
 **Negative prompts** starts on **Always**. Clanker sends targeted exclusions at each generation stage. When an API has no dedicated negative input, instructions carry the exclusions and the result identifies that limitation. Explicit user exclusions still apply with automatic negatives off.
 
-**Image match** and **Video match** start on **Strict**. Right-click either to change its [checks](creator.md#follow-brief-and-visual-prompt-review) independently. The agent inspects the actual result and supplies observations to `creative_review`. A failed check can request a revised take on the same source. The tool records the observations and checks for missing evidence. It does not measure visual similarity by itself. Stop on success, lack of progress, missing evidence or a time, attempt or cost limit.
+**Image match** and **Video match** start on **Strict**. Open either control in Creative mode settings to change its [checks](creator.md#follow-brief-and-visual-prompt-review) independently. The agent inspects the actual result and supplies observations to `creative_review`. A failed check can request a revised take on the same source. The tool records the observations and checks for missing evidence. It does not measure visual similarity by itself. Stop on success, lack of progress, missing evidence or a time, attempt or cost limit.
 
 Each `creative_generate` result has its own `work/generation-…` folder with the output and `generation.json`. This record includes the prompt, negative prompt, model, settings and required checks. A submitted review adds `review.json`. Keep these files private if the brief is sensitive. ComfyUI can also keep its own output.
 

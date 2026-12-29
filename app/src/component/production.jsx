@@ -128,7 +128,7 @@ export function openProduction(mix,change,show) {
     const message=[
       source?"Trusted local input · "+source:"Included exercise · "+(blender()?"Meridian orrery":"Exchange pendulum"),
       blender()?"Blender runs locally with auto-run disabled. Linked files remain accessible.":"The bundled C++23 host and shader will compile and run locally.",
-      ...(paired?["Matched guide, finish and frame review"+(inspect?" · REA-Animation "+inspect.mode:"")]:[]),
+      ...(paired?["Matched guide, finish and frame review"+(inspect?" · REA-Media "+inspect.mode:"")]:[]),
       "New folder · "+dir,
       "Options · "+args.slice(4).join(" "),
     ].join("\n")
@@ -204,7 +204,7 @@ export function openProduction(mix,change,show) {
       "## Blender","Choose a trusted model or the Meridian exercise. Model saves an editable scene and GLB. Still and turntable freeze one pose. Animation keeps the scene’s timeline and frame rate. Animation needs a camera.",
       "node tools/studio.mjs blender --demo --mode model --glb --out Meridian01",
       "## C++23 and Vulkan","The Linux runner compiles the bundled Newton’s cradle exercise. Edit frames.cpp and scene.comp in the new take, then run node run.mjs render --out NEXT inside that trusted copy. The film skill remains optional.",
-      "Compare guide and finish uses one compile for two matched renders. Inspect review/pairs.png and review/review.md. With REA-Animation on, the selected inspection also runs on the finished clip.",
+      "Compare guide and finish uses one compile for two matched renders. Inspect review/pairs.png and review/review.md. With REA-Media on, the selected inspection also runs on the finished clip.",
       "node tools/studio.mjs film guide --demo --out Starter01",
       "node tools/studio.mjs rehearse --demo --out Study01 --at 11",
       "node tools/studio.mjs vulkan check","node tools/studio.mjs vulkan render --out Exchange01",

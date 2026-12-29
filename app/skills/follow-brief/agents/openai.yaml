@@ -1,4 +1,4 @@
 interface:
-  display_name: "Follow Brief"
-  short_description: "Preserve scope and reference details across revisions"
+  display_name: "Follow my request"
+  short_description: "Keep the requested subject and avoid unintended edits"
   default_prompt: "Use $follow-brief to revise only the background while preserving the subjects and framing in my reference."

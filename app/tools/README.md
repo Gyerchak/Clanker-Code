@@ -7,7 +7,7 @@ In **/preferences** highlight a technical preference and press **Ctrl+T** to fin
 Selections follow the same session scope, ordering, pause and strength rules as preferences. **Be aware** is background only. Choose **ALWAYS** to follow each relevant preference and explain any necessary fallback. **Always no matter what** asks before skipping or replacing a preference. Both apply without `--apply` when reading an active session direction. The picker checks names and local paths. It never submits a job, starts a model or installs a dependency. Short selected instructions reach the agent with paths to the detailed recipes. The agent can run those tools within the actual request and permissions.
 
 
-See [Follow brief and visual prompt review](../docs/creator.md#follow-brief-and-visual-prompt-review) for the controls, negative conditioning, per-medium review and `prompt-graph`.
+See [Follow my request and visual prompt review](../docs/creator.md#follow-brief-and-visual-prompt-review) for the controls, negative conditioning, per-medium review and `prompt-graph`.
 
 ## Find a creator’s public upload
 
@@ -33,7 +33,7 @@ Use [the setup picker](../docs/local-tools.md) or `node studio.mjs setup-tools -
 
 ## Creative mode and evidence
 
-[Creative mode](../docs/creator.md) covers the video defaults, reference sheets, picture diagnosis and delivery review. Studio plans include an `evidence.json` for both creative and technical workflows. Record real inputs, the output and an independent check for each step. Run `node studio.mjs review TAKE --out Review01` to identify missing evidence. For an optional file inventory open [REA](../docs/rea.md). For video run `node studio.mjs rea-animation run breakdown INPUT.mp4` with [REA-Animation](../docs/rea-animation.md).
+[Creative mode](../docs/creator.md) covers the video defaults, reference sheets, picture diagnosis and delivery review. Studio plans include an `evidence.json` for both creative and technical workflows. Record real inputs, the output and an independent check for each step. Run `node studio.mjs review TAKE --out Review01` to identify missing evidence. For an optional file inventory open [REA](../docs/rea.md). For video run `node studio.mjs rea-media run breakdown INPUT.mp4` with [REA-Media](../docs/rea-animation.md).
 
 For an action study try `node studio.mjs figure --out Rig01 --render`. For source analysis try `node studio.mjs reference INPUT.mp4 --out Reference01`. Visual plans default to silence. Only choose the separate audio workflows for a specific audio request.
 

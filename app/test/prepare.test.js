@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import {createHash} from "node:crypto"
-import {mkdtempSync,readFileSync,rmSync,statSync,symlinkSync,writeFileSync,existsSync,truncateSync} from "node:fs"
+import {linkSync,mkdtempSync,readFileSync,renameSync,rmSync,statSync,symlinkSync,writeFileSync,existsSync,truncateSync} from "node:fs"
 import {join} from "node:path"
 import {tmpdir} from "node:os"
 import {spawnSync,execFileSync} from "node:child_process"
@@ -23,6 +23,94 @@ function fixture(t){
   return {dir,out,source,prepare:(...args)=>prepareReferences(["--out",out,...args])}
 }
 const load=file=>JSON.parse(readFileSync(file,"utf8"))
+
+function cached(t){
+  const {dir,source,prepare}=fixture(t)
+  const args=["--subject","Room",source,"--subject","Detail",source]
+  const previous=prepare(...args)
+  const next=join(dir,"next")
+  const run=(inputs=args)=>prepareReferences(["--reuse",previous.manifest,"--out",next,...inputs])
+  return {dir,source,args,previous,next,run}
+}
+
+test("cache exact groups reuse one verified copy without creating output",t=>{
+  const {previous,next,run}=cached(t)
+  assert.deepEqual(run(),{...previous,reused:true})
+  assert.equal(existsSync(next),false)
+})
+
+test("cache is off by default and cannot authorize remote paths",t=>{
+  const {args,next,previous}=cached(t)
+  assert.throws(()=>prepareReferences(["--out",next,"--reuse","https://example.invalid/manifest.json",...args]),/local path/)
+  const fresh=prepareReferences(["--out",next,...args])
+  assert.deepEqual(fresh,{...previous,manifest:join(next,"manifest.json")})
+  assert.throws(()=>prepareReferences(["--out",next,"--reuse",previous.manifest,...args]),/EEXIST/)
+})
+
+test("cache rejects a different role or a different path with identical bytes",t=>{
+  const {dir,source,args,next,run,previous}=cached(t)
+  const other=join(dir,"other.md")
+  writeFileSync(other,readFileSync(source))
+  const changed=run([...args.slice(0,-1),other])
+  assert.equal(changed.manifest,join(next,"manifest.json"))
+  assert.equal(load(changed.manifest).subjects[1].sources[0].source,other)
+  const role=prepareReferences(["--out",join(dir,"role"),"--reuse",previous.manifest,...args.slice(0,4),"Light",source])
+  assert.equal(load(role.manifest).subjects[1].label,"Light")
+})
+
+test("cache detects same-size source changes and preserves the old snapshot",t=>{
+  const {source,previous,next,run}=cached(t)
+  const old=readFileSync(source,"utf8")
+  const changed=old.toUpperCase()
+  writeFileSync(source,changed)
+  const fresh=run()
+  assert.equal(fresh.manifest,join(next,"manifest.json"))
+  assert.equal(readFileSync(readPrepared(fresh.manifest)[0],"utf8"),changed)
+  assert.equal(readFileSync(readPrepared(previous.manifest)[0],"utf8"),old)
+})
+
+test("cache discards damaged snapshot bytes and missing sources",t=>{
+  const {dir,previous,source,run,next}=cached(t)
+  writeFileSync(readPrepared(previous.manifest)[0],"damaged")
+  const fresh=run()
+  assert.equal(fresh.manifest,join(next,"manifest.json"))
+  assert.deepEqual(readFileSync(readPrepared(fresh.manifest)[0]),readFileSync(source))
+  renameSync(source,join(dir,"moved.md"))
+  const missing=prepareReferences(["--out",join(dir,"missing"),"--reuse",fresh.manifest,"--subject","Room",source,"--subject","Detail",source])
+  assert.equal(missing.missing,2)
+  assert.equal(missing.ready,0)
+})
+
+test("cache rejects a bad stamp and restamped provenance edits",t=>{
+  const {previous,dir,args,run,next,source}=cached(t)
+  const {manifest}=previous
+  const stamp=join(dir,"prepared","manifest.sha256")
+  writeFileSync(stamp,"invalid")
+  assert.equal(run().manifest,join(next,"manifest.json"))
+  const doc=load(manifest)
+  doc.subjects[0].sources[0].source=join(dir,"unselected.md")
+  const data=JSON.stringify(doc,null,2)+"\n"
+  writeFileSync(manifest,data)
+  writeFileSync(stamp,createHash("sha256").update(data).digest("hex")+"\n")
+  const fresh=prepareReferences(["--reuse",manifest,"--out",join(dir,"fresh"),...args])
+  assert.equal(load(fresh.manifest).subjects[0].sources[0].source,source)
+})
+
+test("cache refuses linked sources and replaces linked snapshots",{skip:process.platform==="win32"},t=>{
+  const {dir,source,previous,run,next}=cached(t)
+  const copy=readPrepared(previous.manifest)[0]
+  const moved=join(dir,"original.md")
+  renameSync(source,moved)
+  symlinkSync(moved,source)
+  assert.throws(()=>run(),/Linked paths/)
+  rmSync(source)
+  linkSync(moved,source)
+  assert.throws(()=>run(),/without links/)
+  rmSync(moved)
+  rmSync(copy)
+  symlinkSync(source,copy)
+  assert.equal(run().manifest,join(next,"manifest.json"))
+})
 
 test("groups named and direct inputs, records missing material and reuses a single private copy",t=>{
   const {dir,out,source,prepare}=fixture(t)
@@ -113,6 +201,16 @@ test("real local picture gets a private sheet, separate from inputs",t=>{
   const [source]=load(manifest).subjects[0].sources
   assert.equal(readFileSync(join(out,source.sheet)).toString("ascii",1,4),"PNG")
   assert.deepEqual(readPrepared(manifest),[join(out,source.file)])
+  const next=join(dir,"again")
+  const again=prepareReferences(["--reuse",manifest,"--out",next,image])
+  assert.equal(again.reused,true)
+  assert.equal(again.manifest,manifest)
+  assert.equal(again.sheets,1)
+  assert.equal(existsSync(next),false)
+  writeFileSync(join(out,"study-1.md"),"Changed report")
+  const revised=prepareReferences(["--reuse",manifest,"--out",next,image])
+  assert.equal(revised.manifest,join(next,"manifest.json"))
+  assert.equal(revised.reused,undefined)
 })
 
 test("a named video produces one study even when reused for another subject",t=>{

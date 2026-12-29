@@ -1,6 +1,6 @@
 # Creative mode
 
-Open **Styles** to choose a visual language. The first style leads. Give every additional style a specific job, such as fabric texture or timing. Left-click **Creative mode** below Styles to enable the production settings. **Video Creator** appears directly underneath. Right-click either row to configure it. The same menus are at `/creative` and `/video-creator`. **REA** is independent.
+Open **Styles** to choose a visual language. The first style leads. Give every additional style a specific job, such as fabric texture or timing. Left-click **Creative mode** below Styles to enable the production settings. **Video Creator** appears directly underneath. Right-click **Creative mode** or enter `/creative` to open its settings. Right-click **Video Creator** or enter `/video-creator` for Video Creator settings. **REA** is independent.
 
 Ordinary sessions start with a blank workflow and Creative mode off. Video direction uses six Studio methods for assets, direction, look, animation, detail and comparison. Turning on Creative mode keeps your ordinary workflow choices. Choose **VideoCreator** in `/prebuild` or `/setups` to enable it with video settings. Use **Live** to return to the saved working mix.
 
@@ -19,15 +19,17 @@ The default is reference-led, with three rehearsals, 12 overview samples, a six-
 
 Use [Prepare references](research.md#prepare-references-before-production) in either menu or open `/references` to collect supplied files, identify gaps and make a reusable input set before production.
 
-## Follow brief and visual prompt review
+<a name="follow-brief-and-visual-prompt-review"></a>
 
-**Follow brief** starts off with **Balanced** selected. Left-click the switch below **REA-Animation** to enable it. Right-click, use the web options button or open `/brief` to change the level independently.
+## Follow my request and visual prompt review
+
+**Follow my request** starts off. Open `/brief` to enable it or choose a level. The first enable uses **Key details**.
 
 | Level | How the assistant handles your request |
 | --- | --- |
-| Essential | Keeps the explicit subject, details, exclusions, scope and output. |
-| Balanced | Preserves defining reference details such as age, identity, markings and composition. |
-| Strict | Also checks the final result against each requested detail. |
+| Explicit details | Keeps the explicit subject, details, exclusions, scope and output. |
+| Key details | Preserves defining reference details such as age, identity, markings and composition. |
+| Match reference | Also checks the final result against each requested detail. |
 | Ask first | Checks material ambiguities before choosing an interpretation. Routine details still proceed. |
 
 Every level treats a request for an explanation as a question. If the requested work is blocked, the assistant should explain the limit, complete independent parts and wait for permission before replacing the subject or deliverable. When questions are disabled, it should leave the blocked choice open. Existing permission and safety limits still apply.
@@ -36,7 +38,11 @@ Live uses the current configuration. In a saved setup, a change belongs to that 
 
 ### Creative mode
 
-Open **Creative mode** or **Video Creator** with a right-click. The same three controls appear in the sidebar while Creative mode is active. Each left-click switches one control on or off. Right-click to choose a value. Toggle a test back on to recover its previous level.
+Right-click **Creative mode** or open `/creative` to find **Picture generation**, **Video generation**, **Negative prompts**, **Image match**, **Video match** and **3D & animation**. The related **Video Creator** settings also offer these six controls.
+
+**Reuse local media** is an on/off control in Creative mode settings. It defaults to on while Creative mode is active. Reuse applies only to authorized, eligible local files, preserves their origin and never uploads them automatically.
+
+In `/references`, selecting the same files with the same labels in the same chat checks the original files and the saved copies before reusing a complete set. Changes to a file, its role or its path cause a fresh preparation. For a CLI job, add `--reuse OLD_FOLDER/manifest.json` to `assets prepare --out NEW_FOLDER` and supply the same inputs. Use the manifest returned by Studio. Existing inputs remain unchanged. A reused file retains its original source and permissions.
 
 | Control | Default | What to check |
 | --- | --- | --- |
@@ -91,7 +97,7 @@ From **Video Creator** open **3D & animation**, or type `/animation`. Choose **V
 
 ![Matching guide and final at frames 0 and 10 of the Exchange exercise](motion-passes.jpg)
 
-**REA** inspects supported file structures. **REA-Animation** examines local video. Both can be configured from Video Creator. The built-in setup uses [REA-Animation](rea-animation.md) when installed unless you explicitly switched it off. This leaves other setups and the separate REA switch alone. With REA-Animation enabled, the paired-study confirmation names the selected inspection. After both renders, the app inspects the finished study locally. Changing its configuration during rendering skips that inspection. When inspection fails, both movies and the comparison remain available. Use `/rea-animation` to inspect another authorized clip. In VideoCreator, timing and breakdown summaries include estimated shot ranges and change frames at the selected study fps. Ranges count from zero and include both endpoints. For example, a cut at 1.5 seconds at 24 fps puts frame 35 before the cut and 36 after it. Check estimated cuts in playback. If the brief changes speed or frame rate, recalculate marks from the times in seconds. A production estimate cannot establish which software an artist used.
+**REA** inspects supported file structures. **REA-Media** examines local video. Both can be configured from Video Creator. The built-in setup uses [REA-Media](rea-animation.md) when installed unless you explicitly switched it off. This leaves other setups and the separate REA switch alone. With REA-Media enabled, the paired-study confirmation names the selected inspection. After both renders, the app inspects the finished study locally. Changing its configuration during rendering skips that inspection. When inspection fails, both movies and the comparison remain available. Use `/rea-media` to inspect another authorized clip. The `/rea-animation` alias opens the same settings. In VideoCreator, timing and breakdown summaries include estimated shot ranges and change frames at the selected study fps. Ranges count from zero and include both endpoints. For example, a cut at 1.5 seconds at 24 fps puts frame 35 before the cut and 36 after it. Check estimated cuts in playback. If the brief changes speed or frame rate, recalculate marks from the times in seconds. A production estimate cannot establish which software an artist used.
 
 ### From reference to motion
 

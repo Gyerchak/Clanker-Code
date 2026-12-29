@@ -10,13 +10,15 @@ In the built-in Clanker-Code Plan and Build modes, a successful Read of JavaScri
 
 - **Outside the workspace** means the file resolves beyond the current workspace, including through a link. In a box, use paths relative to its root. You can choose an external file yourself in `/rea` for a local report.
 - **Approval denied** or an unavailable approval reviewer means the tool did not run. The app keeps that decision in place. Check the original approval message before trying again.
-- **Unsupported format** means the installed analyzer could not identify the input. For valid PNG, JPEG, PPM, uncompressed WAVE and SPIR-V files, Clanker-Code can return a labeled structural report. It checks the container without rendering images, decoding audio or running shaders. Use `/rea-animation` for video analysis.
+- **Unsupported format** means the installed analyzer could not identify the input. For valid PNG, JPEG, PPM, uncompressed WAVE and SPIR-V files, Clanker-Code can return a labeled structural report. It checks the container without rendering images, decoding audio or running shaders. Use `/rea-media` for video analysis.
 - **Partial syntax results** flag a parse problem or limited coverage. If JavaScript analysis hits the worker time or output limit, REA can try once more for syntax counts within the original deadline. A counts-only report omits the function list.
 - **Unchanged file** means the same approved bytes already have a report in this app process. Each new inspection still checks scope, reads the current bytes and verifies the runtime. Only the last 96 sanitized reports are retained in memory. Rejected calls and syntax-only retries never populate this cache.
 
 External agents receive the requirement on each ordinary prompt. Their tool calls depend on the adapter, model and permissions. Check the activity log for `rea_inspect` and its result. If the tool is unavailable, open `/rea` for the local check. The toggle does not restart a conversation or submit another prompt.
 
-For video timelines and storyboards use [REA-Animation](rea-animation.md), the separate switch below REA.
+**Patch history** starts off. Open `/rea` to find its independent toggle, or use `/patch-history`.
+
+For video timelines and storyboards use [REA-Media](rea-animation.md), the separate switch below REA. Open `/rea-media` or its alias `/rea-animation`.
 
 ## Download fallback
 

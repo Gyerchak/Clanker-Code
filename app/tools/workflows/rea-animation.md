@@ -1,10 +1,10 @@
 ---
-title: REA-Animation · reference timing
+title: REA-Media · reference timing
 summary: Verify timing, movement and identity across edits
 category: Moving image
 medium: animation
 tools: node ffmpeg ffprobe
-example: node studio.mjs rea-animation status
+example: node studio.mjs rea-media status
 technical: delivery-quality reproducible-work
 keywords: REA video reference timing shot cuts beats likeness revision feedback
 ---

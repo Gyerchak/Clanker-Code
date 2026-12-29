@@ -19,7 +19,7 @@ const sessions=new WeakMap()
 const clean=value=>stripVTControlCharacters(value).replace(/[\x00-\x1f\x7f]/g," ")
 
 // Dialog pushes temporarily unmount the previous picker. Keep its selection here.
-export function openReferences(show) {
+export function openReferences(show, reuseEnabled=()=>false) {
   const tab=active(), id=tab.store.sessionID
   const current=()=>active()===tab && !tab.disposed && tab.store.sessionID===id
   if(!sessions.has(tab) || sessions.get(tab).id!==id)
@@ -55,6 +55,12 @@ export function openReferences(show) {
     const out=join(root,"set-"+randomUUID().slice(0,12))
     try {
       const args=referenceArgs(selected,out,originalPath)
+      // Only a matching, explicitly selected set from this tab can be considered.
+      // Keep local paths out of the profile. Studio rechecks files before reusing them.
+      const key=reuseEnabled() ? JSON.stringify(selected.map(row=>[row.id,row.label,!!row.item,!!row.isDraft])) : undefined
+      const prior=state()
+      if(key && key===prior.lastKey && prior.result?.manifest && !prior.result.missing && !prior.result.warnings)
+        args.push("--reuse",prior.result.manifest)
       mkdirSync(root,{recursive:true,mode:0o700})
       update({busy:true,error:""})
       // Image and video decoding runs outside the terminal process.
@@ -62,8 +68,8 @@ export function openReferences(show) {
         try {
           if(error)throw Error(clean(stderr.trim()||error.message).slice(-400))
           const result=JSON.parse(stdout)
-          update({busy:false,result,selected:[],manual:[]})
-          if(current())toast.show({variant:result.missing||result.warnings?"warning":"success",message:"References · "+result.ready+" ready · "+result.missing+" missing"})
+          update({busy:false,result,lastKey:key,selected:[],manual:[]})
+          if(current())toast.show({variant:result.missing||result.warnings?"warning":"success",message:(result.reused?"Reused verified references · ":"References · ")+result.ready+" ready · "+result.missing+" missing"})
         } catch(e) {
           update({busy:false,error:e.message})
           if(current())toast.error(e)
@@ -77,13 +83,13 @@ export function openReferences(show) {
     const menu=()=>{
       const {selected,result,error,busy}=state()
       return [
-        {title:busy?"Preparing locally…":"Prepare selected…",value:"prepare",footer:String(picked().length),description:"Copy files and create visual sheets"},
+        {title:busy?"Preparing locally…":"Prepare selected…",value:"prepare",footer:String(picked().length),description:reuseEnabled()?"Reuse the last verified set if files and labels still match":"Copy files and create visual sheets"},
         {title:"Add file or own-NAME…",value:"file"},
         {title:"List missing reference…",value:"need",description:"Record a request without a file"},
         ...(candidates.length>1?[{title:candidates.every(c=>selected.includes(c.id))?"Clear attachments":"Select all attachments",value:"all",footer:String(candidates.length)}]:[]),
         ...(error?[{title:"Preparation failed",description:error,value:"error"}]:[]),
         ...(result?[
-          {title:"Last reference set",category:"Prepared",value:"result",description:result.ready+" ready · "+result.missing+" missing · "+result.sheets+" sheets · "+result.warnings+" warnings"},
+          {title:result.reused?"Last reference set · reused":"Last reference set",category:"Prepared",value:"result",description:result.ready+" ready · "+result.missing+" missing · "+result.sheets+" sheets · "+result.warnings+" warnings"},
           ...(result.missing?[{title:"Copy missing list",value:"needs",category:"Prepared",footer:String(result.needs.length)}]:[]),
           {title:"Copy manifest path",value:"copy",category:"Prepared",description:basename(result.manifest)},
         ]:[]),
@@ -118,7 +124,7 @@ export function openReferences(show) {
       const selected=picked()
       if(!selected.length)return toast.error("Select an attachment, file or missing reference.")
       dialog.push(()=><DialogConfirm title="Prepare references locally?"
-        message={selected.length+" selected · "+selected.slice(0,4).map(r=>clean(r.label)).join(", ")+(selected.length>4?"…":"")+"\nStore private copies and a manifest in "+root+". No upload or model request."}
+        message={selected.length+" selected · "+selected.slice(0,4).map(r=>clean(r.label)).join(", ")+(selected.length>4?"…":"")+"\n"+(reuseEnabled()?"Check for an unchanged set first. ":"")+"Store new private copies and a manifest in "+root+". No upload or model request."}
         onConfirm={()=>{dialog.pop();prepare(selected)}}/>,undefined,"xlarge")
     }
     return <DialogSelect title="Prepare references" options={menu()} onSelect={select}

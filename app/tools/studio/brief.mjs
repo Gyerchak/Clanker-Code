@@ -4,10 +4,10 @@ const choices = rows => Object.freeze(rows.map(([value,title,description]) =>
   Object.freeze({value,title,description})))
 
 export const briefLevels = choices([
-  ["essential","Essential","Keep all explicit requirements. Confirm material substitutions."],
-  ["balanced","Balanced","Preserve the subject and defining details. Ask only about material gaps."],
-  ["strict","Strict","Also verify the final result against each requested detail."],
-  ["ask","Ask first","Resolve material ambiguities before choosing an interpretation."],
+  ["essential","Explicit details","Keep what I named, including the subject, format and exclusions."],
+  ["balanced","Key details","Also keep defining features. Ask only when missing details affect the result."],
+  ["strict","Match reference","Check the result against my instructions and the references I chose."],
+  ["ask","Ask first","Check with me before deciding between substantially different interpretations."],
 ])
 export const negativeModes = choices([
   ["always","Always","Use negatives on every generated image and video. Flag unsupported inputs."],
@@ -30,8 +30,8 @@ export function briefInstructions(raw, askQuestions=true) {
   const {enabled,level}=briefSettings(raw)
   if(!enabled)return
   return [
-    "# Follow brief · "+level,
-    "Answer questions as asked. Change only what was requested. Keep the subject, count, viewpoint, situation, exclusions and deliverable. Never substitute without agreement.",
+    "# Follow my request · "+briefLevels.find(option=>option.value===level).title,
+    "When the user asks only why, explain and leave the work unchanged. Change only what was requested. Keep the subject, count, viewpoint, situation, exclusions and deliverable. Never substitute without agreement.",
     level!=="essential" && "Preserve defining reference details in their assigned role, including identity, age, gender, proportions, markings and composition.",
     (level==="strict" || level==="ask") && "Verify each requirement and exclusion before delivery.",
     !askQuestions ? "Questions are disabled. Leave unresolved choices open." :

@@ -178,7 +178,7 @@ export async function scanCatalog({ home = homedir(), env = process.env, hardwar
   const animationPython = config?.reaAnimation?.pythonPath || clankerEnv("REA_ANIMATION_PYTHON", env) || defaultPython
   if (!reaAnimationPackage(animationPython, local)) {
     const reuse = [clankerEnv("REA_ANIMATION_PYTHON", env), defaultPython].some(path => path !== animationPython && reaAnimationPackage(path, local))
-    add("rea-animation", "Analysis", ["rea-animation", "analysis"], "REA-Animation 0.1.0 runtime",
+    add("rea-animation", "Analysis", ["rea-animation", "analysis"], "REA-Media 0.1.0 runtime",
       "The selected Python environment lacks the expected JuneYaooo/rea-video package or its dependencies.",
       ["Follow docs/rea-animation.md. Check for an existing compatible isolated environment first.",
         ...(reuse ? [] : ["If missing, create the dedicated clanker-code/tools/rea-animation/.venv and install the official source at commit ca688a72c921df6c8f0a9bcf2b6016641b468df3 there. The PyPI project named rea-video is unrelated. Skip optional models."]),

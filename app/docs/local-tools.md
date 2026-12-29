@@ -17,7 +17,7 @@ The terminal accepts Tab or left/right to switch columns, arrows to move, Space 
 ## What appears
 
 - **Voice** covers local speech, recording, playback, speech recognition, optional conversion and supported singer tooling. Use **/voice** to choose a language, voice or engine. Only supply voice models you are authorized to use.
-- **3D & animation** (`/animation`) offers Blender models and video or a Linux C++23 Vulkan render. Run `/render-check` for a temporary render and encoder test before changing a driver. See the [render guide](creator.md#3d-models-and-animation).
+- **3D & animation** in Creative mode settings (`/creative`) or directly via `/animation` offers Blender models and video or a Linux C++23 Vulkan render. Run `/render-check` for a temporary render and encoder test before changing a driver. See the [render guide](creator.md#3d-models-and-animation).
 - **Creative mode** and **Video Creator** link to image, animation, audio and analysis tooling when relevant. Existing creative selections are preserved.
 - **Studio**, **Machine & tools**, **REA** and the companion settings provide entry points to missing requirements. The optional CLI adapters have their own group. Provider logins, personal tokens and bot identities are outside setup.
 - **Hardware** is used to narrow choices. Model size must fit the current device and free memory at execution time. For an eligible Linux GeForce setup, GPU Unlock status is a read-only compatibility check. An existing target is skipped. A loaded module alone cannot demonstrate an actual speedup. The wizard leaves firmware, drivers, boot files and power settings unchanged.

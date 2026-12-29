@@ -17,7 +17,7 @@ export const onboardingSetups = [
 
 export function freshProfileDefaults() {
   return {
-    followBrief: {...defaultBrief},
+    followBrief: {...defaultBrief}, patchHistory: false,
     optionalGuidance: false, preferTools: false, installTools: false, downloads: false,
     memoryUse: false, memoryLearn: false, subagents: false, planning: false,
     chatByDefault: false, autoModel: false, autoModesEnabled: false, autoSetupsEnabled: false,

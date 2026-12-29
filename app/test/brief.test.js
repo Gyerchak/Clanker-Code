@@ -18,14 +18,14 @@ const root=()=>mkdtempSync(join(tmpdir(),"clanker-brief-"))
 const load=file=>JSON.parse(readFileSync(file,"utf8"))
 const cards=readWorkflows([join(toolRoot,"workflows")])
 const mode={id:"possible",text:"When applicable"}
-test("Follow brief defaults cover an existing box, fresh config and minimal and video setups",()=>{
+test("Follow my request defaults cover an existing box, fresh config and minimal and video setups",()=>{
   for(const s of [{},freshProfileDefaults(),load(new URL("../box-template/box/settings.json",import.meta.url))]){
     for (const id of ["clean","preset-clean","video"]){
       const ctx={...s,agentMix:useSetup({},builtInSetup(id))}
       assert.deepEqual(sidebarChoice(ctx,null,"followBrief"),{enabled:false,level:"balanced"})
     }
   }
-  for(const name of ["follow-brief","visual-prompt-review"]){
+  for(const name of ["follow-brief","visual-prompt-review","reuse-local-media"]){
     const row=cards.find(x=>x.slug===name)
     assert.ok(row.file.endsWith("SKILL.md"))
   }
@@ -136,4 +136,17 @@ test("Studio command refuses a graph with inactive conditioning and preserves or
   assert.deepEqual(load(src),input)
   assert.notEqual(run("--cfg","2").status,0)
   assert.equal(load(out).s.inputs.cfg,1.5)
+})
+
+test("local media guidance follows the creative switch and never grants upload status",()=>{
+  for(const output of ["animation","still","model"]){
+    const mix={creative:{enabled:true,output}}
+    const profile=filmProfile(mix,[],mode)
+    assert.equal(profile.quality.reuseLocalMedia,"on")
+    assert.match(directionPreview(profile),/reuse-local-media.*Never turn a download into a user upload/)
+    mix.creative.reuseLocalMedia="off"
+    assert.doesNotMatch(directionPreview(filmProfile(mix,[],mode)),/reuse-local-media/)
+    mix.creative.reuseLocalMedia="on"
+    assert.doesNotMatch(directionPreview(filmProfile({...mix,preferencesPaused:true},[],mode)),/reuse-local-media/)
+  }
 })

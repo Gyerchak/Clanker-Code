@@ -34,7 +34,7 @@ function save(change) {
 }
 
 export const reaAnimationControl = () => ({
-  id:"rea-animation", icon:enabled() ? "◉" : "○", on:enabled(), label:"REA-Animation",
+  id:"rea-animation", icon:enabled() ? "◉" : "○", on:enabled(), label:"REA-Media",
   extra:policy().automatic ? " · VideoCreator " + (enabled() ? current().id : "unavailable") : enabled() ? " · " + current().id : " · off",
   click:"rea-animation.toggle", right:"rea-animation.settings", action:"Toggle · Right settings",
 })
@@ -55,7 +55,7 @@ async function activate(value) {
 
 async function inspect(analysis, file, tab, signal, workspaceOnly = true) {
   const inspection = policy(tab)
-  if (!inspection.enabled) throw new Error("REA-Animation is off. Enable it from /rea-animation.")
+  if (!inspection.enabled) throw new Error("REA-Media is off. Enable it from /rea-media.")
   const cancellation = signal ? AbortSignal.any([inspections.signal, signal]) : inspections.signal
   const sessionId = tab.store.sessionID
   const result = await runReaAnimation(analysis, file, { ...settings(), guideFps:inspection.guideFps, cwd:tab.store.cwd, workspaceOnly, signal:cancellation })
@@ -75,14 +75,14 @@ export function pairedInspection(tab) {
   const generation=revision, mode=current().id
   return {mode,run(file,signal){
     const live = policy(tab)
-    if(revision!==generation || tab.store.sessionID!==sessionId || !live.enabled || live.guideFps!==initial.guideFps || current().id!==mode)throw Error("REA-Animation settings changed during the render. Inspect the finished clip from /rea-animation.")
+    if(revision!==generation || tab.store.sessionID!==sessionId || !live.enabled || live.guideFps!==initial.guideFps || current().id!==mode)throw Error("REA-Media settings changed during the render. Inspect the finished clip from /rea-media.")
     return inspect(mode,file,tab,signal)
   }}
 }
 
 // Register once per session. Both the bridge and inspect check the live switch.
 export function reaAnimationTools(session, {tool,z}) {
-  return [tool("rea_animation_inspect","Inspect an authorized workspace video with REA-Animation. Omit analysis to use the selected mode.",
+  return [tool("rea_animation_inspect","Inspect an authorized workspace video with REA-Media. Omit analysis to use the selected mode.",
     { file:z.string().min(1), analysis:z.enum(actions.map(a=>a.id)).optional() },
     async ({file,analysis}, extra) => {
       try {
@@ -115,11 +115,11 @@ function choosePython() {
 }
 
 function inspectLocal(tab) {
-  if (!enabled(tab)) return toast.error("Turn on REA-Animation first")
+  if (!enabled(tab)) return toast.error("Turn on REA-Media first")
   const id = current().id
   const controller = new AbortController()
   const [busy, setBusy] = createSignal(false)
-  dialog.push(() => <DialogPrompt title={busy() ? "Inspecting video · Esc to cancel" : "REA-Animation · "+id}
+  dialog.push(() => <DialogPrompt title={busy() ? "Inspecting video · Esc to cancel" : "REA-Media · "+id}
     placeholder="Local video path" onConfirm={async value=>{
       const file = value.trim()
       if (!file || busy()) return
@@ -128,7 +128,7 @@ function inspectLocal(tab) {
         const text = await inspect(id, file, tab, controller.signal, false)
         if (controller.signal.aborted) return
         dialog.pop()
-        showReport("REA-Animation · "+path.basename(file), text)
+        showReport("REA-Media · "+path.basename(file), text)
       } catch (error) {
         if (!controller.signal.aborted) toast.error(error)
       } finally { setBusy(false) }
@@ -145,7 +145,7 @@ function AnimationSettings(props) {
   const items = () => {
     configRevision()
     return [
-      { title:"REA-Animation", value:"enabled", footer:policy(props.tab).automatic ? (enabled(props.tab)?"VideoCreator":"unavailable") : enabled(props.tab)?"on":"off", description:"Toggle for all sessions" },
+      { title:"REA-Media", value:"enabled", footer:policy(props.tab).automatic ? (enabled(props.tab)?"VideoCreator":"unavailable") : enabled(props.tab)?"on":"off", description:"Toggle for all sessions" },
       { title:"Use setup default", value:"automatic", footer:config.reaAnimation?.enabled === undefined?"active":"", description:"Only VideoCreator with the local runtime and video inspection workflow" },
       { title:"Inspect a video…", value:"run", description:"Preview a local report without sending a prompt" },
       ...(report() ? [{title:"Copy last report path",value:"copy",description:path.basename(path.dirname(report()))+"/report.html"}] : []),
@@ -159,7 +159,7 @@ function AnimationSettings(props) {
     ]
   }
   const modes = actions.map(a=>({value:a.id,title:a.id,description:a.description}))
-  return <DialogSelect title="REA-Animation · rea-video" options={items()} filter={false} onSelect={item=>{
+  return <DialogSelect title="REA-Media · rea-video" options={items()} filter={false} onSelect={item=>{
     if (item.value==="enabled") return toggleReaAnimation()
     if (item.value==="automatic") return activate(undefined)
     if (item.value==="run") return inspectLocal(props.tab)
@@ -171,12 +171,12 @@ function AnimationSettings(props) {
     if (item.value==="check") return check()
     if (item.value==="pythonPath") return choosePython()
     if (item.value==="timeout") return save({seconds:limits[(limits.indexOf(timeout())+1)%limits.length]})
-    if (item.value==="analysis") return dialog.push(() => <DialogSelect title="REA-Animation analysis" current={current().id}
+    if (item.value==="analysis") return dialog.push(() => <DialogSelect title="REA-Media analysis" current={current().id}
       options={modes} onSelect={option=>{save({analysis:option.value});dialog.pop()}} />)
-    if (item.value==="help") dialog.push(() => <DialogSelect title="REA-Animation · setup" filter={false}
+    if (item.value==="help") dialog.push(() => <DialogSelect title="REA-Media · setup" filter={false}
       options={[...modes,
         {title:"Local installation",value:"install",description:"Use /setup-tools or choose a Python runtime with rea-video installed."},
-        {title:"Tool access",value:"access",description:"Turning off cancels inspections. Changing Python turns REA-Animation off."}]}
+        {title:"Tool access",value:"access",description:"Turning off cancels inspections. Changing Python turns REA-Media off."}]}
       onSelect={()=>dialog.pop()} />)
   }} />
 }
