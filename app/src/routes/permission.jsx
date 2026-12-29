@@ -1,3 +1,4 @@
+import { checkFor } from "../../tools/rea/formats.js"
 import { TextAttributes,                         } from "@opentui/core"
 import { formatToolName, isClankerToolLabel } from "../../phone/tool-names.js"
 import { openCommand } from "../context/platform"
@@ -95,7 +96,9 @@ function describe(request                   )                                  {
   const inspection = builtIn ? formatToolName(builtIn).split(" · ")[1]?.split(/[ (]/)[0] : request.tool
   if (["rea_inspect","rea_animation_inspect"].includes(inspection) && typeof input?.file === "string") {
     const name = inspection === "rea_inspect" ? "REA" : "REA-Media"
-    const analysis = ["artifact","javascript","api","probe","timing","breakdown"].includes(input.analysis) ? input.analysis : "auto"
+    const checks = Array.isArray(input.analyses) && input.analyses.filter(id=>checkFor(id))
+    const analysis = checks ? (checks.length<=3 ? checks.join(", ") || "none" : checks.length+" checks")
+      : checkFor(input.analysis) || ["probe","timing","breakdown"].includes(input.analysis) ? input.analysis : "auto"
     return { icon:"⚙", title:name + " · " + analysis + " · " + relative(input.file) }
   }
   if (builtIn) return { icon: "⚙", title: formatToolName(builtIn) }

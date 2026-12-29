@@ -135,3 +135,36 @@ test("a runtime edit suspends REA for all profiles until verification", () => {
   for (const key of ["one","two","inherited"]) assert.equal(presetReaSettings(settings,key).enabled,true)
   assert.equal(presetReaSettings(settings,"off").enabled,false)
 })
+
+test("saved analyses follow text reads, avoid duplicate checks and invalidate on changes", async () => {
+  const settings = {enabled:true,analyses:["javascript","api","byte-entropy","maven"]}
+  assert.match(reaInstructions(settings),/Selected analyses are javascript, api, byte-entropy, maven/)
+  const follow = reaAfterRead(process.cwd(),()=>settings)
+  const calls = []
+  const read = file_path => follow("Read",{file_path},input=>{
+    calls.push(input.analyses)
+    return {content:"ok"}
+  })
+  await follow("rea_inspect",{file:"one.ts",analysis:"javascript"})
+  await read("one.ts")
+  await read("./one.ts")
+  await read("schema.graphqls")
+  await read("pom.xml")
+  await read("unknown.json")
+  await read("note.txt")
+  assert.deepEqual(calls,[["byte-entropy"],["api","byte-entropy"],["byte-entropy","maven"]])
+  settings.analyses = ["javascript"]
+  await read("one.ts")
+  await read("one.ts")
+  await read("pom.xml")
+  assert.equal(calls.length,4)
+  settings.detail = "summary"
+  await read("one.ts")
+  assert.equal(calls.length,5)
+  await follow("rea_inspect",{file:"one.ts",analysis:"javascript"},undefined,"denied")
+  assert.match(await read("one.ts"),/denied/)
+  settings.analyses = []
+  assert.match(reaInstructions(settings),/No file analyses/)
+  assert.equal(await read("one.ts"),undefined)
+  assert.equal(calls.length,5)
+})

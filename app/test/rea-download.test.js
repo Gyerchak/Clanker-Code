@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises"
 import { runInNewContext } from "node:vm"
 import { transform } from "esbuild"
 import * as policy from "../src/context/rea-policy.js"
+import * as formats from "../tools/rea/formats.js"
 
 test("download fallback defaults on independently of inspection and respects web access", () => {
   for (const settings of [undefined, {}, { enabled:false }, { enabled:true }, { downloadFallback:null },
@@ -42,18 +43,20 @@ async function reaDialog() {
   const config = { rea:{ enabled:false, analysis:"api" } }
   const saved = [], refreshed = []
   let dialog
+  const tab = {store:{sessionID:"one",cwd:"."}}
   const mocks = {
     "../context/rea-policy.js":policy,
+    "../../tools/rea/formats.js":formats,
     "../context/patch-history":{patchHistoryControl:()=>({on:false})},
     "../context/access.js":{ accessFor:store => store.access },
     "../context/config":{ config, configRevision() {}, saveConfig:() => saved.push({ ...config.rea }) },
     "../context/tabs":{
-      active:() => ({ store:{ sessionID:"one", cwd:"." } }),
+      active:() => tab,
       tabs:() => ["one","two"].map(id => ({ refreshProfile:() => refreshed.push(id) })),
     },
     "../context/setupchoices.js":{ presetReaSettings:c => c.rea, presetOption:() => undefined },
     "../context/setup-tools":{ setupOption:() => [] },
-    "../../tools/rea/index.js":{ reaCapabilities:() => [{ id:"api" }] },
+    "../../tools/rea/index.js":{ reaCapabilities:formats.reaCapabilities },
     "solid-js":{ createSignal:value => [() => value, next => { value = next }], onMount() {} },
     "../ui/dialog":{ dialog:{ replace:render => { dialog = render() } }, DialogSelect:props => props },
   }

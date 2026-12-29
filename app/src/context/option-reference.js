@@ -34,7 +34,7 @@ const sections = [
   ]],
   ["Tools and integrations", [
     ["toolkit", "Machine and tools", "Use /toolkit to inspect the local tools and /setup-tools to review missing installations and configuration."],
-    ["rea", "REA file inspection", "Use /rea for file reports, project checks and Download fallback. Use /rea-media for timing, frame sheets, speech and OCR. Use /references to gather authorized inputs for a task."],
+    ["rea", "REA file inspection", "In /rea → Analysis select compatible readers and press Ctrl+S. Open /rea for local file or source folder reports, the tool catalog, project checks and Download fallback. Use /rea-media for timing, frame sheets, speech and OCR. Use /references to gather authorized inputs for a task."],
     ["patch-history", "Patch history", "Open Patch history inside /rea or use /patch-history to compare earlier fixes and check for regressions. Works independently of file inspection."],
     ["memory", "Memory and auto-learn", "Use /memories to manage notes and /auto-learn to control lesson saving. Auto-learn can be switched independently of open notes."],
     ["quality", "Anti-slop", "Use /anti-slop to select quality checks, guidance, and review settings."],

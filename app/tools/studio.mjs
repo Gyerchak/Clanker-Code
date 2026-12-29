@@ -51,7 +51,9 @@ const help = `Clanker-Code Studio · all file arguments are relative to your wor
   film guide (--demo | --trusted-source FILE.cpp) --out NEW_FOLDER [--pass guide|wire|depth|ids|clean]
   render --direction SESSION.json|--project PLAN_DIR [--input FILE | --demo] --out NEW_FOLDER [--draft] [--paired | --pass guide|depth|ids|beauty]
   figure --out NEW_FOLDER [--size HEIGHT --samples N --render]
-  rea status | list | run ANALYSIS FILE [--option VALUE]
+  rea status | list | catalog
+  rea run auto|ID|ID,ID FILE [--option VALUE]
+  rea project FOLDER [--option VALUE]
   rea-media status | list | options | run breakdown|timing|probe VIDEO [--option VALUE]  (alias: rea-animation)
   audio | vst | voice | replace | utility | film  …     pass --help for tool options
   No installs, account changes or uploads occur when browsing. See tools/README.md.`

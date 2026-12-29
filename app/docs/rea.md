@@ -1,10 +1,23 @@
 # REA in Clanker-Code
 
-Use **REA** below Creative mode, or open `/rea` from any terminal session. The switch starts off. Left-click to enable the tool after a version check. Right-click for analysis type, file selection, runtime paths and timeout. Changing either executable path disables the tool until the next check.
+Use **REA** below Creative mode, or open `/rea` from any terminal session. The switch starts off. Left-click to enable the tool after a version check. Right-click for analysis choices, file selection, runtime paths and timeout. Changing either executable path disables the tool until the next check.
 
-**Inspect a file** shows the report locally without a model request. Turn on REA to require `rea_inspect` for relevant supported workspace files. The agent sees each report it requests. Turning REA off cancels running inspections and blocks new calls through Clanker-Code.
+**Investigate one file** shows the report locally without a model request. Turn on REA to require `rea_inspect` for relevant supported workspace files. The agent sees each report it requests. Turning REA off cancels running inspections and blocks new calls through Clanker-Code.
 
-In the built-in Clanker-Code Plan and Build modes, a successful Read of JavaScript, JSX, TypeScript, a GraphQL schema or an OpenAPI/Swagger-named JSON file triggers a separate permission check and inspection. A repeated Read in the same turn keeps any denial visible. You can explicitly retry the inspection. An edit or shell command invalidates the remembered decision for the affected files. Chat mode has no tools.
+## Choose analyses
+
+Open **/rea → Analysis**. Search by check name or ID, then click a row or press Enter to toggle its checkbox. Use **Select all**, **Clear selections** or **Reset to defaults** to edit the draft. Choose **Apply** or press **Ctrl+S** to save. **Esc** cancels the draft. A saved empty list stays empty.
+
+The three general checks preserve the previous automatic file routing. To add a SQLite inventory, for example, keep **Artifact** checked and select **SQLite schema** and **Byte distribution**. Choose **Investigate one file** and pick a local database. The report shows its container, schema counts and byte statistics. No table rows are requested.
+
+- A selection is a list of eligible checks. Clanker-Code uses the file name and header to skip incompatible ones. All applicable readers share one private snapshot and one deadline. Readers may need a specific file variant or embedded metadata.
+- Combined reports identify skipped checks by count, show failures separately and keep the results of successful checks. Treat a partial report as incomplete. A missing count does not prove that the file lacks that feature.
+- Open **Installed tool catalog** to search the local REA inventory by family or name. **Integrated** means there is a Clanker-Code reader. **Upstream only** means the entry is for reference. Catalog entries cannot register commands. The standard REA 7.2.0 catalog lists 288 tools, 231 CLI commands and six prompts.
+- **Inspect source folder** is a separate local action. Confirm a specific JavaScript or TypeScript project. Scanning stops at 128 sources, 4 MiB total, 4,096 directory entries or 16 nested levels. It skips linked entries, empty files, hidden folders, common dependency and build folders, and names indicating secrets or configuration. Source code can still contain private data. Only select a folder you can inspect.
+
+For the agent tool, provide `file` alone to use the saved choices. Use `analysis` for one explicit check or `analyses` for a list of compatible checks. Files remain subject to workspace permissions. Agents cannot select a folder through this tool.
+
+In the built-in Clanker-Code Plan and Build modes, a successful Read of a recognized source or contract can trigger a separate permission check for the applicable selections. This also covers Maven and Gradle metadata when selected. A repeated Read in the same turn keeps any denial visible. You can explicitly retry the inspection. An edit, a shell command or changes to inspection settings invalidate remembered checks. Chat mode has no tools.
 
 ### When an inspection cannot finish
 
@@ -89,7 +102,12 @@ If detection fails, set the **REA CLI** path to `node_modules/rea-agents/scripts
 | Analysis | Input | Local result |
 | --- | --- | --- |
 | Artifact | Supported local binary, package, image or audio file | Format counts or a labeled structural report |
-| JavaScript | One JS, JSX, MJS, CJS, TS, TSX, MTS or CTS file | Syntax counts, declaration names and line numbers |
-| API | OpenAPI JSON or GraphQL SDL | Declaration and diagnostic counts |
+| JavaScript and TypeScript | JS, JSX, MJS, CJS, TS, TSX, MTS, CTS or Electron ASAR | Syntax counts, declaration names and line numbers when available |
+| API contracts | OpenAPI JSON and GraphQL SDL | Declaration and diagnostic counts |
+| Files and packages | SQLite, wheels, NuGet, VSIX, Debian, Maven, Gradle, model files and saved Playwright traces | Schema and package counts, model totals, trace events and optional byte statistics |
+| Languages and runtimes | Python bytecode, BEAM, V8, Electron, Go, Rust, UniFFI, IL2CPP, LabVIEW, GPU and EVM files | Build, module, object and interface counts |
+| .NET and Android | Managed assemblies, BAML, APK, AAB and Flutter APKs | Member, resource, interop, manifest and signing metadata |
+| Native files | ELF, PE, Mach-O, DWARF, kernel and firmware files, device trees | Structure, dependency, declaration and section totals |
+| Windows and Apple | PE, shortcuts, event logs, crash reports and Foundation archives | Tables, event, thread and object counts. Additional Mach-O and property list readers require macOS. |
 
-Use only material you own or have permission to inspect. The adapter passes a private copy to the trusted runtime and never launches the input as a program. It offers these three read-only reports. Network targets and arbitrary REA commands are outside this integration. The standalone Studio command runs separately from the terminal switch. See [limits and examples](../tools/rea/README.md).
+Use only material you own or have permission to inspect. Clanker-Code gives the trusted runtime a temporary copy. It never launches the input. The [upstream REA 7.2.0 catalog](https://github.com/morluto/rea/blob/rea-agents-7.2.0/docs/reference/mcp-contracts.md) also covers work that needs running applications, separate providers or device access. Those operations, arbitrary commands and network targets are outside this adapter. The Studio CLI runs independently of the terminal switch. See [limits and examples](../tools/rea/README.md).

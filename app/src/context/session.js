@@ -3552,6 +3552,7 @@ export function createSession(seed             ) {
         mode: () => store.mode === "plan" ? "plan" : currentAgent().id,
         effort: () => store.effort,
         enabled: toolEnabled,
+        reaSettings: () => presetReaSettings(config,store.sessionID),
         web: () => accessFor(store).web,
         permission: (tool, input, id, signal) => requestPermission(tool.name, input, {
           toolUseID: id, signal, suppressAlwaysAllowRule: true, requireApproval: tool.kind === "execute" || (!!tool.mcpServer && (!tool.readOnly || store.mode === "plan")),

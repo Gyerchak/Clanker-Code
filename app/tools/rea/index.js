@@ -2,24 +2,19 @@ import { clankerEnv } from "../env.mjs"
 import { spawn } from "node:child_process"
 import { constants } from "node:fs"
 import { createHash } from "node:crypto"
-import { javascriptInput } from "./formats.js"
+import { apiInput, checkFor, javascriptInput, matchingAnalyses, reaAnalysis, reaCapabilities } from "./formats.js"
+import { stageProject } from "./project.js"
+import { installedCatalog } from "./catalog.js"
+import { staticSummary } from "./summary.js"
 import { imageStructure } from "./images.js"
 import { binaryStructure } from "./structures.js"
 import { lstat, mkdir, mkdtemp, open, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { homedir, tmpdir } from "node:os"
-import { extname, isAbsolute, join, relative, resolve, sep } from "node:path"
+import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { pathToFileURL } from "node:url"
 
 const version = "7.2.0"
-const descriptions = new Map([
-  ["artifact", "Inspect packages and binaries, including PNG, JPEG, PPM, WAVE, SPIR-V, Opus, XMA2, Bink 2 and Vulkan caches."],
-  ["javascript", "Inspect JavaScript, JSX or TypeScript source without running it."],
-  ["api", "Summarize declarations in local OpenAPI JSON or GraphQL SDL (.graphql or .gql)."],
-])
-
-export function reaCapabilities() {
-  return Array.from(descriptions, ([id, description]) => ({ id, description }))
-}
+export { reaCapabilities }
 
 function settings(options) {
   const data = isAbsolute(process.env.XDG_DATA_HOME || "") ? process.env.XDG_DATA_HOME : join(homedir(), ".local/share")
@@ -128,7 +123,10 @@ async function locate(options, dir, signal) {
 
 export async function reaStatus(options = {}) {
   try {
-    return await isolated(options, (dir, signal) => locate(options, dir, signal))
+    return await isolated(options, async (dir, signal) => {
+      const runtime = await locate(options, dir, signal)
+      return {...runtime, catalog:await installedCatalog(runtime,signal)}
+    })
   } catch (error) {
     options.signal?.throwIfAborted()
     return { ...settings(options), available: false, version: null, error: error.message }
@@ -170,10 +168,24 @@ function cliPreferences(args) {
   return values
 }
 
+// Only a subset of the 7.2.0 CLI commands accept the --detail option.
+const fullDetail = new Set([
+  "inspect-android-package", "inspect-apk-signature", "inspect-baml",
+  "inspect-byte-entropy", "inspect-deb-package", "inspect-devicetree",
+  "inspect-elf-dependencies", "inspect-erlang-beam", "inspect-evtx-archive",
+  "inspect-go-binary", "inspect-gpu-code-objects", "inspect-il2cpp-metadata",
+  "inspect-labview-artifact", "inspect-macho", "inspect-managed-artifact",
+  "inspect-managed-members", "inspect-model-artifact", "inspect-native-exports",
+  "inspect-nuget-nupkg", "inspect-pe-imports", "inspect-pe-resources",
+  "inspect-playwright-trace", "inspect-python-pyc", "inspect-python-wheel",
+  "inspect-rust-binary", "inspect-sqlite-database", "inspect-uniffi-library",
+  "inspect-vsix-package", "inventory-managed-features",
+])
+
 function command(id, extension, input, prefs) {
   // REA's raw summary has a different schema. Retain the single-call filtered
   // result and project Clanker detail levels locally without retaining Evidence.
-  const common = ["--json", "--detail", "complete", "--filter-output"]
+  const common = ["--json", "--no-retain", "--detail", "complete", "--filter-output"]
   const nodes = String(prefs.maxSemanticNodes)
   const syntax = prefs.semanticAnalysis === "structure-only"
   switch (id) {
@@ -181,23 +193,28 @@ function command(id, extension, input, prefs) {
       return ["inspect-artifact", input, ...common,
         "normalized_result.subject.root_format,normalized_result.substeps[0].evidence.normalized_result.occurrences"]
     case "javascript":
-      if (!javascriptInput(extension)) throw new Error("Select a .js, .mjs, .cjs, .jsx, .ts, .tsx, .mts or .cts file.")
-      return ["analyze-javascript-application", "source", "--artifact-format", "directory",
+      if (!javascriptInput(extension) && extension!==".asar") throw new Error("Select a .js, .mjs, .cjs, .jsx, .ts, .tsx, .mts, .cts or .asar file.")
+      return ["analyze-javascript-application", extension===".asar" ? input : "source", "--artifact-format", extension===".asar" ? "asar" : "directory",
         "--max-semantic-nodes", nodes, "--max-semantic-nodes-per-file", nodes,
         "--max-heap-mb", "256", "--analysis-timeout-ms", "10000",
         "--semantic-analysis", syntax ? "structure-only" : "complete", ...common,
         "normalized_result.statistics" + (syntax ? "" : ",normalized_result.semantic_graph.coverage" +
           (prefs.detail === "summary" ? "" : ",normalized_result.semantic_graph.nodes"))]
     case "api": {
-      if (![".json", ".gql", ".graphql"].includes(extension)) throw new Error("Select a .json, .graphql or .gql file.")
+      if (!apiInput(extension)) throw new Error("Select a .json, .graphql, .graphqls or .gql file.")
       const openapi = extension === ".json"
       const extra = openapi ? ",normalized_result.operations" : ",normalized_result.types"
       return ["inspect-api-contract", input, "--contract-format", openapi ? "openapi-json" : "graphql-sdl",
         ...common, "normalized_result.format,normalized_result.summary,normalized_result.source_coverage" +
           (prefs.detail === "complete" ? extra : "")]
     }
-    default:
-      throw new Error("Unknown REA inspection.")
+    default: {
+      const reader = checkFor(id)?.command
+      if (!reader) throw new Error("Unknown REA inspection.")
+      const extra = reader==="inspect-evm-interface" ? [extension===".hex" ? "hex" : "raw"] : []
+      return [reader,input,...extra,"--json","--no-retain",
+        ...(fullDetail.has(reader) ? ["--detail","complete"] : []),"--filter-output","normalized_result"]
+    }
   }
 }
 
@@ -331,67 +348,150 @@ function report(id, text, prefs, retry = false) {
   try { data = JSON.parse(text).normalized_result } catch {}
   if (!data) throw new Error("REA returned no supported result for this file.")
   const summary = id === "artifact" ? artifactReport(data, prefs.detail)
-    : id === "javascript" ? javascriptReport(data, prefs, retry) : apiReport(data, prefs.detail)
+    : id === "javascript" ? javascriptReport(data, prefs, retry)
+    : id === "api" ? apiReport(data, prefs.detail)
+    : staticSummary(checkFor(id).command,data,prefs.detail)
   if (summary.coverage) summary.truncated = true
   return { output:JSON.stringify(summary, null, 2), truncated:summary.truncated === true, ...(summary.coverage && {partial:true}) }
 }
 
-export async function runRea(id, file, options = {}) {
-  if (typeof file !== "string" || !file.trim() || /[\p{Cc}\p{Cf}]/u.test(file) ||
-      /^(?:[a-z][\w+.-]*:|[\\/]{2})/i.test(file) && !(process.platform === "win32" && /^[a-z]:[\\/]/i.test(file))) {
-    throw new Error("Select one local file.")
+const reports = new Map()
+
+// Each check is cached independently. A later selection can reuse its
+// intersection with a previous request. Failed and partial results never stick.
+async function inspectSnapshot(id, ctx, project) {
+  const {runtime,dir,signal,input,extension,bytes,source,digest,prefs,cache} = ctx
+  const key = cache && JSON.stringify([source, id, input, prefs, runtime.cliPath,
+    runtime.nodePath, runtime.version, digest, project])
+  signal.throwIfAborted()
+  const hit = key && reports.get(key)
+  if (hit) {
+    reports.delete(key)
+    reports.set(key,hit)
+    return { ...hit, cached:true }
   }
-  const extension = extname(file).toLowerCase()
-  const input = join("source", "sample" + (/^\.[a-z0-9]{1,16}$/.test(extension) ? extension : ".bin"))
-  const prefs = preferences(options)
-  const args = command(id, extension, input, prefs)
-  const path = resolve(options.cwd || process.cwd(), file)
-  return isolated(options, async (dir, signal) => {
-    const { bytes, source } = await snapshot(path, id, options.workspace, signal)
-    // Approval, scope, snapshot and runtime verification always precede a
-    // cache lookup. Never keep raw input, rejected results or failed runs.
-    const runtime = await locate(options, dir, signal)
-    const key = options.cache && JSON.stringify([source, id, extension, prefs, runtime.cliPath,
-      runtime.nodePath, runtime.version, createHash("sha256").update(bytes).digest("hex")])
-    signal.throwIfAborted()
-    const hit = key && reports.get(key)
-    if (hit) {
-      reports.delete(key)
-      reports.set(key, hit)
-      return { id, file:source, ...hit, cached:true }
-    }
+  if (!ctx.staged) {
     await mkdir(join(dir, "source"))
-    await writeFile(join(dir, input), bytes, { signal, mode:0o400 })
-    let result
-    try {
-      result = report(id, await invoke(runtime, args, dir, signal), prefs)
-    } catch (error) {
-      signal.throwIfAborted()
-      if (id === "javascript" && prefs.semanticAnalysis === "auto" && ["workerTimeout","outputLimit","workerSkipped"].includes(error.code)) {
-        // One bounded retry against the very same snapshot. Keep the
-        // original deadline, heap cap, node limits and output ceiling.
-        const retry = command(id, extension, input, { ...prefs, semanticAnalysis:"structure-only" })
-        result = report(id, await invoke(runtime, retry, dir, signal), prefs, true)
-      } else if (id === "artifact" && prefs.artifactFallback && error.code === "unsupported") {
-        // 7.2 reports unsupported_target for ordinary PNGs, for example.
-        // Match actual structure, not the extension, and label the source.
-        const structure = imageStructure(bytes) ?? binaryStructure(bytes)
-        if (!structure) throw error
-        const summary = { ...(prefs.detail === "summary" ? {format:structure.format} : structure), bytes:bytes.length, inspector:"Clanker-Code",
-          scope:"Container structure only. REA did not recognize this format." }
-        result = { output:JSON.stringify(summary,null,2), truncated:false }
-      } else throw error
-    }
+    await writeFile(join(dir,input),bytes,{signal,flag:"wx",mode:0o400})
+    ctx.staged = true
+  }
+  async function analyze(retry = false) {
+    const args = command(id,extension,input,retry ? {...prefs,semanticAnalysis:"structure-only"} : prefs)
+    return report(id,await invoke(runtime,args,dir,signal),prefs,retry)
+  }
+  let result
+  try {
+    result = await analyze()
+  } catch (error) {
     signal.throwIfAborted()
-    if (key && !result.partial) {
-      reports.set(key, result)
-      if (reports.size > 96) reports.delete(reports.keys().next().value)
+    if (id==="javascript" && prefs.semanticAnalysis==="auto" && ["workerTimeout","outputLimit","workerSkipped"].includes(error.code)) {
+      result = await analyze(true)
+    } else if (id==="artifact" && prefs.artifactFallback && error.code==="unsupported") {
+      const structure = imageStructure(bytes) ?? binaryStructure(bytes)
+      if (!structure) throw error
+      const summary = { ...(prefs.detail==="summary" ? {format:structure.format} : structure), bytes:bytes.length,
+        inspector:"Clanker-Code", scope:"Container structure only. REA did not recognize this format." }
+      result = {output:JSON.stringify(summary,null,2),truncated:false}
+    } else throw error
+  }
+  signal.throwIfAborted()
+  if (project) {
+    const summary = {...JSON.parse(result.output),project}
+    result = {...result,output:JSON.stringify(summary,null,2),
+      ...(project.truncated ? {partial:true,truncated:true} : {})}
+  }
+  if (key && !result.partial) {
+    reports.set(key,result)
+    if (reports.size>96) reports.delete(reports.keys().next().value)
+  }
+  return result
+}
+
+function localPath(file,cwd) {
+  if (typeof file !== "string" || !file.trim() || /[\p{Cc}\p{Cf}]/u.test(file) ||
+      /^(?:[a-z][\w+.-]*:|[\\/]{2})/i.test(file) && !(process.platform === "win32" && /^[a-z]:[\\/]/i.test(file)))
+    throw new Error("Select one local file.")
+  return resolve(cwd || process.cwd(), file)
+}
+
+function sampleName(path,ext) {
+  const name = basename(path)
+  // These readers interpret the file name as part of the format.
+  if (/^pom\.xml$/i.test(name)) return "pom.xml"
+  if (/^global-metadata\.dat$/i.test(name)) return "global-metadata.dat"
+  if (/^[A-Za-z0-9][A-Za-z0-9_.+-]{1,204}\.whl$/i.test(name)) return name
+  if (/\.ko\.(?:xz|gz|zst)$/i.test(name)) return "sample.ko"+ext
+  if (/\.evm\.hex$/i.test(name)) return "sample.evm.hex"
+  return "sample"+(/^\.[a-z0-9]{1,16}$/.test(ext) ? ext : ".bin")
+}
+
+export async function runRea(selection, file, options = {}) {
+  const path = localPath(file,options.cwd)
+  const extension = extname(path).toLowerCase()
+  const input = join("source",sampleName(path,extension))
+  const prefs = preferences(options)
+  const auto = selection==="auto" || selection===undefined
+  const list = auto ? reaCapabilities().map(row=>row.id) : Array.isArray(selection) ? selection : [selection]
+  if (!list.length) throw new Error("No analyses selected. Choose one or more in /rea.")
+  if (list.length>reaCapabilities().length || list.some(id=>!checkFor(id))) throw new Error("Unknown REA inspection.")
+  const ids = [...new Set(list)]
+  const single = !auto && !Array.isArray(selection)
+  if (single) command(selection,extension,input,prefs)
+  const type = single ? selection : reaAnalysis(file,ids.length===1 ? ids[0] : undefined)
+  const limit = type==="javascript" && extension!==".asar" ? "javascript" : type==="api" ? "api" : "artifact"
+  return isolated(options,async (dir,signal)=>{
+    const {bytes,source} = await snapshot(path,limit,options.workspace,signal)
+    const matching = single ? ids : matchingAnalyses(ids,file,bytes)
+    if (!matching.length) throw new Error("None of the selected REA checks match this file. Review Analysis in /rea.")
+    const runtime = await locate(options,dir,signal)
+    const digest = options.cache && createHash("sha256").update(bytes).digest("hex")
+    const ctx = {runtime,dir,signal,input,extension,bytes,source,digest,prefs,cache:options.cache}
+    if (matching.length===1) {
+      const id = matching[0]
+      return {id,file:source,...await inspectSnapshot(id,ctx),
+        ...(single ? {} : {notApplicable:ids.length-1})}
     }
-    return { id, file:source, ...result }
+    const checks = []
+    let completed = 0, cached = 0, truncated = false, partial = false
+    for (const id of matching) {
+      try {
+        const result = await inspectSnapshot(id,ctx)
+        completed++
+        if (result.cached) cached++
+        truncated ||= result.truncated
+        partial ||= !!result.partial
+        checks.push({id,status:result.partial ? "partial" : "ok",report:JSON.parse(result.output),
+          ...(result.cached ? {cached:true} : {}),...(result.truncated ? {truncated:true} : {})})
+      } catch (error) {
+        signal.throwIfAborted()
+        partial = true
+        // Never forward subprocess output or raw file-system errors.
+        if (!ctx.staged) throw error
+        const failure = error.code==="unsupported" ? "Unsupported input" :
+          error.code==="outputLimit" ? "Report size limit reached" : "No usable metadata. Check format and runtime requirements."
+        checks.push({id,status:"failed",error:failure})
+      }
+    }
+    if (!completed) throw new Error("No selected REA check succeeded ("+matching.join(", ")+"). Check the input and /rea.")
+    const result = {completed,failed:matching.length-completed,notApplicable:ids.length-matching.length,checks}
+    return {id:"multiple",file:source,output:JSON.stringify(result,null,2),truncated,partial,
+      completed,failed:result.failed,notApplicable:result.notApplicable,cached:cached===matching.length}
   })
 }
 
-const reports = new Map()
+// Folder access is a separate, local action. The file MCP never accepts a
+// directory or widens a workspace approval to neighboring sources.
+export async function runReaProject(folder, options = {}) {
+  if (options.workspace) throw new Error("Choose a source folder locally in /rea.")
+  const source = localPath(folder,options.cwd)
+  const prefs = preferences(options)
+  return isolated(options,async (dir,signal)=>{
+    const runtime = await locate(options,dir,signal)
+    const {digest,...project} = await stageProject(source,dir,signal,snapshot)
+    const ctx = {runtime,dir,signal,source,digest,prefs,staged:true,input:"source",extension:".js",cache:options.cache}
+    return {id:"project",file:source,...await inspectSnapshot("javascript",ctx,project)}
+  })
+}
 
 // Pin the identity of the opened regular file as well as its size and
 // timestamps. A symlinked workspace root is allowed, an escape is not.
@@ -431,13 +531,22 @@ async function snapshot(path, id, workspace, signal) {
 async function main(args) {
   const [action, id, file] = args
   if (action === "list" && args.length === 1) return reaCapabilities()
-  if (action === "status" && args.length === 1) return reaStatus()
+  if (action === "status" && args.length === 1) {
+    const {catalog,...info} = await reaStatus()
+    return {...info,...(catalog ? {tools:catalog.tools,commands:catalog.commands,prompts:catalog.prompts} : {})}
+  }
+  if (action === "catalog" && args.length === 1) {
+    const info = await reaStatus()
+    if (!info.catalog) throw new Error(info.error || "Installed REA catalog unavailable.")
+    return info.catalog
+  }
+  if (action === "project" && args.length>=2) return runReaProject(id,cliPreferences(args.slice(2)))
   if (action === "run" && args.length >= 3) {
     const controller = new AbortController()
     for (const name of ["SIGINT", "SIGTERM"]) process.once(name, () => controller.abort())
-    return runRea(id, file, { ...cliPreferences(args.slice(3)), signal: controller.signal })
+    return runRea(id.includes(",") ? id.split(",") : id, file, { ...cliPreferences(args.slice(3)), signal: controller.signal })
   }
-  throw new Error("Usage: node tools/rea/index.js status | list | run <id> <file> [--detail standard|summary|complete] [--semantic-analysis auto|semantic|structure-only] [--max-semantic-nodes 1000|500|250] [--artifact-fallback true|false] [--timeout-ms 30000|15000|60000|120000]")
+  throw new Error("Usage: node tools/rea/index.js status | list | catalog | project <folder> | run <auto|id|id,id> <file> [--detail standard|summary|complete] [--semantic-analysis auto|semantic|structure-only] [--max-semantic-nodes 1000|500|250] [--artifact-fallback true|false] [--timeout-ms 30000|15000|60000|120000]")
 }
 
 // The TUI bundles this module into its main entry point.

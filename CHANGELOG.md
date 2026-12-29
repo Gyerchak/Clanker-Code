@@ -1,5 +1,12 @@
 # Changelog
 
+## v6.26.0 — 2026-12-29
+
+- Open **/rea → Analysis** to choose several file checks. Search by name, use Select all, Clear or Reset, then press Ctrl+S to apply. Esc cancels the draft.
+- Run compatible readers on one private snapshot. Combine metadata for packages, databases, models, binaries and API contracts. A combined report keeps successful results and identifies failed checks.
+- Review a local JavaScript or TypeScript source folder with explicit confirmation. The agent tool stays limited to individual workspace files.
+- Browse the installed REA 7.2.0 catalog and see which tools Clanker-Code integrates. The catalog is for reference and grants no extra permissions.
+
 ## v6.25.0 — 2026-12-29
 
 - Switching tabs now reuses completed Markdown, recent tasks, plans, queue counts and reading positions in memory. The web client checks for changes before restoring a transcript. Drafts, permissions and live messages stay tied to their own tab.

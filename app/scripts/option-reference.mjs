@@ -104,7 +104,7 @@ const pickers = [
 
 const paths = [...new Set([
   ...appCommands, ...pluginCommands, "src/context/featureguide.js", "src/context/keymap.js",
-  "src/context/help.js", "tools/rea/index.js",
+  "src/context/help.js", "tools/rea/formats.js",
   ...[...enums, ...labels, ...pickers].map(([source]) => source),
 ])]
 
@@ -298,10 +298,15 @@ export async function collectOptionReference(sourceRoot = root, read = readFile)
     }
   }
 
-  const analysisPairs = literal(vars("tools/rea/index.js", "descriptions")?.arguments?.[0]) ?? []
-  for (const [id, note] of analysisPairs) {
-    const description = text(note)
-    if (key(id) && description) add("File inspection analyses", `option:rea-analysis:${id}`, { title: id, description, keywords: ["/rea"] })
+  // Read only literal labels from the same registry used by the Analysis picker.
+  const general = literal(vars("tools/rea/formats.js", "base")) ?? []
+  const groups = literal(vars("tools/rea/formats.js", "groups")) ?? []
+  for (const row of [...general, ...groups.flatMap(group => group?.[1] ?? [])]) {
+    const [id, title, note] = Array.isArray(row) ? row : []
+    if (!key(id) || !text(title) || !text(note)) continue
+    add("File inspection analyses", `option:rea-analysis:${id}`, {
+      title, description: title + " · " + note, keywords: ["/rea",id],
+    })
   }
 
   const help = literal(vars("src/context/help.js", "help"))

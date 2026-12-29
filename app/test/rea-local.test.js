@@ -23,7 +23,10 @@ async function fixture(t, script) {
 }
 
 test("REA restricts commands and input types without requiring an installation", async () => {
-  assert.deepEqual(reaCapabilities().map(row => row.id), ["artifact", "javascript", "api"])
+  const ids=reaCapabilities().map(row=>row.id)
+  assert.deepEqual(ids.slice(0,3),["artifact","javascript","api"])
+  assert.ok(ids.includes("sqlite") && ids.includes("python-wheel") && ids.includes("managed-artifact"))
+  assert.equal(new Set(ids).size,ids.length)
   await assert.rejects(runRea("--help", "x.js"), /Unknown REA inspection/)
   await assert.rejects(runRea("artifact", "https://example.invalid"), /local file/)
   await assert.rejects(runRea("javascript", "example.json"), /Select a .js/)

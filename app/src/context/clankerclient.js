@@ -165,7 +165,7 @@ export class ClankerClient {
       const usage = { inputTokens: 0, outputTokens: 0 }
       const system = this.options.instructions()
       const seen = new Set()
-      const afterRead = reaAfterRead(this.cwd)
+      const afterRead = reaAfterRead(this.cwd, this.options.reaSettings)
       // Only a tool request can trigger another inference. Bound runaway
       // local models and never repeat a tool call on transport failure.
       for (let round = 0; round < 20; round++) {
