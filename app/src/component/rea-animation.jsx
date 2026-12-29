@@ -3,6 +3,7 @@ import { useRenderer } from "@opentui/solid"
 import { createSignal, onMount } from "solid-js"
 import { copyText } from "../context/clipboard"
 import { reaAnimationCapabilities, reaAnimationStatus, runReaAnimation } from "../../tools/rea-animation/index.js"
+import { localFeatures, mediaFields, mediaGroups, mediaOptions, parseMediaValue, savedMediaOptions } from "../../tools/rea-animation/options.js"
 import { config, configRevision, saveConfig } from "../context/config"
 import { reaAnimationInstructions, videoInspection } from "../context/rea-animation-policy.js"
 import { setupOption } from "../context/setup-tools"
@@ -18,7 +19,7 @@ const policy = (tab = active()) => (configRevision(), videoInspection(config, ta
 const enabled = tab => policy(tab).enabled === true
 const current = () => actions.find(a => a.id === config.reaAnimation?.analysis) ?? actions[0]
 const timeout = () => limits.includes(config.reaAnimation?.seconds) ? config.reaAnimation.seconds : 180
-const settings = () => ({ pythonPath:config.reaAnimation?.pythonPath, timeoutMs:timeout()*1000 })
+const settings = () => ({ ...savedMediaOptions(config.reaAnimation), pythonPath:config.reaAnimation?.pythonPath, timeoutMs:timeout()*1000 })
 let revision = 0
 let inspections = new AbortController()
 
@@ -26,7 +27,7 @@ function save(change) {
   revision++
   config.reaAnimation = { ...config.reaAnimation, ...change }
   saveConfig()
-  if (Object.hasOwn(change,"enabled") && !change.enabled) {
+  if ((Object.hasOwn(change,"enabled") && !change.enabled) || localFeatures.some(key => change[key] === false)) {
     inspections.abort()
     inspections = new AbortController()
   }
@@ -82,7 +83,7 @@ export function pairedInspection(tab) {
 
 // Register once per session. Both the bridge and inspect check the live switch.
 export function reaAnimationTools(session, {tool,z}) {
-  return [tool("rea_animation_inspect","Inspect an authorized workspace video with REA-Media. Omit analysis to use the selected mode.",
+  return [tool("rea_animation_inspect","Inspect a workspace video with the selected REA-Media options. Omit analysis for the current mode. Report skipped local features and verify estimated cuts.",
     { file:z.string().min(1), analysis:z.enum(actions.map(a=>a.id)).optional() },
     async ({file,analysis}, extra) => {
       try {
@@ -135,7 +136,62 @@ function inspectLocal(tab) {
     }} />, () => controller.abort())
 }
 
+function dependency(key, saved, status) {
+  if (!["ocr","asr","speakers","stems"].includes(key)) return
+  if (status?.available === false) return "Check the Python runtime."
+  if (!status?.features) return
+  if (!status.features[key]) return "Missing " + ({ocr:"RapidOCR",asr:"sherpa-onnx",speakers:"sherpa-onnx",stems:"ONNX Runtime"})[key] + "."
+  const variant = key==="asr" || key==="ocr" ? key+"."+saved[key+"Lang"] : key
+  if (!status.models?.[variant]) return "Local model files missing for " + variant + "."
+}
+
+function MediaFields(props) {
+  const values = () => (configRevision(), savedMediaOptions(config.reaAnimation))
+  function update(key,value) {
+    if (active() !== props.tab || props.tab.store.sessionID !== props.id) return false
+    try {
+      const checked = mediaOptions({[key]:value})
+      save({[key]:checked[key]})
+      return true
+    } catch (error) {
+      toast.error(error.message)
+      return false
+    }
+  }
+  function options() {
+    const saved = values()
+    const rows = mediaFields.filter(field => field.group === props.group).map(field => {
+      const value = saved[field.key]
+      const missing = dependency(field.key,saved,props.status)
+      let footer = Array.isArray(value) ? (value.length ? value.length+" frames" : "off") : String(value)
+      if (typeof value === "boolean") footer = value ? (missing ? "✓ needs setup" : "✓ on") : "off"
+      if (field.choices) footer = field.choices.find(([id])=>id===value)?.[1] ?? footer
+      return { title:field.title, value:field.key, footer,
+        description:missing ? missing+" Available after setup." : field.hint }
+    })
+    return rows
+  }
+  function choose(item) {
+    const field = mediaFields.find(f=>f.key===item.value)
+    if (!field || active() !== props.tab) return
+    const value = values()[field.key]
+    if (typeof value === "boolean") return update(field.key,!value)
+    if (field.choices) return dialog.push(() => <DialogSelect title={field.title} current={value}
+      filter={field.choices.length>8} options={field.choices.map(([id,title])=>({value:id,title}))}
+      onSelect={row=>{if (update(field.key,row.value)) dialog.pop()}}/>,undefined,"large")
+    dialog.push(() => <DialogPrompt title={field.title}
+      value={Array.isArray(value) ? value.join(", ") : String(value)} placeholder={field.hint}
+      onConfirm={raw=>{
+        try {
+          if (update(field.key,parseMediaValue(field,raw))) dialog.pop()
+        } catch (error) { toast.error(error.message) }
+      }}/>)
+  }
+  return <DialogSelect profilePicker title={"REA-Media · "+props.title} filter={false} options={options()} onSelect={choose}/>
+}
+
 function AnimationSettings(props) {
+  const id = props.tab.store.sessionID
   const renderer = useRenderer()
   const [last] = lastReport(props.tab)
   const report = () => last()?.sessionId === props.tab.store.sessionID ? last()?.path : undefined
@@ -144,6 +200,9 @@ function AnimationSettings(props) {
   onMount(() => void check())
   const items = () => {
     configRevision()
+    const saved = savedMediaOptions(config.reaAnimation)
+    const n = localFeatures.filter(key=>saved[key]).length
+    const missing = localFeatures.filter(key=>saved[key] && dependency(key,saved,info())).length
     return [
       { title:"REA-Media", value:"enabled", footer:policy(props.tab).automatic ? (enabled(props.tab)?"VideoCreator":"unavailable") : enabled(props.tab)?"on":"off", description:"Toggle for all sessions" },
       { title:"Use setup default", value:"automatic", footer:config.reaAnimation?.enabled === undefined?"active":"", description:"Only VideoCreator with the local runtime and video inspection workflow" },
@@ -151,6 +210,15 @@ function AnimationSettings(props) {
       ...(report() ? [{title:"Copy last report path",value:"copy",description:path.basename(path.dirname(report()))+"/report.html"}] : []),
       { title:"Analysis", value:"analysis", footer:current().id, description:current().description },
       { title:"Time limit", value:"timeout", footer:timeout()+"s", description:"Maximum time per inspection" },
+      ...mediaGroups.map(([value,title,hint]) => ({
+        title:title+"…", value, category:"Local options",
+        footer:value==="shots" ? saved.minShotSeconds+" s" : value==="output" ? saved.lang :
+          missing ? missing+" need setup" : "local",
+        description:(current().id !== "breakdown" && (current().id === "probe" || value !== "shots")) ? "Applies in Breakdown mode" : hint,
+      })),
+      { title:n === localFeatures.length ? "Clear local extras" : "Select all local extras", value:"extras",
+        category:"Local options", footer:n+" / "+localFeatures.length,
+        description:"Keep detection settings and languages. Optional models must already be installed." },
       ...setupOption("rea-animation"),
       { title:"Check installation", value:"check", category:"Runtime",
         description:info()?.error || info()?.pythonPath || "Detecting rea-video…", footer:info()?.version },
@@ -160,6 +228,15 @@ function AnimationSettings(props) {
   }
   const modes = actions.map(a=>({value:a.id,title:a.id,description:a.description}))
   return <DialogSelect title="REA-Media · rea-video" options={items()} filter={false} onSelect={item=>{
+    if (active() !== props.tab || props.tab.store.sessionID !== id) return
+    const group = mediaGroups.find(([key])=>key===item.value)
+    if (group) return dialog.push(()=><MediaFields tab={props.tab} id={id} group={group[0]} title={group[1]}
+      status={info()}/>,undefined,"large")
+    if (item.value==="extras") {
+      const saved = savedMediaOptions(config.reaAnimation)
+      const next = !localFeatures.every(key=>saved[key])
+      return save(Object.fromEntries(localFeatures.map(key=>[key,next])))
+    }
     if (item.value==="enabled") return toggleReaAnimation()
     if (item.value==="automatic") return activate(undefined)
     if (item.value==="run") return inspectLocal(props.tab)
@@ -176,6 +253,8 @@ function AnimationSettings(props) {
     if (item.value==="help") dialog.push(() => <DialogSelect title="REA-Media · setup" filter={false}
       options={[...modes,
         {title:"Local installation",value:"install",description:"Use /setup-tools or choose a Python runtime with rea-video installed."},
+        {title:"Local text and sound",value:"models",description:"Setup checks file presence. Missing packages or weights are listed on the Text and audio screen."},
+        {title:"Planning profile",value:"engine",description:"Select model constraints for a local plan. No provider calls, uploads or charges."},
         {title:"Tool access",value:"access",description:"Turning off cancels inspections. Changing Python turns REA-Media off."}]}
       onSelect={()=>dialog.pop()} />)
   }} />

@@ -57,6 +57,8 @@ import { patchHistoryCommand, patchHistoryInstructions } from "../context/patch-
 import { briefInstructions } from "../../tools/studio/brief.mjs"
 import { CreativeRows, CreatorDialog } from "../component/creative"
 import { creativeBrief, creatorState, productionMix, toggleVideo } from "../../tools/studio/creative.mjs"
+import { projectActionGuidance } from "../context/rea-policy.js"
+import { presetReaSettings } from "../context/setupchoices.js"
 import { openRea, registerRea, toggleRea } from "../component/rea"
 import { openReaAnimation, registerReaAnimation, toggleReaAnimation } from "../component/rea-animation"
 import { active, tabs } from "../context/tabs"
@@ -1273,7 +1275,8 @@ export const agentsPlugin         = (api) => {
       const store = tabs().find(tab => tab.store.sessionID===context.sessionId)?.store
       const access=accessFor(store)
       const media=store ? mediaGuidance({session:{store}}) : generationInstruction(creatorState(context.workerMix),access.web)
-      return [patchHistoryInstructions(context.sessionId,context.workerMix),
+      return [projectActionGuidance(presetReaSettings(config,context.sessionId),access,store),
+        patchHistoryInstructions(context.sessionId,context.workerMix),
         briefInstructions(policy,access.askQuestions),media,compose(context.workerMix)].filter(Boolean).join("\n\n")
     }
     if (target() === "prompt") return compose(sessionMix(context?.sessionId), context?.sessionId)

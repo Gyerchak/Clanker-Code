@@ -1,5 +1,11 @@
 # Changelog
 
+## v6.23.0 — 2026-12-29
+
+- Added project check preferences, report detail, JavaScript analysis mode and resource controls to `/rea`. The current access settings still apply. Invalid UTF-8 now remains visible in large reports and does not trigger a retry.
+- Added cut and transition settings, report language, planning profiles, frame sheets, timed previews and optional local text and audio analysis in `/rea-media`. Some options need separate local models.
+- Includes the MCP startup defaults, service directory and expandable server list below Context from v6.22.0. Use `/mcp-settings` to choose which services to share.
+
 ## v6.22.0 — 2026-12-29
 
 - Saved, enabled MCP servers now connect when the harness starts. Existing Off and Allow on request choices stay in effect. Use `/mcp-settings` to change the default per harness or override an individual server.

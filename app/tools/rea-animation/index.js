@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url"
 import { toolRoot } from "../catalog.mjs"
 import { data, runtime } from "./runtime.js"
 import { isReaVideo } from "./formats.js"
+import { mediaOptions, mediaCliOptions, mediaFields } from "./options.js"
 
 const modes = {
   breakdown: "Shots, motion, storyboard, VIDEO.md and HTML",
@@ -26,6 +27,7 @@ function invoke(python, args, dir, signal) {
     HOME:dir, USERPROFILE:dir, TMPDIR:dir, TEMP:dir, TMP:dir, LANG:"C.UTF-8",
     PATH:(process.env.PATH || "").split(delimiter).filter(p => isAbsolute(p)).join(delimiter),
     OPENBLAS_NUM_THREADS:"1", OMP_NUM_THREADS:"1",
+    CLANKER_MEDIA_MODELS:join(data,"tools/rea-animation/models"),
   }
   if (windows) env.SystemRoot = process.env.SystemRoot
   return new Promise((accept, reject) => {
@@ -68,7 +70,10 @@ export async function reaAnimationStatus(options = {}) {
   try {
     const time = AbortSignal.timeout(15000)
     const result = await invoke(pythonPath, ["status"], dir, options.signal ? AbortSignal.any([time,options.signal]) : time)
-    return { available:true, version:result.version, pythonPath }
+    const features = Object.fromEntries(["ocr","asr","speakers","stems"].map(k=>[k,result.features?.[k] === true]))
+    const keys = ["ocr.zh","ocr.en","ocr.ja","ocr.ko","asr.auto","asr.bn","asr.es","speakers","stems","effects"]
+    const models = Object.fromEntries(keys.map(k=>[k,result.models?.[k] === true]))
+    return { available:true, version:result.version, pythonPath, features, models }
   } catch (error) {
     options.signal?.throwIfAborted()
     return { available:false, version:null, pythonPath, error:error.message }
@@ -128,6 +133,12 @@ function summarize(result, mode, guideFps) {
     if (!Array.isArray(timeline) || !timeline.length) throw Error("No shots detected. Check the input video.")
     lines.push(shots+" detected shot"+(shots===1?"":"s")+" · verify cuts against playback")
     if (mode === "breakdown") lines.push("Production estimates need visual review. See VIDEO.md, report.html and storyboard.jpg.")
+    if (mode === "breakdown" && Array.isArray(result.warnings)) {
+      for (const warning of result.warnings.slice(0,20)) {
+        if (typeof warning === "string")
+          lines.push("Review · " + warning.replace(/[\p{Cc}\p{Cf}]/gu," ").slice(0,200))
+      }
+    }
     if (guideFps) lines.push("VideoCreator · estimated at " + guideFps + " fps, original speed, zero-based inclusive frames. Remap to the requested clock if different.")
     for (const row of timeline) {
       let line = "#"+row.index+"  "+row.start+"–"+row.end+" s · "+row.transition_in
@@ -146,6 +157,7 @@ export async function runReaAnimation(id, file, options = {}) {
       (/^(?:[a-z][\w+.-]*:|[\\/]{2})/i.test(file) && !(windows && /^[A-Za-z]:[\\/]/.test(file))))
     throw Error("Choose one local video file.")
   if (!isReaVideo(file)) throw Error("Choose an MP4, MOV, M4V, MKV, WebM, AVI or GIF.")
+  const analysis = mediaOptions(options)
   const timeout = AbortSignal.timeout(Math.max(1, Math.min(600000,Math.floor(options.timeoutMs || 180000))))
   const signal = options.signal ? AbortSignal.any([options.signal,timeout]) : timeout
   signal.throwIfAborted()
@@ -163,7 +175,7 @@ export async function runReaAnimation(id, file, options = {}) {
   const dir = await mkdtemp(join(root,".inspection-"))
   try {
     const input = await snapshot(path, dir, signal)
-    const result = await invoke(runtime(options), [id,input], dir, signal)
+    const result = await invoke(runtime(options), [id,input,JSON.stringify(analysis)], dir, signal)
     const summary = summarize(result,id,options.guideFps)
     signal.throwIfAborted()
     if (save) {
@@ -188,8 +200,9 @@ if (import.meta.url.endsWith("/rea-animation/index.js") && process.argv[1] && im
     let value
     if (action === "status" && !id) value = await reaAnimationStatus(options)
     else if (action === "list" && !id) value = reaAnimationCapabilities()
-    else if (action === "run" && file && !extra.length) value = await runReaAnimation(id,file,options)
-    else throw Error("Usage: rea-media status | list | run breakdown|timing|probe FILE")
+    else if (action === "options" && !id) value = mediaFields
+    else if (action === "run" && file) value = await runReaAnimation(id,file,{...options,...mediaCliOptions(extra)})
+    else throw Error("Usage: rea-media status | list | options | run breakdown|timing|probe FILE [--option VALUE]")
     console.log(JSON.stringify(value))
   } catch (error) { console.error(JSON.stringify({error:error.message})); process.exitCode = 1 }
 }

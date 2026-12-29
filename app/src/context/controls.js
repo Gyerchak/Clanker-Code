@@ -182,7 +182,7 @@ export function controlRows(s, phone) {
       { id:"video",icon:creative.video?"◉":"○",on:creative.video,label:"Video Creator",click:"video.toggle",right:"video.settings" },
     ] : []),
     antiControl(s),
-    { id:"rea",icon:inspectFiles?"◉":"○",on:inspectFiles,label:"REA",click:"rea.toggle",right:"rea.settings",hint:"File inspection, Patch history and Download fallback" },
+    { id:"rea",icon:inspectFiles?"◉":"○",on:inspectFiles,label:"REA",click:"rea.toggle",right:"rea.settings",hint:"File reports, project checks, Patch history and Download fallback" },
     { id:"rea-animation",icon:inspection.enabled?"◉":"○",on:!!inspection.enabled,label:"REA-Media",extra:inspection.automatic?" · VideoCreator":"",click:"rea-animation.toggle",right:"rea-animation.settings" },
     briefControl(s),
     ...[memoryControl(s)].filter((row) => row.available),

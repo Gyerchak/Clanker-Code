@@ -11,7 +11,7 @@ In the built-in Clanker-Code Plan and Build modes, a successful Read of JavaScri
 - **Outside the workspace** means the file resolves beyond the current workspace, including through a link. In a box, use paths relative to its root. You can choose an external file yourself in `/rea` for a local report.
 - **Approval denied** or an unavailable approval reviewer means the tool did not run. The app keeps that decision in place. Check the original approval message before trying again.
 - **Unsupported format** means the installed analyzer could not identify the input. For valid PNG, JPEG, PPM, uncompressed WAVE and SPIR-V files, Clanker-Code can return a labeled structural report. It checks the container without rendering images, decoding audio or running shaders. Use `/rea-media` for video analysis.
-- **Partial syntax results** flag a parse problem or limited coverage. If JavaScript analysis hits the worker time or output limit, REA can try once more for syntax counts within the original deadline. A counts-only report omits the function list.
+- **Partial syntax results** flag a parse problem or limited coverage. In Auto mode, if the worker skips a file or hits its time or output limit, REA can try once more for syntax counts within the original deadline. A counts-only report omits the function list.
 - **Unchanged file** means the same approved bytes already have a report in this app process. Each new inspection still checks scope, reads the current bytes and verifies the runtime. Only the last 96 sanitized reports are retained in memory. Rejected calls and syntax-only retries never populate this cache.
 
 External agents receive the requirement on each ordinary prompt. Their tool calls depend on the adapter, model and permissions. Check the activity log for `rea_inspect` and its result. If the tool is unavailable, open `/rea` for the local check. The toggle does not restart a conversation or submit another prompt.
@@ -19,6 +19,30 @@ External agents receive the requirement on each ordinary prompt. Their tool call
 **Patch history** starts off. Open `/rea` to find its independent toggle, or use `/patch-history`.
 
 For video timelines and storyboards use [REA-Media](rea-animation.md), the separate switch below REA. Open `/rea-media` or its alias `/rea-animation`.
+
+## Project checks
+
+Open **REA → Project checks**. Use **Select all**, **Clear selections**, or change one row. All eight choices start selected. Clanker-Code includes them in the instructions for the current harness and its workers when REA and **Run tests** are enabled.
+
+- Review and edit source for the requested task, compile the project, make static checks and read CI results.
+- Launch the local application or game, run simulations, run test binaries and test installers in isolation.
+
+A check mark records a preference. A paused row keeps the choice for later. The harness must allow testing. Reading CI also needs web access and installer checks require installation access. The menu never starts a process, changes approval policy or grants permissions. Project work must be separately authorized. An inspection target stays read-only and cannot be launched by REA. Required inspections still apply when an optional project check is off.
+
+## Report options
+
+Use **REA → Report options**. The same choices apply to manual inspections and agent calls.
+
+| Setting | Choices |
+|---|---|
+| Report detail | Summary gives totals. Standard adds format counts and up to 64 functions. Complete, the app default, adds up to 128 functions, semantic node and coverage counts, largest package member sizes by format, and declared API method or GraphQL type counts when available. |
+| JavaScript analysis | Auto retries syntax counts once for a worker timeout, output overflow or skipped analysis. Semantic requires graph information. Structure-only asks for syntax statistics on the first attempt. |
+| JavaScript node budget | 250, 500 or 1,000 per file. The worker keeps its existing 256 MiB memory and 10-second analysis limits. |
+| Local format fallback | Enabled by default for recognized image, WAVE and SPIR-V files reported as unsupported by REA. |
+
+A retry uses the original snapshot and deadline. It does not repair invalid encoding or establish semantic coverage. Changing the options separates cached results. Complete detail still limits output and omits raw code, archive member paths and network routes.
+
+The [upstream REA project](https://github.com/morluto/rea) also has workflows for native analysis providers, recording running applications and inspecting browser or network activity. This integration handles local static inputs only. It has no unrestricted command dispatcher, process attachment, live capture or automatic credential access.
 
 ## Download fallback
 

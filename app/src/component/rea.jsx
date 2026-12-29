@@ -10,7 +10,7 @@ import { config, configRevision, saveConfig } from "../context/config"
 import { presetOption, presetReaSettings } from "../context/setupchoices.js"
 import { patchHistoryCommand, patchHistoryControl } from "../context/patch-history"
 import { accessFor } from "../context/access.js"
-import { downloadFallback, downloadGuidance, reaAnalysis, reaInstructions } from "../context/rea-policy.js"
+import { downloadFallback, downloadGuidance, reaAnalysis, reaInstructions, projectActions, projectActionState, reportChoices, reportOptions } from "../context/rea-policy.js"
 import { active, tabs } from "../context/tabs"
 import { dialog, DialogPrompt, DialogSelect } from "../ui/dialog"
 import { toast } from "../ui/toast"
@@ -20,7 +20,7 @@ export const reaOn = (id = activeId()) => (configRevision(), presetReaSettings(c
 const actions = () => reaCapabilities()
 const current = () => actions().find(row => row.id === config.rea?.analysis) ?? actions()[0]
 const timeout = () => [15,30,60,120].includes(config.rea?.seconds) ? config.rea.seconds : 30
-const settings = () => ({ cliPath:config.rea?.cliPath, nodePath:config.rea?.nodePath, timeoutMs:timeout()*1000 })
+const settings = () => ({ ...reportOptions(config.rea), cliPath:config.rea?.cliPath, nodePath:config.rea?.nodePath, timeoutMs:timeout()*1000 })
 const inspecting = new Map()
 let revision = 0
 
@@ -35,14 +35,15 @@ function save(change,id = activeId()) {
   } else if (typeof enabled==="boolean") runtime.enabled = enabled
   if (Object.keys(runtime).length) config.rea = { ...config.rea, ...runtime }
   saveConfig()
-  for (const [controller,session] of inspecting) if (!reaOn(session)) controller.abort()
+  const changedReport = reportChoices.some(row => Object.hasOwn(change,row.key))
+  for (const [controller,session] of inspecting) if (changedReport || !reaOn(session)) controller.abort()
   for (const tab of tabs()) tab.refreshProfile()
 }
 
 export const reaControl = () => ({
   id:"rea", icon:reaOn() ? "◉" : "○", on:reaOn(), label:"REA",
   extra:reaOn() ? " · " + current().id : " · off",
-  click:"rea.toggle", right:"rea.settings", action:"Toggle · Right settings", hint:"File inspection, Patch history and Download fallback",
+  click:"rea.toggle", right:"rea.settings", action:"Toggle · Right settings", hint:"File reports, project checks, Patch history and Download fallback",
 })
 
 export async function toggleRea(id = activeId()) {
@@ -96,6 +97,61 @@ export function openRea() {
   dialog.replace(() => <ReaSettings cwd={cwd} sessionId={id} />, undefined, "large")
 }
 
+function ProjectChecks(props) {
+  function rows() {
+    configRevision()
+    return projectActionState(config.rea, accessFor(props.tab.store), props.tab.store)
+  }
+  function options() {
+    const checks = rows()
+    const all = checks.every(row => row.selected)
+    return [
+      { title:all ? "Clear selections" : "Select all", value:"all",
+        description:"Preferences only. Existing permissions and approvals still apply." },
+      ...checks.map(row => ({
+        title:row.title, value:row.key, footer:!row.selected ? "off" : row.allowed && reaOn(props.id) && props.available !== false ? "✓ selected" : "✓ paused",
+        description:row.blocked || (!reaOn(props.id) ? "Inactive while REA is off" : props.available === false ? "Check the REA runtime" : "Only for separately authorized project work"),
+      })),
+      { title:"Inspection stays read-only", value:"scope", description:"Never launch the file under inspection. No command runs from this menu." },
+    ]
+  }
+  return <DialogSelect profilePicker title="REA · Project checks" filter={false} options={options()} onSelect={item => {
+    if (props.id !== activeId() || props.tab !== active() || item.value === "scope") return
+    const values = projectActions(config.rea)
+    if (item.value === "all") {
+      const next = !Object.values(values).every(Boolean)
+      for (const key of Object.keys(values)) values[key] = next
+    } else if (Object.hasOwn(values,item.value)) values[item.value] = !values[item.value]
+    else return
+    save({projectActions:values},props.id)
+  }}/>
+}
+
+function ReportSettings(props) {
+  const options = () => {
+    configRevision()
+    const values = reportOptions(config.rea)
+    return reportChoices.map(({key,title,description}) => ({
+      title, value:key, description,
+      footer:typeof values[key] === "boolean" ? (values[key] ? "on" : "off") : String(values[key]),
+    }))
+  }
+  return <DialogSelect profilePicker title="REA · Report options" filter={false} options={options()} onSelect={item => {
+    if (props.id !== activeId()) return
+    const row = reportChoices.find(r => r.key === item.value)
+    if (!row) return
+    const current = reportOptions(config.rea)[row.key]
+    if (typeof current === "boolean") return save({[row.key]:!current},props.id)
+    dialog.push(() => <DialogSelect title={row.title} current={String(current)} filter={false}
+      options={row.values.map(value=>({value:String(value),title:String(value)}))}
+      onSelect={opt=>{
+        const choice = row.values.find(value=>String(value)===opt.value)
+        if (props.id === activeId() && choice !== undefined) save({[row.key]:choice},props.id)
+        dialog.pop()
+      }}/>)
+  }}/>
+}
+
 function ReaSettings(props) {
   const [info, setInfo] = createSignal()
   const [busy, setBusy] = createSignal(false)
@@ -110,8 +166,12 @@ function ReaSettings(props) {
         dialog.pop()
       }} />)
   }
+  const tab = active()
   const items = () => {
     configRevision()
+    const checks = projectActionState(config.rea, accessFor(tab.store), tab.store)
+    const selected = checks.filter(row=>row.selected).length
+    const available = reaOn(props.sessionId) && info()?.available !== false ? checks.filter(row=>row.allowed).length : 0
     return [
       { title:"REA", value:"enabled", footer:reaOn(props.sessionId)?"on":"off", description:config.rea?.needsCheck ? "Runtime changed · enable to verify it for all profiles" :
         presetOption(config,props.sessionId,"rea")!==undefined ? "Preset override for this profile · reports visible to the agent" :
@@ -120,6 +180,10 @@ function ReaSettings(props) {
         description:"Check previous fixes when a bug returns. Works even with file inspection off." },
       { title:"Download fallback", value:"downloadFallback", footer:downloadFallback(config.rea)?"on":"off",
         description:"For requested downloads, check official cross-posts before answering. Requires web and download access." },
+      { title:"Project checks…", value:"checks", footer:selected+" / "+checks.length,
+        description:available+" active preferences · source, builds, CI, app, simulations, tests and installer checks" },
+      { title:"Report options…", value:"report", footer:reportOptions(config.rea).detail,
+        description:"Report detail, JavaScript analysis, node budget and format fallback" },
       { title:"Inspect a file…", value:"run", description:busy() ? "Reading…" : "Local report · Artifact detects source files automatically" },
       { title:"Analysis", value:"analysis", footer:current().id, description:current().description },
       { title:"Time limit", value:"timeout", footer:timeout()+"s", description:"Maximum time per inspection" },
@@ -133,6 +197,8 @@ function ReaSettings(props) {
   }
   return <DialogSelect profilePicker title="REA · Reverse Engineer Anything" options={items()} filter={false} onSelect={async item => {
     if (props.sessionId!==activeId())return
+    if (item.value==="checks") return dialog.push(()=><ProjectChecks tab={tab} id={props.sessionId} available={info()?.available}/>,undefined,"large")
+    if (item.value==="report") return dialog.push(()=><ReportSettings id={props.sessionId}/>,undefined,"large")
     if (item.value==="patch-history")return patchHistoryCommand.run()
     if (item.value==="enabled") return toggleRea(props.sessionId)
     if (item.value==="downloadFallback") return save({downloadFallback:!downloadFallback(config.rea)},props.sessionId)
@@ -173,6 +239,9 @@ export function registerRea(api, registerToolPart, registerPromptPart, preview) 
     const access = accessFor(context?.session?.store)
     return downloadGuidance(config.rea, access.web && access.downloads)
   }))
-  api.lifecycle.onDispose(registerPromptPart("rea", context =>
-    reaInstructions(presetReaSettings(config,context?.session?.store.sessionID ?? context?.sessionId),context?.reaAvailable)))
+  api.lifecycle.onDispose(registerPromptPart("rea", context => {
+    const id = context?.sessionId ?? context?.session?.store?.sessionID
+    const store = context?.session?.store ?? tabs().find(tab=>tab.store.sessionID===id)?.store
+    return reaInstructions(presetReaSettings(config,id),context?.reaAvailable,accessFor(store),store)
+  }))
 }

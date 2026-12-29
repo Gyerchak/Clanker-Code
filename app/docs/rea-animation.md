@@ -22,7 +22,40 @@ With REA-Media enabled, tool-capable agents receive the video instruction on ord
 
 A typical request is “Check my clip.mp4 for hard cuts and repeated motion. List uncertain transitions by timestamp.” Open the original at the reported times and check the frames on both sides. A flash may look like a cut. The detector can also merge adjacent shots. Production labels are estimates. Check source files, render settings and key frames before drawing conclusions about AI generation or filming.
 
-The adapter uses the local [JuneYaooo/rea-video](https://github.com/JuneYaooo/rea-video) Python implementation. It disables remote vision, model downloads, speech transcription, stem separation and OCR. No automatic remakes or account configuration. The complete breakdown includes local picture and audio analysis when applicable. It can contain private frame images. Store it accordingly.
+## Local options
+
+Right-click **REA-Media** or use `/rea-media`. Choose **Breakdown** for full reports. **Timing** uses the cut controls and **Probe** only reads the video properties. The selection applies to local reports, the agent tool and newly confirmed paired studies. Both the terminal and web settings use the same saved choices.
+
+| Group | Controls |
+|---|---|
+| Cuts and transitions | Minimum shot duration from 0.1 to 10 seconds, cut threshold from 0.05 to 1, dissolve detection. The defaults are 0.35 seconds and 0.30. |
+| Report and frames | English or Chinese reports, 32 offline planning profiles, editing timeline, highlight candidates, frame sheets, grid, interval, frame count and up to 12 explicit timestamps. |
+| Text and audio | OCR, timed speech recognition, speaker separation and audio tracks. Text recognition supports mixed Chinese and English, English, Japanese or Korean. Speech recognition offers automatic detection, Bengali or Spanish. |
+
+**Select all local extras** enables the eight analysis switches. **Clear local extras** preserves language, profile, thresholds and sampling values. The app starts with the extras selected. The optional grid and extra timestamps start empty. A planning profile supplies local constraints. No model provider receives the video or generates content. Automated highlights require human review.
+
+A frame sheet uses 1–48 samples at intervals of 0.25–60 seconds. For targeted previews enter times such as `0, 1.5, 12`. The time in the file name is the requested seek, rounded to milliseconds. Confirm the decoded frame at cuts. A time outside the clip produces a warning.
+
+### Optional local dependencies
+
+**Check installation** reports package discovery and the presence of files under the dedicated models folder. This is separate from loading the model. A selected feature with missing dependencies stays selected. The report lists any skipped work. Keep reports private because they may contain frames, dialogue, text or audio.
+
+- The [upstream Python extras](https://github.com/JuneYaooo/rea-video/blob/ca688a72c921df6c8f0a9bcf2b6016641b468df3/pyproject.toml) use RapidOCR and sherpa-onnx. Use the same environment as **Python runtime**. The default mixed recognizer is bundled with RapidOCR. Other languages need matching recognition weights.
+- Recognition and speaker segmentation use local model files. Automatic speech detection covers Chinese, English, Japanese, Korean and Cantonese. Speaker labels are estimates. Track separation requires ONNX Runtime and compatible weights. Local isolated track export is limited to five minutes.
+- On Linux the dedicated folder is `$XDG_DATA_HOME/clanker-code/tools/rea-animation/models`, or `~/.local/share/clanker-code/tools/rea-animation/models` when XDG_DATA_HOME is unset. The [model inventory](../tools/rea-animation/models.json) lists required files and upstream download checksums. For archives, checksums apply to the entire download. Use only verified, authorized sources. The inspector does not fetch models.
+- Depending on the selected options and available evidence, a report can include `tiles.jpg`, `previews/`, `video/transcript.vtt`, `packaging/subtitles.srt`, `packaging/overlays.ass` and `stems/`. A failed optional result is not evidence that the video contains no speech or text.
+
+### Standalone command
+
+Run `node tools/studio.mjs rea-media options` to see valid settings. Standalone analysis uses the conservative adapter defaults unless flags are supplied. Settings in the sidebar apply to calls from Clanker-Code.
+
+```sh
+node tools/studio.mjs rea-media run timing clip.mp4 --min-shot-seconds 0.5 --cut-threshold 0.35 --dissolve true
+node tools/studio.mjs rea-media run breakdown clip.mp4 --tiles true --tile-every 1 --tile-max 24 --preview-times 1,3.5 --moments true
+node tools/studio.mjs rea-media run breakdown clip.mp4 --lang en --packaging true --ocr true --ocr-lang zh --asr true --asr-lang auto --speakers true --stems true --timeout-ms 600000
+```
+
+The [pinned upstream implementation](https://github.com/JuneYaooo/rea-video/tree/ca688a72c921df6c8f0a9bcf2b6016641b468df3) also offers remote visual review, browser PDF printing, persistent correction memory and external remake workflows. These are outside this local adapter. No provider keys, model downloads, paid jobs or account changes are enabled by the switches.
 
 ## Local installation
 
