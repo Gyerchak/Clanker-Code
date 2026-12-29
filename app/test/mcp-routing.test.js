@@ -191,3 +191,13 @@ test("parseGeminiMcpConfig normalizes Gemini CLI and Antigravity MCP entries saf
   assert.equal(validMcpName("acode"), false)
   assert.equal(validMcpName("../escape"), false)
 })
+
+test("media connectors stay out of on-request Google, GitHub and YouTube turns",()=>{
+  const media={"media-gpt":{command:"media"}, "media-google":{disabled:true,command:"disabled"}}
+  const opts={acodeMcp:true}
+  const plan=mcpPlan({...media,gmail:{command:"mail"},youtube:{command:"yt"}},opts,"acode",["google","youtube"],x=>x)
+  assert.deepEqual(Object.keys(plan.entries),["gmail","youtube"])
+  assert.equal(plan.rows.find(row=>row.name==="media-gpt").media,true)
+  const direct=mcpPlan(media,opts,"acode",[],x=>x,"media-gpt")
+  assert.equal(direct.entries["media-gpt"].command,"media")
+})

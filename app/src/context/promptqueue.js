@@ -16,7 +16,34 @@ export const queueDate = time => new Date(time).toLocaleString(undefined, {
   day:"numeric", month:"short", hour:"2-digit", minute:"2-digit", hour12:false,
 })
 export const waitingPrompt = m => m.type === "user" && !m.fromChain &&
-  (m.queued || (m.unsent && (!m.followup || ["hold","scheduled"].includes(m.followup))))
+  (m.queued || (m.unsent && (!m.followup || ["hold","scheduled","paused"].includes(m.followup))))
+
+// A paused prompt belongs only to the local backlog. Neither provider's
+// dispatcher, a scheduled timer nor a bulk release of held notes can claim it.
+export function setPromptPaused(item, paused, queue, unsent, rows, running) {
+  if (paused === (item.followup === "paused")) return
+  const order = new Map(rows.map((row, i) => [row.id, i]))
+  if (!order.has(item.id)) return
+  const index = queue.indexOf(item)
+  if (index >= 0) {
+    const {id, text, solo, merged, images, attachments, pastes, voiceNotes} = item
+    queue.splice(index, 1)
+    item = {id, text, solo, merged, extra:{images, attachments, pastes, voiceNotes}}
+    unsent.push(item)
+  } else if (!unsent.includes(item)) return
+  item.followup = paused ? "paused" : item.at ? "scheduled" : undefined
+  const queued = running && !item.followup && !item.extra.github && !item.extra.mcpScopes?.length
+  if (queued) {
+    unsent.splice(unsent.indexOf(item), 1)
+    const {id, text, solo, merged, extra} = item
+    const next = queue.findIndex(row => order.get(row.id) > order.get(id))
+    queue.splice(next < 0 ? queue.length : next, 0, {id, text, solo, merged,
+      images:extra.images ?? [], attachments:extra.attachments ?? [], pastes:extra.pastes, voiceNotes:extra.voiceNotes})
+  } else {
+    unsent.sort((a,b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity))
+  }
+  return {queued, unsent:!queued, followup:item.followup}
+}
 
 export function mergeRows(rows, choices, all, isCommand) {
   if (!Array.isArray(choices) || choices.length < 2 || choices.length > rows.length ||
@@ -24,7 +51,7 @@ export function mergeRows(rows, choices, all, isCommand) {
   const revisions = new Map(choices.map(choice => [choice?.id, choice?.revision]))
   if (revisions.size !== choices.length || revisions.has(undefined)) return
   const selected = rows.filter(row => revisions.has(row.id))
-  if (selected.length !== choices.length || selected.some(row => (row.queueRevision ?? 0) !== revisions.get(row.id))) return
+  if (selected.length !== choices.length || selected.some(row => row.followup === "paused" || (row.queueRevision ?? 0) !== revisions.get(row.id))) return
   const start = rows.indexOf(selected[0]), end = rows.indexOf(selected.at(-1))
   if (rows.slice(start, end + 1).some(row => isCommand(row.text.trim()))) return
   return selected
@@ -56,6 +83,8 @@ export function changeQueuedPrompt(session, body) {
   if (!row || (row.queueRevision ?? 0) !== body.revision) return false
   const change = (action, value) => session.changeWaiting(row.id, action, value, row.text)
   switch (body.action) {
+    case "pause": return row.followup !== "paused" && change("pause")
+    case "resume": return row.followup === "paused" && change("resume")
     case "edit": return typeof body.text === "string" && !!body.text.trim() && change("edit", body.text)
     case "remove": return change("remove")
     case "schedule": return Number.isSafeInteger(body.at) && body.at > Date.now() && change("schedule", body.at)

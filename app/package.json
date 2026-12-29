@@ -1,6 +1,6 @@
 {
   "name": "clanker-code",
-  "version": "6.11.0",
+  "version": "6.16.0",
   "description": "Clanker-Code terminal for coding agents, Studio workflows and optional Discord companions",
   "scripts": {
     "setup": "npm ci --include=dev --include=optional --no-audit --no-fund && npm run build && node scripts/start.mjs --version",
@@ -30,6 +30,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@babel/parser": "^7.29.9",
     "@types/node": "^26.6.12",
     "esbuild": "^0.28.2"
   },

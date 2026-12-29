@@ -27,6 +27,18 @@ Linux x64 and arm64 packages include the game. A desktop session, Vulkan 1.1 dri
 
 On a local desktop, the web app can also open the native window. `/game-compact` keeps the map in the browser or opens the keyboard-friendly terminal grid. Remote clients, headless setups and systems without native game support keep these views. A paired viewer can explore only the session already visible on their device. The native window remains local. The app waits for it to close before a live update.
 
+## Queued prompts
+
+Click **Pause** beside one waiting prompt, or select it in the prompt queue and press **Alt+P**. It stays above the composer while other prompts continue. Use **Options** to edit or remove it. **Resume** sends it once if the chat is idle, or puts it back into the queue while the agent is busy. A scheduled prompt keeps its scheduled time. Paused prompts are excluded from bulk sends and merges.
+
+This works independently of **Break** and **Hold for later**. A new message can release a held note. A paused message needs its own Resume. Text and file references survive restart. If a clipboard attachment cannot be recovered, reattach it before sending.
+
+## Codex conversations
+
+Each running Codex tab has its own adapter process, Codex app server and thread. Clanker-Code routes updates by thread ID. Two updated windows using the same state directory cannot both resume the same thread. Close the other tab first to move the thread. Explicitly resuming a saved chat continues its own history.
+
+Separate tabs may still share the same files, account quota, profile defaults and project memory. Selected memory notes, project instructions and context explicitly passed to a worker can appear in another prompt. To keep project notes out of prompts, turn off Memory for the relevant setup. The status of one account or the timing of compaction is insufficient to identify a shared conversation.
+
 ## Daily usage and shared quotas
 
 Choose **Usage history** under Workflow map or type `/usage`. Choose a range first. For example, **3d** covers the last 72 hours.
@@ -58,15 +70,27 @@ Drag a file or several files onto the chat. The native Linux desktop accepts loc
 
 A new profile starts with optional instructions and automatic follow-ups off. Your agent may still add its own instructions. Opening the picker, applying a preset or restoring built-ins works locally. Normal requests and added context can use model tokens.
 
-Click the **Tips** row at the bottom of Home for `/setup-tools` and `/preset` (also `/present`). Hold the pointer still over a supported control for nine seconds to see a short label and an explanation. Moving the pointer dismisses help. Choose **This conversation** to try a setup in one tab or **New conversations** to set a default. Other sessions keep their own choices. Profiles that write to a shared instructions file can switch to **System prompt** in `/mix` first.
+Click **Use recommended settings** above **Tips** on Home or enter `/prebuild`. The aliases `/preset` and `/present` open the same picker. Choose **This conversation** for the current tab or **New conversations** to set a default. Other sessions keep their profiles. If your profile writes to a shared instructions file, switch to **System prompt** in `/mix` first.
+
+Expand **Tips** for `/setup-tools`. Hold the pointer still over a supported control for nine seconds to see its explanation. Moving the pointer dismisses help.
 
 | Preset | What it adds |
 | --- | --- |
+| Coding · Recommended | REA, light Anti-slop checks for code and evidence, language order and delivery quality. Creative mode stays off. |
+| [VideoCreator](creator.md#videocreator-rehearsal) | Creative mode with negative prompts and separate image and video review |
 | Minimal | An empty profile with optional guidance, REA and Anti-slop off |
-| Coding | REA, light Anti-slop checks for code and evidence, language order and delivery quality |
 | Investigation | Systematic review, reproducibility guidance, REA and light evidence checks |
 
 Use `/setups` and `/mix` to edit or hide bundled setups and preferences. `/restore` brings hidden entries back with your edits. `/restoreall` also returns edited built-ins to their original wording. Changes are backed up in `profile-recovery` under the Clanker-Code config folder. Both commands keep custom setups, account settings and unrelated Markdown files.
+
+### Reset settings
+
+At the bottom of `/prebuild` or `/settings`, choose the scope and confirm locally. **Cancel** is selected first.
+
+- **Reset options** can clear just the current conversation's working profile. **Reset starter defaults** restores the starter switches and clears the default profile for new chats.
+- **Factory reset Clanker-Code** resets the current user's settings. Inside a box, **Factory reset Clanker-Code Box** targets only that box. If the box shares settings, either reset switches it to a private copy and restarts it. Boxes that continue sharing follow changes to the main settings.
+
+Both actions keep accounts, chats, projects and files. To undo a reset, open **Settings → Restore saved settings** and choose the dated `before-reset-` backup.
 
 ## Find a model
 
@@ -97,6 +121,27 @@ Each picker can expose **FULLAUTO**. It starts hidden. It matches words in ordin
 In `/mix`, drag one numbered layer onto another to change the order in the working profile. Open a layer such as **Preferences** to move its selected entries the same way. **Ctrl+Up** and **Ctrl+Down** move the highlighted entry. You can also reorder active dictionaries and expression sets. The first creative style leads. Use **Preview composed prompt** to check the result before the next request.
 
 The same controls in `/agents` and `/setups` change the Tab and Shift+Tab cycles. **Ctrl+S** still controls which entries belong to each cycle.
+
+## Preference settings
+
+Right-click **Preferences** in the sidebar or enter `/preference-settings`. Use `/preferences` to select cards. Use `/mix` to choose the current session, defaults for new sessions or a shared file. Rules are stored with that working profile, including when you save a setup.
+
+**When to apply** sets how strongly the assistant should follow the selected guidance. The choices are **Be aware**, **When best**, **When necessary**, **Whenever possible**, **Only**, **ALWAYS** and **Always no matter what**. The sidebar shows the current setting. This controls how to use instructions the model receives. It does not schedule repeated messages.
+
+**Apply everywhere** starts checked. To make one exception, choose **Technical preferences**, **Other parts** or **Harness options** and select an entry. You can also right-click a selected preference in the sidebar or use **Ctrl+W** on a card in the picker.
+
+- A custom strength automatically unchecks **Apply everywhere**. Other entries still follow their shared setting. Unchecking the box yourself keeps each section at the current strength until you change it.
+- **Exclude from context** keeps the selection and omits the corresponding text. A group exclusion covers its children. **Use shared setting** removes a single override. Checking **Apply everywhere** again clears all custom strengths and exclusions without changing your selections or reference detail.
+- **Other parts** covers profile layers, selected entries and optional guidance such as communication, testing, memory and the checklist. Omitting guidance leaves tool permissions and mandatory checks in place. Earlier messages remain in the conversation.
+- **Harness options** controls when the model should mention an available choice. This cannot enable the option, change a setting, share credentials or start a tool.
+
+### In-context knowledge
+
+This controls the reference section for choices you have not selected. The **Preference keywords** default lists the names of the other built-in technical preferences. **None** removes the reference. **All keywords** adds names of built-in settings, commands and library choices. **Full preferences** includes the other preference cards. **Full preferences and options** adds descriptions, keyboard shortcuts, choices and the complete built-in profile library.
+
+Each of the three groups can independently use **None**, **Keywords** or **Full text**. To see the settings documentation without all the style text, choose **Full preferences and options** and set **Other profile choices** to **None**. The picker estimates how much context the reference will add. Full library text can exceed a model's context window. Check **Preview working profile** before sending.
+
+The reference describes shipped options and how to find adapter-specific choices. It does not copy live configuration, saved credentials, conversations or custom profile libraries. Unselected choices are labeled as reference data. Pausing preferences hides the reference. Minimal and handwritten profiles start with no reference.
 
 ## Customize language preferences
 
@@ -161,7 +206,7 @@ For Push and Release, and for work outside a box, approval lasts for the current
 
 **Wait for idle** defaults to off. Switch it on to defer work until the monitoring window is idle. Each checkout settles independently. Local Auto waits for staged work and ongoing Git operations to finish in that checkout. If a file changes while the writer drafts a subject, Auto checks it again. Push and Release run the reviewed builds. Check **Last activity** for waiting states and errors.
 
-**Commit writer** defaults to a separate GPT-6.2 Sol worker with low effort when you approve Auto. You can choose another available model and its effort level without changing the chat. The request includes the action, file count and up to 24 filtered relative file names. It can incur model usage. Choose **Local Git summary** for no model calls. The local summary also covers an unavailable writer. Manual Push and Release keep your editable commit message.
+**Commit writer** defaults to **GitHub Copilot · Auto** using your signed-in Copilot CLI. Choose **Subagent** to pick another model and effort level independently of the chat. Model requests include the action, file count and up to 24 filtered relative filenames and can count toward usage. **Local Git summary** avoids model calls and serves as the fallback when the writer is unavailable. Manual Push and Release keep your editable commit message.
 
 ## Manage delivery
 

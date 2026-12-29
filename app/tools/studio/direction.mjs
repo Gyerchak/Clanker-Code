@@ -1,5 +1,6 @@
 import {mentioned,isAssetName} from "./assets.mjs"
 import {createStudy, exposureText, productionStudy} from "./study.mjs"
+import {promptPlan} from "./prompt-review.mjs"
 import {creativeBrief,qualityOptions} from "./creative.mjs"
 import {evidenceTemplate,reviewInstructions} from "./review.mjs"
 import {mediumNotes} from "./medium.mjs"
@@ -41,10 +42,15 @@ export function selection(rows,term) {
   return hits[0]
 }
 
-export function selectedQuality(file) {
+export function selectedQuality(file, {localImage=false}={}) {
   if (!file) return
   const p=JSON.parse(readFileSync(file,"utf8"))
-  if (p.version===1 && !p.paused && p.quality) return qualityOptions(p.quality)
+  if (p.version!==1) return
+  if (p.paused) return qualityOptions({negativePrompts:"off",imageMatch:"off",videoMatch:"off"})
+  if (localImage && Object.hasOwn(p,"generation") &&
+      !(Array.isArray(p.generation?.image?.allowed) && p.generation.image.allowed.includes("local")))
+    throw Error("Local picture generation is disabled in this direction.")
+  if (p.quality) return qualityOptions(p.quality)
 }
 
 export function resolveDirection({direction,style=[],apply=false},config) {
@@ -81,7 +87,7 @@ export function soundDirection(style) {
   return {preset,bpm,method}
 }
 
-export function plan({out,brief,profile,entries,prepared,references=[],jobs=[],pose,camera,adapt,frames,fps,quality}) {
+export function plan({out,brief,profile,entries,prepared,references=[],jobs=[],pose,camera,adapt,frames,fps,quality,prompted,negative}) {
   if(!out||!brief?.trim()||!entries.length)throw Error("Use plan ID [ID …] --brief TEXT --out NEW_FOLDER")
   if(jobs.length!==Math.max(0,profile.length-1))throw Error("Provide one --job for each supporting style, in order")
   if(jobs.some(j=>!j.trim()))throw Error("Each support needs a concrete job")
@@ -109,6 +115,11 @@ export function plan({out,brief,profile,entries,prepared,references=[],jobs=[],p
     throw Error("Plan a range of 2–7200 frames at an integer 1–240 fps.")
   const model=visual && settings.output==="model"
   const still=visual && settings.output==="still"
+  if (prompted!==undefined && !["image","video","both"].includes(prompted))
+    throw Error("Choose --prompted image, video or both")
+  if((prompted!==undefined || negative!==undefined) && (!visual || model))
+    throw Error("Prompt settings require a visual image or video plan")
+  const promptReview=visual && !model ? promptPlan(settings,pose||brief,negative) : undefined
   const sound=visual ? {mode:settings.audio} : soundDirection(profile[0])
   if (visual && !model && !still && quality && productionStudy(profile[0])) {
     fps ??= settings.fps
@@ -118,7 +129,7 @@ export function plan({out,brief,profile,entries,prepared,references=[],jobs=[],p
   if(camera!==undefined && !pose?.trim())throw Error("Use --camera with --pose in a plan")
   // A full brief can contain several cuts. Never send it to the still renderer.
   const rehearsal=visual && !model && !still && productionStudy(lead)
-    ? createStudy(lead,{subject:pose,camera,override:adapt,frames,fps}) : undefined
+    ? createStudy(lead,{subject:pose,camera,override:adapt,frames,fps,quality:settings,negative}) : undefined
   if(!rehearsal && [pose,camera,adapt,...(cpp?[]:[frames,fps])].some(x=>x!==undefined))
     throw Error("Shot options need an active visual style and a visual workflow")
   const study=rehearsal && (pose?.trim() ? rehearsal : {
@@ -152,6 +163,10 @@ export function plan({out,brief,profile,entries,prepared,references=[],jobs=[],p
       settings.renderer==="Blender" ? "Use --demo in place of --input to exercise the included scene. An authored animation keeps its timeline and camera." :
         "The demo contains a sample scene and editable C++ and shader sources. Edit the new copy for your shot. Compile and render only trusted sources."
     ]:[]),
+    ...(promptReview ? Object.entries(promptReview).flatMap(([kind,policy])=>[
+      ...(policy.negative?["### "+kind+" negative prompt · refine for the specific shot",policy.negative]:[]),
+      ...Object.entries(policy.checks).map(([id,label])=>"- "+kind+" / "+id+" · "+label),
+    ]):[]),
     reviewInstructions(visual,settings),
     "## Review before delivery", model || still ? "Inspect the finished asset at delivery size and record what changed after review." : creative ? "Watch and listen once without labels. Record your guess, strongest cue, mismatch and time. Then reveal the references. Change one variable, compare the same passage again and keep the previous candidate. If the result reads as a generic genre, return to staging, spacing or orchestration before polish." : "Check the output against the brief. Reproduce the result and retain the evidence.",
     ...refs.map((f,i)=>"Reference "+(i+1)+" · "+f),
@@ -163,9 +178,9 @@ export function plan({out,brief,profile,entries,prepared,references=[],jobs=[],p
   write("direction.md",text)
   write("evidence.json",JSON.stringify(evidenceTemplate(entries,visual,settings),null,2))
   if(study)write("study.json",JSON.stringify(study,null,2))
-  if(clock)write("shots.json",JSON.stringify({title:brief,...clock,sound:settings.audio!=="silent",
+  if(clock)write("shots.json",JSON.stringify({title:brief,...clock,promptReview,sound:settings.audio!=="silent",
     shots:[{start:0,name:"Opening",hero:Math.floor(clock.frames/2),check:[...new Set([0,clock.frames-1])],
       action:pose??brief,camera:camera??settings.camera,continuity:"",beats:[]}],cues:[]},null,2))
-  write("project.json",JSON.stringify({version:1,brief,workflows:entries.map(e=>e.slug),styles:profile.map((p,i)=>({slug:p.slug,title:p.title,sha256:p.sha256,job:i?jobs[i-1]:"lead"})),references:refs,...(prepared?{prepared:{manifest:prepared.manifest,missing:prepared.missing}}:{}),...(assets.length?{assets}:{}),...(visual?{quality:settings,...(clock?{clock}:{}),deliveryFps:clock?.fps ?? study?.fps ?? settings.fps,sound,cues:cues.map(({visual,trap})=>({visual,trap}))}:creative?{sound,cues}:{})},null,2))
+  write("project.json",JSON.stringify({version:1,brief,workflows:entries.map(e=>e.slug),styles:profile.map((p,i)=>({slug:p.slug,title:p.title,sha256:p.sha256,job:i?jobs[i-1]:"lead"})),references:refs,...(prepared?{prepared:{manifest:prepared.manifest,missing:prepared.missing}}:{}),...(assets.length?{assets}:{}),...(visual?{quality:settings,promptReview,prompted,...(clock?{clock}:{}),deliveryFps:clock?.fps ?? study?.fps ?? settings.fps,sound,cues:cues.map(({visual,trap})=>({visual,trap}))}:creative?{sound,cues}:{})},null,2))
   return dest
 }

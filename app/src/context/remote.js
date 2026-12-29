@@ -5,6 +5,7 @@ import { discardVoiceNote, storeVoicePCM } from "./voicenote.js"
 import { decodeVoicePCM, messageWav, voicePreview } from "./voiceweb.js"
 import { setupMissing } from "./setup-tools"
 import { providerAlert } from "./provideralerts.js"
+import { providerLoginNeeded } from "./provider-login"
 import { localRecordCommand, privateExhibit, remoteNotice } from "./localrecord.js"
 import { latestPlan } from "./current-plan.js"
 import { sidebarChoice } from "./setupchoices.js"
@@ -307,14 +308,15 @@ function queueFields(message, session) {
   const revision = waiting ? message.queueRevision ?? 0 : undefined
   return {
     queued: !!message.queued, unsent: !!message.unsent,
-    followup: session.store.pause && message.unsent && !message.followup ? "Paused · waiting for Resume"
+    promptPaused: waiting && message.followup === "paused" || undefined,
+    followup: message.followup === "paused" ? followupNotes.paused : session.store.pause && message.unsent && !message.followup ? "Paused · waiting for Resume"
       : message.solo ? "Next · separate turn" : followupNotes[message.followup],
     canRelease: waiting && ["scheduled","hold"].includes(message.followup) || undefined,
-    mergeRevision: revision,
+    mergeRevision: message.followup === "paused" ? undefined : revision,
     sendRevision: message.solo ? undefined : revision,
     retryRevision: message.solo ? revision : undefined,
     retryAvailable: waiting && message.solo ? !!delivery?.retry : undefined,
-    queueReason: waiting ? delivery?.blocked ?? (message.solo ? delivery?.reason ?? message.queueReason : undefined) : undefined,
+    queueReason: waiting && message.followup !== "paused" ? delivery?.blocked ?? (message.solo ? delivery?.reason ?? message.queueReason : undefined) : undefined,
   }
 }
 
@@ -790,7 +792,7 @@ async function handleApi(request, response, url, who) {
           broadcast("tab", { key: session.key })
           return json(response, 200, { ok: true, result })
         }
-        if (["edit", "remove", "schedule", "releasePrompt", "move"].includes(body.action)) {
+        if (["edit", "remove", "schedule", "releasePrompt", "move", "pause", "resume"].includes(body.action)) {
           const apply = () => changeQueuedPrompt(session, body)
           if (findSession(parts[2]) !== session || conversation !== session.store.sessionID ||
               !(who.local ? apply() : withRemoteLinkInput(apply)))
@@ -2142,6 +2144,7 @@ async function webApi(request, response, url, parts, who) {
     }
     if (what === "boot") {
       const { agentList } = await import("./session")
+      const [models, loginNeeded] = await Promise.all([webModels(), providerLoginNeeded()])
       // The access settings are for the page's tab (`tab`), else the focused one.
       const forTab = (findSession(url.searchParams.get("tab") ?? "") ?? activeTab())?.store
       return json(response, 200, {
@@ -2153,7 +2156,8 @@ async function webApi(request, response, url, parts, who) {
         optionalGuidance:config.optionalGuidance!==false,
         setupMissing: setupMissing(),
         agents: agentList().map((agent) => ({ id: agent.id, name: agent.name })),
-        models: await webModels(),
+        models,
+        loginNeeded,
         // Access settings are per harness: the page's tab's.
         settings: WEB_SETTINGS.map((item) =>
           item.access
@@ -2379,11 +2383,7 @@ async function webApi(request, response, url, parts, who) {
     case "user": {
       const name = String(body.name ?? "").trim().replace(/[^\p{L}\p{N} _.-]/gu, "").replace(/^[. ]+|[. ]+$/g, "").slice(0, 40)
       if (/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(name)) return json(response, 400, { error: "that name is reserved" })
-      if (body.action === "reset") {
-        const { resetSettings } = await import("./config")
-        resetSettings()
-        return json(response, 200, { ok: true, restart: true }), webRelaunch({ user: webUsers().current })
-      }
+      if (body.action === "reset") return json(response,409,{error:"Confirm the reset in local Settings or /prebuild."})
       if (!name) return json(response, 400, { error: "a name is needed" })
       json(response, 200, { ok: true })
       return webRelaunch({ user: name, create: body.action === "new" })
@@ -2403,6 +2403,10 @@ async function webApi(request, response, url, parts, who) {
       } catch (error) { return json(response,400,{error:error.message}) }
     }
     case "command": {
+      if (["settings.factory","settings.reset","settings.reset.new","setup.preset","setup.preset.new"].includes(body.id)) {
+        if (!who.local) return json(response,403,{error:"Use the local app for this setting."})
+        if (body.key && !session) return json(response,409,{error:"The selected chat is no longer open."})
+      }
       if(String(body.id).startsWith("repo.") && (!who.local || !session || !request.headers.authorization))
         return json(response,403,{error:"Use the local app for Git actions."})
       if (body.id === "tools.setup" && body.newChat === true) {

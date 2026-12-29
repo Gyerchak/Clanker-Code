@@ -164,10 +164,19 @@ let quitting = false
 
 function userEnv(name) {
   // "main" is the Clanker-Code you already have; any other user is a setup of its own (settings, keys, tabs, chats).
-  if (name === "main") return { cwd: folder, env: {} }
+  if (name === "main") {
+    const box = process.env.ACODE_BOX_DIR
+    const env = {}
+    if (box && process.env.ACODE_MAIN_CONFIG) {
+      const cfg = path.join(box,"cfg")
+      env.XDG_CONFIG_HOME = existsSync(path.join(cfg,"own-settings")) ? cfg : path.dirname(path.dirname(process.env.ACODE_MAIN_CONFIG))
+    }
+    return { cwd: folder, env }
+  }
   const dir = path.join(usersDir, name)
   for (const part of ["config", "state", "data", "workspace"]) mkdirSync(path.join(dir, part), { recursive: true })
-  return { cwd: path.join(dir, "workspace"), env: { XDG_CONFIG_HOME: path.join(dir, "config"), XDG_STATE_HOME: path.join(dir, "state"), XDG_DATA_HOME: path.join(dir, "data") } }
+  // A named web user has its own workspace, even when selected from a box.
+  return { cwd: path.join(dir, "workspace"), env: { ACODE_BOX_DIR:"", ACODE_MAIN_CONFIG:"", XDG_CONFIG_HOME: path.join(dir, "config"), XDG_STATE_HOME: path.join(dir, "state"), XDG_DATA_HOME: path.join(dir, "data") } }
 }
 
 function startCore() {
@@ -215,6 +224,7 @@ function startCore() {
       next = JSON.parse(readFileSync(control, "utf8"))
     } catch {}
     rmSync(control, { force: true })
+    if (!next && exitCode === 75 && process.env.ACODE_BOX_DIR) next = { restart: true }
     // No note: it quit (/exit) or crashed. Either way this ends here (no restart loop).
     if (!next || next.quit) {
       if (!next && exitCode) console.error(`clanker-web: Clanker-Code stopped (exit ${exitCode}); see its log in your state folder (clanker-code/log.txt).`)

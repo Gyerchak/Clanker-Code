@@ -1,14 +1,18 @@
 import { spawn } from "node:child_process"
 import { constants } from "node:fs"
+import { createHash } from "node:crypto"
+import { javascriptInput } from "./formats.js"
+import { imageStructure } from "./images.js"
+import { binaryStructure } from "./structures.js"
 import { lstat, mkdir, mkdtemp, open, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { homedir, tmpdir } from "node:os"
-import { extname, isAbsolute, join, resolve } from "node:path"
+import { extname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { pathToFileURL } from "node:url"
 
 const version = "7.2.0"
 const descriptions = new Map([
-  ["artifact", "Inventory a local artifact by format, including Ogg Opus, RIFF XMA2, Bink 2 and Vulkan pipeline caches."],
-  ["javascript", "Count syntax nodes and list function declarations in a single .js, .mjs or .cjs file without running it."],
+  ["artifact", "Inspect packages and binaries, including PNG, JPEG, PPM, WAVE, SPIR-V, Opus, XMA2, Bink 2 and Vulkan caches."],
+  ["javascript", "Inspect JavaScript, JSX or TypeScript source without running it."],
   ["api", "Summarize declarations in local OpenAPI JSON or GraphQL SDL (.graphql or .gql)."],
 ])
 
@@ -39,6 +43,18 @@ async function isolated(options, action) {
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
+}
+
+// Child diagnostics can contain filenames, source or raw bytes. Only use
+// recognized machine-readable codes and fixed messages outside this adapter.
+function cliFailure(text) {
+  let issue
+  try { issue = JSON.parse(text) } catch {}
+  if (issue?.code === "target_unavailable" && issue.category === "unsupported_target")
+    return Object.assign(new Error("REA could not recognize a supported format or valid structure in this file."), {code:"unsupported"})
+  if (issue?.code === "provider_timeout" && issue.category === "timeout")
+    return Object.assign(new Error("REA reached its analysis time limit."), {code:"workerTimeout"})
+  return new Error("REA could not inspect the file. Check its format and size in /rea.")
 }
 
 // Never inherit provider credentials, startup hooks, project configuration or PATH.
@@ -79,9 +95,10 @@ function invoke({ nodePath, cliPath }, args, dir, signal) {
     child.once("close", code => {
       signal.removeEventListener("abort", stop)
       if (signal.aborted) return reject(signal.reason)
-      if (overflow) return reject(new Error("REA exceeded the 8 MiB result limit. Select a smaller file."))
-      if (code !== 0) return reject(new Error("REA could not inspect the file. Check its format and size."))
-      accept(Buffer.concat(chunks).toString("utf8").trim())
+      if (overflow) return reject(Object.assign(new Error("REA exceeded the 8 MiB result limit."), {code:"outputLimit"}))
+      const text = Buffer.concat(chunks).toString("utf8").trim()
+      if (code !== 0) return reject(cliFailure(text))
+      accept(text)
     })
   })
 }
@@ -117,17 +134,18 @@ export async function reaStatus(options = {}) {
   }
 }
 
-function command(id, extension, input) {
+function command(id, extension, input, syntaxOnly = false) {
   const common = ["--json", "--detail", "complete", "--filter-output"]
   switch (id) {
     case "artifact":
       return ["inspect-artifact", input, ...common,
         "normalized_result.subject.root_format,normalized_result.substeps[0].evidence.normalized_result.occurrences"]
     case "javascript":
-      if (![".js", ".cjs", ".mjs"].includes(extension)) throw new Error("Select a .js, .mjs or .cjs file.")
+      if (!javascriptInput(extension)) throw new Error("Select a .js, .mjs, .cjs, .jsx, .ts, .tsx, .mts or .cts file.")
       return ["analyze-javascript-application", "source", "--artifact-format", "directory",
         "--max-semantic-nodes", "1000", "--max-semantic-nodes-per-file", "1000",
-        "--max-heap-mb", "256", "--analysis-timeout-ms", "10000", ...common,
+        "--max-heap-mb", "256", "--analysis-timeout-ms", "10000",
+        ...(syntaxOnly ? ["--semantic-analysis", "structure-only"] : []), ...common,
         "normalized_result.statistics,normalized_result.semantic_graph.nodes,normalized_result.semantic_graph.coverage"]
     case "api":
       if (![".json", ".gql", ".graphql"].includes(extension)) throw new Error("Select a .json, .graphql or .gql file.")
@@ -144,7 +162,7 @@ function counts(values) {
 }
 
 // Do not forward raw Evidence, strings, suggested probes, diagnostics or code.
-function report(id, text) {
+function report(id, text, syntaxOnly = false) {
   let data
   try { data = JSON.parse(text).normalized_result } catch {}
   if (!data) throw new Error("REA returned no supported result for this file.")
@@ -173,12 +191,20 @@ function report(id, text) {
       name: /^[a-z_$][\w$]{0,63}$/i.test(node.label) ? node.label : null,
       line: node.identity?.source_range?.start?.line,
     })) }
-    truncated = functions.length > 64 || data.semantic_graph?.coverage?.truncated === true
+    if (!data.statistics || summary.parsed_javascript_files === 0)
+      throw new Error("REA did not parse this source file. Check the encoding and extension.")
+    if (syntaxOnly) {
+      delete summary.functions
+      summary.coverage = "Syntax counts only. The semantic analysis exceeded its time or output budget."
+    } else if (summary.parse_failures || summary.invalid_utf8_files || summary.skipped_javascript_files) {
+      summary.coverage = "Partial syntax results. Some input could not be parsed."
+    }
+    truncated = !!summary.coverage || functions.length > 64 || data.semantic_graph?.coverage?.truncated === true
   } else {
     summary = { format: data.format, ...counts(data.summary) }
   }
   if (truncated) summary.truncated = true
-  return { output: JSON.stringify(summary, null, 2), truncated }
+  return { output: JSON.stringify(summary, null, 2), truncated, ...(summary.coverage && {partial:true}) }
 }
 
 export async function runRea(id, file, options = {}) {
@@ -191,34 +217,85 @@ export async function runRea(id, file, options = {}) {
   const args = command(id, extension, input)
   const path = resolve(options.cwd || process.cwd(), file)
   return isolated(options, async (dir, signal) => {
-    // A snapshot keeps sibling files, sidecars and caller-controlled filenames out of REA.
-    if (!(await lstat(path)).isFile()) throw new Error("Select a regular file.")
-    const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW)
-    try {
-      const info = await handle.stat()
-      const limit = id === "artifact" ? 128 : id === "api" ? 32 : 4
-      if (!info.isFile() || !info.size || info.size > limit * 1024 * 1024) {
-        throw new Error(`Select a nonempty regular file up to ${limit} MiB.`)
-      }
-      const bytes = Buffer.alloc(info.size)
-      let offset = 0
-      while (offset < bytes.length) {
-        signal.throwIfAborted()
-        const { bytesRead } = await handle.read(bytes, offset, Math.min(1024 * 1024, bytes.length - offset))
-        if (!bytesRead) throw new Error("File changed during inspection.")
-        offset += bytesRead
-      }
-      const current = await handle.stat()
-      if (current.size !== info.size || current.mtimeMs !== info.mtimeMs) throw new Error("File changed during inspection.")
-      await mkdir(join(dir, "source"))
-      await writeFile(join(dir, input), bytes, { signal, mode: 0o400 })
-    } finally {
-      await handle.close()
-    }
+    const { bytes, source } = await snapshot(path, id, options.workspace, signal)
+    // Approval, scope, snapshot and runtime verification always precede a
+    // cache lookup. Never keep raw input, rejected results or failed runs.
     const runtime = await locate(options, dir, signal)
-    const text = await invoke(runtime, args, dir, signal)
-    return { id, file: path, ...report(id, text) }
+    const key = options.cache && JSON.stringify([source, id, extension, runtime.cliPath,
+      runtime.nodePath, runtime.version, createHash("sha256").update(bytes).digest("hex")])
+    signal.throwIfAborted()
+    const hit = key && reports.get(key)
+    if (hit) {
+      reports.delete(key)
+      reports.set(key, hit)
+      return { id, file:source, ...hit, cached:true }
+    }
+    await mkdir(join(dir, "source"))
+    await writeFile(join(dir, input), bytes, { signal, mode:0o400 })
+    let result
+    try {
+      result = report(id, await invoke(runtime, args, dir, signal))
+    } catch (error) {
+      signal.throwIfAborted()
+      if (id === "javascript" && ["workerTimeout","outputLimit"].includes(error.code)) {
+        // One bounded retry against the very same snapshot. Keep the
+        // original deadline, heap cap, node limits and output ceiling.
+        const retry = command(id, extension, input, true)
+        result = report(id, await invoke(runtime, retry, dir, signal), true)
+      } else if (id === "artifact" && error.code === "unsupported") {
+        // 7.2 reports unsupported_target for ordinary PNGs, for example.
+        // Match actual structure, not the extension, and label the source.
+        const structure = imageStructure(bytes) ?? binaryStructure(bytes)
+        if (!structure) throw error
+        const summary = { ...structure, bytes:bytes.length, inspector:"Clanker-Code",
+          scope:"Container structure only. REA did not recognize this format." }
+        result = { output:JSON.stringify(summary,null,2), truncated:false }
+      } else throw error
+    }
+    signal.throwIfAborted()
+    if (key && !result.partial) {
+      reports.set(key, result)
+      if (reports.size > 96) reports.delete(reports.keys().next().value)
+    }
+    return { id, file:source, ...result }
   })
+}
+
+const reports = new Map()
+
+// Pin the identity of the opened regular file as well as its size and
+// timestamps. A symlinked workspace root is allowed, an escape is not.
+async function snapshot(path, id, workspace, signal) {
+  const root = workspace && await realpath(workspace)
+  const source = root ? await realpath(path) : path
+  if (root) {
+    const rel = relative(root, source)
+    if (isAbsolute(rel) || rel === ".." || rel.startsWith(".." + sep))
+      throw new Error("Choose a file inside this workspace or open /rea manually.")
+  }
+  const before = await lstat(source)
+  if (!before.isFile()) throw new Error("Select a regular file.")
+  const handle = await open(source, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW)
+  const same = stat => stat.isFile() && stat.dev === before.dev && stat.ino === before.ino &&
+    stat.size === before.size && stat.mtimeMs === before.mtimeMs && stat.ctimeMs === before.ctimeMs
+  try {
+    if (!same(await handle.stat()) || (root && await realpath(path) !== source))
+      throw new Error("File changed during inspection.")
+    const limit = id === "artifact" ? 128 : id === "api" ? 32 : 4
+    if (!before.size || before.size > limit * 1024 * 1024)
+      throw new Error(`Select a nonempty regular file up to ${limit} MiB.`)
+    const bytes = Buffer.alloc(before.size)
+    let offset = 0
+    while (offset < bytes.length) {
+      signal.throwIfAborted()
+      const { bytesRead } = await handle.read(bytes, offset, Math.min(1024 * 1024, bytes.length - offset))
+      if (!bytesRead) throw new Error("File changed during inspection.")
+      offset += bytesRead
+    }
+    if (!same(await handle.stat()) || !same(await lstat(source)) || (root && await realpath(path) !== source))
+      throw new Error("File changed during inspection.")
+    return { bytes, source }
+  } finally { await handle.close() }
 }
 
 async function main(args) {

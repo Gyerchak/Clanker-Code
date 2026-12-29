@@ -1,6 +1,7 @@
 // Portable presets contain only working-profile instructions. Connections,
 // credentials, permissions and external actions never travel with a setup.
 import { defaults, videoCards, videoQuality } from "../../tools/studio/creative.mjs"
+import { briefSettings, defaultBrief } from "../../tools/studio/brief.mjs"
 import { onboardingSetups } from "./presetdefaults.js"
 const video = ["video-creator"]
 const take = (id,name,cards,style,keywords) => ({id,name,folder:"Video creation",keywords,
@@ -15,7 +16,7 @@ export const coreSetups = [
   {id:"bot",name:"Community assistant",folder:"Automation",keywords:"discord bot interactive",mix:{toolWorkflows:["discord","discord-bot"],preferenceIntensity:"best"}},
   {id:"video",name:"VideoCreator",folder:"Video creation",keywords:"video film animate animation scene movie shot storyboard previs C++",
     mix:{workflow:["video-creator","source-first"],creativeStyle:[],creative:videoQuality,preferenceIntensity:"possible",
-      toolSkills:["motion-planning"],
+      toolSkills:["motion-planning","follow-brief","visual-prompt-review"],
       toolWorkflows:[...videoCards,"cpp-animation","rea","rea-animation","bloodshot","topquality","web-research","evidence-review"],
       sidebar:{testingPreferences:{video:"always",photo:"compare",sound:"full"},
         antiSlop:{on:true,auto:true,guidance:true,agent:false,level:"strict",enabled:["evidence","design","motion"]}}}},
@@ -105,7 +106,7 @@ export function restoreBuiltInRecords(settings, all, preferenceSlugs = []) {
 }
 
 export function presetChanges(settings, id, sessionId) {
-  if (!isOnboardingSetup(id)) return
+  if (!isOnboardingSetup(id) && id!=="video") return
   const row = availableSetups(settings).find(item => item.id === id)
   if (!row) return
   if (sessionId) {
@@ -121,6 +122,8 @@ export function presetOption(settings, sessionId, key) {
 }
 
 export function presetReaSettings(settings, sessionId) {
+  // Executable paths are global. A preset must not reactivate an unverified runtime.
+  if (settings.rea?.needsCheck) return {...settings.rea,enabled:false}
   const enabled = presetOption(settings,sessionId,"rea")
   return enabled === undefined ? settings.rea : {...settings.rea,enabled}
 }
@@ -175,13 +178,22 @@ export function restoreSetups(settings,reason,onlySession) {
 // service, grant access, alter pending work or write another tab's profile.
 const sidebarDefaults = {
   thinking: "show", thinkingExpanded: null, transcriptDetail: "low",
-  memoryLearn: true, testingPreferences: {}, queueBatch: "default", antiSlop: {},
+  followBrief: defaultBrief, memoryLearn: true, testingPreferences: {}, queueBatch: "default", antiSlop: {},
 }
 function profileFor(settings, id) {
   const local = id && (!settings.agentMixFile || settings.agentMixFile === "prompt")
   return { local, mix: (local && settings.sessionAgentMix?.[id]) || settings.agentMix }
 }
+// Merge by field for partial setup overrides. A missing level must not
+// cancel a saved opt-out, or vice versa.
+export function followBriefFor(settings, id, selected) {
+  const {mix} = profileFor(settings,id)
+  const base = briefSettings(settings.followBrief)
+  const parent = mix?.setupId ? mix.sidebar?.followBrief : undefined
+  return briefSettings({...base,...parent,...selected?.sidebar?.followBrief})
+}
 export function sidebarChoice(settings, id, key) {
+  if(key==="followBrief")return followBriefFor(settings,id)
   const {mix} = profileFor(settings, id)
   if (mix?.setupId && Object.hasOwn(mix.sidebar ?? {}, key)) return mix.sidebar[key]
   return settings[key] ?? sidebarDefaults[key]
@@ -201,7 +213,7 @@ export function captureMix(settings, mix) {
   const sidebar = {}
   for (const [key, fallback] of Object.entries(sidebarDefaults)) {
     const value = Object.hasOwn(mix?.sidebar ?? {}, key) ? mix.sidebar[key] : settings[key] ?? fallback
-    sidebar[key] = structuredClone(value)
+    sidebar[key] = key==="followBrief" ? briefSettings({...briefSettings(settings.followBrief),...mix?.sidebar?.followBrief}) : structuredClone(value)
   }
   return { ...cleanMix(mix), sidebar }
 }

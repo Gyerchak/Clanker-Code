@@ -18,7 +18,7 @@ function newer(version,old) {
   return false
 }
 
-async function commitMessage(repos,action,generateMessage,signal) {
+export async function commitMessage(repos,action,generateMessage,signal) {
   const names=repos.flatMap(r=>r.commitFiles ?? r.files)
   const fallback=action==="release" ? "Publish release" : "Update "+names.length+(names.length===1?" file":" files")
   if(!generateMessage || (!names.length && action!=="release"))return fallback

@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import {test} from "node:test"
 import {waitingSteerReason, combineQueued} from "../src/context/followups.js"
 import {mergeRows} from "../src/context/promptqueue.js"
-import {sendNowButton} from "../phone/transcript.js"
+import {queueActions, patchChat, sendNowButton} from "../phone/transcript.js"
 
 test("steering eligibility distinguishes blocked, idle and file-bearing prompts", () => {
   const active = {engine:"codex", supported:true, active:true, text:"Please check the result."}
@@ -55,4 +55,27 @@ test("retry uses the displayed revision once and explains when unavailable", asy
   assert.ok(blocked.disabled)
   assert.equal(blocked.title, "Session paused")
   assert.equal(requests.length, 1)
+})
+
+test("paused rows stay outside scrolling chat and only Resume can deliver them", async t => {
+  const node = () => ({
+    children: [], isConnected:true, setAttribute(){},
+    append(...nodes){this.children.push(...nodes)},
+    after(panel){this.panel = panel},
+    replaceChildren(...nodes){this.children = nodes},
+  })
+  globalThis.document = {createElement:node}
+  t.after(()=>delete globalThis.document)
+  const chat = node(), requests = []
+  const pin = {id:"a",promptPaused:true,sendRevision:5}
+  const render = m => m.promptPaused ? queueActions(m,"thread",body=>requests.push(body)) : m
+  patchChat(chat, chat, "thread", 0, [pin,{id:"b"}], render)
+  assert.deepEqual(chat.children,[{id:"b"}])
+  const [actions] = chat.panel.children
+  assert.deepEqual(actions.children.map(button=>button.textContent),["Resume","Edit","Remove","⚙ Options"])
+  const click = {stopPropagation(){}}
+  await Promise.all([actions.children[0].onclick(click), actions.children[0].onclick(click)])
+  assert.deepEqual(requests,[{action:"resume", sessionId:"thread", id:"a", revision:5}])
+  patchChat(chat, chat, "other", 0, [], render)
+  assert.deepEqual(chat.panel.children,[])
 })

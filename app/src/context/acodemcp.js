@@ -39,13 +39,18 @@ function pairsToObject(pairs) {
   return out
 }
 
-const withTimeout = (promise, ms, label) =>
-  Promise.race([
-    promise,
-    new Promise((_, reject) => setTimeout(() => reject(new Error(`${label} timed out`)), ms).unref?.()),
-  ])
+async function withTimeout(promise, ms, label) {
+  let timer
+  try {
+    return await Promise.race([promise,new Promise((_,reject)=>{
+      timer=setTimeout(()=>reject(new Error(label+" timed out")),ms)
+      timer.unref?.()
+    })])
+  } finally { clearTimeout(timer) }
+}
 
 export class AcodeMcp {
+  revision = 0
   connections = []
   toolList = []
   statusList = []
@@ -59,7 +64,10 @@ export class AcodeMcp {
   }
 
   async connect(servers, { cwd } = {}) {
-    await this.close()
+    const closed = this.close()
+    const revision = this.revision
+    await closed
+    if (revision !== this.revision) return []
     const list = (servers ?? []).filter(server => server && server.name && server.name !== "acode")
     if (!list.length) return this.statuses()
     const [{ Client }, { StdioClientTransport }, { StreamableHTTPClientTransport }] = await Promise.all([
@@ -67,6 +75,7 @@ export class AcodeMcp {
       import("@modelcontextprotocol/sdk/client/stdio.js"),
       import("@modelcontextprotocol/sdk/client/streamableHttp.js"),
     ])
+    if (revision !== this.revision) return []
     const version = appVersion()
     await Promise.all(list.map(async server => {
       const client = new Client({ name: "clanker-code", version }, { capabilities: {} })
@@ -74,25 +83,33 @@ export class AcodeMcp {
       try {
         if (server.type === "http" && typeof server.url === "string") {
           const headers = pairsToObject(server.headers)
-          transport = new StreamableHTTPClientTransport(new URL(server.url), {
-            requestInit: Object.keys(headers).length ? { headers } : undefined,
+          const url = new URL(server.url)
+          const local = ["localhost","127.0.0.1","[::1]"].includes(url.hostname)
+          if (url.username || url.password || !(url.protocol==="https:" || local && url.protocol==="http:"))
+            throw new Error("Remote MCP servers need HTTPS.")
+          transport = new StreamableHTTPClientTransport(url, {
+            requestInit: { headers, redirect:"error" },
           })
         } else if (typeof server.command === "string" && server.command) {
-          const env = { ...process.env, ...pairsToObject(server.env) }
+          // Use the SDK’s basic environment and only the server’s own secrets.
+          const env = pairsToObject(server.env)
           transport = new StdioClientTransport({
             command: server.command,
             args: Array.isArray(server.args) ? server.args : [],
             env,
             cwd,
-            stderr: "pipe",
+            stderr: "ignore",
           })
         } else {
           this.statusList.push({ name: server.name, status: "unsupported" })
           return
         }
+        const connection = { name: server.name, client, transport }
+        this.connections.push(connection)
         await withTimeout(client.connect(transport), 15_000, `MCP ${server.name}`)
+        if (revision !== this.revision) throw new Error("Connection replaced")
         const listed = await withTimeout(client.listTools(), 15_000, `MCP ${server.name} tools`)
-        this.connections.push({ name: server.name, client, transport })
+        if (revision !== this.revision) throw new Error("Connection replaced")
         this.statusList.push({ name: server.name, status: "connected" })
         for (const tool of listed?.tools ?? []) {
           if (!tool?.name) continue
@@ -119,8 +136,11 @@ export class AcodeMcp {
           })
         }
       } catch (error) {
-        log("acode mcp connect failed", server.name, String(error?.message ?? error))
-        this.statusList.push({ name: server.name, status: "failed" })
+        if (revision === this.revision) {
+          this.connections = this.connections.filter(entry => entry.client !== client)
+          log("acode mcp connect failed", server.name)
+          this.statusList.push({ name: server.name, status: "failed" })
+        }
         await client.close().catch(() => {})
         await transport?.close?.().catch(() => {})
       }
@@ -129,6 +149,7 @@ export class AcodeMcp {
   }
 
   async close() {
+    this.revision++
     const existing = this.connections
     this.connections = []
     this.toolList = []

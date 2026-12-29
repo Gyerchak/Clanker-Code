@@ -1,0 +1,4 @@
+interface:
+  display_name: "Visual Prompt Review"
+  short_description: "Target visual exclusions and review images and motion"
+  default_prompt: "Use $visual-prompt-review to check my image-to-video settings and compare the rendered clip with my brief."

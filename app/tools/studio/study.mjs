@@ -1,3 +1,5 @@
+import { qualityOptions } from "./creative.mjs"
+import { promptPlan } from "./prompt-review.mjs"
 import { calibrationHint } from "./calibrate.mjs"
 
 // The still prompt describes one physical instant. Camera moves, cuts and
@@ -87,7 +89,7 @@ export function intervals(recipe, frames, fps) {
   return {frames,fps,beats,advice,check:craft[recipe.technique]}
 }
 
-export function createStudy(style, {subject,camera,frames=72,fps=24,override}={}) {
+export function createStudy(style, {subject,camera,frames=72,fps=24,override,quality,negative}={}) {
   const recipe=productionStudy(style)
   if(!recipe)throw Error("Choose a preset with a production study or add a working key to your own")
   for(const [name,value] of Object.entries({pose:subject,camera,adapt:override}))
@@ -100,6 +102,7 @@ export function createStudy(style, {subject,camera,frames=72,fps=24,override}={}
     palette:Object.fromEntries(["ink","shadow","local","light","accent"].map((role,i)=>[role,"#"+recipe.palette[i]])),
     subject:subject?.trim()||recipe.pose, sourceCue:recipe.observation, calibration:calibrationHint(style.slug),
     still:studyPrompt(style,recipe,{subject,camera,override}),
+    promptReview:promptPlan(qualityOptions(quality),subject||recipe.pose,negative),
     construction:override?.trim()||recipe.construction, motion:recipe.motion, repair:recipe.repair, ...timing,
   }
 }
@@ -107,6 +110,7 @@ export function createStudy(style, {subject,camera,frames=72,fps=24,override}={}
 export function exposureText(study) {
   return [
     "## One-frame direction",study.still || study.guidance,
+    study.still && study.promptReview?.image?.negative && "Image negative prompt · "+study.promptReview.image.negative,
     "## Construction",study.construction,
     study.mode!=="exercise" && "Transfer the relationship to the requested forms. Keep example props and actions out of the shot. Use --adapt with --pose to supply a new construction.",
     study.calibration && "Measured adjustment for the next trial · "+study.calibration,

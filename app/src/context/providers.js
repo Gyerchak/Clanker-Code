@@ -512,6 +512,14 @@ export function modelScanSummary() {
   return { local, unavailable, upgrades }
 }
 
+/** Whether a direct provider is already configured or offers a usable model. */
+export function directProviderReady() {
+  const connections = resolveAll()
+  return connections.some(provider => !provider.local && provider.apiKey &&
+    !["key rejected", "access denied"].includes(providers.statuses?.[provider.id])) ||
+    providers.list.some(provider => provider.status === "connected" && provider.models.some(model => !model.appOnly))
+}
+
 /** Read model metadata only. Publish the installed models while the network
  * is still busy. A later refresh always supersedes obsolete network results. */
 export async function refreshProviders({ discover = true, force = false } = {}) {
@@ -684,13 +692,14 @@ export async function directProvider(value, sessionId, effort, signal) {
       baseURL: upstreamBase(provider, protocol), protocol, apiKey: provider.apiKey,
       headers: provider.sessionHeader ? { "x-opencode-session": sessionId } : undefined,
       model: value + "#" + (effort || "default"),
+      webAccess: false,
       ...(gemini && Object.keys(gemini).length ? { gemini } : {}),
     },
   }
 }
 
 /** Environment for a Claude Code process that should talk to a third-party provider. */
-export async function providerEnv(value                    , sessionId                    )                                              {
+export async function providerEnv(value, sessionId, webAccess = false)                                              {
   if (routeExcluded(value, config.providers)) throw new Error("This model is excluded from Clanker-Code.")
   const split = splitModel(value)
   if (!split) return undefined
@@ -704,6 +713,7 @@ export async function providerEnv(value                    , sessionId          
   const gemini = protocol === "gemini" || isGeminiModel(value) ? resolveGeminiSettings(config.geminiDefaults) : undefined
   // Always through Clanker-Code's proxy: it translates protocols and writes the model's variant into each request.
   const baseURL = await proxyURL({
+    sessionId, webAccess,
     baseURL: upstreamBase(provider, protocol), apiKey: provider.apiKey, protocol, headers: session, model: value,
     ...(gemini && Object.keys(gemini).length ? { gemini } : {}),
   })
@@ -731,7 +741,7 @@ export async function providerEnv(value                    , sessionId          
  * Mixed providers in one Claude Code process: Claude Code keeps its Claude login and talks to Clanker-Code's router,
  * which sends "<provider>/<model>" requests to that provider and everything else to Anthropic.
  */
-export async function routerEnv(sessionId                    , main         )                                  {
+export async function routerEnv(sessionId, main, webAccess = false)                                  {
   if (routeExcluded(main, config.providers)) throw new Error("This model is excluded from Clanker-Code.")
   const url = await routerURL({
     async resolve(model) {
@@ -748,7 +758,7 @@ export async function routerEnv(sessionId                    , main         )   
         model: name,
         protocol,
         upstream: {
-          baseURL: upstreamBase(provider, protocol), apiKey: provider.apiKey, protocol, headers,
+          baseURL: upstreamBase(provider, protocol), apiKey: provider.apiKey, protocol, headers, webAccess,
           ...(gemini && Object.keys(gemini).length ? { gemini } : {}),
         },
       }

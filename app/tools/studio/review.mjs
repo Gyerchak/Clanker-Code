@@ -1,6 +1,7 @@
 import {openSync,readSync,closeSync,readFileSync,writeFileSync,mkdirSync,statSync} from "node:fs"
 import {join,resolve} from "node:path"
 import {parseArgs} from "node:util"
+import {reviewPrompts} from "./prompt-review.mjs"
 import {qualityOptions} from "./creative.mjs"
 import {inspectModel} from "./model-review.mjs"
 import {inspectPicture,writePicture} from "./reference.mjs"
@@ -18,6 +19,7 @@ export function evidenceTemplate(entries,visual,settings) {
   return {version:1, steps:entries.map(e=>({workflow:e.slug, input:"", expected:"", failureCase:"", observed:"", artifact:""})),
     delivery:"", independentCheck:"",
     ...(visual?{styleCues:[], alternatives:Array.from({length:settings.alternatives},()=>({change:"",result:"",artifact:""})),
+      ...(settings.output==="model"?{}:{promptTests:{image:[],video:[]}}),
       ...formatFields(settings.output),correction:"",secondLook:""}:{})}
 }
 export function reviewInstructions(visual,settings={}) {
@@ -27,6 +29,10 @@ export function reviewInstructions(visual,settings={}) {
     settings.output==="still" ? "Deliver one PNG and describe its framing, depth and construction. "+subject :
     "Log a shot at each start time in seconds. "+subject+" Save a frame that proves it. Use reference on the input."
   return ["## Delivery evidence","Fill evidence.json while you work. Record a real input, expected outcome, failure to catch, observed result and relative path to the artifact for each card. Supply the delivery path and an independent check of the actual export.",
+    visual && settings.output!=="model" && (settings.output==="still"
+      ? "For a generated image, log each attempt in evidence.json under promptTests.image."
+      : "For generated media, log each attempt under promptTests.image or promptTests.video in evidence.json.") +
+      " Include prompt, settings, artifact, negative and conditioning. Record pass and observed for each required check in project.json. Repeat after revisions. See docs/creator.md.",
     visual && task+" Name three visual cues, compare the rehearsals at equal scale and log a correction. For strict review, take a second look without the style name.",
     "Run node studio.mjs review TAKE --out NEW_FOLDER. A complete record still needs a viewer to judge the result."].filter(Boolean).join("\n\n")
 }
@@ -60,6 +66,7 @@ export function checkEvidence(dir,project,evidence,meta) {
   }
   artifact("Delivery",evidence.delivery)
   requireFields("Delivery",evidence,["independentCheck"])
+  issues.push(...reviewPrompts(project,evidence.promptTests,artifact))
   if(!project.quality)return issues
   const settings=qualityOptions(project.quality)
   const model=settings.output==="model",still=settings.output==="still"

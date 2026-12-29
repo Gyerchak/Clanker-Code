@@ -1,5 +1,6 @@
 // Runtime reports are distinct from configured servers. In particular ACP's
 // session/new accepts a list, but doesn't confirm individual connections.
+export const isMediaServer = name => /^media-(local|copilot|gpt|gemini|qwen|other)$/.test(name)
 export const isGithub = name => /^(?:github(?:[-_]mcp(?:[-_]server)?)?|mcp[-_]github)$/i.test(name)
 export const isYoutubeMcp = name =>
   /^(?:(?:google[-_])?youtube(?:[-_](?:mcp(?:[-_]server)?|data|transcript|api))?|mcp[-_]youtube|yt(?:[-_]mcp)?)$/i.test(name)
@@ -171,7 +172,7 @@ export function mcpSummary(servers = []) {
 
 // Nothing about the current Git checkout determines which servers are
 // available. Only the authenticated, explicitly shared route reaches ACP.
-export function mcpPlan(servers, config, engine, requested, resolveCommand) {
+export function mcpPlan(servers, config, engine, requested, resolveCommand, media) {
   const activeScopes = normalizeScopes(requested)
   const rows = [], entries = Object.create(null)
   for (const [name,{disabled,...server}] of Object.entries(servers)) {
@@ -180,10 +181,11 @@ export function mcpPlan(servers, config, engine, requested, resolveCommand) {
     const row = {name, managed:true, scope:"Clanker-Code", locked:!!disabled, access, status:access}
     rows.push(row)
     if (access !== "enabled") continue
+    if (isMediaServer(name) && name !== media) { row.status="request"; row.media=true; continue }
     const onRequest = mcpScope(name)
     if (onRequest && !activeScopes.has(onRequest)) { row.status="request"; continue }
     row.status = "configured"
-    if (engine === "claude") {
+    if (engine === "claude" && !media) {
       entries[name] = server
       continue
     }

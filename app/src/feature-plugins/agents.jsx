@@ -7,9 +7,9 @@ import { disposeRender, openProduction, inspectRenderers } from "../component/pr
 import { needsTools, setupOption } from "../context/setup-tools"
 import { openToolSetup } from "../component/tool-setup"
 import { CommunicationControls, communicationAction, communicationRows, openCommunication } from "../component/communication"
-import { communicationBody, communicationPrompt } from "../context/communication.js"
+import { communicationBody } from "../context/communication.js"
 import { SetupPicker, setupName, nextSetup, switchSetup, promptReport } from "../component/setups"
-import { availableSetups, isOnboardingSetup, preferenceOverride, presetChanges, restoreBuiltInRecords, restoreSetups } from "../context/setupchoices.js"
+import { availableSetups, followBriefFor, isOnboardingSetup, preferenceOverride, presetChanges, restoreBuiltInRecords, restoreSetups } from "../context/setupchoices.js"
 import { legacyPreferenceHeader, legacyPreferenceRecovery } from "../context/builtinpreference-recovery.js"
 import { toolChoices, skillText } from "../context/toolskills.js"
 import { openTesting, testingSummary } from "./testing"
@@ -36,13 +36,23 @@ import { readWorkflows, workflowRoots, readiness, previewWorkflow, workflowPromp
 import { indexStyles } from "../context/stylecatalog.js"
 import { accessFor, accessEngineName } from "../context/access"
 import { inventoryRoot, localInventory, toolkitSections, toolPrompt, searchToolkit } from "../context/toolprofile.js"
+import { groupedByMode, includedMix, contextReference, profilePartMode, knowledgeFor, knowledgeLabel, optionalPart, override } from "../context/profile-policy.js"
+import { optionReference } from "../context/option-reference.js"
+import { PreferenceSettings, pickStrength, editPartRule } from "../component/preference-settings"
 import { preferenceSection, profileIntro, profileLayers, selectedSlugs } from "../context/profiletext.js"
-import { studioControl, preferenceControl, preferenceMode, preferenceModes, memoryControl } from "../context/preferences"
+import { studioControl, preferenceControl, preferenceMode, memoryControl } from "../context/preferences"
 import { PlanRow } from "../component/control-row"
 import { runCommand } from "../context/keymap"
 import { registerPromptPart, registerToolPart } from "../context/session"
 import { sessionCostReport } from "../context/sessioncost"
 import { sessionUsage } from "../context/apivalue"
+import { confirmReset, resetRows } from "../component/prebuild"
+import { sourceCommands } from "../component/generation"
+import { mediaGuidance, mediaTools } from "../context/generation"
+import { generationInstruction } from "../../tools/studio/generation-policy.mjs"
+import { briefCommands } from "../component/brief"
+import { briefFor } from "../context/brief"
+import { briefInstructions } from "../../tools/studio/brief.mjs"
 import { CreativeRows, CreatorDialog } from "../component/creative"
 import { creativeBrief, creatorState, productionMix, toggleVideo } from "../../tools/studio/creative.mjs"
 import { openRea, registerRea, toggleRea } from "../component/rea"
@@ -93,16 +103,16 @@ function parse(file        )         {
 }
 
 /** Options of a layer; files in ~/.config/clanker-code/agents override the bundled ones by name. */
-function options(layer, selected) {
+function options(layer, selected, bundled = false) {
   if (selected && !selected.length) return []
   if (layer.key === "instruments") {
     const wanted=selected && new Set(selected)
-    return toolChoices(readWorkflows(workflowRoots(configDir))).filter(row=>!wanted || wanted.has(row.slug))
+    return toolChoices(readWorkflows(bundled ? workflowRoots(undefined, {}) : workflowRoots(configDir))).filter(row=>!wanted || wanted.has(row.slug))
   }
-  if (layer.key === "toolSkills" || layer.key === "toolWorkflows") return readWorkflows(workflowRoots(configDir), selected, (file, message) => log("Workflow skipped", file, message))
+  if (layer.key === "toolSkills" || layer.key === "toolWorkflows") return readWorkflows(bundled ? workflowRoots(undefined, {}) : workflowRoots(configDir), selected, (file, message) => log("Workflow skipped", file, message))
   const wanted = selected && new Set(selected)
   const byName = new Map                ()
-  for (const root of ROOTS) {
+  for (const root of bundled ? ROOTS.slice(0,1) : ROOTS) {
     const dir = path.join(root, layer.id)
     if (!existsSync(dir)) continue
     const names = readdirSync(dir).filter(file => file.endsWith(".md") &&
@@ -114,7 +124,7 @@ function options(layer, selected) {
     }
   }
   const rows = [...byName.values()]
-  return layer.key === "preferences" ? rows.map(item=>preferenceOverride(config,item,!!selected)).filter(Boolean) : rows
+  return !bundled && layer.key === "preferences" ? rows.map(item=>preferenceOverride(config,item,!!selected)).filter(Boolean) : rows
 }
 
 const [version, setVersion] = createSignal(0)
@@ -192,7 +202,7 @@ const picked = (layer       , mix = scopeMix()) => (version(), selectedSlugs(mix
 const changedSessions = new Set()
 function updateMix(key, value) {
   const previous = scopeMix()
-  if (typeof previous.handwritten === "string" && key !== "handwritten")
+  if (typeof previous.handwritten === "string" && !["handwritten","contextRules","preferenceIntensity","preferencesPaused"].includes(key))
     return toast.show({variant:"info", message:"Handwritten setup · edit its Markdown in /setups, or clear the profile to use layers"})
   const mix = { ...previous }
   if (value === undefined) delete mix[key]
@@ -245,7 +255,7 @@ const demote = (body        ) => body.replace(/^(#{1,4}) /gm, (_, hashes        
 
 function videoDirection(mix, styles, sessionId, video = true) {
   try {
-    const file = saveFilmProfile(stateDir, sessionId, filmProfile(mix, styles, preferenceMode(mix)))
+    const file = saveFilmProfile(stateDir, sessionId, filmProfile(mix, styles, profilePartMode(mix,"creativeStyle") ?? preferenceMode(mix)))
     const method=creatorState(mix)
     if(method.enabled && !mix.preferencesPaused && ["Blender","C++ / Vulkan"].includes(method.renderer)) {
       const action=method.renderer==="Blender"?"blender":"cpp-animation"
@@ -264,63 +274,104 @@ function videoDirection(mix, styles, sessionId, video = true) {
   }
 }
 
-/** The composed prompt section of a mix (default: the one being looked at), or undefined when nothing is picked. */
+// The optional catalog is static. Never enumerate private profiles, local
+// notes, commands from a provider, files from a project or live settings.
+const library = new Map()
+function publishedCards(layer) {
+  if (!library.has(layer.key)) library.set(layer.key, options(layer, undefined, true))
+  const cards = library.get(layer.key)
+  if (layer.key !== "preferences") return cards
+  return cards.map(item => preferenceOverride(config,item)).filter(Boolean)
+}
+
+const libraryLayers = LAYERS.filter(layer => layer.key !== "toolSkills")
+function referenceGroups(mix) {
+  const groups = libraryLayers.map(layer => ({
+    key:layer.key, title:layer.title,
+    domain:layer.key === "preferences" ? "preferences" : "library",
+    items:() => layer.key === "toolWorkflows"
+      ? publishedCards(layer).filter(row => !mix.toolSkills?.includes(row.slug))
+      : publishedCards(layer),
+  }))
+  if (knowledgeFor(mix).options !== "none") {
+    const categories = new Map()
+    for (const row of optionReference()) {
+      if (!categories.has(row.category)) categories.set(row.category,[])
+      categories.get(row.category).push({...row,slug:row.id})
+    }
+    for (const [title,entries] of categories) groups.push({key:"options",domain:"options",title,items:()=>entries})
+  }
+  return groups
+}
+
+function visibleMix(mix) {
+  // Entries may also be added by a creative setup. Apply exclusions after
+  // deriving those entries so it cannot silently restore a hidden card.
+  const source = profilePartMode(mix,"creative") ? mix : {...mix,creative:{enabled:false}}
+  return includedMix(productionMix(source),LAYERS)
+}
+
+/** The composed prompt section of a mix, shared by preview, sessions and Markdown. */
 export function compose(mix = scopeMix(), sessionId) {
   version()
-  if (typeof mix.handwritten === "string") return mix.handwritten
-  mix = productionMix(mix)
+  const handwritten = typeof mix.handwritten === "string"
+  const original = handwritten ? mix : productionMix(mix)
+  const reference = handwritten && !mix.contextRules?.knowledge ? "" :
+    contextReference(original, referenceGroups(original))
+  if (handwritten) {
+    const body = override(mix,"handwritten") || mix.preferenceIntensity ? optionalPart(mix,"handwritten",mix.handwritten) : mix.handwritten
+    return [body,reference].filter(Boolean).join("\n\n") || undefined
+  }
+  mix = profilePartMode(mix,"creative") ? includedMix(original,LAYERS) : visibleMix(mix)
   const creative = creatorState(mix)
-  let video = false, media = false, styles = [], hasPreference = false
-  const keys = []
-  const sections           = []
-  const separateTools = Array.isArray(mix.layerOrder)
+  let video = false, media = false, styles = []
+  const keys = [], sections = []
+  let lastMode
+  const addPreference = (layer, body, mode) => {
+    if (!body || !mode || mix.preferencesPaused) return
+    sections.push(preferenceSection(layer, body, mix, mode, lastMode === mode.id))
+    lastMode = mode.id
+  }
   const tools = picked({key:"instruments"},mix)
   for (const layer of profileLayers(LAYERS, mix)) {
     if (layer.preference && mix.preferencesPaused) continue
-    if (layer.key === "instruments" || layer.key === "toolSkills") {
-      const references = layer.key === "instruments"
-      if (references && !separateTools) continue
-      const slugs = references ? [] : picked(layer, mix)
-      const available = options(layer, slugs)
-      const cards = slugs.map(slug => available.find(row => row.slug === slug)).filter(Boolean)
-      // Explicit references can move independently, but still appear only once.
-      const body = separateTools && !references
-        ? skillText(cards.map(card => ({ ...card, tools: card.tools.filter(name => !tools.includes(name)) })), [])
-        : skillText(cards, tools)
-      if(body){
-        media ||= cards.some(card=>card.medium)
-        sections.push(preferenceSection(layer,body,mix,preferenceMode(mix),hasPreference))
-        hasPreference=true
-      }
-      continue
-    }
-    const chosen = picked(layer, mix).filter(slug=>layer.key!=="toolWorkflows" || !mix.toolSkills?.includes(slug))
+    // Brief and visual-review guidance is supplied by the live switches.
+    // Avoid duplicating entire skill texts or reviving a disabled switch.
+    const chosen = picked(layer, mix).filter(slug =>
+      !(["toolSkills","toolWorkflows"].includes(layer.key) && ["follow-brief","visual-prompt-review"].includes(slug)) &&
+      (layer.key!=="toolWorkflows" || !mix.toolSkills?.includes(slug)))
     if (!chosen.length) continue
     const all = options(layer, chosen)
-    const items = chosen.map((slug) => all.find((option) => option.slug === slug)).filter(Boolean)
+    const items = chosen.map(slug => all.find(option => option.slug === slug)).filter(Boolean)
     if (!items.length) continue
     keys.push(layer.key)
     if (layer.key === "workflow") video = items.some(item => item.production === "video")
     if (layer.key === "creativeStyle") styles = items
-    if (layer.key === "toolWorkflows") media ||= items.some(item => item.medium)
-    const body = layer.key === "toolWorkflows" ? workflowPrompt(items) : layer.list
-      ? items.map((item) => `- **${item.title}.** ${item.body.replace(/\s*\n\s*/g, " ")}`).join("\n")
-      : items.map((item) => (items.length > 1 || !layer.single ? `### ${item.title}\n\n${demote(item.body)}` : demote(item.body))).join("\n\n")
-    if (layer.preference) {
-      sections.push(preferenceSection(layer, body, mix, preferenceMode(mix), hasPreference))
-      hasPreference = true
-    } else sections.push(`## ${layer.heading}\n\n${body}`)
+    if (layer.key === "toolWorkflows" || layer.key === "toolSkills") media ||= items.some(item => item.medium)
+    for (const group of groupedByMode(mix, layer.key, items)) {
+      const rows = group.items
+      let body
+      if (layer.key === "instruments") body = skillText([],rows.map(item => item.slug))
+      else if (layer.key === "toolSkills") body = skillText(rows.map(card => ({
+        ...card, tools:card.tools.filter(name => !tools.includes(name) && profilePartMode(mix,"instruments",name)),
+      })),[])
+      else if (layer.key === "toolWorkflows") body = workflowPrompt(rows)
+      else if (layer.list) body = rows.map(item => `- **${item.title}.** ${item.body.replace(/\s*\n\s*/g, " ")}`).join("\n")
+      else body = rows.map(item => (!layer.single ? `### ${item.title}\n\n` : "") + demote(item.body)).join("\n\n")
+      if (mix.preferencesPaused) sections.push(`## ${layer.heading}\n\n${body}`)
+      else addPreference(layer,body,group.mode)
+    }
   }
-  const communication=communicationPrompt(mix,hasPreference)
-  if(communication)sections.push(communication)
-  if (creative.enabled && !mix.preferencesPaused) sections.push(creativeBrief(creative))
-  if (sessionId && (video || media || creative.enabled)) sections.push(videoDirection(mix, styles, sessionId, video))
+  for (const {items,mode} of groupedByMode(mix,"communication",communicationParts)) {
+    const body = items.map(({slug}) => communicationBody(mix,slug)).filter(Boolean).join("\n\n")
+    addPreference({key:"communication",heading:"Communication"},body,mode)
+  }
+  if (creative.enabled) addPreference({key:"creative",heading:"Creative mode"},creativeBrief(creative),profilePartMode(mix,"creative"))
+  if (sessionId && (video || media || creative.enabled) && profilePartMode(mix,"direction"))
+    sections.push(optionalPart(mix,"direction",videoDirection(mix,styles,sessionId,video)))
+  if (reference) sections.push(reference)
   if (!sections.length) return undefined
-  return [
-    "# Working profile",
-    profileIntro(keys),
-    ...sections,
-  ].join("\n\n")
+  return ["# Working profile", profileIntro(keys), ...sections].join("\n\n")
 }
 
 // ---------------------------------------------------------------------------
@@ -489,7 +540,7 @@ export function DialogAgents() {
         if (option.value === ":setups") return openSetups()
         if (option.value === ":testing") return openTesting(true)
         if (option.value === ":context") return previewContext()
-        if (option.value === "preferences" || option.value === styleLayer.key) return showIntensity()
+        if (option.value === "preferences" || option.value === styleLayer.key) return showPreferenceSettings()
         const layer = LAYERS.find((item) => item.key === option.value)
         if (layer) dialog.push(layerDialog(layer))
       }}
@@ -508,6 +559,7 @@ export function DialogAgents() {
           updateMix("communication",undefined)
           updateMix("preferencesPaused", undefined)
           updateMix("preferenceIntensity", undefined)
+          updateMix("contextRules", undefined)
           return
         }
         if (option.value === "import") return importOpenCodeBox()
@@ -542,21 +594,40 @@ const studioLayer = LAYERS.find(layer => layer.key === "toolWorkflows")
 const styleLayer = LAYERS.find(layer => layer.key === "creativeStyle")
 const preferenceLayer = LAYERS.find((layer) => layer.key === "preferences")
 const scopeLabel = () => target() !== "prompt" ? "shared file" : editingSession() ? "this session" : "new sessions"
-const showIntensity = () => dialog.push(() => <DialogIntensity />)
-
-function DialogIntensity() {
-  return (
-    <DialogSelect
-      title={`Preference strength · ${scopeLabel()}${scopeMix().preferencesPaused ? " · paused" : ""}`}
-      current={preferenceMode(scopeMix()).id}
-      options={preferenceModes.map((mode) => ({ title: mode.title, value: mode.id, description: mode.hint ?? mode.text }))}
-      onSelect={(option) => {
-        updateMix("preferenceIntensity", option.value)
-        dialog.pop()
-      }}
-    />
-  )
+function ruleCards(mix) {
+  const selected = picked(preferenceLayer,mix)
+  return options(preferenceLayer).map(item => ({
+    key:"preferences", slug:item.slug, title:item.title, description:item.summary,
+    category:selected.includes(item.slug) ? "Selected" : "Available",
+  })).sort((a,b) => selected.includes(b.slug) - selected.includes(a.slug))
 }
+
+function ruleParts(mix) {
+  return profileLayers(LAYERS,mix).filter(layer=>layer!==preferenceLayer).flatMap(layer => {
+    const slugs = picked(layer,mix)
+    const titles = titlesOf(layer,mix)
+    return [
+      {key:layer.key,title:layer.title,category:"Profile layers"},
+      ...slugs.map((slug,i)=>({key:layer.key,slug,title:titles[i],description:layer.title,category:"Selected entries"})),
+    ]
+  })
+}
+const communicationParts = [
+  {slug:"dictionary",title:"Dictionaries"},
+  {slug:"expressions",title:"Expressions"},
+  {slug:"answers",title:"Chat answers"},
+]
+const settingsProps = {
+  mix:scopeMix, update:updateMix, scope:scopeLabel, cards:ruleCards,
+  parts:mix => [...ruleParts(mix), ...communicationParts.map(row => ({...row,key:"communication",category:"Communication"}))],
+  referenceEstimate:knowledge => {
+    const mix = scopeMix()
+    const sample = {...mix,preferencesPaused:false,contextRules:{...mix.contextRules,knowledge}}
+    return "≈" + short(tokens(contextReference(sample,referenceGroups(sample)))) + " tok"
+  },
+  preview:previewMix, estimate:() => "≈" + short(tokens(compose())) + " tok",
+}
+const showPreferenceSettings = () => dialog.push(() => <PreferenceSettings {...settingsProps} />)
 
 function showStyleExamples() {
   const file = path.join(ROOTS[0], styleLayer.id, "references", "examples.md")
@@ -695,7 +766,7 @@ function DialogLayer(props) {
     if (option.value === ":preview") return previewMix()
     if (option.value === ":studio") return dialog.push(layerDialog(studioLayer))
     if (option.value === ":styles") return pushStyles()
-    if (preferences && (option.value === ":toggle" || option.value === ":strength")) return showIntensity()
+    if (preferences && (option.value === ":toggle" || option.value === ":strength" || option.value === ":settings")) return showPreferenceSettings()
     if (option.value === ":memory") return runCommand("memory.list")
     if (option.family) return pushStyles(option.family)
     const item = browser ? browser.catalog.bySlug.get(option.value) : all().find(entry => entry.slug === option.value)
@@ -724,7 +795,9 @@ function DialogLayer(props) {
         category: browser && !browser.family && !query().trim() ? "Selected" : undefined,
         description: option.summary,
         // The picker numbers active choices in prompt order.
-        footer: styles ? (index === 0 ? "lead · " : "") + "≈" + short(tokens(option.body)) : undefined,
+        footer: styles ? (index === 0 ? "lead · " : "") + "≈" + short(tokens(option.body)) :
+          preferences && (on || override(scopeMix(),"preferences:"+option.slug)) ?
+            profilePartMode(scopeMix(),"preferences",option.slug)?.title ?? "Excluded" : undefined,
         gutter: (
           <text fg={on ? theme.primary : theme.textMuted}>{props.layer.single ? (on ? "(•)" : "( )") : on ? "[x]" : "[ ]"}</text>
         ),
@@ -739,8 +812,9 @@ function DialogLayer(props) {
     const memory = editingSession() && memoryControl(active().store)
     const indicator = (enabled) => <text fg={enabled ? theme.success : theme.textMuted}>{enabled ? "◉" : "○"}</text>
     return [
-      { title: "Preferences", value: ":toggle", description: "right click for strength", footer: on ? "on" : "off", gutter: indicator(on) },
-      { title: "Preference strength", value: ":strength", description: "all selected entries", footer: mode.title },
+      { title: "Preferences", value: ":toggle", description: "right-click for settings", footer: on ? "on" : "off", gutter: indicator(on) },
+      { title: "When to apply", value: ":strength", keywords:"preference strength intensity", description:"Default strength", footer:mode.title },
+      { title: "Preference settings", value: ":settings", keywords:"apply everywhere options in-context knowledge reference individual exclude", description:"Individual rules and in-context knowledge", footer:knowledgeLabel(mix) },
       { title: studioLayer.title, value: ":studio", keywords: "studio tools workflows music voice video photos FL Studio OpenUtau",
         description: recipes.length ? recipes.join(" · ") : "browse ready tools and check setup",
         footer: recipes.length ? recipes.length + " selected" : "/studio", gutter: indicator(on && recipes.length > 0) },
@@ -780,11 +854,16 @@ function DialogLayer(props) {
         if (option.value === ":styles") return pushStyles()
         if (option.family) return pushStyles(option.family)
         if (option.value === ":toggle") return togglePreferences()
-        if (option.value === ":strength") return showIntensity()
+        if (option.value === ":strength") return pickStrength(settingsProps)
+        if (option.value === ":settings") return showPreferenceSettings()
         if (option.value === ":memory") return runCommand("memory.toggle")
         toggle(props.layer, option.value)
       }}
       actions={[
+        {keybind:"ctrl+w",label:"when",run:option=>{
+          if (!option.value.startsWith(":")) editPartRule(settingsProps,{key:props.layer.key,slug:option.value,title:option.title})
+          else showPreferenceSettings()
+        }},
         ...(preferences ? [
           {keybind:"ctrl+e",label:"edit preference",run:option=>editPreference(props.layer,all().find(item=>item.slug===option.value))},
           {keybind:"alt+h",label:"hide built-in",run:option=>{
@@ -871,24 +950,29 @@ function openSetups(){
   dialog.replace(()=><SetupPicker mix={scopeMix} apply={storeMix} compose={compose} reload={reloadSetup} openAgents={openAgents}
     preview={(title,text)=>dialog.push(()=><PreviewDialog title={title} text={text} reference />)}/>,applyChanges,"xlarge")
 }
-function openPreset() {
+function openPreset(newChat = false) {
   if (isRemoteLinkInput()) return
-  if (target() !== "prompt")
-    return toast.show({variant:"info",message:"Presets use the system prompt. Select it in /mix to keep shared files untouched."})
-  const rows = availableSetups(config).filter(row=>isOnboardingSetup(row.id))
+  const rows = availableSetups(config).filter(row=>isOnboardingSetup(row.id) || row.id==="video")
+    .sort((a,b)=>Number(b.id==="preset-coding")-Number(a.id==="preset-coding"))
   const descriptions = {
     "preset-clean":"No preset instructions · REA off",
-    "preset-coding":"REA and light Anti-slop · language choice and delivery",
+    "preset-coding":"Coding · REA and light Anti-slop · creative tools ready",
+    video:"Creative mode on · image and video review · negative prompts",
     "preset-investigation":"REA and light Anti-slop · systematic, reproducible diagnosis",
   }
-  dialog.replace(()=><DialogSelect localOnly title="Preset · optional working instructions" options={rows.map(row=>({
-    title:row.name,value:row.id,description:descriptions[row.id],
-    footer:"≈"+tokens(compose(row.mix))+" profile tokens"+(row.id==="preset-clean"?"":" + REA / Anti-slop"),
-  }))} emptyText="No presets visible · /restore to show built-ins"
-    onSelect={option=>{
+  dialog.replace(()=><DialogSelect localOnly profilePicker title="Recommended settings · /prebuild" options={[
+    ...rows.map(row=>({
+      title:row.id==="preset-coding" ? row.name+" · Recommended" : row.name,value:row.id,description:descriptions[row.id],
+      footer:"≈"+tokens(compose(row.mix))+" profile tokens",
+    })),
+    ...resetRows().map(row=>({...row,category:"Reset"}))
+  ]} onSelect={option=>{
       if (isRemoteLinkInput()) return
-      const tab = active(), id = tab?.store.sessionID
-      dialog.push(()=><DialogSelect localOnly title="Apply preset to" options={[
+      if (confirmReset(option.value,()=>{setVersion(n=>n+1);active()?.refreshProfile()},newChat)) return
+      if (target() !== "prompt")
+        return toast.show({variant:"info",message:"Select System prompt in /mix to use a preset."})
+      const tab = active(), id = !newChat && tab?.store.sessionID
+      dialog.push(()=><DialogSelect localOnly profilePicker title="Apply preset to" options={[
         ...(id ? [{title:"This conversation",value:"current",description:"Keep its prior Live profile available"}] : []),
         {title:"New conversations",value:"new",description:"Existing conversations keep their profile"},
       ]} footer={<text fg={theme.textMuted}>Permission choices, models and global switches stay as configured.</text>} onSelect={scope=>{
@@ -953,8 +1037,17 @@ function resetTemporary(reason, onlySession) {
 export function AgentsSection() {
   // The focused session's own mix (the default until the session has started).
   const mix = createMemo(() => (version(), configRevision(), perSession() ? (config.sessionAgentMix?.[sessionId()] ?? config.agentMix ?? {}) : (config.agentMix ?? {})))
-  const rows = createMemo(() => profileLayers(LAYERS, mix()).map((layer) => ({ layer, names: titlesOf(layer, mix()) })).filter((row) => row.names.length))
-  const total = createMemo(() => tokens(compose(mix())))
+  const rows = createMemo(() => profileLayers(LAYERS, mix()).flatMap(layer => {
+    const names = titlesOf(layer,mix())
+    if (layer !== preferenceLayer) return names.length ? [{ layer, names }] : []
+    const slugs = picked(layer,mix())
+    return names.map((title,i) => {
+      const slug = slugs[i]
+      const mode = profilePartMode(mix(),layer.key,slug)
+      return { layer, title, slug, mode, label:mix().preferencesPaused ? "Off" : mode?.title ?? "Excluded" }
+    })
+  }))
+  const custom = createMemo(() => Object.keys(mix().contextRules?.when ?? {}).length)
   const dimensions = useTerminalDimensions()
   const panelWidth = createMemo(() => sidebarLayout(dimensions().width).content)
   const voiceOptions=()=> (configRevision(),vc())
@@ -964,10 +1057,8 @@ export function AgentsSection() {
         <text fg={theme.text} flexGrow={1}>
           <b>Agents</b>
         </text>
-        <Show when={total()}>
-          <text fg={theme.textMuted}>
-            {target() === "prompt" ? "" : TARGETS.find((item) => item.id === target()) .title + " · "}≈{short(total())} tok
-          </text>
+        <Show when={custom() || target() !== "prompt"}>
+          <text fg={theme.textMuted}>{custom() ? custom() + " custom" : "shared"}</text>
         </Show>
       </box>
       <PlanRow {...preferenceControl(active().store)} color={theme.success} />
@@ -990,12 +1081,28 @@ export function AgentsSection() {
       <Show when={rows().length} fallback={<text fg={theme.textMuted} onMouseUp={openAgents}>No entries · click to mix</text>}>
         <For each={rows()}>
           {(row) => (
-            <box flexDirection="row" gap={1} onMouseUp={() => row.layer === studioLayer ? openStudio() : row.layer === styleLayer ? openStyles() : row.layer === preferenceLayer ? openPreferences() : openAgents()}>
+            <Show when={row.layer !== preferenceLayer} fallback={
+              <box flexDirection="row" gap={1} paddingLeft={1}
+                ref={helpRef(row.title,() => row.label + " · Right-click to change this rule")}
+                onMouseUp={event=>{
+                  if (event.button === 0) openPreferences()
+                  if (event.button === 2) {
+                    sidebarScope()
+                    editPartRule(settingsProps,{key:"preferences",slug:row.slug,title:row.title},applyChanges)
+                  }
+                }}>
+                <text fg={theme.text} flexGrow={1} flexShrink={1} wrapMode="none" truncate>{row.title}</text>
+                <text fg={row.mode && !mix().preferencesPaused ? theme.secondary : theme.textMuted} flexShrink={0}
+                  wrapMode="none">{row.mode?.id === "always-strict" && panelWidth()<36 && !mix().preferencesPaused ? "Always (strict)" : row.label}</text>
+              </box>
+            }>
+            <box flexDirection="row" gap={1} onMouseUp={() => row.layer === studioLayer ? openStudio() : row.layer === styleLayer ? openStyles() : openAgents()}>
               <text fg={theme.textMuted} flexShrink={0} width={Math.min(11, Math.floor(panelWidth() / 3))} wrapMode="none" truncate>
-                {row.layer === studioLayer ? "Studio" : row.layer === styleLayer ? "Styles" : row.layer === preferenceLayer ? "Selected" : row.layer.title.split(" ")[0]}
+                {row.layer === studioLayer ? "Studio" : row.layer === styleLayer ? "Styles" : row.layer.title.split(" ")[0]}
               </text>
               <text fg={theme.text} wrapMode="none" flexShrink={1} truncate>{row.names.join(", ")}</text>
             </box>
+            </Show>
           )}
         </For>
       </Show>
@@ -1069,10 +1176,10 @@ function showToolkit(nested = false) {
 
 function openDirection() {
   setScope(perSession() ? "session" : "default")
-  const mix = scopeMix()
+  const mix = visibleMix(scopeMix())
   const choices = mix.preferencesPaused ? [] : options(styleLayer, picked(styleLayer, mix))
   const workflows = mix.preferencesPaused ? [] : titlesOf(studioLayer,mix)
-  const text = [directionPreview(filmProfile(mix, choices, preferenceMode(mix))),
+  const text = [directionPreview(filmProfile(mix, choices, profilePartMode(mix,"creativeStyle") ?? preferenceMode(mix))),
     ...(workflows.length ? ["## Studio workflows", workflows.join(" → ")] : [])].join("\n\n")
   dialog.replace(() => <PreviewDialog title="Production direction" text={text} reference />, undefined, "large")
 }
@@ -1082,9 +1189,9 @@ function openStudio() {
   dialog.replace(layerDialog(studioLayer), applyChanges, "large")
 }
 
-function openPreferences(strength = false) {
+function openPreferences(settings = false) {
   setScope(perSession() ? "session" : "default")
-  dialog.replace(() => strength ? <DialogIntensity /> : <DialogLayer layer={preferenceLayer} />, applyChanges, "large")
+  dialog.replace(() => settings ? <PreferenceSettings {...settingsProps} /> : <DialogLayer layer={preferenceLayer} />, applyChanges, "large")
 }
 
 // ---------------------------------------------------------------------------
@@ -1138,6 +1245,12 @@ export const agentsPlugin         = (api) => {
   registerRea(api, registerToolPart, registerPromptPart, (title,text) =>
     dialog.push(() => <PreviewDialog title={title} text={"```json\n" + text + "\n```"} reference />, undefined, "xlarge"))
   registerReaAnimation(api, registerToolPart, registerPromptPart, showProduction)
+  api.lifecycle.onDispose(registerToolPart("creative-generation",mediaTools))
+  api.lifecycle.onDispose(registerPromptPart("generation-sources",mediaGuidance))
+  api.lifecycle.onDispose(registerPromptPart("follow-brief", context => {
+    const store=context?.session?.store
+    return briefInstructions(briefFor({sessionID:context?.sessionId ?? store?.sessionID}), accessFor(store).askQuestions)
+  }))
   resetTemporary("restart")
   let previous = active()
   api.lifecycle.onDispose(onTabEvent(({ type, session }) => {
@@ -1149,7 +1262,15 @@ export const agentsPlugin         = (api) => {
   }))
   // Each session's prompt gets that session's own mix (a copy of the default, made when it first starts).
   api.lifecycle.onDispose(registerPromptPart("acode-agents", (context) => {
-    if (context?.workerMix) return compose(context.workerMix)
+    if (context?.workerMix) {
+      // Workers do not call the ordinary prompt-parts loop. Avoid writing
+      // their profile to the parent session's direction file.
+      const policy = followBriefFor(config,context.sessionId,context.workerMix)
+      const store = tabs().find(tab => tab.store.sessionID===context.sessionId)?.store
+      const access=accessFor(store)
+      const media=store ? mediaGuidance({session:{store}}) : generationInstruction(creatorState(context.workerMix),access.web)
+      return [briefInstructions(policy,access.askQuestions),media,compose(context.workerMix)].filter(Boolean).join("\n\n")
+    }
     if (target() === "prompt") return compose(sessionMix(context?.sessionId), context?.sessionId)
     // Codex and DeepSeek do not read opencode's global file or Claude's import.
     const engine = context?.session?.store.engine
@@ -1157,13 +1278,13 @@ export const agentsPlugin         = (api) => {
       return compose(config.agentMix ?? {}, context?.sessionId)
     }
     // Shared instructions are static. Only the private runtime prompt gets a session path.
-    const mix = productionMix(config.agentMix)
-    if (context?.sessionId && (mix?.workflow?.length || mix?.toolWorkflows?.length || creatorState(mix).enabled)) {
+    const mix = visibleMix(config.agentMix ?? {})
+    if (profilePartMode(mix,"direction") && context?.sessionId && (mix?.workflow?.length || mix?.toolWorkflows?.length || creatorState(mix).enabled)) {
       const workflow = LAYERS.find(layer => layer.key === "workflow")
       const video = options(workflow, picked(workflow, mix)).some(item => item.production === "video")
       if (video || creatorState(mix).enabled || (!mix.preferencesPaused && options(studioLayer, picked(studioLayer, mix)).some(item => item.medium))) {
         const styles = mix.preferencesPaused ? [] : options(styleLayer, picked(styleLayer, mix))
-        return videoDirection(mix, styles, context.sessionId, video)
+        return optionalPart(mix,"direction",videoDirection(mix, styles, context.sessionId, video))
       }
     }
   }))
@@ -1190,12 +1311,15 @@ export const agentsPlugin         = (api) => {
         const previous=creatorState(scopeMix())
         editCreator(toggleVideo(previous))
       }},
+      ...briefCommands(() => { sidebarScope(); return creatorState(scopeMix()) }, editCreator),
+      ...sourceCommands(scopeMix,editCreator,sidebarScope),
       { name:"rea.toggle", title:"Toggle REA", category:"Tools", run:toggleRea },
       { name:"rea.settings", title:"REA · inspect a file or configure", category:"Tools", slashName:"rea", run:openRea },
       { name:"rea-animation.toggle", title:"Toggle REA-Animation", category:"Tools", run:toggleReaAnimation },
       { name:"rea-animation.settings", title:"REA-Animation · inspect a video or configure", category:"Tools", slashName:"rea-animation", run:openReaAnimation },
       { name:"setup.list", title:"Saved setups", category:"Agent", slashName:"setups",run:openSetups },
-      { name:"setup.preset", title:"Choose an onboarding preset", category:"Agent", slashName:"preset", slashAliases:["present"], run:openPreset },
+      { name:"setup.preset", title:"Choose recommended settings", category:"Agent", slashName:"preset", slashAliases:["present","prebuild"], run:()=>openPreset() },
+      { name:"setup.preset.new", title:"Starter settings for new chats", hidden:true, run:()=>openPreset(true) },
       { name:"setup.restore", title:"Restore hidden built-ins", category:"Agent", slashName:"restore", run:()=>restoreBuiltIns(false) },
       { name:"setup.restoreall", title:"Restore built-in originals with backup", category:"Agent", slashName:"restoreall", run:()=>restoreBuiltIns(true) },
       { name:"setup.cycle", title:"Next setup",category:"Agent",keybind:"shift+tab",run:cycleSetup },
@@ -1209,7 +1333,7 @@ export const agentsPlugin         = (api) => {
       { name: "preferences.direction", title: "Preview production direction", category: "Agent", slashName: "direction", run: openDirection },
       { name: "preferences.styles", title: "Styles (creative styles)", category: "Agent", slashName: "styles", slashAliases: ["creativestyle", "creativiestyle"], run: openStyles },
       { name: "preferences.list", title: "Edit preferences", category: "Agent", slashName: "preferences", run: () => openPreferences() },
-      { name: "preferences.settings", title: "Preference strength", category: "Agent", run: () => openPreferences(true) },
+      { name: "preferences.settings", title: "Preference settings", category: "Agent", slashName:"preference-settings", slashAliases:["preferences-settings"], run: () => openPreferences(true) },
       { name: "preferences.toggle", title: "Toggle preferences", category: "Agent", run: () => {
         setScope(perSession() ? "session" : "default")
         togglePreferences()

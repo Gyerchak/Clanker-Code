@@ -4,6 +4,7 @@ import { active, tabs } from "../context/tabs"
 import { armRepoAuto, configureRepo, discoverRepos, isBoxWorkspace, repoControl, repoSettings, repoWorkspace, stopRepoAuto, watchBoxAuto } from "../context/repo-control.js"
 import { isRemoteLinkInput } from "../context/filelinks.js"
 import { planLocalRepos, planRepos, repoRoot, runRepos } from "../context/repo-actions.js"
+import { copilotModel } from "../context/repo-writer.js"
 import { dialog, DialogPrompt, DialogSelect } from "../ui/dialog"
 import { theme } from "../context/theme"
 import { toast } from "../ui/toast"
@@ -76,6 +77,8 @@ function RepoDialog() {
 
 const actions={commit:"Commit locally",push:"Build, commit & push",release:"Build, push & release"}
 const triggers={change:"After changes settle",version:"On a new version",timer:"On a timer"}
+const writers={copilot:"GitHub Copilot · Auto",agent:"Subagent",local:"Local Git summary"}
+const writerKey=s=>!s.writer?"local":s.model===copilotModel?"copilot":"agent"
 const notify=(variant,message)=>toast.show({variant,message,duration:variant==="error"?10000:4800})
 const here=()=>repoWorkspace(active().store.cwd || process.cwd())
 const idle=cwd=>!tabs().some(t=>!t.disposed &&
@@ -169,7 +172,7 @@ async function reviewAuto(cwd) {
         {title:"Cancel",value:"back",category:scope},
         {title:"Enable Auto",value:"enable",description:actions[options.action]},
         {title:schedule(options),value:"when",description:options.idle?"Wait for idle":"Including while agents work"},
-        {title:"Commit subject",value:"subject",description:options.writer?options.model+" · "+options.effort:"Local Git summary"},
+        {title:"Commit subject",value:"subject",description:writerKey(options)==="agent"?options.model+" · "+options.effort:writers[writerKey(options)]},
         {title:pending+" pending files",value:"pending",description:!publishing && options.trigger==="change"?"Only files edited after review":options.trigger==="timer"?"Included on the first timer":"Included with the next trigger"},
         ...plan.repos.map(r=>({category:publishing?"Approved branches and destinations":"Local repositories",
           title:destination(r),description:r.waiting || (r.local?"Commit only":r.mirrorOf?"Checked public export":r.build.join(" ")||"No build recipe"),value:r.dir})),
@@ -221,6 +224,11 @@ export function openGitSettings(picker) {
     select("Commit writer effort",Object.fromEntries(choices.map(l=>[l,l==="default"?"Model default":l])),
       levels.includes(prior)?prior:"default",effort=>save({model,effort,writer:true}))
   }
+  const chooseModel=s=>picker.pick(s.model,(model,level)=>{
+    if(!local(cwd))return
+    dialog.pop()
+    chooseEffort(model,level||s.effort)
+  })
   function Settings(){
     const options=()=>{
       const s=repoSettings(cwd), ui=repoControl(cwd)
@@ -231,9 +239,11 @@ export function openGitSettings(picker) {
         {title:"When",value:"trigger",description:schedule(s)},
         ...(s.trigger==="timer"?[{title:"Interval in minutes",value:"minutes",description:String(s.minutes)}]:[]),
         {title:"Wait for idle",value:"idle",description:s.idle?"On · wait for all tabs":"Off · work during active turns"},
-        {title:"Commit writer",value:"writer",description:s.writer?"Subagent":"Local Git summary",category:"Commit messages"},
-        {title:"Writer model",value:"model",description:s.model.replace(/^acode\//,"clanker/"),category:"Commit messages"},
-        {title:"Reasoning effort",value:"effort",description:s.effort,category:"Commit messages"},
+        {title:"Commit writer",value:"writer",description:writers[writerKey(s)],category:"Commit messages"},
+        ...(writerKey(s)==="agent"?[
+          {title:"Writer model",value:"model",description:s.model.replace(/^acode\//,"clanker/"),category:"Commit messages"},
+          {title:"Reasoning effort",value:"effort",description:s.effort,category:"Commit messages"},
+        ]:[]),
         ...(ui.status?[{title:ui.status,category:ui.error?"Stopped":"Last activity",value:"status"}]:[]),
       ]
     }
@@ -251,16 +261,21 @@ export function openGitSettings(picker) {
           if(!Number.isInteger(minutes)||minutes<1||minutes>1440)return notify("error","Choose 1 to 1440 minutes.")
           save({minutes});dialog.pop()
         }}/>)
-      if(value==="writer"||value==="idle")return save({[value]:!s[value]})
-      if(value==="effort")return chooseEffort(s.model,s.effort)
-      if(value==="model")return picker.pick(s.model,(model,level)=>{
-        if(!local(cwd))return
-        dialog.pop()
-        chooseEffort(model,level||s.effort)
+      if(value==="idle")return save({idle:!s.idle})
+      if(value==="writer")return select("Commit writer",writers,writerKey(s),writer=>{
+        if(writer===writerKey(s))return
+        if(writer==="local")return save({writer:false})
+        if(writer==="copilot")return save({writer:true,model:copilotModel,effort:"default"})
+        if(s.model!==copilotModel)return save({writer:true})
+        chooseModel(s)
       })
+      if(value==="effort")return chooseEffort(s.model,s.effort)
+      if(value==="model")return chooseModel(s)
     }
     return <DialogSelect title="Git Auto settings" localOnly options={options()} onSelect={choose}
-      footer={<text fg={theme.textMuted} wrapMode="word">Changes wait for two stable checks. Version watches package.json or a new vX.Y.Z tag. Editing settings turns Auto off.</text>}/>
+      footer={<text fg={theme.textMuted} wrapMode="word">{(writerKey(repoSettings(cwd))==="copilot"?
+        "Copilot uses your signed-in CLI and falls back to a local summary. ":"")+
+        "Changes wait for two stable checks. Version watches package.json or a new vX.Y.Z tag. Editing settings turns Auto off."}</text>}/>
   }
   dialog.replace(()=><Settings/>,undefined,"large")
 }

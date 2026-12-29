@@ -910,7 +910,7 @@ export function DialogPrompt(props                                              
   const confirm = () => props.onConfirm(props.secret ? secret : input?.value ?? "")
   const initial = props.secret ? "" : props.value ?? ""
   const mirrorKey = {}
-  mirror(mirrorKey, { kind: "prompt", title: plain(props.title), placeholder: props.placeholder ?? "", value: initial, secret: props.secret }, {
+  mirror(mirrorKey, { kind: "prompt", localOnly: !!props.localOnly, title: plain(props.title), placeholder: props.placeholder ?? "", value: initial, secret: props.secret }, {
     confirm: ({ text }) => void props.onConfirm(String(text ?? "")),
     close: () => void (props.onCancel ? props.onCancel() : dialog.pop()),
   })

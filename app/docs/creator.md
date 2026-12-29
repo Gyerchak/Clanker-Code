@@ -2,7 +2,9 @@
 
 Open **Styles** to choose a visual language. The first style leads. Give every additional style a specific job, such as fabric texture or timing. Left-click **Creative mode** below Styles to enable the production settings. **Video Creator** appears directly underneath. Right-click either row to configure it. The same menus are at `/creative` and `/video-creator`. **REA** is independent.
 
-Ordinary sessions start with a blank workflow. Video direction uses six Studio methods for assets, direction, look, animation, detail and comparison. Turning on Creative mode does not rewrite the ordinary workflow choices. The **VideoCreator** preset is also available in `/setups`. Use **Live** to return to the saved working mix.
+Ordinary sessions start with a blank workflow and Creative mode off. Video direction uses six Studio methods for assets, direction, look, animation, detail and comparison. Turning on Creative mode keeps your ordinary workflow choices. Choose **VideoCreator** in `/prebuild` or `/setups` to enable it with video settings. Use **Live** to return to the saved working mix.
+
+In Creative mode, open **Picture generation** (`/image-sources`) or **Video generation** (`/video-sources`). Pictures start with Local, GitHub Copilot and GPT checked. Video starts with Local and GPT. **Advanced** lists only checked sources. Right-click a checked source to edit its model and options for that medium. See [Generation sources and setup](generation.md) for connection requirements.
 
 | Choose | What changes |
 | --- | --- |
@@ -16,6 +18,68 @@ Ordinary sessions start with a blank workflow. Video direction uses six Studio m
 The default is reference-led, with three rehearsals, 12 overview samples, a six-second study, 1080p at 24 fps and strict review. The requested duration and format take priority. Silence is the default. Select approved stems or preserve source only when sound belongs in the brief. The separate composition tools remain available for intentional audio work.
 
 Use [Prepare references](research.md#prepare-references-before-production) in either menu or open `/references` to collect supplied files, identify gaps and make a reusable input set before production.
+
+## Follow brief and visual prompt review
+
+**Follow brief** starts off with **Balanced** selected. Left-click the switch below **REA-Animation** to enable it. Right-click, use the web options button or open `/brief` to change the level independently.
+
+| Level | How the assistant handles your request |
+| --- | --- |
+| Essential | Keeps the explicit subject, details, exclusions, scope and output. |
+| Balanced | Preserves defining reference details such as age, identity, markings and composition. |
+| Strict | Also checks the final result against each requested detail. |
+| Ask first | Checks material ambiguities before choosing an interpretation. Routine details still proceed. |
+
+Every level treats a request for an explanation as a question. If the requested work is blocked, the assistant should explain the limit, complete independent parts and wait for permission before replacing the subject or deliverable. When questions are disabled, it should leave the blocked choice open. Existing permission and safety limits still apply.
+
+Live uses the current configuration. In a saved setup, a change belongs to that working copy. A setup without its own choice inherits the current setting. Loading a preset or restarting an older box needs no profile migration.
+
+### Creative mode
+
+Open **Creative mode** or **Video Creator** with a right-click. The same three controls appear in the sidebar while Creative mode is active. Each left-click switches one control on or off. Right-click to choose a value. Toggle a test back on to recover its previous level.
+
+| Control | Default | What to check |
+| --- | --- | --- |
+| Negative prompts | Always | A separate exclusion prompt reaches each active image and motion sampler. Verify effective guidance. |
+| Image match | Strict | Inspect the actual opening image, including a generated first frame for video. |
+| Video match | Strict | Play the decoded result. Compare actions, fast motion, both sides of cuts and the return to rest. |
+
+**Essential** requires the explicit brief. **Close** also checks defining reference details, pose, perspective, light and, for video, movement order, direction, timing and camera. **Strict** adds fine detail, anatomy, contact and continuity, including flicker and changing identities. **Off** disables that extra check. These are observable requirements, not percentages. The model reviews the actual output, corrects the largest mismatch and repeats within the authorized budget. If a tool is unavailable, progress stalls or a limit is reached, it should report remaining gaps. No setting grants additional tool access, approves charges or starts a render by itself.
+
+### Local Studio workflow
+
+Run these commands from the box root. The portable skills are also available through `node tools/studio.mjs show follow-brief` and `node tools/studio.mjs show visual-prompt-review`.
+
+```sh
+node tools/studio.mjs plan look animation --direction SESSION.json --prompted both --brief "One blue cup slides to a stop on the desk" --out Take01
+node tools/studio.mjs prompt-graph original.json --media both --image-negative "second cup, missing handle" --video-negative "identity drift, sliding after stop, camera shake" --cfg 1.5 --direction SESSION.json --out prepared.json
+node tools/studio.mjs review Take01 --out Review01
+```
+
+Choose `image`, `video` or `both` for the stages being generated. Replace the example paths and exclusions. Use `--negative TEXT` for a single custom list. The graph command writes a fresh ComfyUI API graph without submitting it. It supports conventional text-conditioned KSampler layouts, AnimateDiff Gen1 and the local LTX-Video chains, including the two-stage FLUX to LTX layout. Inspect the result. Unrecognized or ambiguous layouts are rejected. The supplied `--cfg` explicitly overrides each targeted sampler. Omit it to preserve existing active values. A fixed CFG of 1 in these standard graphs can ignore the negative branch. Keep any user-mandated settings and disclose the limitation.
+
+The updated optional local film helper accepts `--negative`, `--no-negative`, `--cfg` and `--direction`. Its default when a negative is active is CFG 1.5. Treat that as a starting point for a trial. Check the installed model and use a supported, authorized setting. Negative text alone does not guarantee a better result. Existing takes stay unchanged.
+
+### Record a test
+
+Studio writes separate image and video checks in `project.json`. Append each attempt to `promptTests.image` or `promptTests.video` in `evidence.json`. For example, a single Essential image check could record
+
+```json
+{
+  "shot": "01",
+  "prompt": "One chipped blue cup with a loop handle on an oak desk",
+  "negative": "duplicate cup, missing handle, repaired rim",
+  "conditioning": "active",
+  "settings": "seed 27, Euler, CFG 1.5",
+  "artifact": "drafts/cup.png",
+  "checks": {
+    "brief": {"pass": true, "observed": "One cup, chip at upper left, complete handle on the right."}
+  }
+}
+```
+
+Use actual observations. For video include time or frame evidence. The latest attempt for each shot and medium must meet every chosen criterion. Keep older attempts. Mark unavailable conditioning as `unsupported`, `ignored` or `unverified` and explain the `limitation`. Studio flags the gap instead of claiming a match. Its evidence check cannot substitute for looking at the result.
+
 
 ## VideoCreator rehearsal
 

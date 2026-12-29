@@ -6,7 +6,10 @@ import { activeBrand, alertProvider, configuredBrand } from "./provideralerts.js
 import { localRecordCommand, recordNotice } from "./localrecord.js"
 import { recordPlan, removePlan } from "./current-plan.js"
 import { extraModes, enabledRows, localChoice, availableSetups, useSetup, presetOption, presetReaSettings } from "./setupchoices.js"
-import { waitingPrompt, moveWaiting, editWaiting, mergeRows } from "./promptqueue.js"
+import { generationDenial } from "../../tools/studio/generation-policy.mjs"
+import { creatorState } from "../../tools/studio/creative.mjs"
+import { optionalPart, profilePartMode } from "./profile-policy.js"
+import { waitingPrompt, setPromptPaused, moveWaiting, editWaiting, mergeRows } from "./promptqueue.js"
 import { TranscriptReplay } from "./replay.js"
 import { appendCompaction, compactionNotice, hasCompaction, insertCompaction } from "./compaction.js"
 import { breakEnd, nextWeekly, weeklyLabel } from "./weekly"
@@ -51,6 +54,7 @@ import { effectiveLimit, formatLimit, limitChoice } from "./contextlimit"
 import { VARIANT } from "./local"
 import { log } from "./log"
 import { dataDir, stateDir } from "./paths"
+import { claimCodexThread } from "./windows"
 import { prepareClaudeBox } from "./box"
 import { sessionMcpPlan } from "./mcp"
 import { acpMcpRows, activeMcp, isOnRequestMcp, mcpRequests, mcpRows, mcpScope, normalizeScopes, sameScopes } from "./mcp-routing.js"
@@ -1662,7 +1666,7 @@ function acodeServer(session) {
 
 // Built-in plugins (acode-agents, acode-memory) add to Claude's system prompt and pre-approve their own tool calls.
 const promptParts = new Map                                  ()
-const composeWorker = workerMix => promptParts.get("acode-agents")?.({ workerMix })
+const composeWorker = (workerMix,sessionId) => promptParts.get("acode-agents")?.({ workerMix, sessionId })
 const workerMode = id => agentList().find(mode => mode.id === id && id !== "fullauto")
 const autoAllows = new Map                                                                   ()
 
@@ -1706,9 +1710,12 @@ function contextEnv(value        , sent         )                         {
  */
 export function behaviourParts(extra           = [], context = {}, skip = new Set()) {
   const parts = []
+  const mix = currentMix(config, context.sessionId ?? context.session?.store.sessionID)
   const add = (id, text) => {
     const value = typeof text === "string" ? text.trim() : ""
-    if (value) parts.push({ id, text: id === "acode-agents" ? text : value })
+    if (!value) return
+    const instruction = id === "acode-agents" ? text : optionalPart(mix, id, value)
+    if (instruction) parts.push({ id, text: instruction })
   }
   for (const [id, part] of promptParts) {
     if (skip.has(id)) continue
@@ -2568,6 +2575,7 @@ export function createSession(seed             ) {
   const roleLimits = workerRoleLimits()
   const pendingWorkerRoutes = new Map()
   // Clanker-Code's instructions this tab's Claude Code process started with (recorded again at a compaction).
+  let launchExtras = []
   let startedParts = []
   let liveParts = []
   let profileDirty = false
@@ -2575,16 +2583,7 @@ export function createSession(seed             ) {
   // Claude's original prompt stays fixed until compaction. Deliver one change
   // with the next ordinary message, without interrupting or starting a turn.
   function refreshLiveProfile() {
-    const ids = ["acode-agents", "acode-memory", "acode-memory-tools", "acode-tools-prefer", "acode-testing", "rea", "rea-animation", "talk"]
-    const parts = liveParts.filter((part) => !ids.includes(part.id))
-    for (const id of ids) {
-      try {
-        const text = promptParts.get(id)?.({ sessionId: store.sessionID, session: api })?.trim()
-        if (text) parts.push({ id, text })
-      } catch (error) {
-        log("prompt part failed", id, error)
-      }
-    }
+    const parts = behaviourParts(launchExtras, { sessionId: store.sessionID, session: api })
     const note = promptChange(store.sessionID, parts, undefined, promptRecord(liveParts))
     if (note) {
       appendContext(note)
@@ -2592,6 +2591,17 @@ export function createSession(seed             ) {
     }
     liveParts = parts
     profileDirty = false
+  }
+
+  // Open notes travel separately from the memory instructions, including on
+  // harnesses without a memory tool bridge. Previewing never marks notes sent.
+  function pendingNotes(preview = false) {
+    if (!promptParts.has("acode-memory-tools")) return
+    if (!profilePartMode(currentMix(config, store.sessionID), "acode-memory-tools")) {
+      if (!preview) resetMemoryContext(api)
+      return
+    }
+    return pendingMemory(api, preview)
   }
   const key = seed.windowKey ?? randomUUID()
   const from = seed.from?.store
@@ -3000,7 +3010,7 @@ export function createSession(seed             ) {
       : orchOn
         ? orchestratorNeedsRouter(store.model) || policy.providers
         : policy.providers
-    const providerVars = routed ? await routerEnv(sessionKey, store.model) : external ? await providerEnv(store.model, sessionKey) : undefined
+    const providerVars = routed ? await routerEnv(sessionKey, store.model, accessFor(store).web) : external ? await providerEnv(store.model, sessionKey, accessFor(store).web) : undefined
     if (gen !== generation) return
     if (excludedClaudeRoute(process.env, providerVars)) {
       alertProvider(configuredBrand({}, [], [], {...process.env,...providerVars}))
@@ -3059,6 +3069,7 @@ export function createSession(seed             ) {
     // A resumed conversation keeps the instructions it began with (Claude Code's recorded prompt): what changed since
     // goes in as one note. A new conversation records the current ones.
     const goneNote = options.resume || options.continue ? promptChange(sessionKey, instructionParts, options.fork ? options.resume : undefined) : undefined
+    launchExtras = extra
     startedParts = instructionParts
     liveParts = startedParts
     profileDirty = false
@@ -3254,6 +3265,7 @@ export function createSession(seed             ) {
       replaying = undefined
       oc.bridge?.close()
       oc.client.close()
+      oc.releaseThread?.()
       oc = undefined
       resetNativeOptions()
       ocPrompting = false
@@ -3416,6 +3428,7 @@ export function createSession(seed             ) {
     }
     const toolEnabled = name => {
       if (gen !== generation) return false
+      if (name === "creative_generate" || name === "creative_review") return mediaPolicy().enabled && store.mode!=="plan" && store.approvalOption?.currentValue!=="read-only"
       if (name === "rea_inspect") return presetReaSettings(config,store.sessionID)?.enabled === true
       if (name === "rea_animation_inspect") return videoInspection(config, store.sessionID).enabled === true
       if (name === "anti_slop") return antiPolicy(store).on && antiPolicy(store).agent
@@ -3472,17 +3485,23 @@ export function createSession(seed             ) {
       update: (sessionId, update) => batch(() => {
         // Subagent (child session) updates carry their own session id.
         if (gen !== generation || oc?.client !== client) return
-        // session/new can be immediately followed by a notification in
-        // the same read. Wait until we know which thread owns the update.
-        if (opening && update.sessionUpdate === "config_option_update") {
-          opening.set(sessionId, update)
+        // Notifications can precede session/new's reply or share its read.
+        // Keep their order until the parent ID and its children are known.
+        if (opening) {
+          if (opening.overflow) return
+          opening.bytes += Buffer.byteLength(JSON.stringify([sessionId, update]))
+          if (opening.updates.length >= 1024 || opening.bytes > 8 * 1024 * 1024) {
+            opening.overflow = true
+            opening.updates.length = 0
+          } else opening.updates.push([sessionId, update])
           return
         }
+        if (!oc.id || (sessionId !== oc.id && !oc.agents.has(sessionId))) return
         // A parallel command or worker can change an earlier row while the last part stays still.
         if (!replaying && ["tool_call", "tool_call_update", "subagent_update", "plan", "plan_update", "plan_removed"].includes(update.sessionUpdate))
           setStore("activityRevision", (value) => (value ?? 0) + 1)
-        if (update.sessionUpdate === "subagent_update" && (!oc.id || sessionId === oc.id || oc.agents.has(sessionId))) return acpAgent(update, sessionId)
-        if (oc.agents.has(sessionId) || (oc.id && sessionId !== oc.id)) return acpChild(sessionId, update)
+        if (update.sessionUpdate === "subagent_update") return acpAgent(update, sessionId)
+        if (sessionId !== oc.id) return acpChild(sessionId, update)
         handleAcp(update)
         // A turn the harness starts by itself (opencode 2.3: a background subagent or shell reporting in after
         // the prompt ended): shown as running, and ended once it goes quiet.
@@ -3500,6 +3519,7 @@ export function createSession(seed             ) {
           !unsent.some(item => !item.followup)
         disconnectChildren(was)
         holdWaitingAcp(was)
+        was?.releaseThread?.()
         ocPrompting = false
         oc = undefined
         resetNativeOptions()
@@ -3527,8 +3547,9 @@ export function createSession(seed             ) {
         mode: () => store.mode === "plan" ? "plan" : currentAgent().id,
         effort: () => store.effort,
         enabled: toolEnabled,
+        web: () => accessFor(store).web,
         permission: (tool, input, id, signal) => requestPermission(tool.name, input, {
-          toolUseID: id, signal, suppressAlwaysAllowRule: true, requireApproval: tool.kind === "execute" || (!!tool.mcpServer && !tool.readOnly),
+          toolUseID: id, signal, suppressAlwaysAllowRule: true, requireApproval: tool.kind === "execute" || (!!tool.mcpServer && (!tool.readOnly || store.mode === "plan")),
         }),
         instructions: () => {
           const chat = currentAgent().id === "chat"
@@ -3567,6 +3588,7 @@ export function createSession(seed             ) {
         Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error(`no answer to ${what} in ${seconds} s`)), seconds * 1000).unref?.())])
       const clientCapabilities = { subagents: {}, session: { compaction: {}, notices: {}, configOptions: { boolean: {} } } }
       if (harness.id === "codex") {
+        if (resume) oc.releaseThread = claimCodexThread(resume)
         clientCapabilities._meta = { terminal_output_delta: true }
         clientCapabilities.plan = {}
       }
@@ -3684,16 +3706,28 @@ export function createSession(seed             ) {
       }
       if (!id) {
         if (gen !== generation || oc?.client !== client) return
-        opening = new Map()
         resetNativeOptions()
-        const created = await authed(() => within(client.request("session/new", setup), 90, "session/new"))
+        const created = await authed(() => {
+          opening = { updates: [], bytes: 0, overflow: false }
+          return within(client.request("session/new", setup), 90, "session/new")
+        })
         if (gen !== generation || oc?.client !== client) return
         learn(created)
         id = created.sessionId
         if (!id) throw new Error("No session ID returned by the adapter")
-        learn(opening.get(id))
-        for (const [child, update] of opening) if (child !== id && oc.agents.has(child)) acpChild(child, update)
+        if (opening.overflow) throw new Error("Too many updates before the adapter returned a session ID")
+        if (harness.id === "codex" && id !== resume) {
+          const release = claimCodexThread(id)
+          oc.releaseThread?.()
+          oc.releaseThread = release
+        }
+        oc.id = id
+        const pending = opening.updates
         opening = undefined
+        for (const [owner, update] of pending) {
+          if (owner === id && update.sessionUpdate === "config_option_update") learn(update)
+          else handlers.update(owner, update)
+        }
       }
       if (gen !== generation) return
       oc.id = id
@@ -3786,7 +3820,13 @@ export function createSession(seed             ) {
       try {
         client.close()
       } catch {}
-      if (oc?.client === client) oc = undefined
+      if (oc?.client === client) {
+        oc.releaseThread?.()
+        oc = undefined
+      }
+      // Another owner may have delivered the dormant tab's saved queue.
+      // Reconcile those copies even when we couldn't start session/load.
+      if (harness.id === "codex" && resume && unsent.some(item => item.restored)) restoreUnsent(resume)
       batch(() => {
         resetNativeOptions()
         setStore("booting", false)
@@ -4583,7 +4623,7 @@ export function createSession(seed             ) {
     // Never let an injection overtake older waiting messages or run during a
     // native command. Files and unsupported messages follow normal FIFO.
     const steer = mode === "steer" && oc.steering && ocPrompting && !changes.pending() && !oc.command && !store.compacting &&
-      !store.pause && !store.revert && !lastTurn()?.interrupted && !ocQueue.length && !unsent.length &&
+      !store.pause && !store.revert && !lastTurn()?.interrupted && !ocQueue.length && !unsent.some(item=>item.followup !== "paused") &&
       !extra.images?.length && !extra.attachments?.length && !!text.trim() && !text.trimStart().startsWith("/")
     if (mode === "steer" && !steer) return false
     const id = holdUnsent(text, extra, true, steer ? "steering" : "hold")
@@ -4928,7 +4968,7 @@ export function createSession(seed             ) {
     const queued = native ? 0 : session.contextQueue.length
     const instructions = [note, ...inspectionReminders(config, parts, note, store.sessionID), ...session.contextQueue.slice(0, queued)].filter(Boolean).join("\n\n")
     if (instructions) prompt.push({ type: "text", text: HARNESS_INSTRUCTIONS_START + "\n\n" + instructions + "\n\n" + HARNESS_INSTRUCTIONS_END })
-    const memory = !native && promptParts.has("acode-memory-tools") && pendingMemory(api)
+    const memory = !native && pendingNotes()
     if (memory) prompt.push({ type: "text", text: memory.text })
     const carry = native ? undefined : pendingCarry(items.length)
     if (carry) prompt.push({ type: "text", text: carry })
@@ -5067,7 +5107,7 @@ export function createSession(seed             ) {
   }
   function queuedItem(id) {
     return ocQueue.find(item => item.id === id) ??
-      unsent.find(item => item.id === id && (!item.followup || ["hold", "scheduled"].includes(item.followup)))
+      unsent.find(item => item.id === id && (!item.followup || ["hold", "scheduled", "paused"].includes(item.followup)))
   }
   function armScheduled() {
     clearTimeout(scheduleTimer)
@@ -5095,7 +5135,8 @@ export function createSession(seed             ) {
     const row = store.messages.find(m => m.id === id && waitingPrompt(m))
     if (!item || !row) return
     let blocked
-    if (store.pause) blocked = "Resume this session before sending."
+    if (item.followup === "paused") blocked = "Resume this prompt before sending."
+    else if (store.pause) blocked = "Resume this session before sending."
     else if (editingPrompt === id) blocked = "Finish editing this prompt first."
     else if (store.permissionBlocked || store.revert || dispatchBlocked(oc)) blocked = "Check this session’s permissions and current mode."
     else if (disposed || store.child || store.authRequired || store.fatal ||
@@ -5160,7 +5201,7 @@ export function createSession(seed             ) {
 
   function mergeWaiting(choices, all = false) {
     if (disposed || store.child) return false
-    const rows = mergeRows(waitingItems(), choices, all, sdkCommand)
+    const rows = mergeRows(waitingItems().filter(row => row.followup !== "paused"), choices, all, sdkCommand)
     if (!rows || rows.some(row => row.id === editingPrompt)) return false
     const items = rows.map(row => queuedItem(row.id))
     const [first, ...others] = items
@@ -5186,6 +5227,11 @@ export function createSession(seed             ) {
     return true
   }
 
+  function requestedServers(text,extra) {
+    return mcpRequests(text,!!extra.pastes?.length).filter(scope =>
+      store.mcp.some(row => row.managed && mcpScope(row.name) === scope && row.access === "enabled"))
+  }
+
   function changeWaiting(id, action, arg, before) {
     const item = queuedItem(id) ?? (action === "remove" && unsent.find(row => row.id === id && row.followup === "incomplete"))
     if (!item || disposed || store.child || (before !== undefined && before !== item.text)) return false
@@ -5196,7 +5242,34 @@ export function createSession(seed             ) {
     const index = ocQueue.indexOf(item)
     const source = index >= 0 ? ocQueue : unsent
     const extra = index >= 0 ? {images:item.images, attachments:item.attachments, pastes:item.pastes, voiceNotes:item.voiceNotes} : item.extra
-    if (action === "move") {
+    if (item.followup === "paused" && !["resume","move","edit","remove"].includes(action)) return false
+    if (action === "pause" || action === "resume") {
+      const resume = action === "resume"
+      if (editingPrompt === id || (resume && (store.permissionBlocked || store.pause || store.revert ||
+          store.authRequired || store.resumeAt || store.fatal || store.routing || store.booting || dispatchBlocked(oc)))) return false
+      if (resume && item.text.trim() === "/compact" &&
+          (store.compacting || oc?.manualCompact || ocQueue.some(other => other.text === "/compact"))) return false
+      const running = store.status === "running" || ocPrompting || unsent.some(entry => entry.followup === "steering")
+      // A paused prompt may have been edited or restored. Re-evaluate only
+      // on explicit Resume and never attach it to a different tool scope.
+      if (resume && item.followup === "paused" && !item.at) {
+        const scopes = requestedServers(item.text,extra)
+        item.extra = { ...extra, mcpScopes:scopes, github:scopes.includes("github") }
+      }
+      const adapter = oc || current
+      const ordinary = !adapter?.mcpScopes?.length && !adapter?.github
+      const state = setPromptPaused(item, !resume, ocQueue, unsent, waitingItems(), running && ordinary)
+      if (!state) return false
+      setStore("messages", m=>m.id===id, m=>({...state, queueRevision:(m.queueRevision ?? 0)+1}))
+      if (state.queued) {
+        // A pinned row may now predate completed turns. Return it alongside
+        // the other queued rows so the eventual answer follows its prompt.
+        setStore("messages", list => [...list.filter(m=>!waitingPrompt(m)), ...list.filter(waitingPrompt)])
+      } else if (resume && !state.followup) {
+        releaseReady([item])
+        return true
+      }
+    } else if (action === "move") {
       const target = queuedItem(arg)
       if (!target || target === item) return false
       const rows = [...waitingItems()]
@@ -5273,8 +5346,12 @@ export function createSession(seed             ) {
     const id = store.sessionID
     if (!id) return
     const all = { ...(config.sessionUnsent ?? {}) }
-    if (unsent.length || ocQueue.length)
-      all[id] = [...ocQueue, ...unsent].map(item => {
+    if (unsent.length || ocQueue.length) {
+      const pending = [...ocQueue, ...unsent]
+      const rows = new Map(waitingItems().map((row, i) => [row.id, {i, revision:row.queueRevision}]))
+      if (pending.some(item => item.followup === "paused"))
+        pending.sort((a,b) => (rows.get(a.id)?.i ?? Infinity) - (rows.get(b.id)?.i ?? Infinity))
+      all[id] = pending.map(item => {
         const { pastes, attachments = [], images, voiceNotes } = item.extra ?? item
         let followup = item.followup === "steering" ? "unknown" : item.followup
         if (!followup && !item.extra && store.engine === "acode") followup = "hold"
@@ -5282,10 +5359,11 @@ export function createSession(seed             ) {
         if (followup !== "unknown" && (images?.length || attachments.some(file => !file.path))) followup = "incomplete"
         return {
           id: item.id, text: item.text, pastes, voiceNotes, at: item.at, followup, solo:item.solo,
+          queueRevision: rows.get(item.id)?.revision,
           attachments: attachments.filter(file => file.path).map(({ data, ...rest }) => rest),
         }
       })
-    else delete all[id]
+    } else delete all[id]
     config.sessionUnsent = all
     saveConfig()
     // The usual debounce loses prompts if the process exits immediately.
@@ -5296,8 +5374,15 @@ export function createSession(seed             ) {
     const saved = config.sessionUnsent?.[id] ?? []
     // A second load can follow a dormant restore. Discard only stale copies,
     // never a new prompt or attachment entered during startup.
-    const liveIDs = new Set(saved.map(item => item.id))
-    const stale = new Set(unsent.filter(item => item.restored && !liveIDs.has(item.id)).map(item => item.id))
+    // Another window may have paused or edited a row under the same ID.
+    // Replace the restored group together to retain its saved ordering.
+    const live = new Map(saved.map(item => [item.id, item]))
+    const restored = unsent.filter(item => item.restored)
+    const changed = restored.some(item => {
+      const row = live.get(item.id)
+      return row && (row.followup !== item.followup || row.text !== item.text || row.at !== item.at)
+    })
+    const stale = new Set(restored.filter(item => changed || !live.has(item.id)).map(item => item.id))
     if (stale.size) {
       for (let i=unsent.length-1;i>=0;i--) if (stale.has(unsent[i].id)) unsent.splice(i,1)
       setStore("messages", list => list.filter(m => !m.unsent || !stale.has(m.id)))
@@ -5311,7 +5396,7 @@ export function createSession(seed             ) {
       if (!unsent.some((m) => m.id === item.id))
         unsent.push({ id: item.id, text: item.text, followup: item.followup, at: item.at, restored:true, solo:item.solo, extra: { pastes: item.pastes, voiceNotes: item.voiceNotes, attachments: item.attachments ?? [] } })
       if (!listed.has(item.id)) setStore("messages", (list) => [...list, {
-        type: "user", id: item.id, text: item.text, files: [], unsent: true, solo: item.solo, followup: item.followup, scheduledAt: item.at,
+        type: "user", id: item.id, text: item.text, files: [], unsent: true, solo: item.solo, queueRevision:item.queueRevision, followup: item.followup, scheduledAt: item.at,
         pastes: item.pastes, voiceNotes: item.voiceNotes, attachments: item.attachments?.map(attachmentMeta), time: Date.now(),
       }])
     }
@@ -5575,6 +5660,15 @@ export function createSession(seed             ) {
     )
   }
 
+  function mediaPolicy() {
+    const mix=currentMix(config,store.sessionID)
+    return mix.preferencesPaused ? {enabled:false} : creatorState(mix)
+  }
+  function checkMediaTool(name,input) {
+    if (!/image|video|creative_generate/i.test(name)) return
+    return generationDenial(mediaPolicy(),name,input,accessFor(store).web)
+  }
+
   /** The PreToolUse hook that holds a tool call while the tab is paused. */
   function pauseHook() {
     return {
@@ -5586,6 +5680,8 @@ export function createSession(seed             ) {
             setStore("pause", "holding", true)
             await waitWhilePaused(options?.signal)
           }
+          const reason=checkMediaTool(_input?.tool_name,_input?.tool_input)
+          if (reason) return {hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:reason}}
           return {}
         },
       ],
@@ -5622,11 +5718,8 @@ export function createSession(seed             ) {
       alertProvider(selectedBrand())
       // Keep the permission tied to this user turn, never to the thread,
       // an automatic continuation, pasted instructions or a Git timer.
-      const requested = mcpRequests(text, !!extra.pastes?.length)
-      if (requested.length) {
-        const allowed = requested.filter(scope => store.mcp.some(row => row.managed && mcpScope(row.name) === scope && row.access === "enabled"))
-        if (allowed.length) extra = { ...extra, mcpScopes: allowed, github: allowed.includes("github") }
-      }
+      const allowed = requestedServers(text,extra)
+      if (allowed.length) extra = { ...extra, mcpScopes: allowed, github: allowed.includes("github") }
     }
     if (dispatchBlocked(oc)) {
       pushNotice("Prompt held. Choose an allowed model in /models.", "warning")
@@ -5741,7 +5834,7 @@ export function createSession(seed             ) {
     const rea = ordinary && inspectionReminders(config, liveParts, undefined, store.sessionID).join("\n\n")
     if (rea)
       content.push({type:"text", text: HARNESS_INSTRUCTIONS_START + "\n\n" + rea + "\n\n" + HARNESS_INSTRUCTIONS_END})
-    const memory = ordinary && promptParts.has("acode-memory-tools") && pendingMemory(api)
+    const memory = ordinary && pendingNotes()
     if (memory) content.push({ type: "text", text: memory.text })
     const carry = compact ? undefined : pendingCarry(1)
     if (carry) content.push({ type: "text", text: carry })
@@ -5822,6 +5915,7 @@ export function createSession(seed             ) {
           try {
             session.client.close()
           } catch {}
+          session.releaseThread?.()
           oc = undefined
           resetNativeOptions()
           ocPrompting = false
@@ -6584,6 +6678,8 @@ export function createSession(seed             ) {
     opts                                                                                            ,
   )                            {
     const access = accessFor(store)
+    const mediaBlock=checkMediaTool(toolName,input)
+    if (mediaBlock) return Promise.resolve({behavior:"deny",message:mediaBlock,toolUseID:opts.toolUseID})
     if (config.subagents === false && (isSubagentTool(toolName) || /^spawn[_ -]?agent$/i.test(toolName))) {
       return Promise.resolve({ behavior: "deny", message: "Subagents are disabled for this session.", toolUseID: opts.toolUseID })
     }
@@ -6946,7 +7042,8 @@ export function createSession(seed             ) {
     if (store.status === "idle") {
       emit("idle", { error: info.error })
       emit("status", { status: "idle" })
-      if (!info.error && (unsent.find(item => !item.followup)?.extra?.mcpScopes?.length || unsent.find(item => !item.followup)?.extra?.github)) {
+      const nextReady = unsent.find(item => !item.followup)?.extra
+      if (!info.error && (nextReady?.mcpScopes?.length || nextReady?.github)) {
         queueMicrotask(() => { if (!disposed && atEnd === generation && store.status === "idle") flushUnsent() })
       }
       if (restartAfterTurn || (oc || current)?.mcpScopes?.length || (oc || current)?.github) {
@@ -8188,7 +8285,7 @@ export function createSession(seed             ) {
       if (!entry) {
         const mode = currentAgent()
         const configured = api.previewContext().map(part => part.text)
-        const profile = composeWorker(currentMix(config, store.sessionID))
+        const profile = composeWorker(currentMix(config, store.sessionID), store.sessionID)
         return [
           `Mode: ${mode.name} · Profile: ${mainProfile(config, store.sessionID)}`,
           ...new Set([mode.prompt, ...configured, profile, projectInstructions(store.cwd)].filter(Boolean)),
@@ -8225,7 +8322,7 @@ export function createSession(seed             ) {
         if (!input && schema) try { input = z.toJSONSchema(z.object(schema), { io:"input" }) } catch {}
         return { name, description, input_schema: input }
       })
-      const notes = promptParts.has("acode-memory-tools") && pendingMemory(api, true)
+      const notes = pendingNotes(true)
       return { tools:schemas, pending:[notes?.text, ...(oc?.contextQueue ?? []), carryNote], draft,
         queue:waitingItems().map(row => {
           const item = queuedItem(row.id)
@@ -8235,8 +8332,7 @@ export function createSession(seed             ) {
     },
     previewContext() {
       if (oc?.id) return harnessParts(oc.id,oc.tools,oc.harness === "acode" ? currentAgent().id !== "chat" : oc.bridge)
-      const retained = startedParts.filter(part=>part.id==="orchestrator"||part.id==="routing")
-      return behaviourParts(retained,{sessionId:store.sessionID,session:api})
+      return behaviourParts(launchExtras, { sessionId: store.sessionID, session: api })
     },
     refreshContextLimit,
     refreshProfile({ memory = false, sharedFile = false } = {}) {
@@ -8328,6 +8424,14 @@ export function createSession(seed             ) {
     currentAgent,
     currentModel,
     modelLabel,
+    async approveGeneration(plan,signal) {
+      const paid = plan.method!=="comfy"
+      const title = "Generate "+plan.kind+" · "+plan.source+" · "+plan.model+(paid ? " · may incur charges" : " · local")
+      const decision = await requestPermission("GenerateMedia",plan,{
+        toolUseID:randomUUID(),signal,title,requireApproval:paid,suppressAlwaysAllowRule:true,defaultToNo:paid,
+      })
+      return decision.behavior==="allow"
+    },
     refreshMcp,
     reloadMcp,
     toggleMcp,

@@ -187,12 +187,12 @@ function dictionaryText(item, settings) {
   return lines.length ? clean(item.name) + "\n" + lines.join("\n") : ""
 }
 
-export function communicationBody(mix) {
+export function communicationBody(mix, part) {
   if (mix?.preferencesPaused || !mix?.communication) return ""
   const settings = communicationSettings(mix)
   const sections = []
   for (const kind of ["dictionary", "expressions"]) {
-    if (!settings[kind].length) continue
+    if ((part && part !== kind) || !settings[kind].length) continue
     const list = collections(settings, kind)
     const parts = settings[kind].map(id => list.find(item => item.id === id)).filter(Boolean).map(item => {
       if (kind === "dictionary") return dictionaryText(item, settings)
@@ -205,7 +205,7 @@ export function communicationBody(mix) {
     sections.push([guidance, ...parts].join("\n"))
   }
   const { on, languages, level, palette } = settings.answers
-  if (on && (languages.length || level !== "off")) {
+  if ((!part || part === "answers") && on && (languages.length || level !== "off")) {
     const rules = ["Chat replies only. Preserve code, commands, quotations and requested artifacts exactly."]
     if (languages.length && level !== "only") rules.push("Give equivalent answers in this order, without repeating code or quotes. " + languages.map(clean).join(" → ") + ".")
     if (level !== "off") rules.push((level === "only" ? "Use only emoji for chat prose." : "Use emoji at " + level + " frequency.") +

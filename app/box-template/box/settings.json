@@ -6,5 +6,6 @@
   "smallSessions": false,
   "scrollbar": true,
   "autoResume": true,
+  "followBrief": { "enabled": false, "level": "balanced" },
   "agentMix": {}
 }

@@ -4,7 +4,7 @@ import { installDwell } from "./dwell.js"
 import { wordmarkSVG } from "./wordmark.js"
 import { renderRecord, renderProviderAlert } from "./phone/transcript.js"
 import { openUsageHistory } from "./phone/history.js"
-import { queueActions, mergeChoice, queueMergeToolbar, patchTranscript, sameSnapshot, originalButton } from "./phone/transcript.js"
+import { queueActions, mergeChoice, queueMergeToolbar, patchChat, sameSnapshot, originalButton } from "./phone/transcript.js"
 import { quotaReset } from "./phone/quota.js"
 import { agentIdentity } from "./phone/tree.js"
 import { activityNote, createWorkflow, identityLine, quotaNote, quotaValue, renderSpend, sinceHitLabel, workerTitleParts } from "./phone/workflow.js"
@@ -413,7 +413,7 @@ function renderMessages() {
   $("app").classList.toggle("fresh", !messages.length)
   $("empty").classList.toggle("hidden", !!messages.length)
   const owner = JSON.stringify([state.active, tab?.sessionId])
-  patchTranscript(box, $("chat"), owner, tab?.transcriptDetail, messages, renderMessage)
+  patchChat(box, $("chat"), owner, tab?.transcriptDetail, messages, renderMessage)
   const key = state.active
   queueMergeToolbar(box, tab?.sessionId, async body => {
     if (!key || state.active !== key) return false
@@ -455,7 +455,12 @@ function renderMessage(message) {
   if (message.type === "user") {
     const div = document.createElement("div")
     div.className = `msg-user${message.unsent && !message.followup ? " unsent" : ""}`
-    div.textContent = message.text
+    if (message.promptPaused) {
+      const preview = document.createElement("span")
+      preview.className = "paused-preview"
+      preview.textContent = message.text
+      div.append(preview)
+    } else div.textContent = message.text
     for (const [index,file] of (message.attachments ?? []).entries()) {
       const label = file.image ? originalButton(file,state.active,message.id,index,token) : document.createElement("span")
       label.className = "msg-file"
@@ -892,6 +897,9 @@ async function refreshLimits() {
 }
 setInterval(refreshLimits, 500)
 
+const workspaceToggles = new Set(["creative", "video", "negative-prompts", "image-match", "video-match", "brief"])
+const generationRows = new Set(["image-sources", "video-sources"])
+
 /** The terminal sidebar's control rows: a click, a right click and ctrl+click run the same commands as there. */
 function renderControls() {
   const spot=$("speaker-card"), actor=localVoice() && state.tab?.companion
@@ -923,10 +931,11 @@ function renderControls() {
     div.dataset.dwellDetail = [...new Set([row.hint,row.action].filter(Boolean))].join(" · ") || div.title
     div.innerHTML = `<span class="icon">${escape(row.icon ?? "")}</span><span>${escape(row.label)}<span class="extra">${escape(row.extra ?? "")}</span></span>`
     if (row.id === "autoresume" && localVoice()) div.children[1].textContent="Auto-resume"
-    if (row.id === "followups" || row.id === "antislop") {
+    if (workspaceToggles.has(row.id) || row.id === "followups" || row.id === "antislop") {
       const delivery = document.createElement("button")
       delivery.className = "ctl-delivery"
-      delivery.setAttribute("aria-label", row.label + ". " + div.title)
+      delivery.setAttribute("aria-label", row.label + (row.extra ?? "") + ". " + div.title)
+      if (workspaceToggles.has(row.id)) delivery.setAttribute("aria-pressed", String(row.on))
       delivery.append(...div.children)
       div.append(delivery)
     }
@@ -971,7 +980,7 @@ function renderControls() {
       }
     }
     if (["remote", "remoteconnect", "discord", "companion"].includes(row.id)) connections.append(div)
-    else if (["preferences", "studio", "styles", "creative", "video", "antislop", "rea", "rea-animation", "memory", "auto-learn", "access", "harness", "sessioncost"].includes(row.id)) workspace.append(div)
+    else if (generationRows.has(row.id) || workspaceToggles.has(row.id) || ["preferences", "studio", "styles", "antislop", "rea", "rea-animation", "memory", "auto-learn", "access", "harness", "sessioncost"].includes(row.id)) workspace.append(div)
     else box.append(div)
   }
   $("workspace-controls").hidden = !workspace.childElementCount
@@ -989,6 +998,7 @@ async function runCommandId(id) {
   if (!id) return
   try {
     // The page's tab: the server focuses it first, so the command acts on the chat shown here.
+    if ((!state.active || state.composingNew) && ["setup.preset","settings.reset"].includes(id)) id += ".new"
     const fresh = id === "tools.setup" && state.composingNew
     await post("web/command", { id, key: state.active, ...(fresh ? { newChat: true, model: $("model").value, agent: state.newAgent } : {}) })
   } catch (error) {
@@ -1200,7 +1210,8 @@ function renderDialog() {
   box.classList.toggle("hidden", !d || !$("terminal").classList.contains("hidden"))
   if (sameSnapshot(box.snapshot, d)) return
   const focused = box.contains(document.activeElement) ? document.activeElement.dataset.setup : undefined
-  const scroll = box.snapshot?.seq === d?.seq ? $("dlg-list").scrollTop : 0
+  const opened = box.snapshot?.seq !== d?.seq
+  const scroll = opened ? 0 : $("dlg-list").scrollTop
   box.snapshot = d
   box.classList.toggle("tool-setup", d?.kind === "toolsetup")
   if (!d) return
@@ -1295,6 +1306,7 @@ function renderDialog() {
   if (document.activeElement !== filter) filter.value = d.filter ?? ""
   let category
   const modelSelection = d.modelPicker ? modelCursorIndex(d) : -1
+  const simplePicker = d.profilePicker && !d.reorder && !d.actions?.length
   for (const [index, option] of (d.options ?? []).entries()) {
     if (option.category !== category) {
       category = option.category
@@ -1307,6 +1319,15 @@ function renderDialog() {
     }
     const row = document.createElement("div")
     row.className = `dlg-row${(d.modelPicker ? index === modelSelection : option.value === d.selected) ? " sel" : ""}`
+    if (simplePicker && !option.side) {
+      row.tabIndex = 0
+      row.setAttribute("role", "button")
+      row.onkeydown = event => {
+        if (event.target !== row || !["Enter", " "].includes(event.key)) return
+        event.preventDefault()
+        if (!event.repeat) row.click()
+      }
+    }
     if (option.modelDetails) row.title = option.modelDetails
     const identity = option.worker ? agentIdentity({ ...option.worker, worker: true }) : null
     const [name, detail] = identity ? workerTitleParts(option.title) : [option.title, ""]
@@ -1363,6 +1384,10 @@ function renderDialog() {
       if (d.rightClick) void dialogAct("right", { value: option.value })
     }
     list.append(row)
+  }
+  if (opened && simplePicker && !box.classList.contains("hidden")) {
+    const choice = list.querySelector(".dlg-row.sel[tabindex]") ?? list.querySelector(".dlg-row[tabindex]")
+    choice?.focus()
   }
 }
 
@@ -1426,6 +1451,8 @@ function renderSend() {
 function renderComposer() {
   renderSend()
   const tab = state.tab
+  const fresh = !state.active || tab && !tab.sessionId && !tab.messages?.some(message => ["assistant", "user"].includes(message.type))
+  $("provider-login-hint").hidden = !state.boot?.loginNeeded || !fresh
   const mode = $("mode")
   // Lists are rebuilt only when they change (a rebuild closes a list that is open, while a reply streams).
   const modes = (state.boot?.agents ?? []).map((agent) => `<option value="${escape(agent.id)}">${escape(agent.name)}</option>`).join("")
@@ -1599,6 +1626,7 @@ async function refreshBoot() {
   finishBoot()
 }
 function finishBoot() {
+  document.querySelector(".start-recommended").hidden = !localBoxes()
   $("hint").hidden = state.boot.promptHints === false
   $("user-name").textContent = state.boot.users.current
   $("avatar").textContent = state.boot.users.current.slice(0, 1).toUpperCase()
@@ -1729,6 +1757,7 @@ async function sendMessage() {
   try {
     const slash = attachments.length || voice ? undefined
       : text.toLowerCase() === "/setup-tools" ? "tools.setup"
+      : /^\/(?:prebuild|preset|present)$/i.test(text) ? "setup.preset"
       : /^\/anti-?slop$/i.test(text) ? "antislop.settings"
       : !destination ? await slashCommandId(text) : undefined
     if (slash) {
@@ -2095,6 +2124,8 @@ async function renderBoxes() {
 
 function openSettings() {
   $("box-section").hidden = !localBoxes()
+  $("reset-section").hidden = !localBoxes()
+  $("reset-user").textContent = state.boot?.box ? "Factory reset Clanker-Code Box…" : "Factory reset Clanker-Code…"
   if ($("settings").classList.contains("hidden")) $("box-out").textContent = ""
   renderSettings()
   $("settings").classList.remove("hidden")
@@ -2214,7 +2245,7 @@ function wireWorkspace() {
       if (narrow()) $("scrim").click()
       try {
         const { commands } = await get("web/commands")
-        const command = commands.find((item) => item.slash === button.dataset.command)
+        const command = commands.find((item) => item.slash === button.dataset.command || item.aliases?.includes(button.dataset.command))
         if (!command) return void openCommands()
         await runCommandId(command.id)
       } catch (error) { toast(error.message) }
@@ -2413,6 +2444,7 @@ function wire() {
   })
   document.documentElement.classList.toggle("light", localStorage.getItem("acode.web.theme") !== "dark")
   $("setup-tools").onclick = () => void runCommandId("tools.setup")
+  $("provider-login-hint").onclick = () => void runCommandId("auth.login")
   $("new-chat").onclick = async () => {
     if (narrow()) layout("right", true)
     state.composingNew = true
@@ -2548,9 +2580,10 @@ function wire() {
     const name = $("new-user").value.trim()
     if (name) void switchUser(name, true)
   }
-  $("reset-user").onclick = () => {
-    if (confirm("Put every setting of this user back to its default? (Saved first; chats, tabs and keys stay.)")) {
-      void post("web/user", { action: "reset", name: state.boot.users.current }).then(() => setTimeout(waitForRestart, 1200))
+  for (const [button,command] of [["reset-options","settings.reset"],["reset-user","settings.factory"]]) {
+    $(button).onclick = () => {
+      $("settings").classList.add("hidden")
+      void runCommandId(command)
     }
   }
   const manageBox = async action => {
@@ -2585,9 +2618,20 @@ function wire() {
   $("quit").onclick = () => confirm("Quit Clanker-Code?") && void post("web/quit").then(() => window.close())
   document.addEventListener("keydown", (event) => {
     if (term.open) return
-    if (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && /^Digit[1-9]$/.test(event.code) &&
-        !state.dialog && !document.querySelector("dialog[open],.overlay:not(.hidden)") && !$("input").disabled) {
-      const tab = state.boot?.tabs?.[Number(event.code.at(-1))-1]
+    const numbered = event.shiftKey && /^Digit[1-9]$/.test(event.code)
+    const step = event.shiftKey ? 0 : event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0
+    if (event.ctrlKey && !event.altKey && !event.metaKey && (numbered || step) &&
+        !event.defaultPrevented && !event.isComposing && !state.dialog &&
+        !document.querySelector("dialog[open],.overlay:not(.hidden)") && !$("input").disabled) {
+      const tabs = state.boot?.tabs ?? []
+      let index
+      if (numbered) index = Number(event.code.at(-1)) - 1
+      else {
+        const current = tabs.findIndex(tab => tab.key === state.active)
+        if (tabs.length < 2 || current < 0) return
+        index = (current + step + tabs.length) % tabs.length
+      }
+      const tab = tabs[index]
       if (!tab) return
       event.preventDefault()
       void selectTab(tab.key).then(()=>{if (state.active===tab.key) $("input").focus()})

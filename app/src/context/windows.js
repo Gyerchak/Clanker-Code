@@ -5,6 +5,8 @@
 // Clanker-Code never mix.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
+import { randomUUID } from "node:crypto"
+import { DatabaseSync } from "node:sqlite"
 import { createSignal } from "solid-js"
 import { log } from "./log"
 import { stateDir } from "./paths"
@@ -25,6 +27,53 @@ const alive = (pid) => {
     return /node|clanker|ccode|acode|agent-code/i.test(readFileSync(`/proc/${pid}/cmdline`, "utf8"))
   } catch {
     return true
+  }
+}
+
+// A tab list can lag a slow load. Serialize the claim itself, never the
+// conversation or the time spent waiting for the adapter. A crashed window
+// leaves no SQLite lock, and the next opener can replace its dead PID.
+function withOwners(run) {
+  mkdirSync(dir, { recursive: true })
+  const db = new DatabaseSync(path.join(dir, "codex-owners.sqlite"))
+  try {
+    db.exec("PRAGMA busy_timeout=1000; BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS owners (id TEXT PRIMARY KEY, pid INTEGER, token TEXT, started TEXT)")
+    run(db)
+    db.exec("COMMIT")
+  } finally {
+    db.close()
+  }
+}
+
+// The Linux process start tick distinguishes reused PIDs after a crash.
+function processStart(pid) {
+  if (process.platform !== "linux") return null
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8")
+    return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] ?? null
+  } catch {
+    return null
+  }
+}
+
+export function claimCodexThread(id) {
+  const token = randomUUID()
+  withOwners(db => {
+    const owner = db.prepare("SELECT pid, started FROM owners WHERE id=?").get(id)
+    if (owner) {
+      const current = processStart(owner.pid)
+      if (current && owner.started ? current === owner.started : alive(owner.pid))
+        throw new Error("This Codex conversation is already open. Close its other tab or window first.")
+    }
+    db.prepare("INSERT OR REPLACE INTO owners VALUES (?, ?, ?, ?)").run(id, process.pid, token, processStart(process.pid))
+  })
+  // A delayed close must never clear a later owner's reservation.
+  return () => {
+    try {
+      withOwners(db => db.prepare("DELETE FROM owners WHERE id=? AND token=?").run(id, token))
+    } catch (error) {
+      log("release Codex conversation", error)
+    }
   }
 }
 

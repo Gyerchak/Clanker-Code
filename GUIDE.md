@@ -95,7 +95,9 @@ Open [Session studio](app/docs/workspace.md#session-studio) with `/game`. On Lin
 
 ## Starting small
 
-Fresh profiles start with automatic follow-ups and optional prompt guidance off. Expand **Tips** at the bottom of Home to find `/setup-tools` and `/preset`. Choose `/preset` to apply Minimal, Coding or Investigation to one conversation or to future ones. `/restore` brings back hidden built-ins. `/restoreall` backs up local changes and restores the original built-ins. Neither command sends a model request. [Profiles and model shortcuts](app/docs/workspace.md#choose-a-starting-profile)
+Fresh profiles start with automatic follow-ups and optional prompt guidance off. Click **Use recommended settings** above **Tips** or enter `/prebuild` (also `/preset` or `/present`). Apply **Coding · Recommended**, VideoCreator, Minimal or Investigation to one conversation or future chats. Expand **Tips** for `/setup-tools`.
+
+**Reset options** clears a conversation's working profile or restores starter defaults. **Factory reset** applies to the current user or the active box. Both save a backup first. A shared box switches to private settings and restarts. To recover hidden built-ins, use `/restore`. To back up edits and restore the originals, use `/restoreall`. See [Profiles and resets](app/docs/workspace.md#choose-a-starting-profile).
 
 In `/models`, combine provider and model terms in any order. Use **Ctrl+G** to choose a group, **Alt+Left** or **Alt+Right** to switch groups, **Ctrl+E** for effort and **Ctrl+R** to refresh. The web composer has a **Find** dialog.
 
@@ -157,6 +159,8 @@ In the phone app, open Settings to reach the current tab’s harness settings or
 Type `/features` to search built-in commands and installed plugin features. Select a row to expand its explanation, or choose **Expand all** and **Collapse all**. Opening a guide entry never runs the command. `/shortcuts` lists the configured key combinations. Use `/hints` to hide or restore everyday shortcut labels and `/tips` to expand the starter guide. Use `/toggle-tips` to hide or show it on the home screen.
 
 **Ctrl+X is a prefix.** Press it once, release it and press a second key within three seconds. The strip shows available choices. For example, Right moves to the next tab and L opens the session list. Esc cancels the prefix. When text is selected, Ctrl+X cuts the selection.
+
+Press **Ctrl+Left** or **Ctrl+Right** to switch one tab at a time. From the first tab, Left wraps to the last. From the last, Right wraps to the first.
 
 Press **Ctrl+Shift+1** through **Ctrl+Shift+9** to focus a numbered session and continue typing. Some terminals reserve these combinations. Ctrl+X followed by a digit, Ctrl+digit and Alt+digit remain available. Tab colors follow the active working mode, with blue for Build and purple for Plan under the default theme.
 
@@ -302,8 +306,9 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   The divider stays inside a long reply as new steps arrive. Reopening a chat restores each
   boundary recorded in its history.
 - When tabs overflow, **<+3** on the left means three earlier tabs are hidden. **+2>** on the right means two later tabs are hidden. Click either count to show the nearest hidden tab on that side.
-- **Break** pauses or resumes work. Click the Git destination above **Push** and **Release** to choose a remote. Review manual actions with `/push-all` or `/release-all`. Right-click **Auto** or use `/git-settings` to choose a trigger, action and commit writer. Auto starts off. Local commit approval applies across Clanker-Box sessions. Push and Release stay in the reviewed window. See [Git Auto](app/docs/workspace.md#git-auto).
+- **Break** pauses or resumes work. Click the Git destination above **Push** and **Release** to choose a remote. Review manual actions with `/push-all` or `/release-all`. Right-click **Auto** or use `/git-settings` to choose a trigger, action and commit writer. Auto starts off. The default writer is **GitHub Copilot · Auto** with a local summary fallback. Local commit approval applies across Clanker-Box sessions. Push and Release stay in the reviewed window. See [Git Auto](app/docs/workspace.md#git-auto).
 - **Follow-ups** sits above **Auto-resume** in Codex sessions. Left-click to switch between **Queue** and **Steer** when supported. Right-click or type `/queue` to choose a mode. Phones have the same choices in Settings.
+  - Click **Pause** on a queued prompt to keep it above the composer. Other prompts can still send. Click **Resume** to send it when idle or return it to the active queue. In the queue list, **Alt+P** toggles the selected prompt. A paused prompt stays paused across restarts. Reattach clipboard-only files after a restart.
   - **Queue** is the default. Selecting Queue releases confirmed held messages on this tab.
   - **Send queued together** in `/queue` or phone Settings switches between **Yes** (join ready prompts into one message in queue order) and **No** (a separate turn for each). The terminal also has a quick switch beside Follow-ups. Changing it is local and never releases a held note. Sent messages and replies count toward normal usage. Native commands keep their own turn.
   - **Organized** below Together numbers ready prompts in queue order. It runs locally. Turning Organized off restores ordinary grouping.
@@ -336,18 +341,19 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   model choice and the permissions inherited by workers depend on the adapter and parent session.
 - Choose **Language order** in `/preferences` to add the optional C++23, C23, JavaScript, CSS and Python guidance. Press **Ctrl+E** on a technical preference to edit its local Markdown copy, then **Ctrl+S** to save. The local copy overrides the bundled card of the same name. Toggle the card with Enter.
 - **Preferences** in the sidebar switches all selected preferences off or on with a left click.
-  Right-click the sidebar row or open `/preferences` → **Preference strength**.
+  Right-click it or use `/preference-settings` to choose **When to apply**. The sidebar shows the effective strength for each selected technical preference.
   **Be aware** is the default. You can also choose **When best**, **When necessary**,
   **Whenever possible**, **Only**, **ALWAYS** or **Always no matter what**.
   **ALWAYS** applies every relevant preference and explains any necessary fallback.
   **Always no matter what** asks before skipping or replacing a blocked preference.
   Independent steps can continue. Pausing keeps the selection and strength.
-  The same level covers technical preferences, Studio workflows and creative styles within the current request and permissions.
+  **Apply everywhere** starts checked. Choosing an individual rule unchecks it. Check it again to clear custom rules and exclusions. Right-click a selected preference to change its strength or exclude its text while keeping the selection.
 - **Preview working profile** in `/preferences` shows the selected mix and its approximate size.
   Optional preferences cover delivery quality, local model fit, measured performance,
-  interaction quality and reproducibility. Only selected entries contribute to the profile.
+  interaction quality and reproducibility. **In-context knowledge** lists other preference names by default. Choose **None** to omit them or select keywords or full text separately for preferences, harness options and built-in profile choices. Reference entries never activate settings. See [Preference settings](app/docs/workspace.md#preference-settings).
 - Open **3D & animation** with `/animation`. Choose Blender for editable 3D models and keyframes or C++23 with Vulkan for procedural animation on Linux. Use `/render-check` for a small local test.
-- Right-click **Creative mode** below Styles, or open [Video Creator](app/docs/creator.md) with `/video-creator`. Leave Creative mode off for an ordinary workflow. [REA](app/docs/rea.md) works independently. Below it, [REA-Animation](app/docs/rea-animation.md) inspects local videos. Right-click or use `/rea-animation` to change the analysis.
+- **Creative mode** starts off. Right-click it below Styles or open [Video Creator](app/docs/creator.md) with `/video-creator`. Choose sources separately in `/image-sources` and `/video-sources`. **Advanced** shows checked providers only.
+- [REA](app/docs/rea.md) works independently. Below it, [REA-Animation](app/docs/rea-animation.md) inspects local videos. Right-click or use `/rea-animation` to change the analysis. **Follow brief** starts off with **Balanced** selected in `/brief`.
 - Open **Profiles** on the workflow map or use `/worker-profiles` to inherit the orchestrator's working instructions, match a task locally, or select a preset by role. Extra worker instructions start off.
 - Select **Session Token Costs .md** below Harness settings or open `/token-costs`. Review the local inventory, waiting prompts and active instructions first. Scroll to the end for usage and the model breakdown. The footer estimates when draft text will cross 90% or 100% of the context window or a configured warning level.
 - Open **/testing** for **All** categories or one type of work. Choose **Always** at the top for every revision. Other approaches cover reproducibility, comparison, state changes and risk. **Default** adds no testing instruction.
@@ -408,7 +414,9 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   replay copies in `harness-chats/`. All models in one project can search that project's library when
   memory tools are enabled. Open notes also work on harnesses without tool support.
 - Open **MCP servers** or type `/mcps` to see external servers for the current harness. Active servers appear first, with GitHub first in its group. **Connected** means the harness confirmed a connection. **Shared** means the adapter accepted the list but did not report individual connections. Clanker-Code's built-in checklist and memory tools are separate.
-- Right-click **MCP servers** or use `/mcp-settings` to import servers and choose which ones this harness can use. Sharing can pass a command, environment and headers to the harness. Codex and opencode start with sharing off. You can grant an individual server access without sharing all of them.
+- Right-click **MCP servers** or use `/mcp-settings` to import servers and choose which ones this harness can use. Sharing can pass a command, environment and headers to the harness. Codex, opencode and the built-in Clanker-Code harness start with sharing off. You can grant an individual server access without sharing all of them.
+- Use `/connect` for a native Google Gemini API key. Open `/gemini` to configure thinking summaries, search grounding, media resolution, output limits, temperature and safety thresholds. The Web access switch still applies.
+- For Google or YouTube tools, choose an MCP server in `/mcp-settings` or import a Gemini or Antigravity configuration. Allow only the services you want to share. `@google` and Google service mentions like `@gmail` request the enabled Google group for that turn. `@youtube` requests the enabled YouTube group separately.
 - To use a configured GitHub server, choose **GitHub → Allow on request**. Start your message with `@github`, for example `@github list my repositories`. An explicit request such as “Use GitHub MCP to create a repository” works from a plain folder too. The adapter reconnects for that request and drops GitHub afterward. Git Auto can stay off. Servers installed directly in an external harness follow that harness’s settings.
 
 ## Use

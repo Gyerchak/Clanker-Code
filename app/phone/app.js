@@ -1,6 +1,6 @@
 import { renderRecord, renderProviderAlert } from "./transcript.js"
 import { formatToolName } from "./tool-names.js"
-import { queueActions, mergeChoice, queueMergeToolbar, patchTranscript, sameSnapshot, originalButton, showOriginal } from "./transcript.js"
+import { queueActions, mergeChoice, queueMergeToolbar, patchChat, sameSnapshot, originalButton, showOriginal } from "./transcript.js"
 import { agentIdentity } from "./tree.js"
 import { activityNote, createWorkflow, createQueue, identityLine, quotaWindows, quotaValue, workerTitleParts } from "./workflow.js"
 // Clanker-Code on a phone: shows the tabs and chats of Clanker-Code running on a computer, sends prompts and files, stops, pauses
@@ -160,7 +160,8 @@ function renderMessage(message) {
   } else if (message.type === "user") {
     box.className = "msg user"
     const tag = message.followup || (message.unsent ? "Not sent" : message.queued ? "Queued" : "")
-    box.innerHTML = escape(message.text) + (tag ? '<div class="queue-state">' + escape(tag) + '</div>' : "") +
+    const text = message.promptPaused ? '<span class="paused-preview">' + escape(message.text) + '</span>' : escape(message.text)
+    box.innerHTML = text + (tag ? '<div class="queue-state">' + escape(tag) + '</div>' : "") +
       (message.attachments ?? []).map(item => fileLink(item.path, item.name)).join("")
     if (message.sendRevision !== undefined || message.retryRevision !== undefined) {
       const key = state.current
@@ -208,7 +209,7 @@ function renderChat() {
     [{ type: "empty", text: state.newChat ? "Write the first message" : state.current ? "Loading…" : state.tabs.length ? "Pick a tab" : "No tabs open in Clanker-Code" }]
   const owner = JSON.stringify([state.current, !!detail, detail?.sessionId])
   const mode = JSON.stringify([detail?.transcriptDetail, prefs, state.serverFiles])
-  patchTranscript(chat, chat, owner, mode, messages, renderMessage, 120)
+  patchChat(chat, chat, owner, mode, messages, renderMessage, 120)
   const key = state.current
   queueMergeToolbar(chat, detail?.sessionId, async body => {
     if (!key || state.current !== key) return false

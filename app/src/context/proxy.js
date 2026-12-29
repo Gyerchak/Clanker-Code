@@ -43,15 +43,14 @@ import {
 const ANTHROPIC = "https://api.anthropic.com"
 const routes = new Map                  ()
 const routers = new Map                ()
-// Preserve Gemini thought signatures across Anthropic proxy turns where
-// Claude Code strips non-Anthropic fields from assistant tool_use blocks.
-const thoughtSignatures = new Map()
-function rememberSignature(id, signature) {
-  if (!id || !signature) return
-  if (thoughtSignatures.size >= 500) thoughtSignatures.delete(thoughtSignatures.keys().next().value)
-  thoughtSignatures.set(id, signature)
+// The Anthropic SDK may drop nonstandard tool metadata on replay. Keep a
+// bounded copy only on the owning proxy route. Direct turns carry their own.
+const signatures = Symbol("Gemini tool signatures")
+function rememberSignature(cache, id, signature) {
+  if (!cache || !id || !signature) return
+  if (cache.size >= 500) cache.delete(cache.keys().next().value)
+  cache.set(id, signature)
 }
-const lookupSignature = (id) => (id ? thoughtSignatures.get(id) : undefined)
 let server
 
 function listen() {
@@ -70,7 +69,7 @@ export async function proxyURL(upstream          ) {
   const port = await listen()
   for (const [token, existing] of routes) if (JSON.stringify(existing) === JSON.stringify(upstream)) return `http://127.0.0.1:${port}/${token}`
   const token = randomBytes(12).toString("hex")
-  routes.set(token, upstream)
+  routes.set(token, { ...upstream, [signatures]: new Map() })
   return `http://127.0.0.1:${port}/${token}`
 }
 
@@ -78,7 +77,7 @@ export async function proxyURL(upstream          ) {
 export async function routerURL(router        ) {
   const port = await listen()
   const token = randomBytes(12).toString("hex")
-  routers.set(token, router)
+  routers.set(token, { ...router, [signatures]: new Map() })
   return `http://127.0.0.1:${port}/${token}`
 }
 
@@ -197,7 +196,7 @@ async function routed(router        , route        , query                    , 
     return res.end(JSON.stringify({ input_tokens: Math.ceil((raw?.length ?? 0) / 4) }))
   }
   if (route !== "/v1/messages") return sendError(res, 404, `clanker router does not handle ${route} for ${target.model}`)
-  const { upstream } = target
+  const upstream = { ...target.upstream, [signatures]: router[signatures] }
   if (target.protocol === "anthropic") {
     // Same protocol, other account: swap the Claude login for the provider key and drop Anthropic-only betas.
     applyVariant("anthropic", body, value)
@@ -301,7 +300,7 @@ function chatRequest(model        , body     , upstream) {
       const calls = list
         .filter((block) => block.type === "tool_use")
         .map((block) => {
-          const sig = block.thoughtSignature ?? lookupSignature(block.id)
+          const sig = isGeminiModel(upstream?.model ?? model) && (block.thoughtSignature ?? upstream?.[signatures]?.get(block.id))
           return {
             id: block.id,
             type: "function",
@@ -314,7 +313,7 @@ function chatRequest(model        , body     , upstream) {
         content: text || (calls.length ? null : ""),
         ...(calls.length ? { tool_calls: calls } : {}),
         ...(reasoning ? { reasoning_content: reasoning } : {}),
-        ...(!calls.length && textSig ? { extra_content: { google: { thought_signature: textSig } } } : {}),
+        ...(isGeminiModel(upstream?.model ?? model) && !calls.length && textSig ? { extra_content: { google: { thought_signature: textSig } } } : {}),
       })
       continue
     }
@@ -388,7 +387,7 @@ function geminiRequest(model, body, upstream) {
           parts.push({ text: block.text ?? "", ...(block.thoughtSignature ? { thoughtSignature: block.thoughtSignature } : {}) })
         } else if (block.type === "tool_use") {
           if (block.id && block.name) callNames.set(block.id, block.name)
-          const sig = block.thoughtSignature ?? lookupSignature(block.id)
+          const sig = block.thoughtSignature ?? upstream?.[signatures]?.get(block.id)
           parts.push({
             functionCall: { name: block.name, args: block.input ?? {}, ...(block.id ? { id: block.id } : {}) },
             ...(sig ? { thoughtSignature: sig } : {}),
@@ -430,7 +429,7 @@ function geminiRequest(model, body, upstream) {
   }))
   const tools = []
   if (declarations.length) tools.push({ functionDeclarations: declarations })
-  if (geminiGoogleSearchEnabled(upstream?.gemini)) tools.push({ googleSearch: {} })
+  if (upstream.webAccess !== false && geminiGoogleSearchEnabled(upstream.gemini)) tools.push({ googleSearch: {} })
   const choice = body.tool_choice
   const toolConfig = declarations.length && choice
     ? {
@@ -517,7 +516,8 @@ class AnthropicStream {
           model
           streaming
 
-  constructor(res                     , model        , streaming         ) {
+  constructor(res                     , model        , streaming, signatureCache) {
+    this.signatureCache = signatureCache
     this.res = res
     this.model = model
     this.streaming = streaming
@@ -577,7 +577,7 @@ class AnthropicStream {
       this.begin("tool", { type: "tool_use", id: toolId, name, input: {} }, key)
       this.content[this.index].partial = ""
     }
-    if (signature) rememberSignature(toolId, signature)
+    if (signature) rememberSignature(this.signatureCache, toolId, signature)
   }
 
   toolArguments(key        , json        ) {
@@ -642,7 +642,7 @@ function sendGeminiRequest(upstream, body, headers, signal, value) {
 async function viaGemini(upstream, body, headers, res, signal, value) {
   const response = await sendGeminiRequest(upstream, body, headers, signal, value)
   if (!response.ok) return upstreamError(res, response)
-  const out = new AnthropicStream(res, body.model, !!body.stream)
+  const out = new AnthropicStream(res, body.model, !!body.stream, upstream[signatures])
   out.usage.input_tokens = estimateInput(body)
   out.start()
   for await (const event of events(response, !!body.stream)) {
@@ -658,7 +658,7 @@ async function viaGemini(upstream, body, headers, res, signal, value) {
 async function viaOpenAI(protocol, upstream, body, headers, res, signal, value) {
   const response = await openAIRequest(protocol, upstream, body, headers, signal, value)
   if (!response.ok) return upstreamError(res, response)
-  const out = new AnthropicStream(res, body.model, !!body.stream)
+  const out = new AnthropicStream(res, body.model, !!body.stream, upstream[signatures])
   out.usage.input_tokens = estimateInput(body)
   out.start()
   const consume = protocol === "responses" ? responsesChunk : chatChunk

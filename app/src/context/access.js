@@ -86,5 +86,5 @@ export function accessSummary(engine) {
     !access.askQuestions && "no questions",
   ].filter(Boolean)
   const parts = [access.autoAllow && "allow all", ...off].filter(Boolean)
-  return parts.length ? parts.join(" · ") : "everything allowed"
+  return parts.length ? parts.join(" · ") : "approval required"
 }

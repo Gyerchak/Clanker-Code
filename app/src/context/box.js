@@ -1,4 +1,4 @@
-import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { execFile, spawn } from "node:child_process"
 import os from "node:os"
 import path from "node:path"
@@ -6,14 +6,14 @@ import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { exit } from "./app"
 import { getBox, registerBox } from "./boxidentity.js"
-import { flushConfig } from "./config"
+import { config, configDir, currentSettings, flushConfig, resetSettings } from "./config"
 import { log } from "./log"
 import { findBinary } from "./platform.js"
 
 // ---------------------------------------------------------------------------
 // clanker-box: when Clanker-Code runs inside a box (launched by box/scripts/clanker-box.sh, which sets ACODE_BOX_DIR), the box
 // uses Clanker-Code's own settings by default. "Own settings" gives the box its own copy (cfg/clanker-code,
-// switched on by the cfg/own-settings marker); "Reset to factory default" goes back to Clanker-Code's settings.
+// switched on by the cfg/own-settings marker). A box reset always targets that private copy.
 // Changing either restarts Clanker-Code: exit code 75 tells the launcher to start it again.
 // ---------------------------------------------------------------------------
 
@@ -21,6 +21,7 @@ export const boxDir = process.env.ACODE_BOX_DIR || undefined
 export const BOX_RESTART = 75
 
 const marker = () => path.join(boxDir , "cfg", "own-settings")
+const ownNotice = "This box uses its own Clanker-Code settings (cfg/clanker-code). Remove this file to use Clanker-Code's settings.\n"
 const boxConfig = () => path.join(boxDir , "cfg", "clanker-code", "config.json")
 const boxDefaults = () => path.join(boxDir , "box", "settings.json")
 const mainConfig = () => process.env.ACODE_MAIN_CONFIG || path.join(os.homedir(), ".config", "clanker-code", "config.json")
@@ -63,16 +64,42 @@ export function setOwnSettings(on         ) {
       mkdirSync(path.dirname(boxConfig()), { recursive: true })
       writeFileSync(boxConfig(), JSON.stringify(initialOwnSettings(), null, 2) + "\n")
     }
-    writeFileSync(marker(), "This box uses its own Clanker-Code settings (cfg/clanker-code). Remove this file to use Clanker-Code's settings.\n")
+    writeFileSync(marker(), ownNotice)
   } else rmSync(marker(), { force: true })
 }
 
-/** Factory default: the box uses Clanker-Code's settings again; its own copy is kept as a dated backup. */
-export function resetBox() {
-  if (!boxDir) return
-  flushConfig()
-  rmSync(marker(), { force: true })
-  if (existsSync(boxConfig())) renameSync(boxConfig(), `${boxConfig()}.bak-${new Date().toISOString().replace(/[:.]/g, "-")}`)
+/** Never touch a shared config, even if a different box window switched the marker. */
+export function resetCurrentSettings(options) {
+  if (!boxDir) return resetSettings(options)
+  const dir = path.dirname(boxConfig())
+  for (const folder of [path.dirname(dir),dir]) {
+    mkdirSync(folder,{recursive:true, mode:0o700})
+    if (!lstatSync(folder).isDirectory()) throw Error("Box settings need a local directory without links.")
+  }
+  const main = path.dirname(mainConfig())
+  if (existsSync(main) && realpathSync(main) === realpathSync(dir))
+    throw Error("Box settings cannot point to the main configuration.")
+  const own = ownSettings()
+  if (own !== (path.resolve(configDir) === path.resolve(dir)))
+    throw Error("Box settings changed. Restart the box before resetting.")
+  if (own) return resetSettings(options)
+  return resetSettings({...options,privateBox:{
+    file:boxConfig(),
+    initial() {
+      // Start with the visible choices, without importing unrelated conversations or projects.
+      const settings = currentSettings()
+      for (const key of ["providers","providersImported","mcpImported"]) {
+        if (config[key] !== undefined) settings[key] = config[key]
+      }
+      const id = options.sessionId
+      if (id && config.sessionAgentMix?.[id]) settings.sessionAgentMix = {[id]:config.sessionAgentMix[id]}
+      return settings
+    },
+    activate() {
+      writeFileSync(marker(),ownNotice,{flag:"wx",mode:0o600})
+      return () => rmSync(marker(),{force:true})
+    },
+  }})
 }
 
 // A new box starts with AGENTS.md only. Create the Claude-specific files

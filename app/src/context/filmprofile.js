@@ -1,4 +1,5 @@
 import { creatorState, creativeBrief, qualityOptions } from "../../tools/studio/creative.mjs"
+import { allowedSources, generationInstruction } from "../../tools/studio/generation-policy.mjs"
 import { mediumPreview } from "../../tools/studio/medium.mjs"
 import { intervals, productionStudy } from "../../tools/studio/study.mjs"
 import { createHash, randomUUID } from "node:crypto"
@@ -20,7 +21,8 @@ export function filmProfile(mix, choices, mode) {
   })
   const creative = creatorState(mix)
   return { version: 1, paused, strength: mode.id, strengthText: mode.text,
-    ...(creative.enabled && !paused ? { quality: qualityOptions(creative), video: creative.video } : {}),
+    ...(creative.enabled && !paused ? { quality: qualityOptions(creative), video: creative.video,
+      generation:{image:{allowed:allowedSources(creative,"image")},video:{allowed:allowedSources(creative,"video")}} } : {}),
     profile, missing: picked.filter(slug => !bySlug.has(slug)) }
 }
 
@@ -45,6 +47,7 @@ export function saveFilmProfile(dir, id, data) {
 export function directionPreview(data) {
   const lines = [data.paused ? "Preferences are paused." : data.strengthText]
   if (data.quality) lines.push(creativeBrief(data.quality))
+  if (data.generation) lines.push(generationInstruction({enabled:true,generation:data.generation}))
   if (data.missing.length) lines.push("Unavailable styles · " + data.missing.join(", "))
   if (!data.profile.length) lines.push("Use the current brief alone.")
   for (const [i, style] of data.profile.entries())

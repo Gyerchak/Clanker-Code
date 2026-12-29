@@ -30,6 +30,7 @@ Run different coding agents in separate tabs. Follow their work in the terminal,
 - [Web Research and TopQuality](app/docs/research.md) · verify sources, check project settings and prepare local inputs with `/references`.
 - [Blood and Bloodshot](app/docs/blood.md) · start an app, render an editable film, check motion and verify a portable handoff.
 - [VideoCreator rehearsal](app/docs/creator.md#videocreator-rehearsal) · start without a style, compare C++ camera and timing choices, and inspect guide and final frames together.
+- [Follow brief and prompt review](docs/creator.md#follow-brief-and-visual-prompt-review) · preserve the requested subject with /brief. In Creative mode, set negative prompts and separate image and video checks.
 - [Creative mode](app/docs/creator.md) · open `/animation` for Blender models, stills, turntables and video or C++23 animation with Vulkan. Test your renderer with `/render-check`.
 - [REA](app/docs/rea.md) · optional local file inspection from `/rea`.
 - [REA-Animation](app/docs/rea-animation.md) · shot timing, storyboards and local video breakdowns from `/rea-animation`.
@@ -216,6 +217,8 @@ docker run --rm -it --init --pull=never -v clanker-code-home:/home/agent -v "${P
 For a source checkout, install [Node.js 26.4 or newer](https://nodejs.org/en/download) with npm. [Download the repository ZIP](https://github.com/Gyerchak/Clanker-Code/archive/refs/heads/main.zip), extract it and run `sh install.sh` on Linux/macOS or double-click `install.cmd` on Windows. The source installers also support `CLANKER_HARNESS` for Codex, Claude Code, OpenCode or DeepSeek. [Installer options](GUIDE.md#installation-options).
 
 ## First session
+
+If Clanker-Code finds no signed-in provider or usable local model, click **Type /login to connect to a provider** below the prompt. It opens sign-in and keeps your draft. You can also use `/connect` for a Google Gemini API key and `/gemini` for model settings.
 
 1. Open a terminal in your project folder. Run `clanker --doctor` to check the installation and available agents. One usable agent is enough.
 2. Run `clanker`. Open **`/clanker`** for local Ollama or choose **Connect** for API keys and compatible servers. To use a separate agent, open `/models` → **Other harnesses** and sign in with `/login` if needed.

@@ -330,6 +330,125 @@ test("Claude history restores only confirmed compaction boundaries in the select
   `)
 })
 
+test("optional instructions follow the active profile and change once on the next ordinary prompt", t => {
+  const check = recoveryWindow(t)
+  check(`
+    const {registerPromptPart, behaviourParts, optionalPart, saveMemory, sessionStore, setOpen} = await import("./window.mjs")
+    const local = {preferenceIntensity:"possible", contextRules:{when:{
+      "acode-memory-tools":"exclude", planning:"exclude", talk:"best", "acode-tools-web":"exclude"
+    }}}
+    Object.assign(config, {memoryUse:true, planning:true, agentMix:{}, sessionAgentMix:{fresh:local}})
+    registerPromptPart("acode-memory-tools", () => "Memory instructions")
+    registerPromptPart("acode-testing", () => "# Testing\\nTESTING_BODY")
+    registerPromptPart("acode-anti-slop", () => undefined)
+    registerPromptPart("acode-tools-web", () => "Web disabled")
+    registerPromptPart("talk", () => "Voice guidance")
+    const ids = () => behaviourParts([], {sessionId:"fresh"}).map(p=>p.id)
+    assert.ok(!ids().includes("planning") && !ids().includes("acode-memory-tools"))
+    assert.ok(ids().includes("acode-tools-web") && !ids().includes("acode-anti-slop"))
+    config.agentMixFile = "claude"
+    assert.ok(ids().includes("planning") && ids().includes("acode-memory-tools"))
+    config.agentMixFile = "prompt"
+    config.planning = false
+    const tab = make()
+    const requests = () => existsSync("requests") ?
+      readFileSync("requests","utf8").trim().split("\\n").map(line=>JSON.parse(line).prompt) : []
+    async function send(text) {
+      const count = requests().length
+      tab.send(text,{manual:true})
+      await until(() => tab.store.status === "idle" && requests().length === count + 1)
+      return requests().at(-1).map(block=>block.text).join("\\n")
+    }
+    try {
+      await tab.start({})
+      assert.ok(tab.store.ready,tab.store.fatal)
+      saveMemory(sessionStore(tab.store),{name:"sample",content:"PRIVATE_NOTE"})
+      setOpen("fresh",["sample"])
+      const parts = tab.previewContext()
+      assert.equal(parts.find(p=>p.id==="talk").text,optionalPart(local,"talk","Voice guidance"))
+      assert.ok(!parts.some(p=>p.id==="memory-manual"))
+      assert.doesNotMatch(tab.costInventory().pending.join(" "),/PRIVATE_NOTE/)
+      const first = await send("first")
+      assert.match(first,/TESTING_BODY/)
+      assert.match(first,/Web disabled/)
+      assert.doesNotMatch(first,/PRIVATE_NOTE/)
+      config.sessionAgentMix.fresh = {preferenceIntensity:"possible", contextRules:{when:{"acode-testing":"exclude"}}}
+      tab.refreshProfile()
+      assert.match(tab.costInventory().pending.join(" "),/PRIVATE_NOTE/)
+      assert.ok(tab.previewContext().some(p=>p.id==="memory-manual"))
+      assert.equal(requests().length,1)
+      const next = await send("next")
+      assert.match(next,/No longer applies/)
+      assert.match(next,/Voice guidance/)
+      assert.match(next,/PRIVATE_NOTE/)
+      assert.doesNotMatch(next,/TESTING_BODY|Web disabled/)
+      assert.equal(await send("last"),"last")
+      assert.equal(readFileSync("opened","utf8"),"session/new fresh\\n")
+    } finally { tab.dispose() }
+  `)
+})
+
+test("Codex isolates startup notifications and live compactions across concurrent tabs", t => {
+  const isolated = fixture(t, `
+    import "./tabs"
+    export { createSession, onSessionEvent } from "./session"
+    export { harnessById } from "./harnesses"
+  `)
+  isolated.write("mock.mjs", `
+    import { createInterface } from "node:readline"
+    const sessionId = "thread-" + process.pid
+    const send = msg => console.log(JSON.stringify({ jsonrpc:"2.0", ...msg }))
+    const update = (owner, update) => send({ method:"session/update", params:{ sessionId:owner, update } })
+    const compact = owner => update(owner, { sessionUpdate:"compaction_update", compactionId:"same", status:"completed" })
+    for await (const line of createInterface({ input:process.stdin })) {
+      const { id, method, params } = JSON.parse(line)
+      if (id == null) continue
+      let result = {}
+      if (method === "initialize") result = { agentInfo:{ name:"offline", version:"0.1" }, agentCapabilities:{} }
+      if (method === "session/new") {
+        compact("foreign")
+        update("foreign", { sessionUpdate:"agent_message_chunk", content:{ type:"text", text:"foreign text" } })
+        update("foreign", { sessionUpdate:"subagent_update", sessionId:"unrelated", title:"foreign agent" })
+        update(sessionId, { sessionUpdate:"notice", title:"first " + sessionId })
+        update(sessionId, { sessionUpdate:"notice", title:"second " + sessionId })
+        result = { sessionId, models:{ currentModelId:"test", availableModels:[{ modelId:"test", name:"Test" }] } }
+      }
+      if (method === "session/prompt") {
+        if (params.sessionId !== sessionId) process.exit(9)
+        compact("foreign")
+        compact(sessionId)
+        result = { stopReason:"end_turn" }
+      }
+      send({ id, result })
+    }
+  `)
+  isolated.check(`
+    import { setTimeout as sleep } from "node:timers/promises"
+    const { createSession, harnessById, onSessionEvent } = await import("./window.mjs")
+    Object.assign(harnessById("codex"), { bin:path.basename(process.execPath), args:[path.resolve("mock.mjs")] })
+    const tabs = [0,1].map(() => createSession({ model:"codex/test", cwd:process.cwd() }))
+    const events = []
+    const off = onSessionEvent(e => { if (e.type === "compacted") events.push(tabs.indexOf(e.session)) })
+    try {
+      await Promise.all(tabs.map(tab => tab.start({})))
+      assert.notEqual(tabs[0].store.sessionID, tabs[1].store.sessionID)
+      assert.deepEqual(events, [])
+      for (const {store} of tabs) {
+        assert.equal(store.ready, true, store.fatal)
+        assert.doesNotMatch(JSON.stringify(store.messages), /foreign|Session compacted/)
+        assert.deepEqual(store.messages.filter(m => m.text?.endsWith(store.sessionID)).map(m => m.text),
+          ["first " + store.sessionID, "second " + store.sessionID])
+      }
+      for (const [i, tab] of tabs.entries()) {
+        tab.send("prompt " + i, { manual:true })
+        for (let n=0; n<250 && (events.length <= i || tab.store.status !== "idle"); n++) await sleep(12)
+        assert.deepEqual(events, i ? [0,1] : [0])
+        assert.doesNotMatch(JSON.stringify(tabs[1-i].store.messages), new RegExp("prompt " + i))
+      }
+    } finally { off(); for (const tab of tabs) tab.dispose() }
+  `)
+})
+
 test("Codex keeps completed compactions in order across streaming and replay without extra prompts", t => {
   const isolated = fixture(t, `
     import "./tabs"
@@ -523,6 +642,27 @@ test("Clanker-Code runs a connected model without a CLI, changes models, records
   `)
 })
 
+test("the built-in client rebuilds optional instructions without leaving a copy in chat", t => {
+  const isolated = fixture(t, directWindow + 'export {registerPromptPart} from "./session"')
+  isolated.check(acodeFixture + `
+    const {registerPromptPart} = await import("./window.mjs")
+    registerPromptPart("acode-anti-slop", () => "OPTIONAL_RULE")
+    try {
+      await tab.start({})
+      tab.setAgent("chat")
+      queue.push({content:"first answer"},{content:"second answer"})
+      await send("first")
+      assert.match(calls[0].messages.find(m=>m.role==="system").content,/OPTIONAL_RULE/)
+      config.sessionAgentMix = {[tab.store.sessionID]:{contextRules:{when:{"acode-anti-slop":"exclude"}}}}
+      tab.refreshProfile()
+      assert.equal(calls.length,1)
+      await send("second")
+      assert.equal(calls.length,2)
+      assert.doesNotMatch(JSON.stringify(calls[1].messages),/OPTIONAL_RULE/)
+    } finally { tab.dispose() }
+  `)
+})
+
 test("Clanker-Code preserves tool results and enforces mode restrictions and shell approval", t => {
   const isolated = fixture(t, directWindow)
   isolated.check(acodeFixture + `
@@ -656,7 +796,9 @@ test("anti-slop agent tool is opt-in, checks only supplied text and stops on dis
 function recoveryWindow(t) {
   const isolated = fixture(t, `
     export { active, initTabs, restoreHandoff, handoffTabs, reopenTab, tabCloseWarning, closeTabsRight, addTab, closeTab, tabs } from "./tabs"
-    export { createSession } from "./session"
+    export { createSession, registerPromptPart, behaviourParts } from "./session"
+    export { optionalPart } from "./profile-policy"
+    export { saveMemory, sessionStore, setOpen } from "../feature-plugins/memorytools"
     export { config, flushConfig, saveConfig } from "./config"
     export { writeConversation, forgetConversation } from "./conversations"
     export { harnessById } from "./harnesses"
@@ -787,6 +929,52 @@ test("a hard stop restores only waiting prompts in edited order and never resend
   `)
 })
 
+test("a paused queue head survives restart and other turns until explicitly resumed", t => {
+  const check = recoveryWindow(t)
+  check(`
+    config.queueBatch="all"
+    config.codexQueue="queue"
+    const tab=make()
+    await tab.start()
+    tab.send("initial",{manual:true})
+    await until(()=>existsSync("submitted"))
+    for (const text of ["first","second","third"]) tab.send(text,{manual:true})
+    const [a,b,c]=tab.waitingItems()
+    assert.equal(tab.changeWaiting(a.id,"pause"),true)
+    assert.equal(tab.changeWaiting(c.id,"pause"),true)
+    assert.equal(tab.changeWaiting(b.id,"pause"),true)
+    assert.equal(tab.changeWaiting(b.id,"resume"),true)
+    assert.deepEqual(tab.waitingItems().map(row=>row.id),[a.id,b.id,c.id])
+    assert.equal(tab.changeWaiting(c.id,"resume"),true)
+    assert.equal(tab.changeWaiting(a.id,"edit","pinned","first"),true)
+    assert.equal(tab.changeWaiting(a.id,"schedule",Date.now()+1000),false)
+    assert.equal(tab.changeWaiting(a.id,"release"),false)
+    assert.equal(tab.sendWaiting(a.id,a.queueRevision),false)
+    assert.deepEqual(config.sessionUnsent.fresh.map(row=>row.text),["pinned","second","third"])
+  `)
+  check(`
+    const tab=make()
+    try {
+      assert.equal(await tab.load("fresh"),true)
+      const submitted=()=>readFileSync("submitted","utf8").trim().split("\\n").filter(Boolean)
+      await until(()=>tab.store.status==="idle" && submitted().includes("third"))
+      assert.deepEqual(submitted(),["initial","second","third"])
+      const [pin]=tab.waitingItems()
+      assert.equal(pin.followup,"paused")
+      assert.equal(pin.queueRevision,2)
+      assert.equal(tab.queueHeld(),0)
+      tab.send("another",{manual:true})
+      await until(()=>tab.store.status==="idle" && submitted().includes("another"))
+      assert.equal(submitted().includes("pinned"),false)
+      assert.equal(tab.changeWaiting(pin.id,"resume"),true)
+      assert.equal(tab.changeWaiting(pin.id,"resume"),false)
+      await until(()=>tab.store.status==="idle" && submitted().includes("pinned"))
+      assert.deepEqual(submitted(),["initial","second","third","another","pinned"])
+      assert.equal(config.sessionUnsent.fresh,undefined)
+    } finally { tab.dispose() }
+  `)
+})
+
 const originalChat = `
   config.sessionModels={previous:"codex/test"}
   config.sessionEngines={previous:"codex"}
@@ -797,6 +985,23 @@ const originalChat = `
   saveConfig()
   flushConfig()
 `
+
+test("waking a dormant queue honors a pause saved under the same prompt ID", t => {
+  const check = recoveryWindow(t)
+  check(originalChat + `
+    const tab=make()
+    try {
+      await tab.load("previous",undefined,false)
+      Object.assign(config.sessionUnsent.previous[0],{followup:"paused",text:"edited",queueRevision:2})
+      saveConfig()
+      flushConfig()
+      await tab.ensureStarted()
+      await until(()=>existsSync("submitted") && readFileSync("submitted","utf8").includes("C") && tab.store.status==="idle")
+      assert.equal(readFileSync("submitted","utf8"),"B\\nC\\n")
+      assert.deepEqual(tab.waitingItems().map(row=>[row.text,row.followup]),[["edited","paused"]])
+    } finally { tab.dispose() }
+  `)
+})
 
 test("failed replacement keeps the old ID and three prompts until a successful model selection", t => {
   const check = recoveryWindow(t)
@@ -875,6 +1080,58 @@ test("a missing thread without recoverable history cannot take queued prompts to
   `)
 })
 
+test("only one window can resume a Codex thread, including after a crash or move", t => {
+  const check = recoveryWindow(t)
+  check(`
+    import { fork } from "node:child_process"
+    import { once } from "node:events"
+    writeFileSync("contender.mjs", \`
+      import path from "node:path"
+      globalThis.fetch = () => Promise.reject(new Error("offline fixture"))
+      const {createSession, config, harnessById} = await import("./window.mjs")
+      Object.assign(harnessById("codex"),{bin:path.basename(process.execPath),args:[path.resolve("recovery.mjs")]})
+      config.sessionEngines = {previous:"codex"}
+      config.sessionModels = {previous:"codex/test"}
+      const tab = createSession({model:"codex/test",cwd:process.cwd()})
+      process.once("message",async () => {
+        await tab.load("previous")
+        process.send({ready:tab.store.ready,error:tab.store.fatal})
+      })
+      process.on("disconnect",()=>process.exit(0))
+      process.send("waiting")
+    \`)
+    const contenders = [0,1].map(() => fork("contender.mjs", [], {execArgv:["--conditions=browser"]}))
+    try {
+      await Promise.all(contenders.map(child => once(child,"message")))
+      const answers = await Promise.all(contenders.map(async child => {
+        const reply = once(child,"message")
+        child.send("load")
+        return (await reply)[0]
+      }))
+      assert.equal(answers.filter(x => x.ready).length, 1, JSON.stringify(answers))
+      assert.match(answers.find(x => !x.ready).error, /already open/)
+      assert.equal(readFileSync("opened","utf8"),"session/load previous\\n")
+    } finally {
+      await Promise.all(contenders.map(async child => {
+        if (child.exitCode != null || child.signalCode) return
+        const exit = once(child,"exit")
+        child.kill("SIGKILL")
+        await exit
+      }))
+    }
+    config.sessionEngines = {previous:"codex"}
+    config.sessionModels = {previous:"codex/test"}
+    for (let i=0;i<2;i++) {
+      const tab = make()
+      await tab.load("previous")
+      assert.equal(tab.store.ready,true,tab.store.fatal)
+      tab.dispose({moved:true})
+    }
+    assert.equal(readFileSync("opened","utf8"),"session/load previous\\n".repeat(3))
+    assert.equal(existsSync("submitted"),false)
+  `)
+})
+
 test("a dormant copy cannot resend prompts already delivered by another tab",t=>{
   const check=recoveryWindow(t)
   check(originalChat + `
@@ -884,6 +1141,7 @@ test("a dormant copy cannot resend prompts already delivered by another tab",t=>
     await until(()=>existsSync("submitted") && readFileSync("submitted","utf8").includes("C") && other.store.status==="idle")
     await asleep.ensureStarted()
     await sleep(100)
+    assert.match(asleep.store.fatal, /already open/)
     assert.equal(readFileSync("submitted","utf8"),"A\\nB\\nC\\n")
     assert.equal(asleep.waitingItems().length,0)
     other.dispose()

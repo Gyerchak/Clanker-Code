@@ -9,7 +9,7 @@ import { dataDir } from "./paths"
 import { harnessHome } from "./harnesshome"
 import { applyPersonalSeed } from "./personal"
 import { findBinary } from "./platform"
-import { mcpPlan, parseGeminiMcpConfig, validMcpName } from "./mcp-routing.js"
+import { isMediaServer, mcpPlan, parseGeminiMcpConfig, validMcpName } from "./mcp-routing.js"
 export { parseGeminiMcpConfig, validMcpName }
 
 // ---------------------------------------------------------------------------
@@ -127,11 +127,12 @@ function geminiServers() {
   return out
 }
 
-/** Save or update a single managed MCP server entry inside Clanker-Code's 0600 auth.json store. */
+/** Add a managed MCP server entry inside Clanker-Code's 0600 auth.json store. */
 export function saveMcpServer(name, server) {
   if (!validMcpName(name)) throw new Error("Invalid MCP server name.")
   if (!server || typeof server !== "object") throw new Error("Invalid MCP server configuration.")
   const servers = read()
+  if (Object.hasOwn(servers,name)) throw new Error("That server already exists. Edit it in the local MCP file.")
   servers[name] = server
   write(servers)
 }
@@ -159,11 +160,21 @@ export function importMcp(source) {
   return added
 }
 
+export function mediaConnection(engine = "claude", name) {
+  if (!isMediaServer(name)) return
+  const server = read()[name]
+  if (!server) return
+  const {entries,rows} = mcpPlan({[name]:server},config,engine,false,resolveCommand,name)
+  if (["missing","unsupported"].includes(rows[0]?.status)) throw Error("Check the configured media server command or transport in /mcps.")
+  return entries[name]
+}
+
+const resolveCommand = name => path.isAbsolute(name)
+  ? existsSync(name) ? name : undefined
+  : findBinary(name,{refresh:true})
+
 export function sessionMcpPlan(engine = "claude", requested = false) {
   applyPersonalSeed()
-  const resolveCommand = name => path.isAbsolute(name)
-    ? existsSync(name) ? name : undefined
-    : findBinary(name,{refresh:true})
   return mcpPlan(read(), config, engine, requested, resolveCommand)
 }
 

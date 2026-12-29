@@ -1,9 +1,10 @@
 import { productionChoice } from "./production"
 import { antiControl } from "../context/anti-slop"
+import { briefControl, creatorControl, creatorSwitches, generationControl } from "../context/controls"
 import { active } from "../context/tabs"
 import { setupOption } from "../context/setup-tools"
 import { openToolSetup } from "./tool-setup"
-import { Show } from "solid-js"
+import { For, Show } from "solid-js"
 import { creatorState, creativeOptions, defaults, videoQuality, toggleVideo } from "../../tools/studio/creative.mjs"
 import { PlanRow } from "./control-row"
 import { reaControl } from "./rea"
@@ -39,12 +40,19 @@ export function CreativeRows(props) {
     <Show when={settings().enabled}>
       <PlanRow icon={settings().video ? "◉" : "○"} label="Video Creator" on={settings().video} color={theme.success}
         click="video.toggle" right="video.settings" action="Toggle · Right settings" />
+      <For each={["image","video"]}>{kind =>
+        <PlanRow {...generationControl(settings(),kind)} color={theme.primary}/>
+      }</For>
+      <For each={creatorSwitches}>{control =>
+        <PlanRow {...creatorControl(control, settings())} color={theme.success}/>
+      }</For>
       <PlanRow icon="◫" label="3D & animation" on={["Blender","C++ / Vulkan"].includes(settings().renderer)}
         click="creative.production" right="creative.production" action="Choose method · Render locally" />
     </Show>
     <PlanRow {...antiControl(active().store)} color={theme.success}/>
     <PlanRow {...reaControl()} color={theme.success}/>
     <PlanRow {...reaAnimationControl()} color={theme.success}/>
+    <PlanRow {...briefControl(active().store)} color={theme.success}/>
   </>
 }
 
@@ -56,6 +64,15 @@ export function CreatorDialog(props) {
       description:props.video ? "Use video direction and review settings on creative work" : "Keep normal Workflow choices separate",
       footer:state().enabled && (!props.video || state().video) ? "on" : "off"},
     ...(!props.video ? [{title:"Video Creator…",value:"video", description:"Performance, camera, sound, output and review",footer:state().video ? "on" : "off"}] : []),
+    ...["image","video"].map(kind=>{
+      const row=generationControl(state(),kind)
+      return {title:row.label+"…",value:row.id,description:"Select allowed sources and configure models",footer:row.on?row.extra.slice(3)+" enabled":"none"}
+    }),
+    ...creatorSwitches.map(({id, key, label, options}) => {
+      const value = state()[key]
+      return { title:label+"…", value:id+".settings", footer:value,
+        description:options.find(option => option.value === value)?.description }
+    }),
     {title:"Prepare references…",value:"references",description:"Chat attachments, local files and missing items"},
     {title:"3D & animation…",value:"production",description:"Blender models and video · C++23 with Vulkan",footer:state().renderer},
     {title:"Bloodshot…",value:"blood.studio",description:"Editable motion graphics, rendering and picture checks"},
@@ -74,10 +91,12 @@ export function CreatorDialog(props) {
     {title:"Preview direction",value:"preview",category:"Check"},
     {title:"Restore quality settings",value:"reset",category:"Check",description:"Keep selected styles and all basic Workflow choices"},
   ]
-  return <DialogSelect title={props.video?"Video Creator":"Creative mode"} options={menu()} onSelect={item=>{
+  return <DialogSelect profilePicker title={props.video?"Video Creator":"Creative mode"} options={menu()} onSelect={item=>{
     const key=item.value
     if(key==="enabled")return save(props.video ? toggleVideo(state()) : {enabled:!state().enabled})
     if(key==="video")return props.openVideo()
+    if(key==="image-sources"||key==="video-sources")return runCommand(key)
+    if(creatorSwitches.some(control => key === control.id+".settings"))return runCommand(key)
     if(key==="references")return runCommand("creative.references")
     if(key==="blood.studio" || key==="creative.continuity")return runCommand(key)
     if(key==="production")return runCommand("creative.production")

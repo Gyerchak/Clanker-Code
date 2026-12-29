@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import {assets,input,images,mentioned,isAssetName} from "./studio/assets.mjs"
 import {media} from "./studio/media.mjs"
+import {exclusions} from "./studio/prompt-review.mjs"
 import {createStudy, exposureText} from "./studio/study.mjs"
 import {sketch,vocal} from "./studio/arrange.mjs"
 import {spawnSync} from "node:child_process"
@@ -22,10 +23,10 @@ const help = `Clanker-Code Studio · all file arguments are relative to your wor
   list [term] | doctor [ID] | show ID | styles [term]
   plan ID [ID …] --brief TEXT --out NEW_FOLDER [--output model|still|turntable|animation] [--reference FILE …] [--from manifest.json]
        [--direction SESSION.json [--apply] | --style LEAD [--style SUPPORT --job PURPOSE]]
-       [--pose TEXT --adapt TEXT --camera TEXT --fps 24 --frames 72]
+       [--pose TEXT --adapt TEXT --camera TEXT --fps 24 --frames 72] [--prompted image|video|both] [--negative TEXT]
   study (--style NAME | --direction SESSION.json [--apply]) --out NEW_FOLDER
         [--pose "one instant" --adapt "layout and materials" --camera TEXT --fps 24 --frames 72]
-        [--render --port PORT --guide LOCAL.png --look LOCAL.png --steps 4 --seed 719 --size 960x544]
+        [--negative TEXT] [--render --port PORT --guide LOCAL.png --look LOCAL.png --steps 4 --seed 719 --size 960x544]
   compose --out NEW_FOLDER [--style NAME | --direction SESSION.json] [--bars 8 --seed 42]
   vocal SCORE.json --lyrics "SYLLABLES" --singer ID [--phonemizer NAME] --out NEW.ustx
   compare --reference FILE --candidate FILE --out NEW_FOLDER [--motion | --audio]
@@ -36,6 +37,7 @@ const help = `Clanker-Code Studio · all file arguments are relative to your wor
   blood probe|landmarks|compare|qa|validate|render|package|verify-package INPUT … --out FRESH
   continuity VIDEO --out FRESH [--at S,S,…] [--reference VIDEO --reference-at S,S,…]
   reference VIDEO --out NEW_FOLDER [--samples 12 | --direction SESSION.json] [--start SEC --seconds SEC]
+  prompt-graph FILE --media image|video|both --out NEW.json [--direction FILE] [--negative TEXT] [--cfg NUMBER]
   review PROJECT [--candidate VIDEO] [--reference VIDEO] [--out NEW_FOLDER]
   diagnose --style SLUG --candidate FILE [--candidate SECOND] --out NEW_FOLDER
   atelier NEW_FOLDER [STYLE_NUMBER …]
@@ -68,6 +70,32 @@ function launch(cmd,file,args) {
 }
 
 async function run([command,...args]) {
+  if(command==="prompt-graph"){
+    const {negativeGraph}=await import("./studio/negative.mjs")
+    const str={type:"string"}
+    const {values:v,positionals:files}=parseArgs({args,allowPositionals:true,options:{
+      media:str,direction:str,out:str,negative:str,"image-negative":str,"video-negative":str,cfg:str}})
+    if(files.length!==1 || !v.out || !["image","video","both"].includes(v.media))
+      throw Error("Use prompt-graph FILE --media image|video|both --out NEW.json")
+    const settings=selectedQuality(v.direction)
+    const input=JSON.parse(readFileSync(files[0],"utf8"))
+    const prompts={}
+    for(const kind of ["image","video"]){
+      const specific=v[kind+"-negative"]
+      if(v.media!==kind && v.media!=="both"){
+        if(specific!==undefined)throw Error("Choose --media "+kind+" or both for --"+kind+"-negative")
+        continue
+      }
+      const custom=specific??v.negative
+      if(settings?.negativePrompts==="off" && custom===undefined)
+        throw Error("Automatic negatives are off. Supply explicit --negative text or leave the graph unchanged.")
+      prompts[kind]=exclusions(kind,"",custom)
+    }
+    const {graph,changes}=negativeGraph(input,{...prompts,cfg:v.cfg===undefined?undefined:Number(v.cfg)})
+    writeFileSync(v.out,JSON.stringify(graph,null,2)+"\n",{flag:"wx",mode:0o600})
+    console.log(JSON.stringify({out:v.out,changes},null,2))
+    return
+  }
   if(command==="blood" || command==="bloodshot"){
     const {bloodCommand}=await import("./blood/index.mjs")
     const result=await bloodCommand(args)
@@ -163,14 +191,14 @@ async function run([command,...args]) {
   if(command==="study"){
     const str={type:"string"}, flag={type:"boolean"}
     const {values:v}=parseArgs({args,options:{style:{...str,multiple:true,default:[]},direction:str,apply:flag,pose:str,camera:str,adapt:str,out:str,
-      frames:str,fps:str,render:flag,port:str,look:str,guide:str,steps:str,seed:str,size:str}})
+      frames:str,fps:str,render:flag,port:str,look:str,guide:str,steps:str,seed:str,size:str,negative:str}})
     if(!v.out)throw Error("Choose a fresh --out directory")
     const choices=resolveDirection(v,config)
     if(choices.length!==1)throw Error("Study needs one active lead. Use plan for blends, or choose a single --style.")
     if(!v.render && [v.port,v.guide,v.look,v.steps,v.seed,v.size].some(x=>x!==undefined))throw Error("Rendering options require --render")
-    const quality=selectedQuality(v.direction)
+    const quality=selectedQuality(v.direction,{localImage:v.render})
     const fps=Number(v.fps??quality?.fps??24)
-    const item=createStudy(choices[0],{subject:v.pose,camera:v.camera,override:v.adapt,fps,frames:Number(v.frames??(quality?.seconds??3)*fps)})
+    const item=createStudy(choices[0],{subject:v.pose,camera:v.camera,override:v.adapt,quality,negative:v.negative,fps,frames:Number(v.frames??(quality?.seconds??3)*fps)})
     const refs=mentioned([v.pose,v.adapt].join(" "))
     if(refs.length)item.assets=refs
     const output=resolve(v.out)
@@ -192,18 +220,20 @@ async function run([command,...args]) {
     writeFileSync(join(output,"direction.md"),"# "+choices[0].title+"\n\n"+exposureText(item)+"\n",{flag:"wx",mode:0o600})
     console.log(output)
     if(v.render)return launch(js,file,[String(Number(v.port)),v.guide?resolve(v.guide):"-",join(output,"frame.png"),item.still,
-      v.seed??"719",v.size??"960x544","--steps",v.steps??"4",...(v.look?["--look",resolve(v.look)]:[])])
+      v.seed??"719",v.size??"960x544","--steps",v.steps??"4",
+      ...(item.promptReview?.image?.negative ? ["--negative",item.promptReview.image.negative] : ["--no-negative"]),
+      ...(v.look?["--look",resolve(v.look)]:[])])
     return
   }
   if(!["plan","compose"].includes(command))throw Error(help)
   const multi={type:"string",multiple:true,default:[]},str={type:"string"}
   const {values:v,positionals:ids}=parseArgs({args,allowPositionals:true,options:{
-    output:str,from:str,style:multi,job:multi,reference:multi,pose:str,camera:str,adapt:str,frames:str,fps:str,brief:str,out:str,direction:str,apply:{type:"boolean"},seed:str,bars:str,bpm:str,key:str,
+    prompted:str,negative:str,output:str,from:str,style:multi,job:multi,reference:multi,pose:str,camera:str,adapt:str,frames:str,fps:str,brief:str,out:str,direction:str,apply:{type:"boolean"},seed:str,bars:str,bpm:str,key:str,
   }})
   if(!v.out)throw Error("Choose a new --out folder")
   if(new Set(ids).size!==ids.length)throw Error("Duplicate workflow selection")
   const profile=resolveDirection(v,config)
-  if(command==="compose" && (ids.length||v.style?.length>1||v.job.length||v.reference.length||[v.brief,v.pose,v.adapt,v.camera,v.frames,v.fps,v.output,v.from].some(x=>x!==undefined)))throw Error("Use compose with a single lead style. Use plan for blends and reference files.")
+  if(command==="compose" && (ids.length||v.style?.length>1||v.job.length||v.reference.length||[v.brief,v.pose,v.adapt,v.camera,v.frames,v.fps,v.output,v.from,v.prompted,v.negative].some(x=>x!==undefined)))throw Error("Use compose with a single lead style. Use plan for blends and reference files.")
   if(command==="plan" && [v.seed,v.bars,v.key,v.bpm].some(value=>value!==undefined))throw Error("Use compose to set bars, seed, key or tempo")
   if(command==="compose"){
     const options=Object.fromEntries(["bars","bpm","seed"].filter(k=>v[k]!==undefined).map(k=>[k, Number(v[k])]))
@@ -221,7 +251,7 @@ async function run([command,...args]) {
   }
   const prepared=v.from===undefined ? undefined : (await import("./studio/prepare.mjs")).preparedInfo(v.from)
   if(prepared?.missing)console.error("Incomplete reference set · "+prepared.missing+" missing. See the manifest before delivery.")
-  console.log(plan({quality,prepared,brief:v.brief,out:v.out,entries:ids.map(card),profile,references:v.reference,jobs:v.job,pose:v.pose,camera:v.camera,adapt:v.adapt,
+  console.log(plan({quality,prompted:v.prompted,negative:v.negative,prepared,brief:v.brief,out:v.out,entries:ids.map(card),profile,references:v.reference,jobs:v.job,pose:v.pose,camera:v.camera,adapt:v.adapt,
     frames:v.frames===undefined?undefined:Number(v.frames),fps:v.fps===undefined?undefined:Number(v.fps)}))
 }
 try {await run(process.argv.slice(2))}catch(e){console.error(e.message);process.exitCode=1}

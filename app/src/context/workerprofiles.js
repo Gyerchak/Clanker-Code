@@ -262,7 +262,7 @@ export function workerInstructions(settings, id, role, task, compose, modeFor) {
   const options = workerOptions(settings, role)
   const mode = options.mode && modeFor?.(options.mode)
   const text = [mode && (mode.prompt?.trim() || "Work in " + mode.name + " mode within your permissions."),
-    selected && compose(selected.mix)?.trim(), options.instructions].filter(Boolean).join("\n\n")
+    selected && compose(selected.mix, id)?.trim(), options.instructions].filter(Boolean).join("\n\n")
   if (text || options.name) return { ...(selected && { profile: selected.name }), ...(options.name && { name: options.name }),
     ...(mode && { mode: mode.name }), text }
 }

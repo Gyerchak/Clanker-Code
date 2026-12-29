@@ -15,10 +15,10 @@ export function preferenceControl(s) {
   return {
     id: "preferences", available: available("agents"), icon: on ? "◉" : "○", on, color: "success",
     label: "Preferences · " + label, extra: shared ? " · shared" : "",
-    shortLabel: on && mode.id === "always-strict" ? "Prefs · Always (strict)" : undefined,
+    shortLabel: on && mode.id === "always-strict" ? "Prefs · Always (strict)" : "Prefs " + label,
     click: "preferences.toggle", right: "preferences.settings", ctrl: "preferences.list",
-    action: on ? "Left off · Right level" : "Left on · Right level",
-    hint: "right click for strength",
+    action: on ? "Left off · Right settings" : "Left on · Right settings",
+    hint: "Right-click for when to apply, individual rules and context. Ctrl+click to select cards.",
   }
 }
 

@@ -706,7 +706,7 @@ export function Prompt(props                                         ) {
         setPromptMode("normal")
         return true
       }
-      if (event.name === "right" && !store_.text && store.suggestion && !props.home) {
+      if (event.name === "right" && !event.ctrl && !store_.text && store.suggestion && !props.home) {
         setText(store.suggestion)
         return true
       }

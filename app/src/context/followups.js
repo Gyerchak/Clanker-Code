@@ -92,6 +92,7 @@ export async function steerText(session, text) {
 }
 
 export const followupNotes = {
+  paused: "Paused · waiting for Resume",
   scheduled: "SCHEDULED",
   hold: "HELD · joins your next idle Codex message",
   steering: "STEERING · awaiting Codex",

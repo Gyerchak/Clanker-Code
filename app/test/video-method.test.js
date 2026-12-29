@@ -34,7 +34,9 @@ test("VideoCreator isolates the active mix, leaves styles empty and preserves th
   const q=profile.quality
   assert.deepEqual([q.renderer,q.output,q.fps,q.renderSamples,q.samples,q.review,q.audio],["C++ / Vulkan","animation",24,16,24,"strict","silent"])
   for(const key of [...mix.toolSkills,...mix.toolWorkflows])assert.ok(cards.some(c=>c.slug===key),key)
-  assert.deepEqual(mix.toolSkills,["motion-planning"])
+  assert.deepEqual(mix.toolSkills,["motion-planning","follow-brief","visual-prompt-review"])
+  assert.deepEqual(profile.generation.image.allowed,["local","copilot","gpt"])
+  assert.deepEqual(profile.generation.video.allowed,["local","gpt"])
   assert.equal(mix.toolWorkflows.includes("singing"),false)
   const settings={sessionAgentMix:{one:picked},rea:{enabled:true},reaAnimation:{enabled:false}}
   assert.equal(sidebarChoice(settings,"one","testingPreferences").video,"always")

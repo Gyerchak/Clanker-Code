@@ -92,6 +92,12 @@ function Frame(props
 function describe(request                   )                                  {
   const input = request.input
   const builtIn = [request.tool, request.title, request.displayName].find(isClankerToolLabel)
+  const inspection = builtIn ? formatToolName(builtIn).split(" · ")[1]?.split(/[ (]/)[0] : request.tool
+  if (["rea_inspect","rea_animation_inspect"].includes(inspection) && typeof input?.file === "string") {
+    const name = inspection === "rea_inspect" ? "REA" : "REA-Animation"
+    const analysis = ["artifact","javascript","api","probe","timing","breakdown"].includes(input.analysis) ? input.analysis : "auto"
+    return { icon:"⚙", title:name + " · " + analysis + " · " + relative(input.file) }
+  }
   if (builtIn) return { icon: "⚙", title: formatToolName(builtIn) }
   switch (request.tool) {
     case "Bash":

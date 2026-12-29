@@ -122,6 +122,8 @@ export function Session() {
   // A subagent opened from its saved log may have no row in the conversation any more: its stand-in then.
   const childPart = createMemo(() => (store.child ? (active().findToolPart(store.child) ?? store.logParts?.[store.child]) : undefined))
   const transcript = createMemo(() => (store.child ? (store.children[store.child] ?? []) : store.messages))
+  const pausedPrompts = createMemo(() => store.child ? [] :
+    store.messages.filter(m => m.followup === "paused" && waitingPrompt(m)))
   const childResult = createMemo(() => {
     const part = childPart()
     if (!part?.output || part.status !== "completed" || selectedWorker()?.running) return
@@ -274,7 +276,7 @@ export function Session() {
                   <Match when={revertIndex() >= 0 && index() + windowStart() > revertIndex()}>
                     <></>
                   </Match>
-                  <Match when={message.repeat}>
+                  <Match when={message.repeat || (!store.child && message.followup === "paused" && waitingPrompt(message))}>
                     <></>
                   </Match>
                   <Match when={true}>
@@ -317,6 +319,11 @@ export function Session() {
             </box>
           </Show>
         </box>
+        <Show when={pausedPrompts().length}>
+          <scrollbox height={Math.min(3, pausedPrompts().length)} flexShrink={0} scrollX={false}>
+            <For each={pausedPrompts()}>{message => <UserMessageView message={message} pinned />}</For>
+          </scrollbox>
+        </Show>
         <box flexShrink={0}>
           <Switch>
             <Match when={store.questions[0]}>{(request           ) => <QuestionPrompt request={request()} />}</Match>
@@ -625,6 +632,15 @@ function UserMessageView(props                          ) {
       },
     }
   }
+  if (props.pinned) return (
+    <box flexDirection="row" height={1} flexShrink={0} gap={1} backgroundColor={theme.backgroundPanel}>
+      <text fg={theme.warning}>Paused</text>
+      <text fg={theme.text} flexGrow={1} flexShrink={1} wrapMode="none" truncate
+        {...queueClick(promptActions)}>{props.message.text.replace(/\s+/g," ").trim() || "Attached files"}</text>
+      <text fg={theme.success} selectable={false} {...queueClick((tab,id)=>promptActions(tab,id,"resume"))}>Resume</text>
+      <text fg={theme.primary} selectable={false} {...queueClick(promptActions)}>Options</text>
+    </box>
+  )
   const [hover, setHover] = createSignal(false)
   const color = createMemo(() => agentColor(agentIndex(store.mode === "plan" ? "plan" : "build")))
   return (
@@ -707,6 +723,7 @@ function UserMessageView(props                          ) {
                   <text bg={theme.primary} fg={theme.selectedListItemText}
                       ref={helpRef("Send waiting prompt", "Ask the harness to send this waiting prompt now. Some turns must wait for the current one to finish.")}
                       {...queueClick((tab,id) => sendPromptNow(tab,id,props.message.queueRevision,!!props.message.solo))}>{props.message.solo ? " Retry current turn " : " Send now "}</text>
+                  <text fg={theme.warning} selectable={false} {...queueClick((tab,id)=>promptActions(tab,id,"pause"))}>Pause</text>
                   <Show when={props.message.solo && (active().waitingDelivery(props.message.id)?.reason ?? props.message.queueReason)}>
                     {reason => <text fg={theme.textMuted}>{reason()}</text>}
                   </Show>

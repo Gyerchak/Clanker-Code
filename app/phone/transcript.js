@@ -61,6 +61,22 @@ export function patchTranscript(box, scroller, owner, mode, messages, render, th
   return true
 }
 
+// Give paused rows their own bounded scroll area outside chat history.
+// Key both lists by session so switching tabs also clears the pinned rows.
+export function patchChat(box, scroller, owner, mode, messages, render, threshold) {
+  let pins = scroller.pausedPrompts
+  if (!pins) {
+    pins = document.createElement("section")
+    pins.className = "paused-prompts"
+    pins.setAttribute("aria-label", "Paused prompts")
+    scroller.after(pins)
+    scroller.pausedPrompts = pins
+  }
+  const paused = messages.filter(message => message.promptPaused)
+  patchTranscript(pins, pins, owner, mode, paused, render)
+  patchTranscript(box, scroller, owner, mode, paused.length ? messages.filter(m => !m.promptPaused) : messages, render, threshold)
+}
+
 // Both browser clients fetch original bytes on demand. Keep credentials out of
 // the image URL and discard the object URL when the viewer closes.
 export async function showOriginal(token, params, name) {
@@ -350,7 +366,8 @@ export function queueActions(message, sessionId, send) {
         content.append(preview, button("Remove", () => apply(action)))
         cancel.focus()
       } else {
-        const delivery = sendNowButton(message, sessionId, async body => {
+        const delivery = message.promptPaused ? button("Resume", () => apply("resume")) :
+          sendNowButton(message, sessionId, async body => {
           if (await send(body) !== false) panel.close()
           else feedback.textContent = "Delivery unavailable. Check the queue."
         })
@@ -372,7 +389,7 @@ export function queueActions(message, sessionId, send) {
         }
         for (const direction of ["up", "down", "first", "last"])
           content.append(button("Move " + direction, () => apply("move", {direction})))
-        content.append(button("Schedule…", () => show("schedule")))
+        if (!message.promptPaused) content.append(button("Schedule…", () => show("schedule")))
         if (message.canRelease) content.append(button("Queue when ready", () => apply("releasePrompt")))
         content.append(button("Remove…", e => e.ctrlKey ? apply("remove") : show("remove")))
         content.firstElementChild.focus()
@@ -390,7 +407,17 @@ export function queueActions(message, sessionId, send) {
     finally { remove.disabled = false }
   })
   remove.title = "Ctrl+click to remove immediately"
-  row.append(sendNowButton(message, sessionId, send), button("Edit", () => open("edit")),
+  const toggle = button(message.promptPaused ? "Resume" : "Pause", async event => {
+    event.stopPropagation()
+    if (toggle.disabled || !row.isConnected) return
+    toggle.disabled = true
+    try {
+      await send({action:message.promptPaused ? "resume" : "pause", sessionId, id:message.id,
+        revision:message.sendRevision ?? message.retryRevision})
+    } finally { toggle.disabled = false }
+  })
+  if (!message.promptPaused) row.append(sendNowButton(message, sessionId, send))
+  row.append(toggle, button("Edit", () => open("edit")),
     remove, button("⚙ Options", () => open("options")))
   return row
 }

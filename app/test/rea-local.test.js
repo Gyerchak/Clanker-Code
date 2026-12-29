@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { reaCapabilities, reaStatus, runRea } from "../tools/rea/index.js"
@@ -60,4 +60,89 @@ test("REA respects cancellation and time limits", async t => {
   const options = await fixture(t, "setInterval(() => {}, 1000)")
   await assert.rejects(runRea("javascript", "--help.js", { ...options, signal: AbortSignal.abort() }), { name: "AbortError" })
   await assert.rejects(runRea("javascript", "--help.js", { ...options, timeoutMs: 300 }), /timed out/)
+})
+
+test("the JavaScript worker receives JSX and TypeScript snapshots with the correct suffix",async t=>{
+  const options = await fixture(t, `
+    import {readdirSync} from "node:fs"
+    const file = readdirSync("source")[0]
+    if (!/^sample\\.(jsx|tsx|ts|cts|mts)$/.test(file)) process.exit(1)
+    console.log(JSON.stringify({normalized_result:{statistics:{parsed_javascript_files:1,parse_failures:0}}}))
+  `)
+  for (const ext of ["JSX","tsx","ts","cts","mts"]) {
+    const name="component."+ext
+    await writeFile(join(options.cwd,name),"export const value = 42")
+    assert.equal(JSON.parse((await runRea("javascript",name,options)).output).parsed_javascript_files,1)
+  }
+})
+
+test("structural reports require verified REA and a recognized unsupported input",async t=>{
+  const options=await fixture(t, `
+    console.log(JSON.stringify({code:"target_unavailable",category:"unsupported_target",details:{bytes:"never disclose"}}))
+    process.exitCode=1
+  `)
+  const name=join(options.cwd,"preview.bin")
+  await writeFile(name,Buffer.from("P6\n1 1\n255\nabc"))
+  const summary=JSON.parse((await runRea("artifact",name,options)).output)
+  assert.equal(summary.inspector,"Clanker-Code")
+  assert.equal(summary.format,"ppm")
+  assert.equal(summary.metadata.width,1)
+  assert.doesNotMatch(JSON.stringify(summary),/never disclose/)
+  await assert.rejects(runRea("artifact",name,{...options,cliPath:"relative"}),/absolute/)
+  await writeFile(name,Buffer.from("P6\n1 1\n255\na"))
+  await assert.rejects(runRea("artifact",name,options),/supported format/)
+  const broken=await fixture(t,'console.error("private diagnostic");process.exitCode=1')
+  await writeFile(name,Buffer.from("P6\n1 1\n255\nabc"))
+  await assert.rejects(runRea("artifact",name,broken),/could not inspect/)
+})
+
+test("semantic timeouts get one clearly partial retry, never a cached or fabricated function list", async t=>{
+  const options=await fixture(t,`
+    import {readFileSync} from "node:fs"
+    if (!process.argv.includes("structure-only")) {
+      console.log(JSON.stringify({code:"provider_timeout",category:"timeout",message:"secret diagnostic"}))
+      process.exitCode=1
+    } else {
+      if (!process.argv.includes("256") || !readFileSync("source/sample.js","utf8").includes("never execute")) process.exit(2)
+      console.log(JSON.stringify({normalized_result:{statistics:{parsed_javascript_files:1,ast_nodes:12}}}))
+    }
+  `)
+  const inspect=()=>runRea("javascript","--help.js",{...options,cache:true})
+  const result=await inspect()
+  assert.equal(result.truncated,true)
+  assert.equal(result.partial,true)
+  assert.equal(JSON.parse(result.output).ast_nodes,12)
+  assert.match(result.output,/Syntax counts only/)
+  assert.doesNotMatch(result.output,/functions|secret/)
+  assert(!((await inspect()).cached))
+})
+
+test("same bytes reuse only a verified report after checking scope, identity and cancellation", async t=>{
+  const options=await fixture(t,`
+    import {readFileSync} from "node:fs"
+    const value=Number(readFileSync("source/sample.js","utf8"))
+    console.log(JSON.stringify({normalized_result:{statistics:{parsed_javascript_files:1,ast_nodes:value,parse_failures:value===3?1:0}}}))
+  `)
+  const root=join(options.cwd,"workspace")
+  const target=join(root,"item.js")
+  await mkdir(root)
+  const inspect=(extra={})=>runRea("javascript",target,{...options,cache:true,workspace:root,...extra})
+  await writeFile(target,"1")
+  assert.equal(JSON.parse((await inspect()).output).ast_nodes,1)
+  assert.equal((await inspect()).cached,true)
+  await assert.rejects(inspect({signal:AbortSignal.abort()}),{name:"AbortError"})
+  await assert.rejects(inspect({cliPath:"relative"}),/absolute/)
+  await assert.rejects(inspect({workspace:join(options.cwd,"scripts")}),/inside this workspace/)
+  await writeFile(target,"2")
+  const changed=await inspect()
+  assert(!changed.cached)
+  assert.equal(JSON.parse(changed.output).ast_nodes,2)
+  await writeFile(target,"3")
+  assert((await inspect()).partial)
+  assert(!((await inspect()).cached))
+  if (process.platform !== "win32") {
+    await rm(target)
+    await symlink(join(options.cwd,"--help.js"),target)
+    await assert.rejects(inspect(),/inside this workspace/)
+  }
 })

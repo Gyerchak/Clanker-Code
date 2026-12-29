@@ -1,5 +1,39 @@
 # Changelog
 
+## v6.16.0 — 2026-12-29
+
+- New chats show a clickable /login hint below the prompt when no signed-in provider or usable local model is detected. Opening it keeps the draft.
+- Pause one queued prompt and keep it pinned above the composer until Resume, including while idle or after reopening. Other messages keep moving. Use Alt+P in the queue list or the controls in the terminal, browser and phone.
+- Keep Codex startup events with their own thread. Two windows sharing Clanker-Code state can no longer resume the same Codex thread at once. Each conversation keeps its own compaction history.
+- Integrate Adrian’s Google Gemini provider and /gemini settings, native MCP tools and on-request Google and YouTube integration. Keep media connectors separate, scope Gemini continuations by session and respect Web access for search grounding.
+
+## v6.15.0 — 2026-12-29
+
+- Open /prebuild above Tips for recommended Coding and VideoCreator profiles, or use /preset. Reset a conversation, restore starter defaults or factory-reset settings for the current app or box with a backup. Resetting a shared box first gives it its own settings.
+- Follow brief starts off with Balanced selected. VideoCreator includes the Follow brief and Visual prompt review skills. Creative mode defaults to Always for negative prompts and separate Strict checks for pictures and videos. Coding keeps Creative mode off until enabled.
+- Choose allowed services in /image-sources and /video-sources. Right-click a checked service for models, connections and options. Pictures start with Local, GitHub Copilot and GPT. Videos start with Local and GPT. GPT video requires a compatible connector. Generated takes and review observations stay in the workspace.
+- New Git Auto writers use GitHub Copilot CLI by default. Existing choices stay in place. If no draft is available, Clanker uses a local summary.
+
+## v6.14.1 — 2026-12-29
+
+- Preserve the Follow brief and Visual prompt review skills, independent image and video checks, and negative prompt controls from the VideoCreator workspace.
+
+## v6.14.0 — 2026-12-29
+
+- Right-click Preferences or open `/preference-settings` to choose when guidance applies. Set a strength or exclude a single part without losing the selection. Check Apply everywhere to restore the shared strength.
+- In-context knowledge starts with the names of unselected preferences. Choose None, Keywords or Full text independently for preference cards, built-in harness options and library choices. The picker estimates the extra context before you select a preset.
+- The sidebar shows the current strength and individual technical preference rules. Optional guidance follows the current session or profile. Required permission and inspection rules stay in force.
+
+## v6.13.0 — 2026-12-29
+
+- Press Ctrl+Left or Ctrl+Right to switch one tab at a time in the terminal and web app. Moving past either end wraps to the opposite end. With one tab open, the arrows stay available for editing.
+
+## v6.12.0 — 2026-12-28
+
+- REA recognizes JSX and TypeScript in both the main app and boxes. When REA reports an unsupported format, Clanker-Code can check PNG, JPEG, PPM, uncompressed WAVE and SPIR-V structure locally.
+- Unchanged files can reuse a sanitized report after permission, workspace, content and runtime checks. Large JavaScript jobs can return clearly labeled syntax counts if full analysis exhausts its budget.
+- Repeated reads keep a denied inspection visible. Changing a runtime path pauses REA across profiles until verified. The permission prompt identifies the requested file and analysis.
+
 ## v6.11.0 — 2026-12-28
 
 - The terminal tab bar shows a separate count on each side. Click either count to move to the nearest hidden tab there.

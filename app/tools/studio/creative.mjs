@@ -1,6 +1,11 @@
 // These defaults belong to the application. Selected values are copies
 // kept in a working mix. Memory and third-party profiles never set defaults.
+import { negativeModes, matchLevels, promptInstructions } from "./brief.mjs"
+
 export const creativeOptions = Object.freeze(Object.fromEntries(Object.entries({
+  negativePrompts: negativeModes.map(option=>option.value),
+  imageMatch: matchLevels.map(option=>option.value),
+  videoMatch: matchLevels.map(option=>option.value),
   fidelity: ["reference-led","interpretation","explore"],
   renderer: ["match medium","Blender","C++ / Vulkan","drawn animation","local hybrid"],
   output: ["match brief","model","still","turntable","animation"],
@@ -52,9 +57,27 @@ export function toggleVideo(state) {
   return {...state,enabled:true,video,...(toMotion?{output:"animation"}:{})}
 }
 
+// Remember a level across toggles, setup switches and restarts. These two
+// UI-only keys never enter the exported quality settings.
+export function togglePromptOption(state,key,value) {
+  const allowed=creativeOptions[key]
+  if(!["negativePrompts","imageMatch","videoMatch"].includes(key) ||
+    value!==undefined && !allowed.includes(value))throw Error("Invalid prompt setting")
+  const memory=key+"Previous"
+  const keep=allowed.includes(state[memory]) && state[memory]!=="off" ? state[memory] : defaults[key]
+  const next=value ?? (state[key]==="off" ? keep : "off")
+  return { [key]:next, ...(key!=="negativePrompts" && next==="off" ? {[memory]:state[key]==="off"?keep:state[key]} : {}) }
+}
+
 export function creatorState(mix) {
   const saved=mix?.creative ?? {}
-  return { ...qualityOptions(saved),
+  const remembered={}
+  for(const key of ["imageMatch","videoMatch"]){
+    const value=saved[key+"Previous"]
+    if(saved[key]==="off" && creativeOptions[key].includes(value) && value!=="off")remembered[key+"Previous"]=value
+  }
+  return { ...qualityOptions(saved), ...remembered,
+    ...(saved.generation ? {generation:saved.generation} : {}),
     enabled: typeof saved.enabled==="boolean" ? saved.enabled : !!mix?.workflow?.includes("video-creator"),
     video: saved.video !== false }
 }
@@ -121,6 +144,7 @@ export function creativeBrief(input, timing) {
   if(q.renderer==="Blender" && ["model","still"].includes(q.output))return [
     "## Creative mode", methodNote(q),
     "Direction · "+q.fidelity+". Check normals, pivot, units, material slots, topology and linked textures. Compare the silhouette at front, side and three-quarter views. No soundtrack or time-based deliverable is needed unless requested.",
+    q.output==="still" && promptInstructions({...q,videoMatch:"off"}),
     q.output==="still" && "Render a still at "+q.resolution+" using "+q.renderSamples+" samples for the first study. Inspect surface detail at full size.",
   ].filter(Boolean).join("\n\n")
   return [
@@ -130,6 +154,7 @@ export function creativeBrief(input, timing) {
     `Staging · ${q.cast}, ${q.animation}, ${q.depth}, ${q.camera}. Editing · ${q.edit}. Establish intent, obstacle, physical action, reaction and a consequence. Tie each cut and each graphic to a specific change in meaning.`,
     `Inspect ${q.samples} reference frames and both sides of cuts. Compare ${q.alternatives} rehearsals with one variable changed at a time. Review · ${q.review}. Check composition, anatomy, contact, timing, style and continuity before scaling. Compare the encoded result to the evidence and a plausible alternative. Keep rejected drafts and a correction log.`,
     "For people, test pelvis, ribs, shoulders, spine, head, joint limits, foot plants and fingers around grips. Block shapes belong only in guides. Keep identity consistent over changing views. Animate deforming shapes or rigged volumes, with occlusion and follow-through.",
+    promptInstructions(q),
     audio,
   ].filter(Boolean).join("\n\n")
 }

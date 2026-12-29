@@ -78,6 +78,7 @@ export class AcodeClient {
         this.id = params.sessionId ?? randomUUID()
         if (params.sessionId) this.messages = previousTurns(readConversation(this.id, this.cwd))
         if (Array.isArray(params.mcpServers)) await this.mcp.connect(params.mcpServers, { cwd: this.cwd })
+        if (this.closed) throw Error("Session closed.")
         return { sessionId: this.id }
       case "session/set_config_option":
         if (this.active) throw new Error("Wait for this reply to finish before changing models.")
@@ -132,7 +133,7 @@ export class AcodeClient {
       if (!this.availableTools().includes(tool)) throw new Error("The tool was disabled while waiting for permission.")
       this.update("tool_call_update", { toolCallId, status: "in_progress" })
       const input = decision.updatedInput ?? block.input
-      if (block.name === "rea_animation_inspect")
+      if (block.name === "rea_animation_inspect" || block.name === "rea_inspect")
         await resolveFile(await realpath(this.cwd), input.file, signal)
       output = await tool.run(input, { signal })
       if (afterRead && tools.some(t => t.name === "rea_inspect")) {
@@ -143,6 +144,8 @@ export class AcodeClient {
     } catch (error) {
       failed = true
       output = signal.aborted ? "Interrupted" : String(error.message || "Tool failed").slice(0, 2048)
+      if (block.name === "rea_inspect" && afterRead && !signal.aborted)
+        await afterRead(block.name, block.input, undefined, output)
     }
     this.update("tool_call_update", { toolCallId, status: failed ? "failed" : "completed",
       content: [{ type: "content", content: { type: "text", text: output } }] })
@@ -171,7 +174,7 @@ export class AcodeClient {
           ...(tools.length && { tools: tools.map(({ name, description, input_schema }) => ({ name, description, input_schema })) }) }
         const messageId = randomUUID()
         const chunk = (event, text) => this.update(event, { messageId, content: { type: "text", text } })
-        const result = await streamProvider(upstream, body, {
+        const result = await streamProvider({ ...upstream, webAccess: this.options.web?.() === true }, body, {
           signal, onText: text => chunk("agent_message_chunk", text), onThought: text => chunk("agent_thought_chunk", text),
         })
         signal.throwIfAborted()

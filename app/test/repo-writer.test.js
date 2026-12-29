@@ -1,7 +1,10 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { readdir, stat } from "node:fs/promises"
-import { draftCommit } from "../src/context/repo-writer.js"
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { commitMessage } from "../src/context/repo-auto.js"
+import { copilotModel, draftCommit } from "../src/context/repo-writer.js"
 
 const input = {action:"commit",count:2,files:["src/nav.js","test/nav.js"]}
 const options = {model:"acode/local/test",effort:"medium"}
@@ -28,6 +31,62 @@ function fake() {
   }
   return {api,calls,write:(opts,data=input,signal)=>draftCommit(data,opts,signal,async()=>api)}
 }
+
+test("the default Copilot writer uses a clean, tool-free CLI turn and falls back locally",{skip:process.platform==="win32"},async t=>{
+  const dir=await mkdtemp(path.join(tmpdir(),"clanker-copilot-test-"))
+  const cli=path.join(dir,"copilot")
+  const env={PATH:dir,HOME:dir,XDG_DATA_HOME:dir,COPILOT_HOME:dir,COPILOT_GITHUB_TOKEN:"",GH_TOKEN:"private",GITHUB_TOKEN:"private",
+    COPILOT_ALLOW_ALL:"true",COPILOT_PROVIDER_BASE_URL:"private",ACODE_BOX_DIR:"private"}
+  const prior={...process.env}
+  t.after(async()=>{
+    for (const key of Object.keys(env)) {
+      if (key in prior) process.env[key]=prior[key]
+      else delete process.env[key]
+    }
+    await rm(dir,{recursive:true,force:true})
+  })
+  Object.assign(process.env,env)
+  const user={login:"developer",host:"https://github.com"}
+  const config="// account\n"+JSON.stringify({lastLoggedInUser:user,plugins:["private"],oauthToken:"private"})
+  await writeFile(path.join(dir,"config.json"),config)
+  await writeFile(cli,`#!${process.execPath}
+    const fs = process.getBuiltinModule("node:fs")
+    const env = process.env
+    const home = env.COPILOT_HOME
+    fs.writeFileSync(env.PATH+"/request",JSON.stringify({
+      args:process.argv.slice(2), cwd:process.cwd(), files:fs.readdirSync("."), home,
+      leaked:["GH_TOKEN","GITHUB_TOKEN","COPILOT_ALLOW_ALL","COPILOT_PROVIDER_BASE_URL","ACODE_BOX_DIR"].filter(k=>env[k]),
+      config:JSON.parse(fs.readFileSync(home+"/config.json","utf8")), input:fs.readFileSync(0,"utf8")
+    }))
+    console.log("Update navigation")
+  `,{mode:0o700})
+  let loads=0
+  const write=(data,signal)=>draftCommit(data,undefined,signal,async()=>{loads++;throw Error("unexpected chat adapter")})
+  const data={...input,files:["src/nav.js","@/menu","auth.json","api/.env"],diff:"private diff"}
+  assert.equal(copilotModel,"github-copilot/auto")
+  assert.equal(await write(data),"Update navigation")
+  const call=JSON.parse(await readFile(path.join(dir,"request"),"utf8"))
+  assert.deepEqual(call.files,[])
+  assert.deepEqual(call.leaked,[])
+  assert.deepEqual(call.config,{lastLoggedInUser:user,loggedInUsers:[user]})
+  assert.equal(await readFile(path.join(dir,"config.json"),"utf8"),config)
+  assert.doesNotMatch(call.args.join(" "),/private|nav\.js|--allow-|--trust-folder/)
+  for (const arg of ["--model=auto","--silent","--available-tools=ask_user","--no-ask-user","--disable-builtin-mcps",
+    "--no-custom-instructions","--no-auto-update","--sync-session=off","--log-level=none"])assert.ok(call.args.includes(arg))
+  assert.doesNotMatch(call.input,/@|private diff/)
+  assert.deepEqual(JSON.parse(call.input.split("\n")[1]),{...input,files:["src/nav.js","@/menu"]})
+  await assert.rejects(stat(call.cwd),{code:"ENOENT"})
+  await assert.rejects(stat(call.home),{code:"ENOENT"})
+  const fallback=()=>commitMessage([input],"commit",write,new AbortController().signal)
+  await writeFile(cli,"#!/bin/sh\nprintf 'first\\nsecond\\n'\n")
+  assert.equal(await fallback(),"Update 2 files")
+  await writeFile(cli,"#!/bin/sh\necho 'private diagnostic' >&2\nexit 1\n")
+  await assert.rejects(write(input),{message:"GitHub Copilot CLI could not draft a commit subject."})
+  // Simulate ENOENT without letting discovery fall through to a real system installation.
+  await writeFile(cli,"#!/nonexistent/clanker-copilot-stub\n")
+  assert.equal(await fallback(),"Update 2 files")
+  assert.equal(loads,0)
+})
 
 test("one direct turn receives only bounded relative filenames and no repository contents",async()=>{
   const {calls,write}=fake()
@@ -79,7 +138,7 @@ test("Sol Low starts an empty ACP session and reads only that session's answer",
       }
     }
   }
-  assert.equal(await write(),"Update navigation")
+  assert.equal(await write({model:"codex/gpt-6.2-sol",effort:"low"}),"Update navigation")
   assert.deepEqual(calls,["initialize","session/new","session/set_model","session/set_config_option","session/prompt"])
   assert.equal(closed,true)
   await assert.rejects(stat(folder),{code:"ENOENT"})

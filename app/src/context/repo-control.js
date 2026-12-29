@@ -5,10 +5,11 @@ import { dataDir } from "./paths.js"
 import { listRepoRemotes, NoRepositories, planLocalRepos, repoRoot } from "./repo-actions.js"
 import { autoScope, startRepoAuto } from "./repo-auto.js"
 import { boxApproval, boxWorkspace } from "./repo-box.js"
+import { copilotModel, draftCommit } from "./repo-writer.js"
 
 // Only local commits may be shared across box windows. Push and Release
 // always require an explicit review in the window that will run them.
-const defaults={action:"push",trigger:"change",minutes:15,idle:false,writer:true,model:"codex/gpt-6.2-sol",effort:"low"}
+const defaults={action:"push",trigger:"change",minutes:15,idle:false,writer:true,model:copilotModel,effort:"default"}
 const [current,setCurrent]=createSignal({})
 const scans=new Map()
 const box=process.env.ACODE_BOX_DIR && path.resolve(process.env.ACODE_BOX_DIR)
@@ -81,12 +82,13 @@ function start(cwd,plan,settings,idle,notify,revision) {
     generateMessage:settings.writer ? async(payload,signal)=>{
       status("Drafting a commit subject…")
       try {
-        const {draftCommit}=await import("./repo-writer.js")
         return await draftCommit(payload,settings,signal)
       } catch(error) {
         signal.throwIfAborted()
         fallback=true
-        notify("warning","Commit writer unavailable. Using a local subject.")
+        notify("warning",settings.model===copilotModel
+          ?"GitHub Copilot unavailable. Check the CLI and login. Using a local subject."
+          :"Commit writer unavailable. Using a local subject.")
         throw error
       }
     }:undefined,

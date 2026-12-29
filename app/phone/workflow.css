@@ -325,6 +325,17 @@ button.send-now:disabled { opacity: .6; cursor: wait; }
 .local-record section small { display: block; margin-bottom: .28rem; color: var(--muted); }
 .local-record footer { border-top: 1px solid var(--border); padding-top: 12px; color: var(--text); }
 
+.paused-prompts:empty { display: none; }
+.paused-prompts {
+  flex: none; max-height: 26dvh; overflow-y: auto; overscroll-behavior: contain;
+  width: 100%; max-width: var(--measure, 820px); margin: 0 auto; padding: 4px 8px;
+}
+.paused-prompts .msg-user, .paused-prompts .user {
+  max-width: 100%; margin: 4px 0; padding: 6px 12px; border-left: 3px solid var(--primary, var(--accent));
+}
+.paused-prompts .paused-preview { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.paused-prompts .tag, .paused-prompts .queue-state { color: var(--primary, var(--accent)); }
+.paused-prompts .queue-actions { margin-top: 4px; }
 .queue-actions, .queue-dialog > div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .queue-dialog {
   box-sizing: border-box; width: min(94vw, 460px); max-height: 90dvh; padding: 16px;

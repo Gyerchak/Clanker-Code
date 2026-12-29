@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { isDeepStrictEqual } from "node:util"
@@ -166,8 +167,8 @@ const STATE_KEYS = new Set([
 export const savedSettingsDir = path.join(configDir, "saved-settings")
 
 /** The settings part of the config (what Save stores and Reset clears). */
-export function currentSettings() {
-  const settings = Object.fromEntries(Object.entries(config).filter(([key]) => !isState(key)))
+export function currentSettings(source = config) {
+  const settings = Object.fromEntries(Object.entries(source).filter(([key]) => !isState(key)))
   if (settings.stopAfter?.tabs) settings.stopAfter = { ...settings.stopAfter, tabs: {} }
   return settings
 }
@@ -190,7 +191,7 @@ export function listSavedSettings() {
       const full = path.join(savedSettingsDir, file)
       try {
         const data = JSON.parse(readFileSync(full, "utf8"))
-        return { name: file.slice(0, -5), file: full, savedAt: data.savedAt ?? statSync(full).mtime.toISOString(), count: Object.keys(data.settings ?? {}).length }
+        return { name: file.slice(0, -5), file: full, savedAt: data.savedAt ?? statSync(full).mtime.toISOString(), count: Object.keys(data.settings ?? {}).length, profile: !!data.profile }
       } catch {
         return undefined
       }
@@ -216,14 +217,59 @@ function replaceSettings(next) {
 /** Put saved settings back (the current ones are saved first, as "before-restore"). */
 export function restoreSettings(file) {
   const data = JSON.parse(readFileSync(file, "utf8"))
+  if (data.profile) {
+    const {id, mix} = data.profile
+    if (typeof id !== "string" || !id || !isObject(mix)) throw Error("Invalid conversation profile backup.")
+    return updateProfileSettings("before-restore", current => ({
+      patch:{sessionAgentMix:{...current.sessionAgentMix,[id]:mix}},
+    }))
+  }
   saveSettings("before-restore")
   replaceSettings(data.settings)
 }
 
-/** Every setting back to its default (the current ones are saved first, as "before-reset"). */
-export function resetSettings() {
-  const backup = saveSettings("before-reset")
-  replaceSettings({})
+// A shared box resets a private copy. Never merge its changes into this process's main config on exit.
+export function resetSettings({factory = false, sessionId, privateBox} = {}) {
+  const target = privateBox?.file ?? file
+  const dir = path.dirname(target)
+  if (process.env.ACODE_BOX_DIR && path.resolve(target) !== path.resolve(process.env.ACODE_BOX_DIR,"cfg","clanker-code","config.json"))
+    throw Error("Reset must use the box's own settings.")
+  const present = lstatSync(target,{throwIfNoEntry:false})
+  if (present && !present.isFile()) throw Error("Reset needs a local configuration file.")
+  const disk = present ? JSON.parse(readFileSync(target,"utf8")) : {}
+  if (!isObject(disk)) throw Error("Invalid settings. Restore the configuration file first.")
+  const before = privateBox ? (present ? disk : privateBox.initial()) : merge(base, config, copy(disk))
+  const backupDir = path.join(dir,"saved-settings")
+  mkdirSync(backupDir,{recursive:true, mode:0o700})
+  if (!lstatSync(backupDir).isDirectory()) throw Error("Saved settings must be a local directory.")
+  const savedAt = new Date().toISOString()
+  const backup = path.join(backupDir,"before-reset-" + savedAt.replace(/[:.]/g,"-") + ".json")
+  const record = sessionId
+    ? {profile:{id:sessionId, mix:before.sessionAgentMix?.[sessionId] ?? before.agentMix ?? {}}}
+    : {settings:currentSettings(before)}
+  writeFileSync(backup,JSON.stringify({savedAt,...record},null,2)+"\n",{flag:"wx",mode:0o600})
+  const next = {...before}
+  if (sessionId) {
+    next.sessionAgentMix = {...before.sessionAgentMix,[sessionId]:{}}
+  } else {
+    if (factory) {
+      for (const key of Object.keys(next)) if (!isState(key)) delete next[key]
+      if (before.stopAfter?.tabs) next.stopAfter = {tabs:before.stopAfter.tabs}
+    }
+    Object.assign(next,freshProfileDefaults())
+    delete next.agentMix
+  }
+  if (!!present !== existsSync(target) || (present && !isDeepStrictEqual(JSON.parse(readFileSync(target,"utf8")),disk)))
+    throw Error("Settings changed on disk. Try again.")
+  if (privateBox) {
+    const undo = privateBox.activate()
+    try { writeConfigFile(target,next) } catch (error) { undo(); throw error }
+  } else {
+    commitConfig(next)
+    clearTimeout(timer)
+    timer = undefined
+    setRevision(n=>n+1)
+  }
   return backup
 }
 
@@ -301,13 +347,17 @@ function merge(before                     , mine                     , disk     
  * (and takes the others' changes), so one window no longer reverts another's settings or saved tabs.
  */
 let unreadable = 0
-function commitConfig(merged) {
-  mkdirSync(configDir, { recursive: true })
-  const temp = `${file}.${process.pid}.tmp`
+function writeConfigFile(destination,merged) {
+  mkdirSync(path.dirname(destination), { recursive: true })
+  const temp = `${destination}.${randomUUID()}.tmp`
   try {
-    writeFileSync(temp, JSON.stringify(merged, null, 2) + "\n", {mode:0o600})
-    renameSync(temp, file)
+    writeFileSync(temp, JSON.stringify(merged, null, 2) + "\n", {flag:"wx",mode:0o600})
+    renameSync(temp, destination)
   } finally { rmSync(temp, {force:true}) }
+}
+
+function commitConfig(merged) {
+  writeConfigFile(file,merged)
   for (const key of Object.keys(config)) if (!(key in merged)) delete config[key]
   Object.assign(config, copy(merged))
   base = copy(merged)

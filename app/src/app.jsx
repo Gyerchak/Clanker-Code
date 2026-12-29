@@ -40,6 +40,7 @@ import { dataDir } from "./context/paths"
 import { ACCESS, accessEngine, accessEngineName, accessEngines, accessFor, setAccess, syncAccess } from "./context/access"
 import { decodePasteBytes, stripAnsiSequences, TextAttributes } from "@opentui/core"
 import { authFile, harnessModel, harnessStatus, importFromOpencode, providerKind, providerName, providers, modelRoutes, modelScanSummary, refreshModelLists, refreshHarnessModels, refreshProviders, saveKey, splitModel } from "./context/providers"
+import { providerLoginNeeded, refreshProviderLogin } from "./context/provider-login"
 import { discoverHarness, HARNESSES, harnessById, harnessSetup, harnessTick } from "./context/harnesses"
 import { isSolInstant } from "./context/solinstant"
 import { sessionStore, listMemories, openMemories } from "./feature-plugins/memorytools"
@@ -59,7 +60,8 @@ import { openRepos, openGitRemote, openGitSettings, toggleGitAuto, restoreBoxAut
 import { closeRepoControls } from "./context/repo-control.js"
 import { dropsBlocked, selectionWithPaths, textWithPaths } from "./context/attachments"
 import { modelVariants } from "./context/variants"
-import { boxDir, ownSettings, resetBox, restartBox, setOwnSettings } from "./context/box"
+import { boxDir, ownSettings, restartBox, setOwnSettings } from "./context/box"
+import { confirmReset, resetRows } from "./component/prebuild"
 import { ensureMcpFile, importMcp, mcpFile, saveMcpServer, validMcpName } from "./context/mcp"
 import { activeMcp, isGithub, isGoogleMcp, isOnRequestMcp, isYoutubeMcp, mcpLabel, mcpMention, mcpScopeLabel, mcpStatus } from "./context/mcp-routing.js"
 import { discoverMods, ensureModsDir, modEnabled, modsDir, modsEnabled, modsShows, setModEnabled, setModsSetting } from "./context/mods"
@@ -73,7 +75,7 @@ import { forgetPlan, planRate } from "./context/usage"
 import { effortCost, effortStats, refreshEffortStats } from "./context/effortstats"
 import { APP_NAME, appVersion } from "./context/version"
 import { liveStatus } from "./context/live"
-import { config, configRevision, listSavedSettings, reloadConfig, resetSettings, restoreSettings, saveConfig, saveSettings } from "./context/config"
+import { config, configRevision, listSavedSettings, reloadConfig, restoreSettings, saveConfig, saveSettings } from "./context/config"
 import {
   actions,
   exit,
@@ -1378,6 +1380,7 @@ function DialogConnect() {
           return openURL(authFile)
         }
         if (option.value === ":gemini-mcp") {
+          if (isRemoteLinkInput()) return
           const servers = importMcp("gemini")
           void refreshMcp()
           return toast.show({ variant: "success", message: `Imported ${servers} Gemini / Antigravity MCP servers` })
@@ -2012,7 +2015,7 @@ const GOOGLE_MCP_PRESETS = [
   { title: "NotebookLM", value: "notebooklm", description: "NotebookLM notebooks (@notebooklm)" },
 ]
 
-function openManagedMcpSetup(preset, { edit, onImported, onSaved }) {
+function openManagedMcpSetup(preset, { edit, onImported, onSaved, local }) {
   const configureServer = (name, defaultEnvKey) => {
     if (!validMcpName(name)) return toast.error("Invalid MCP server name.")
     dialog.push(() => <DialogSelect localOnly title={"Configure " + mcpLabel(name) + " MCP"}
@@ -2026,22 +2029,20 @@ function openManagedMcpSetup(preset, { edit, onImported, onSaved }) {
         if (value === "edit") { dialog.pop(); return edit() }
         if (value === "import") { dialog.pop(); return onImported() }
         if (value === "http") {
-          return dialog.replace(() => <DialogPrompt title={mcpLabel(name) + " MCP URL"}
+          return dialog.replace(() => <DialogPrompt localOnly title={mcpLabel(name) + " MCP URL"}
             placeholder="https://example.com/mcp"
             onConfirm={raw => {
+              if (!local()) return
               const url = raw.trim()
               if (!/^https?:\/\/[^/\s]+/i.test(url) || !URL.canParse(url)) return toast.error("Enter a valid HTTP or HTTPS MCP URL.")
               const parsed = new URL(url)
               if (parsed.username || parsed.password) return toast.error("Enter an MCP URL without embedded credentials.")
               const allowSecret = parsed.protocol === "https:" || ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname)
-              if (!allowSecret) {
-                try { saveMcpServer(name, { type: "http", url }) } catch (error) { return toast.error(error) }
-                dialog.pop()
-                return onSaved(name)
-              }
-              dialog.replace(() => <DialogPrompt secret title={mcpLabel(name) + " Bearer token / API key (optional)"}
+              if (!allowSecret) return toast.error("Remote MCP servers need HTTPS. Local servers can use HTTP.")
+              dialog.replace(() => <DialogPrompt localOnly secret title={mcpLabel(name) + " Bearer token / API key (optional)"}
                 placeholder="Leave blank if the server handles auth itself"
                 onConfirm={token => {
+                  if (!local()) return
                   const key = token.trim()
                   if (key && /[^!-~]/.test(key)) return toast.error("Paste a single token without spaces.")
                   const server = { type: "http", url, ...(key ? { headers: { Authorization: "Bearer " + key } } : {}) }
@@ -2051,15 +2052,17 @@ function openManagedMcpSetup(preset, { edit, onImported, onSaved }) {
                 }} />)
             }} />)
         }
-        dialog.replace(() => <DialogPrompt title={mcpLabel(name) + " command"}
-          placeholder={name === "youtube" ? "e.g. npx -y @modelcontextprotocol/server-youtube" : "e.g. uvx workspace-mcp"}
+        dialog.replace(() => <DialogPrompt localOnly title={mcpLabel(name) + " command"}
+          placeholder="Installed server command and arguments"
           onConfirm={raw => {
+            if (!local()) return
             const parts = raw.trim().split(/\s+/).filter(Boolean)
             if (!parts.length) return toast.error("Enter the MCP server command.")
             const [command, ...args] = parts
-            dialog.replace(() => <DialogPrompt secret title={(defaultEnvKey || "API key") + " (optional)"}
+            dialog.replace(() => <DialogPrompt localOnly secret title={(defaultEnvKey || "API key") + " (optional)"}
               placeholder="Leave blank if configured separately or via OAuth"
               onConfirm={secret => {
+                if (!local()) return
                 const key = secret.trim()
                 if (key && /[^!-~]/.test(key)) return toast.error("Paste a single key without spaces.")
                 const server = {
@@ -2110,7 +2113,8 @@ function DialogMcp(props) {
     if (value === ":google" || value === ":youtube") {
       return openManagedMcpSetup(value.slice(1), {
         edit,
-        onImported: () => importSource("gemini"),
+        local,
+        onImported: () => { if (local()) importSource("gemini") },
         onSaved: name => {
           void refreshMcp()
           notify("Saved " + mcpLabel(name) + " in auth.json. Select it here to allow on request (" + (mcpMention(name) ?? "@google") + ").")
@@ -2143,7 +2147,7 @@ function DialogMcp(props) {
     const rows = store.mcp.map(server => ({
       title:mcpLabel(server.name), value:server.name,
       category:activeMcp(server) ? "Active" : "Servers",
-      description:server.status === "request" ? "Start a prompt with " + (mcpMention(server.name) ?? "@github") : server.locked ? "Off in MCP file" : server.scope,
+      description:server.media ? "Creative mode only" : server.status === "request" ? "Start a prompt with " + (mcpMention(server.name) ?? "@github") : server.locked ? "Off in MCP file" : server.scope,
       footer:mcpStatus[server.status] ?? server.status,
       gutter:<text fg={activeMcp(server) ? theme.success : server.status==="failed" ? theme.error : theme.textMuted}>⊙</text>,
     }))
@@ -3120,6 +3124,7 @@ export async function resetLimit() {
 
 /** After a Claude Code login or logout: the plan and usage may be another account's; idle tabs pick it up now. */
 function afterClaudeLogin(login) {
+  refreshProviderLogin()
   forgetPlan()
   void refreshCatalog()
   void pollPlanUsage(true)
@@ -3136,6 +3141,7 @@ function afterClaudeLogin(login) {
  * the login go out. The login lands where the harness reads it in Clanker-Code too (harnesshome.js links it).
  */
 function afterHarnessLogin(id, login = true) {
+  refreshProviderLogin()
   for (const tab of tabs()) {
     if (tab.store.engine !== id) continue
     if ((login && (tab.store.authRequired || tab.store.fatal)) || (tab.live && !tab.updateBlocker())) void tab.restart(true)
@@ -3281,7 +3287,7 @@ function DialogSavedSettings() {
       options={list.map((item) => ({
         title: item.name,
         value: item.file,
-        description: `${item.count} settings`,
+        description: item.profile ? "Conversation profile" : `${item.count} settings`,
         footer: new Date(item.savedAt).toLocaleString([], { dateStyle: "short", timeStyle: "short" }),
       }))}
       onSelect={(option) => {
@@ -3388,7 +3394,6 @@ function DialogSettings() {
             get: () => ownSettings(),
             set: (value         ) => setOwnSettings(value),
           },
-          { key: "box.reset", title: "Box: reset to factory default", description: "back to Clanker-Code's settings (own copy kept as a backup)", get: () => !ownSettings(), set: () => {} },
         ]
       : []),
     { key: "harness.settings", title: "Harness settings…", description: "native options and skills for this tab", get: () => true, set: () => {} },
@@ -3473,7 +3478,6 @@ function DialogSettings() {
     { key: "mods.dialog", title: "Mods…", description: "Claude Code mods: which load, what Clanker-Code draws", get: () => modsEnabled(), set: () => {} },
     { key: "settings.save", title: "Save settings…", description: "keep these settings under a name, to bring back later", get: () => false, set: () => {} },
     { key: "settings.restore", title: "Restore saved settings…", description: "put a saved set of settings back", get: () => false, set: () => {} },
-    { key: "settings.reset", title: "Reset to defaults", description: "every setting back to default (saved first; tabs, history and keys stay)", get: () => false, set: () => {} },
   ]
   // Right-click (or ctrl+o) on a row: its own settings, where it has some.
   const configure = (key) => {
@@ -3516,10 +3520,7 @@ function DialogSettings() {
       ...(setting.key === "orchestrator" ? { footer: `${orchestrator().enabled ? "on" : "off"} · routing ${subagentRouting().enabled ? "on" : "off"}` } : {}),
       ...(setting.key === "settings.save" ? { footer: "save", gutter: <text fg={theme.textMuted}>{" ⇩ "}</text> } : {}),
       ...(setting.key === "settings.restore" ? { footer: `${listSavedSettings().length} saved`, gutter: <text fg={theme.textMuted}>{" ⇧ "}</text> } : {}),
-      ...(setting.key === "settings.reset" ? { footer: "reset", gutter: <text fg={theme.textMuted}>{" ↺ "}</text> } : {}),
-      // The reset row is an action, not a switch.
-      ...(setting.key === "box.reset" ? { footer: ownSettings() ? "press to reset" : "already default", gutter: <text fg={theme.textMuted}>{" ↺ "}</text> } : {}),
-    }))
+    })).concat(resetRows().map(row => ({...row,footer:"reset",gutter:<text fg={theme.textMuted}>{" ↺ "}</text>})))
   })
   return (
     <DialogSelect
@@ -3570,40 +3571,11 @@ function DialogSettings() {
           dialog.replace(() => <DialogSavedSettings />, undefined, "large")
           return
         }
-        if (option.value === "settings.reset") {
-          dialog.replace(() => (
-            <DialogConfirm
-              title="Reset settings"
-              message="Every setting goes back to its default. The current ones are saved first (Restore saved settings… → before-reset). Tabs, prompt history, providers and keys stay."
-              onConfirm={() => {
-                resetSettings()
-                applyConfigChange()
-                dialog.clear()
-                toast.show({ variant: "success", message: "Settings reset to defaults (saved as before-reset)", duration: 5000 })
-              }}
-              onCancel={() => dialog.replace(() => <DialogSettings />, undefined, "large")}
-            />
-          ))
-          return
-        }
+        if (confirmReset(option.value, applyConfigChange)) return
         if (option.value === "box.own") {
           setOwnSettings(!ownSettings())
           toast.show({ variant: "info", message: ownSettings() ? "Box: own settings, restarting…" : "Box: Clanker-Code's settings, restarting…", duration: 2000 })
           setTimeout(() => restartBox(), 600)
-          return
-        }
-        if (option.value === "box.reset") {
-          dialog.replace(() => (
-            <DialogConfirm
-              title="Reset this box"
-              message="The box goes back to Clanker-Code's settings. Its own settings are kept as a dated backup in cfg/clanker-code. Clanker-Code restarts."
-              onConfirm={() => {
-                resetBox()
-                dialog.clear()
-                setTimeout(() => restartBox(), 300)
-              }}
-            />
-          ))
           return
         }
         const setting = settings.find((item) => item.key === option.value)
@@ -4426,6 +4398,7 @@ function DialogHelp() {
 function Home() {
   const dimensions = useTerminalDimensions()
   const columns = () => dimensions().width - dockedSidebarWidth(dimensions().width)
+  const [loginNeeded] = createResource(providerLoginNeeded, needed => needed)
   return (
     <Sidebars entries={[]}>
       <box flexGrow={1} minWidth={0} minHeight={0}>
@@ -4444,6 +4417,13 @@ function Home() {
             <Slot name="home_prompt" mode="replace">
               <ModBand columns={Math.min(columns() - 4, 75)} />
               <Prompt home right={<Slot name="home_prompt_right" />} />
+              <Show when={!loginNeeded.loading && loginNeeded() && columns() >= 10}>
+                <box alignItems="center">
+                  <text fg={theme.primary} onMouseUp={() => runCommand("auth.login")}>
+                    {columns() >= 40 ? "Type /login to connect to a provider" : columns() >= 22 ? "/login to connect" : "/login"}
+                  </text>
+                </box>
+              </Show>
               <ModStatus />
             </Slot>
           </box>
@@ -4566,6 +4546,11 @@ export function App() {
     } catch (error) {
       toast.show({variant:"error", message:error.message})
     }
+  }
+
+  const switchTab = (navigate, index) => () => {
+    navigate(index)
+    setTimeout(() => { if (!dialog.open) focusPrompt() }, 0)
   }
 
   const commands = ()            => [
@@ -5044,6 +5029,8 @@ export function App() {
     { id: "app.live", title: "Live update status", category: "System", slash: "live", run: () => toast.show({ variant: "info", message: liveStatus(), duration: 6000 }) },
     { id: "mods.list", title: "Mods", category: "System", slash: "mods", enabled: claudeHosted, run: () => dialog.replace(() => <DialogMods />, undefined, "large") },
     { id: "settings.show", title: "Settings", category: "System", slash: "settings", slashAliases: ["config", "options"], run: () => dialog.replace(() => <DialogSettings />, undefined, "large") },
+    ...resetRows().map(row => ({id:row.value, title:row.title, category:"System", palette:false, run:()=>confirmReset(row.value,applyConfigChange)})),
+    { id:"settings.reset.new", title:"Reset starter defaults", palette:false, run:()=>confirmReset("settings.reset",applyConfigChange,true) },
     { id: "prompts.queue", title:"Prompt queue", category:"Session", slash:"prompts", run:()=>dialog.replace(()=><PromptQueue />,undefined,"xlarge") },
     { id: "prompts.schedule", title:"Schedule a prompt", category:"Session", slash:"send-at", run:()=>scheduleWaiting(active()) },
     { id: "codex.queue", title: "Codex follow-ups", category: "Session", slash: "queue", enabled: () => nativeEngine() === "codex", run: () => dialog.replace(() => <DialogCodexQueue />, undefined, "large") },
@@ -5066,8 +5053,8 @@ export function App() {
         selectCodexDelivery(tab, currentFollowupMode() === "queue" ? "steer" : "queue")
       },
     },
-    { id: "tab.next", title: "Next tab", category: "Tabs", enabled: () => tabs().length > 1, run: () => nextTab(1) },
-    { id: "tab.prev", title: "Previous tab", category: "Tabs", enabled: () => tabs().length > 1, run: () => nextTab(-1) },
+    { id: "tab.next", title: "Next tab", category: "Tabs", enabled: () => tabs().length > 1, run: switchTab(nextTab, 1) },
+    { id: "tab.prev", title: "Previous tab", category: "Tabs", enabled: () => tabs().length > 1, run: switchTab(nextTab, -1) },
     {
       id: "tab.new",
       title: "New tab",
@@ -5164,10 +5151,7 @@ export function App() {
       category: "Tabs",
       palette: false,
       enabled: () => !!tabs()[i - tabOffset()],
-      run: () => {
-        gotoTab(i)
-        setTimeout(() => { if (!dialog.open) focusPrompt() },0)
-      },
+      run: switchTab(gotoTab, i),
     })),
     { id: "session.toggle.details", title: "Toggle usage details", category: "Session", slash: "details", run: () => toggleDetails() },
     { id: "session.page.up", title: "Page up", category: "Session", palette: false, run: scroll((s) => s.scrollBy(-page())) },

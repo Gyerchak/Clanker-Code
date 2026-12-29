@@ -6,6 +6,9 @@ In **/preferences** highlight a technical preference and press **Ctrl+T** to fin
 
 Selections follow the same session scope, ordering, pause and strength rules as preferences. **Be aware** is background only. Choose **ALWAYS** to follow each relevant preference and explain any necessary fallback. **Always no matter what** asks before skipping or replacing a preference. Both apply without `--apply` when reading an active session direction. The picker checks names and local paths. It never submits a job, starts a model or installs a dependency. Short selected instructions reach the agent with paths to the detailed recipes. The agent can run those tools within the actual request and permissions.
 
+
+See [Follow brief and visual prompt review](../docs/creator.md#follow-brief-and-visual-prompt-review) for the controls, negative conditioning, per-medium review and `prompt-graph`.
+
 ## Research and quality
 
 [Web Research and TopQuality](../docs/research.md) cover primary sources, project guidance and delivery checks. From the application directory, use `node tools/studio.mjs instructions --help` for the project guidance command or `node tools/studio.mjs assets prepare --help` for the reference collection command.

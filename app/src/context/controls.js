@@ -1,7 +1,10 @@
 import { antiControl } from "./anti-slop"
+import { briefFor } from "./brief"
+import { matchLevels, negativeModes } from "../../tools/studio/brief.mjs"
 import { videoInspection } from "./rea-animation-policy.js"
 import { currentMix } from "./workerprofiles.js"
 import { creatorState } from "../../tools/studio/creative.mjs"
+import { allowedSources } from "../../tools/studio/generation-policy.mjs"
 import { botControl } from "./botstatus.js"
 import { sidebarChoice, presetReaSettings } from "./setupchoices.js"
 import { mcpSummary } from "./mcp-routing.js"
@@ -141,6 +144,36 @@ export function accessControl(s) {
     action: "Left access · Right harness", click: "access.settings", right: "harness.settings", ctrl: "access.sync" }
 }
 
+export const creatorSwitches = [
+  { id: "negative-prompts", key: "negativePrompts", label: "Negative prompts", options: negativeModes },
+  { id: "image-match", key: "imageMatch", label: "Image match", options: matchLevels },
+  { id: "video-match", key: "videoMatch", label: "Video match", options: matchLevels },
+]
+
+function settingControl(id, label, value) {
+  const on = value !== "off"
+  const status = value === "always" ? "on" : value
+  return { id, label, on, icon: on ? "◉" : "○", extra: " · " + status, shortLabel: label + " " + status,
+    click: id + ".toggle", right: id + ".settings", action: "Toggle · Right settings" }
+}
+
+export function creatorControl({ id, label, key }, state) {
+  return settingControl(id, label, state[key])
+}
+
+export function generationControl(state,kind) {
+  const count=allowedSources(state,kind).length
+  const id=kind+"-sources"
+  return {id, label:kind==="image" ? "Picture generation" : "Video generation",
+    on:!!count, icon:"◇", color:"primary", extra:" · "+(count || "none"),
+    action:"Select sources · Right-click for advanced options",click:id,right:id+".advanced"}
+}
+
+export function briefControl(store) {
+  const { enabled, level } = briefFor(store)
+  return settingControl("brief", "Follow brief", enabled ? level : "off")
+}
+
 /** Session, workspace and connection controls shared with the web client. */
 export function controlRows(s, phone) {
   const fallback = fableFallback()
@@ -162,10 +195,15 @@ export function controlRows(s, phone) {
     ...[preferenceControl(s), studioControl(s)].filter((row) => row.available),
     { id:"styles", icon:"◈", on:!!mix.creativeStyle?.length, label:"Styles", extra:mix.creativeStyle?.length ? " · "+mix.creativeStyle.length : "", click:"preferences.styles" },
     { id:"creative",icon:creative.enabled?"◉":"○",on:creative.enabled,label:"Creative mode",click:"creative.toggle",right:"creative.settings" },
-    ...(creative.enabled ? [{ id:"video",icon:creative.video?"◉":"○",on:creative.video,label:"Video Creator",click:"video.toggle",right:"video.settings" }] : []),
+    ...(creative.enabled ? [
+      { id:"video",icon:creative.video?"◉":"○",on:creative.video,label:"Video Creator",click:"video.toggle",right:"video.settings" },
+      ...["image","video"].map(kind=>generationControl(creative,kind)),
+      ...creatorSwitches.map(control => creatorControl(control, creative)),
+    ] : []),
     antiControl(s),
     { id:"rea",icon:inspectFiles?"◉":"○",on:inspectFiles,label:"REA",click:"rea.toggle",right:"rea.settings" },
     { id:"rea-animation",icon:inspection.enabled?"◉":"○",on:!!inspection.enabled,label:"REA-Animation",extra:inspection.automatic?" · VideoCreator":"",click:"rea-animation.toggle",right:"rea-animation.settings" },
+    briefControl(s),
     ...[memoryControl(s)].filter((row) => row.available),
     { id:"auto-learn", icon:"◉", on:sidebarChoice(config, s.sessionID, "memoryLearn")!==false, label:"Auto-learn", click:"memory.learn", right:"memory.list" },
     { id:"mcp", icon:"⊙", on:!!mcp.active, color:mcp.failed?"warning":"success", label:"MCP servers", extra:" · "+mcp.label, click:"mcp.list", right:"mcp.settings" },

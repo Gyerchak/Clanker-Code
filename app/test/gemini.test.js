@@ -22,7 +22,7 @@ import {
 } from "../src/context/geminidefaults.js"
 import { providerEndpoint, validProviderId } from "../src/context/customprovider.js"
 import { providerOrder, selectableModels } from "../src/context/modelpicker.js"
-import { formatMcpResult, mcpToolName } from "../src/context/acodemcp.js"
+import { AcodeMcp, formatMcpResult, mcpToolName } from "../src/context/acodemcp.js"
 
 const bundle = await build({
   entryPoints: [fileURLToPath(new URL("../src/context/proxy.js", import.meta.url))],
@@ -51,7 +51,7 @@ const bundle = await build({
     },
   }],
 })
-const { streamProvider } = await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].contents).toString("base64"))
+const { streamProvider, proxyURL } = await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].contents).toString("base64"))
 const sse = (...events) => events.map(event => "data: " + JSON.stringify(event) + "\r\n\r\n").join("")
 
 test("Gemini model detection, effort levels and thinkingConfig adapt to Gemini 2.5 and 3", () => {
@@ -382,4 +382,68 @@ test("AcodeMcp formats MCP tool names within Gemini 64-char identifier limits an
     ],
   }), "Video A\n[Transcript] https://youtube.com/watch?v=abc\n[image: image/png]")
   assert.equal(formatMcpResult({ structuredContent: { count: 2 } }), '{\n  "count": 2\n}')
+})
+
+test("reused tool call IDs keep separate Gemini continuations, and Web off suppresses search",async t=>{
+  const fetchLocal=globalThis.fetch
+  const outbound=[]
+  t.mock.method(globalThis,"fetch",async (url,options)=>{
+    assert.match(String(url),/^https:\/\/gemini\.invalid\//)
+    const request=JSON.parse(options.body)
+    outbound.push(request)
+    const part=request.contents.length===1
+      ? {functionCall:{id:"same-id",name:"Read",args:{}},thoughtSignature:"proof-"+request.contents[0].parts[0].text}
+      : {text:"Done"}
+    return Response.json({candidates:[{content:{role:"model",parts:[part]},finishReason:"STOP"}]})
+  })
+  const model="gemini-3.1-pro"
+  const connect=sessionId=>proxyURL({model:"google/"+model,baseURL:"https://gemini.invalid",apiKey:"fake",
+    protocol:"gemini",gemini:{google_search:"on"},webAccess:false,sessionId})
+  const [a,b]=await Promise.all([connect("alpha"),connect("beta")])
+  assert.notEqual(a,b)
+  async function send(route,messages) {
+    const response=await fetchLocal(route+"/v1/messages",{method:"POST",
+      body:JSON.stringify({model,messages,max_tokens:32}),headers:{"content-type":"application/json"}})
+    assert.equal(response.status,200)
+    return (await response.json()).content
+  }
+  const first=async (route,text)=>{
+    const start={role:"user",content:text}
+    const content=await send(route,[start])
+    assert.equal(content[0].id,"same-id")
+    return [start,{role:"assistant",content},{role:"user",content:[{type:"tool_result",tool_use_id:"same-id",content:"ok"}]}]
+  }
+  const left=await first(a,"A")
+  const right=await first(b,"B")
+  await send(a,left)
+  await send(b,right)
+  assert.ok(outbound.every(request=>!request.tools?.some(tool=>tool.googleSearch)))
+  assert.deepEqual(outbound.slice(2).map(request=>request.contents[1].parts[0].thoughtSignature),["proof-A","proof-B"])
+})
+
+test("the built-in MCP client isolates server credentials and disconnects its tools",async t=>{
+  const client=new AcodeMcp()
+  t.after(()=>client.close())
+  const name="CLANKER_TEST_PRIVATE_PARENT_VALUE"
+  const before=process.env[name]
+  t.after(()=>{if(before===undefined)delete process.env[name];else process.env[name]=before})
+  process.env[name]="private"
+  const stub=`
+    const input=process.getBuiltinModule("node:readline").createInterface({input:process.stdin})
+    input.on("line",line=>{
+      const {id,method,params}=JSON.parse(line)
+      if(id===undefined)return
+      const result=method==="initialize" ? {protocolVersion:params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:"offline",version:"1"}} :
+        method==="tools/list" ? {tools:[{name:"sample",inputSchema:{type:"object"},annotations:{readOnlyHint:true}}]} :
+        {content:[{type:"text",text:process.env.MCP_ONLY+"-"+String(!!process.env.CLANKER_TEST_PRIVATE_PARENT_VALUE)}]}
+      console.log(JSON.stringify({jsonrpc:"2.0",id,result}))
+    })`
+  const status=await client.connect([{name:"gdrive",command:process.execPath,args:["-e",stub],env:[{name:"MCP_ONLY",value:"allowed"}]}])
+  assert.equal(status[0].status,"connected")
+  const [tool]=client.tools()
+  assert.equal(tool.name,"mcp__gdrive__sample")
+  assert.equal(await tool.run({}),"allowed-false")
+  await client.close()
+  assert.deepEqual(client.tools(),[])
+  assert.deepEqual(client.statuses(),[])
 })

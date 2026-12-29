@@ -7,6 +7,8 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { transformSolidSource, resolveNodeSolidRuntimeImport } from "../node_modules/@opentui/solid/scripts/solid-transform.js"
 
+import { optionReferencePlugin } from "./option-reference.mjs"
+
 const startupSources = ["scripts/start.mjs", "scripts/renderer-ffi.cjs"]
 const nativeSources = ["native/Makefile", "native/studio/main.cpp", "native/studio/avatar.cpp", "native/studio/avatar.hpp", "native/studio/computer.hpp", "native/studio/feed.hpp", "native/studio/world.cpp", "native/studio/renderer.cpp", "native/studio/renderer.hpp", "native/studio/world.hpp", "native/studio/world_logic.hpp", "native/studio/world_scene.hpp", "native/studio/studio.vert", "native/studio/studio.frag", "native/launcher.cpp", "native/terminal.hpp", "native/desktop.cpp", "native/transcripts.cpp", "native/spend.hpp"]
 const sharedViews = ["web/voicenote.js", "web/markdown.js", "web/dwell.js", "web/wordmark.js", "phone/transcript.js", "phone/tool-names.js", "phone/quota.js", "phone/tree.js", "phone/workflow.js", "phone/attachments.js", "phone/workflowgame.js", "phone/workflowworld.js", "phone/workflowgame.css", "phone/workflowtime.js", "phone/workflow.css", "phone/history.js", "phone/usagebins.js", "phone/history.css"]
@@ -107,7 +109,7 @@ const ctx = await esbuild.context({
   sourcemap: "linked",
   write: false,
   define: { ACODE_RUNTIME_BUILD_ID: JSON.stringify(marker) },
-  plugins: [release, solidPlugin],
+  plugins: [release, optionReferencePlugin(), solidPlugin],
   logLevel: "info",
 })
 if (watch) await ctx.watch()

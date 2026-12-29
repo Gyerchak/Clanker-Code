@@ -69,8 +69,8 @@ function HomeFooter() {
   )
 }
 
+const recommended = ["prebuild","Use recommended settings","Choose a starter profile or reset settings for this window."]
 const tips = [
-  ["preset","Choose a starter setup","Start minimal or add REA, Anti-slop and coding preferences."],
   ["setup-tools","Check local tools","Checking is local. Sending an optional setup prompt uses model tokens."],
   ["models","Find a model","Search by provider or model name, or jump to a group."],
   ["features","Explore features","Expand any topic to see how to use it."],
@@ -80,6 +80,7 @@ const tips = [
 ]
 
 function tipAction(slash) {
+  if (slash === "prebuild") return runCommand("setup.preset")
   if (slash === "grok") return active().send("/grok",{manual:true})
   const command = allCommands().find(c=>c.slash===slash)
   if (command) runCommand(command.id)
@@ -87,7 +88,7 @@ function tipAction(slash) {
 
 function showTips() {
   dialog.replace(()=><DialogSelect guide title="Getting started" filter={false} flatten
-    options={tips.map(([key,title,detail])=>({value:key,title:"/"+key,description:title,explanation:detail}))}
+    options={[recommended,...tips].map(([key,title,detail])=>({value:key,title:"/"+key,description:title,explanation:detail}))}
     onSelect={row=>{dialog.clear(); queueMicrotask(()=>tipAction(row.value))}}/>,undefined,"large")
 }
 
@@ -100,6 +101,11 @@ function HomeTips(props) {
   const click=action=>event=>{ if (event.button===0) { event.stopPropagation();action() } }
   return <Show when={!props.hidden() && size().height>=12 && room()>=10}>
     <box width="100%" maxWidth={75} flexShrink={0}>
+      <box width="100%" height={1} flexShrink={0} flexDirection="row" gap={1}
+        ref={helpRef(recommended[1],recommended[2])} onMouseUp={click(()=>tipAction("prebuild"))}>
+        <text fg={theme.secondary} selectable={false} wrapMode="none">/prebuild</text>
+        <text fg={theme.text} selectable={false} wrapMode="none" truncate flexShrink={1}>{recommended[1]}</text>
+      </box>
       <box width="100%" height={1} flexShrink={0}
         ref={helpRef("Getting started", "Open the tips for setup, models, shortcuts and other commands.")}
         onMouseUp={click(()=>fits()?setExpanded(!open()):showTips())}>

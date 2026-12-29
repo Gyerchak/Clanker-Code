@@ -9,6 +9,10 @@ Use any installed harness. Codex, DeepSeek Harness and OpenCode work independent
 - Run `box/scripts/clanker-box.sh` in a terminal. Add `run continue` to take over a running instance.
 - Check the setup with `box/scripts/clanker-box.sh doctor`.
 
+## Follow the brief
+
+**Follow brief** starts off with **Balanced** selected in `/brief`. Shared settings can override these defaults. In Creative mode, choose picture and video sources separately with `/image-sources` and `/video-sources`. Both visual reviews start at Strict.
+
 ## What's inside
 
 - `AGENTS.md` — the box's instructions · `memory/` — durable shared memory
@@ -16,7 +20,8 @@ Use any installed harness. Codex, DeepSeek Harness and OpenCode work independent
 - `Projekt/` — lasting projects · `work/` — one-off tasks
 - **Settings** — by default the box uses Clanker-Code's settings. Select **Box: own settings** to start a local
   copy in `cfg/clanker-code/`. It inherits Clanker-Code's model unless `box/settings.json` specifies one.
-  **Box: reset to factory default** restores shared settings and keeps a dated backup of the local copy.
+  Turn the switch off to share settings again. In `/prebuild`, **Reset options** clears a working profile or restores starter defaults.
+  **Factory reset Clanker-Code Box** resets all settings for this box only. Both back up first and switch a shared box to private settings on restart.
   Clanker-Code shares keys and MCP servers through `~/.local/share/clanker-code/auth.json`.
 - `sessions/state/` — Clanker-Code state · `sessions/harnesses/` — histories for Codex, DeepSeek Harness and OpenCode
 

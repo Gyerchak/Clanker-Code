@@ -99,6 +99,7 @@
               </div>
             </div>
           </div>
+          <button type="button" class="provider-login-hint" id="provider-login-hint" hidden>Type <code>/login</code> to connect to a provider</button>
           <div class="session-status">
             <div id="work-counts" class="hidden">
               <button id="first-worker" title="Open a running subagent or the first available one" aria-label="Open subagent">↓</button>
@@ -112,11 +113,11 @@
           </div>
           <div class="hint" id="hint">Enter to send · Shift+Enter for a new line</div>
         </footer>
+        <button type="button" class="start-recommended" data-command="prebuild"><code>/prebuild</code> Use recommended settings</button>
         <details class="start-tips">
-            <summary data-dwell-detail="Expand the list for setup, presets, models and shortcuts.">Tips</summary>
+            <summary data-dwell-detail="Expand the list for setup, models and shortcuts.">Tips</summary>
             <div class="tip-rows">
               <button id="setup-tools" type="button"><code>/setup-tools</code><span>Check and set up local tools</span></button>
-              <button type="button" data-command="preset"><code>/preset</code>Choose a starter setup</button>
               <button type="button" data-command="models"><code>/models</code>Find a model or effort level</button>
               <button type="button" data-command="features"><code>/features</code>Explore all features</button>
               <button type="button" data-command="shortcuts"><code>/shortcuts</code>Browse keyboard shortcuts</button>
@@ -199,7 +200,6 @@
           <div class="row-buttons">
             <input id="new-user" placeholder="New user name" />
             <button id="add-user">Create and switch</button>
-            <button id="reset-user" class="danger">Factory reset this user's settings</button>
           </div>
         </div>
         <div class="sheet-section" id="box-section" hidden>
@@ -237,6 +237,13 @@
             <button data-command="mods">Mods</button>
             <button data-command="schedules">Schedules</button>
             <button id="all-options">All commands</button>
+          </div>
+        </div>
+        <div class="sheet-section" id="reset-section" hidden>
+          <div class="panel-title">Reset settings</div>
+          <div class="row-buttons">
+            <button id="reset-options">Reset options…</button>
+            <button id="reset-user" class="danger">Factory reset Clanker-Code…</button>
           </div>
         </div>
         <div class="sheet-section">
