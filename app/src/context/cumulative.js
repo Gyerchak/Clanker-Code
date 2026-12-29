@@ -11,11 +11,12 @@ import { stat } from "node:fs/promises"
 
 const names = new Map([
   ["unattributed", "Unattributed"],
-  ["anthropic", "Anthropic"], ["openai", "OpenAI"], ["deepseek", "DeepSeek"],
+  ["anthropic", "Anthropic"], ["openai", "OpenAI"], ["google", "Google Gemini"], ["deepseek", "DeepSeek"],
   ["opencode", "OpenCode Zen"], ["opencode-go", "OpenCode Go"], ["ollama", "Ollama"], ["ollama-local", "Ollama local"],
+  ["antigravity", "Google Antigravity"],
 ])
 export const providerLabel = (key) => names.get(key) ?? config.providers?.[key]?.name ?? key
-const normalize = (id) => id === "deepseek-official" ? "deepseek" : id === "opencode-zen" ? "opencode" : id
+const normalize = (id) => id === "deepseek-official" ? "deepseek" : id === "opencode-zen" ? "opencode" : id === "gemini" ? "google" : id
 
 function source(engine, value) {
   const raw = String(value ?? "").split("#")[0].replace(/^acode\//, "")

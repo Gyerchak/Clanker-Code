@@ -15,6 +15,7 @@ import { codexModels, discoverHarness, harnessById, harnessInfo, HARNESSES } fro
 import { findBinary } from "./platform"
 import { applyPersonalSeed } from "./personal"
 import { instantEffort, isSolInstant } from "./solinstant"
+import { GEMINI_BASE_URL, geminiAuthHeaders, isGeminiModel, isGoogleOpenAICompat, openAIPath, resolveGeminiSettings } from "./geminidefaults.js"
 
 // ---------------------------------------------------------------------------
 // Non-Anthropic providers. Claude Code talks to them through ANTHROPIC_BASE_URL: directly when the
@@ -52,13 +53,14 @@ const BUILTIN = {
   ollama: { name: "Ollama (local)", baseURL: "http://127.0.0.1:11434", kind: "ollama", order: 6 },
   "ollama-cloud": { name: "Ollama Cloud", baseURL: "https://ollama.com", kind: "ollama", order: 4 },
   // Listed once a key is saved (/connect); their models also run inside Claude Code through Clanker-Code's proxy.
+  google: { name: "Google Gemini", baseURL: GEMINI_BASE_URL, kind: "gemini", order: 5 },
   deepseek: { name: "DeepSeek", baseURL: "https://api.deepseek.com", kind: "openai", order: 7 },
   anthropic: { name: "Anthropic API", baseURL: "https://api.anthropic.com", kind: "anthropic", order: 9 },
   openai: { name: "OpenAI", baseURL: "https://api.openai.com", kind: "openai", order: 8 },
 }
 
 /** models.dev ids for the opencode gateways, for per-model protocol and pricing. */
-const MODELS_DEV                         = { openai: "openai", anthropic: "anthropic", "opencode-zen": "opencode", "opencode-go": "opencode-go" }
+const MODELS_DEV                         = { openai: "openai", anthropic: "anthropic", google: "google", "opencode-zen": "opencode", "opencode-go": "opencode-go" }
 
 export const [providers, setProviders] = createStore                          ({ list: [] })
 
@@ -226,7 +228,9 @@ function trimBase(url) {
   const root = base.replace(/\/(anthropic|openai)$/, "")
   if (root === "https://opencode.ai/zen") return INFERENCE
   if (root === "https://opencode.ai/zen/go") return GO
-  return isConsole(root) ? root : base
+  if (isConsole(root)) return root
+  if (/^https:\/\/generativelanguage\.googleapis\.com\/v1beta$/i.test(base)) return GEMINI_BASE_URL
+  return base
 }
 
 function upstreamBase(provider, protocol) {
@@ -240,6 +244,7 @@ function kindOf(id        , baseURL        )                   {
   if (BUILTIN[id]) return BUILTIN[id].kind
   if (isConsole(baseURL)) return "opencode"
   if (baseURL.includes("ollama.com") || /:11434$/.test(baseURL)) return "ollama"
+  if (/^https:\/\/generativelanguage\.googleapis\.com(?:\/|$)/i.test(baseURL) && !isGoogleOpenAICompat(baseURL)) return "gemini"
   return "openai"
 }
 
@@ -270,7 +275,8 @@ function readAll()             {
     const kind = own?.custom ? "openai" : kindOf(id, baseURL)
     const name = builtin?.name ?? own?.name ?? id
     const order = own?.order ?? builtin?.order ?? 50
-    const protocol = ["chat", "responses", "anthropic"].includes(own?.protocol) ? own.protocol :
+    const protocol = ["chat", "responses", "anthropic", "gemini"].includes(own?.protocol) ? own.protocol :
+      kind === "gemini" ? "gemini" :
       kind === "anthropic" || /^https:\/\/api\.anthropic\.com(?:\/|$)/.test(baseURL) ? "anthropic" : undefined
     list.push({ id, name, baseURL, apiKey, kind, protocol, local, configModels: eligibleModels(own?.models), order, sessionHeader: kind === "opencode" })
   }
@@ -314,13 +320,16 @@ function resolve(id        ) {
   return resolveAll().find((item) => item.id === id) ?? (BUILTIN[id] ? { id, ...BUILTIN[id], apiKey: "local", configModels: [], sessionHeader: false } : undefined)
 }
 
-async function getJSON(url, apiKey, timeout = 4000, anthropic = false)               {
+async function getJSON(url, apiKey, timeout = 4000, protocol = false)               {
   if (!eligibleEndpoint(url)) throw new Error("Provider excluded")
+  const auth = protocol === true || protocol === "anthropic"
+    ? { "anthropic-version": "2023-06-01", ...(apiKey && { "x-api-key": apiKey }) }
+    : protocol === "gemini"
+      ? geminiAuthHeaders(apiKey)
+      : apiKey ? { authorization: `Bearer ${apiKey}` } : {}
   const response = await fetch(url, {
     redirect: "error",
-    headers: { "user-agent": "clanker-code/1.0",
-      ...(anthropic ? { "anthropic-version": "2023-06-01", ...(apiKey && { "x-api-key": apiKey }) } :
-        apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
+    headers: { "user-agent": "clanker-code/1.0", ...auth },
     signal: AbortSignal.timeout(timeout),
   })
   if (!response.ok) throw Object.assign(new Error(`${response.status} ${url}`), { status: response.status })
@@ -399,8 +408,14 @@ async function listModels(provider, data)                           {
       }
       else ids = discoveredModels(provider.id, (await getJSON(`${provider.baseURL}/api/tags`, provider.apiKey, 2000)).models ?? [], "name")
         .map(model => model.name).filter(name => !VARIANT.test(name)).sort()
+    } else if (provider.protocol === "gemini" || provider.kind === "gemini") {
+      const answer = await getJSON(`${provider.baseURL}/v1beta/models?pageSize=1000`, provider.apiKey, 8000, "gemini")
+      ids = discoveredModels(provider.id, (answer.models ?? [])
+        .filter((model) => !Array.isArray(model.supportedGenerationMethods) || model.supportedGenerationMethods.includes("generateContent"))
+        .map((model) => ({ ...model, id: String(model.name ?? model.id ?? "").replace(/^models\//, "") })))
+        .map((model) => model.id).sort()
     } else {
-      const list = (apiKey         ) => getJSON(`${provider.baseURL}/v1/models`, apiKey, 8000, provider.protocol === "anthropic")
+      const list = (apiKey         ) => getJSON(`${provider.baseURL}${openAIPath(provider.baseURL, "/models")}`, apiKey, 8000, provider.protocol === "anthropic")
       // Prefer the workspace catalog. A public list never proves the key works.
       const answer = await list(provider.apiKey).catch((error) => {
         if (!isConsole(provider.baseURL) || ![401, 403].includes(error.status)) throw error
@@ -633,6 +648,7 @@ export function providerName(value                    ) {
 async function protocolOf(provider, model) {
   if (provider.protocol) return provider.protocol
   if (provider.kind === "ollama") return "anthropic"
+  if (provider.kind === "gemini") return "gemini"
   // OpenAI's own API serves its newest models (gpt-5, *-codex) only through the Responses API.
   if (provider.id === "openai") return "responses"
   if (provider.kind === "openai") return "chat"
@@ -661,12 +677,14 @@ export async function directProvider(value, sessionId, effort, signal) {
   signal?.throwIfAborted()
   const actual = provider.kind === "ollama" && provider.local ? await localModel(provider.baseURL, model, signal) : model
   checkDispatch(provider, actual)
+  const gemini = protocol === "gemini" || isGeminiModel(value) ? resolveGeminiSettings(config.geminiDefaults) : undefined
   return {
     model: actual,
     upstream: {
       baseURL: upstreamBase(provider, protocol), protocol, apiKey: provider.apiKey,
       headers: provider.sessionHeader ? { "x-opencode-session": sessionId } : undefined,
       model: value + "#" + (effort || "default"),
+      ...(gemini && Object.keys(gemini).length ? { gemini } : {}),
     },
   }
 }
@@ -683,8 +701,12 @@ export async function providerEnv(value                    , sessionId          
   }
   const protocol = await protocolOf(provider, split.model)
   const session = provider.sessionHeader && sessionId ? { "x-opencode-session": sessionId } : undefined
+  const gemini = protocol === "gemini" || isGeminiModel(value) ? resolveGeminiSettings(config.geminiDefaults) : undefined
   // Always through Clanker-Code's proxy: it translates protocols and writes the model's variant into each request.
-  const baseURL = await proxyURL({ baseURL: upstreamBase(provider, protocol), apiKey: provider.apiKey, protocol, headers: session, model: value })
+  const baseURL = await proxyURL({
+    baseURL: upstreamBase(provider, protocol), apiKey: provider.apiKey, protocol, headers: session, model: value,
+    ...(gemini && Object.keys(gemini).length ? { gemini } : {}),
+  })
   // Local Ollama: a variant whose context fits the GPU (the default 4K would cut Claude Code's prompt).
   const model = provider.kind === "ollama" && provider.local ? await localModel(provider.baseURL, split.model) : split.model
   log("provider", split.provider.id, model, protocol)
@@ -721,10 +743,14 @@ export async function routerEnv(sessionId                    , main         )   
       const protocol = await protocolOf(provider, split.model)
       const name = provider.kind === "ollama" && provider.local ? await localModel(provider.baseURL, split.model) : split.model
       const headers = provider.sessionHeader && sessionId ? { "x-opencode-session": sessionId } : undefined
+      const gemini = protocol === "gemini" || isGeminiModel(model) ? resolveGeminiSettings(config.geminiDefaults) : undefined
       return {
         model: name,
         protocol,
-        upstream: { baseURL: upstreamBase(provider, protocol), apiKey: provider.apiKey, protocol, headers },
+        upstream: {
+          baseURL: upstreamBase(provider, protocol), apiKey: provider.apiKey, protocol, headers,
+          ...(gemini && Object.keys(gemini).length ? { gemini } : {}),
+        },
       }
     },
   })

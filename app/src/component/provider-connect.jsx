@@ -11,6 +11,7 @@ const protocols = [
   { title: "OpenAI Chat Completions", value: "chat", description: "/v1/chat/completions · LM Studio and compatible servers" },
   { title: "OpenAI Responses", value: "responses", description: "/v1/responses" },
   { title: "Anthropic Messages", value: "anthropic", description: "/v1/messages" },
+  { title: "Google Gemini API", value: "gemini", description: "/v1beta/models · AI Studio and Gemini-compatible endpoints" },
 ]
 
 function chooseProtocol(current, select) {

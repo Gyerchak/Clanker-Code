@@ -1,10 +1,23 @@
 import { randomBytes, randomUUID } from "node:crypto"
 import http from "node:http"
 
-import { events, chatChunk, responsesChunk, readProvider } from "./providerstream.js"
+import { events, chatChunk, responsesChunk, geminiChunk, readProvider } from "./providerstream.js"
 import { log } from "./log"
 import { applyVariant } from "./variants"
 import { checkDispatch } from "./modelpolicy.js"
+import {
+  geminiAuthHeaders,
+  geminiGoogleSearchEnabled,
+  geminiMaxOutputTokens,
+  geminiMediaResolution,
+  geminiSafetySettings,
+  geminiTemperature,
+  isGeminiModel,
+  isGoogleOpenAICompat,
+  openAIPath,
+  resolveGeminiSettings,
+  sanitizeGeminiSchema,
+} from "./geminidefaults.js"
 
 // ---------------------------------------------------------------------------
 // Claude Code only speaks the Anthropic Messages API. Many provider models (GLM, Kimi K2, MiMo,
@@ -30,6 +43,15 @@ import { checkDispatch } from "./modelpolicy.js"
 const ANTHROPIC = "https://api.anthropic.com"
 const routes = new Map                  ()
 const routers = new Map                ()
+// Preserve Gemini thought signatures across Anthropic proxy turns where
+// Claude Code strips non-Anthropic fields from assistant tool_use blocks.
+const thoughtSignatures = new Map()
+function rememberSignature(id, signature) {
+  if (!id || !signature) return
+  if (thoughtSignatures.size >= 500) thoughtSignatures.delete(thoughtSignatures.keys().next().value)
+  thoughtSignatures.set(id, signature)
+}
+const lookupSignature = (id) => (id ? thoughtSignatures.get(id) : undefined)
 let server
 
 function listen() {
@@ -122,6 +144,10 @@ async function handle(req                      , res                     ) {
     for (const [name, value] of Object.entries(req.headers)) {
       if (typeof value === "string" && name.startsWith("x-") && !name.startsWith("x-api-key") && !name.startsWith("x-stainless")) forwarded[name] = value
     }
+    if (upstream.protocol === "gemini") {
+      await viaGemini(upstream, body, forwarded, res, signal, upstream.model)
+      return
+    }
     await viaOpenAI(upstream.protocol, upstream, body, forwarded, res, signal, upstream.model)
   } catch (error) {
     if (signal.aborted) return
@@ -179,6 +205,10 @@ async function routed(router        , route        , query                    , 
     if (!response.ok) return upstreamError(res, response)
     return pipe(response, res)
   }
+  if (target.protocol === "gemini") {
+    await viaGemini(upstream, body, upstream.headers ?? {}, res, signal, value)
+    return
+  }
   await viaOpenAI(target.protocol, upstream, body, upstream.headers ?? {}, res, signal, value)
 }
 
@@ -196,6 +226,27 @@ function anthropicFetch(upstream          , path        , method        , body  
       ...upstream.headers,
     },
     body,
+  })
+}
+
+function geminiFetch(upstream, model, payload, streaming, headers, signal) {
+  const action = streaming ? "streamGenerateContent?alt=sse" : "generateContent"
+  const cleanHeaders = {}
+  for (const [name, value] of Object.entries(headers ?? {})) {
+    const lower = name.toLowerCase()
+    if (lower !== "authorization" && lower !== "x-goog-api-key") cleanHeaders[name] = value
+  }
+  return fetch(`${upstream.baseURL.replace(/\/+$/, "")}/v1beta/models/${encodeURIComponent(model)}:${action}`, {
+    redirect: "error",
+    method: "POST",
+    signal,
+    headers: {
+      "content-type": "application/json",
+      "user-agent": "clanker-code/1.0",
+      ...cleanHeaders,
+      ...geminiAuthHeaders(upstream.apiKey),
+    },
+    body: JSON.stringify(payload),
   })
 }
 
@@ -236,7 +287,7 @@ const toolResultText = (content         ) =>
 const dataURL = (block       ) => (block.source?.type === "base64" ? `data:${block.source.media_type};base64,${block.source.data}` : block.source?.url)
 const functionTools = (tools                   ) => (tools ?? []).filter((tool) => tool.input_schema)
 
-function chatRequest(model        , body     ) {
+function chatRequest(model        , body     , upstream) {
   const messages        = []
   const system = systemText(body.system)
   if (system) messages.push({ role: "system", content: system })
@@ -245,14 +296,25 @@ function chatRequest(model        , body     ) {
     if (message.role === "assistant") {
       const text = list.filter((block) => block.type === "text").map((block) => block.text).join("")
       const reasoning = list.filter((block) => block.type === "thinking").map((block) => block.thinking).join("")
+      const textSig = list.find((block) => block.type === "text" && block.thoughtSignature)?.thoughtSignature ??
+        list.find((block) => block.type === "thinking" && block.signature)?.signature
       const calls = list
         .filter((block) => block.type === "tool_use")
-        .map((block) => ({ id: block.id, type: "function", function: { name: block.name, arguments: JSON.stringify(block.input ?? {}) } }))
+        .map((block) => {
+          const sig = block.thoughtSignature ?? lookupSignature(block.id)
+          return {
+            id: block.id,
+            type: "function",
+            function: { name: block.name, arguments: JSON.stringify(block.input ?? {}) },
+            ...(sig ? { extra_content: { google: { thought_signature: sig } } } : {}),
+          }
+        })
       messages.push({
         role: "assistant",
         content: text || (calls.length ? null : ""),
         ...(calls.length ? { tool_calls: calls } : {}),
         ...(reasoning ? { reasoning_content: reasoning } : {}),
+        ...(!calls.length && textSig ? { extra_content: { google: { thought_signature: textSig } } } : {}),
       })
       continue
     }
@@ -279,13 +341,20 @@ function chatRequest(model        , body     ) {
     function: { name: tool.name, description: tool.description, parameters: tool.input_schema },
   }))
   const choice = body.tool_choice
+  const geminiTarget = isGeminiModel(upstream?.model ?? model)
+  const maxTokens = geminiTarget ? geminiMaxOutputTokens(upstream?.model ?? model, body.max_tokens, upstream?.gemini) : body.max_tokens
+  const temperature = body.temperature !== undefined ? body.temperature : (geminiTarget ? geminiTemperature(upstream?.gemini) : undefined)
+  const resolvedGemini = geminiTarget && isGoogleOpenAICompat(upstream?.baseURL) ? resolveGeminiSettings(upstream?.gemini) : undefined
+  const googleExtra = resolvedGemini?.thinking_summary
+    ? { extra_body: { google: { thinking_config: { include_thoughts: resolvedGemini.thinking_summary !== "off" } } } }
+    : {}
   return {
     model,
     messages,
-    max_tokens: body.max_tokens,
+    max_tokens: maxTokens,
     stream: !!body.stream,
     ...(body.stream ? { stream_options: { include_usage: true } } : {}),
-    ...(body.temperature !== undefined ? { temperature: body.temperature } : {}),
+    ...(temperature !== undefined ? { temperature } : {}),
     ...(body.top_p !== undefined ? { top_p: body.top_p } : {}),
     ...(body.stop_sequences?.length ? { stop: body.stop_sequences } : {}),
     ...(tools.length ? { tools } : {}),
@@ -295,6 +364,103 @@ function chatRequest(model        , body     ) {
             choice.type === "any" ? "required" : choice.type === "tool" ? { type: "function", function: { name: choice.name } } : choice.type === "none" ? "none" : "auto",
         }
       : {}),
+    ...googleExtra,
+  }
+}
+
+function geminiRequest(model, body, upstream) {
+  const contents = []
+  const callNames = new Map()
+  const push = (role, parts) => {
+    if (!parts.length) return
+    const previous = contents.at(-1)
+    if (previous?.role === role) previous.parts.push(...parts)
+    else contents.push({ role, parts })
+  }
+  for (const message of body.messages ?? []) {
+    const list = blocks(message.content)
+    if (message.role === "assistant") {
+      const parts = []
+      for (const block of list) {
+        if (block.type === "thinking" && (block.thinking || block.signature)) {
+          parts.push({ thought: true, text: block.thinking ?? "", ...(block.signature ? { thoughtSignature: block.signature } : {}) })
+        } else if (block.type === "text" && (block.text || block.thoughtSignature)) {
+          parts.push({ text: block.text ?? "", ...(block.thoughtSignature ? { thoughtSignature: block.thoughtSignature } : {}) })
+        } else if (block.type === "tool_use") {
+          if (block.id && block.name) callNames.set(block.id, block.name)
+          const sig = block.thoughtSignature ?? lookupSignature(block.id)
+          parts.push({
+            functionCall: { name: block.name, args: block.input ?? {}, ...(block.id ? { id: block.id } : {}) },
+            ...(sig ? { thoughtSignature: sig } : {}),
+          })
+        }
+      }
+      push("model", parts)
+      continue
+    }
+    const parts = []
+    for (const block of list) {
+      if (block.type === "tool_result") {
+        const name = callNames.get(block.tool_use_id) ?? "tool"
+        const text = toolResultText(block.content)
+        parts.push({
+          functionResponse: {
+            name,
+            response: block.is_error ? { error: text } : { result: text },
+            ...(block.tool_use_id ? { id: block.tool_use_id } : {}),
+          },
+        })
+      } else if (block.type === "text" && block.text) {
+        parts.push({ text: block.text })
+      } else if (block.type === "image") {
+        if (block.source?.type === "base64") parts.push({ inlineData: { mimeType: block.source.media_type, data: block.source.data } })
+        else if (block.source?.url) parts.push({ fileData: { fileUri: block.source.url, ...(block.source.media_type ? { mimeType: block.source.media_type } : {}) } })
+      } else if (block.type === "document") {
+        if (block.source?.type === "text" && block.source.data) parts.push({ text: block.source.data })
+        else if (block.source?.type === "base64") parts.push({ inlineData: { mimeType: block.source.media_type, data: block.source.data } })
+      }
+    }
+    push("user", parts)
+  }
+  const system = systemText(body.system)
+  const declarations = functionTools(body.tools).map((tool) => ({
+    name: tool.name,
+    description: tool.description ?? "",
+    parameters: sanitizeGeminiSchema(tool.input_schema),
+  }))
+  const tools = []
+  if (declarations.length) tools.push({ functionDeclarations: declarations })
+  if (geminiGoogleSearchEnabled(upstream?.gemini)) tools.push({ googleSearch: {} })
+  const choice = body.tool_choice
+  const toolConfig = declarations.length && choice
+    ? {
+        functionCallingConfig: choice.type === "any"
+          ? { mode: "ANY" }
+          : choice.type === "tool"
+            ? { mode: "ANY", allowedFunctionNames: [choice.name] }
+            : choice.type === "none"
+              ? { mode: "NONE" }
+              : { mode: "AUTO" },
+      }
+    : undefined
+  const maxOutputTokens = geminiMaxOutputTokens(upstream?.model ?? model, body.max_tokens, upstream?.gemini)
+  const temperature = body.temperature !== undefined ? body.temperature : geminiTemperature(upstream?.gemini)
+  const mediaResolution = geminiMediaResolution(upstream?.gemini)
+  const generationConfig = {
+    ...(maxOutputTokens ? { maxOutputTokens } : {}),
+    ...(temperature !== undefined ? { temperature } : {}),
+    ...(body.top_p !== undefined ? { topP: body.top_p } : {}),
+    ...(body.stop_sequences?.length ? { stopSequences: body.stop_sequences } : {}),
+    ...(mediaResolution ? { mediaResolution } : {}),
+  }
+  const safetySettings = geminiSafetySettings(upstream?.gemini)
+  return {
+    contents,
+    ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
+    ...(Object.keys(generationConfig).length ? { generationConfig } : {}),
+    ...(tools.length ? { tools } : {}),
+    ...(toolConfig ? { toolConfig } : {}),
+    ...(safetySettings ? { safetySettings } : {}),
   }
 }
 
@@ -372,7 +538,8 @@ class AnthropicStream {
 
           close() {
     if (!this.open) return
-    if (this.open.kind === "thinking") this.emit("content_block_delta", { type: "content_block_delta", index: this.index, delta: { type: "signature_delta", signature: "" } })
+    if (this.open.kind === "thinking")
+      this.emit("content_block_delta", { type: "content_block_delta", index: this.index, delta: { type: "signature_delta", signature: this.content[this.index].signature ?? "" } })
     this.emit("content_block_stop", { type: "content_block_stop", index: this.index })
     this.open = undefined
   }
@@ -393,22 +560,31 @@ class AnthropicStream {
     this.emit("content_block_delta", { type: "content_block_delta", index: this.index, delta: { type: "text_delta", text } })
   }
 
-  thinking(text        ) {
-    if (!text) return
+  thinking(text        , item) {
+    if (!text && !item?.signature) return
     this.begin("thinking", { type: "thinking", thinking: "", signature: "" })
-    this.content[this.index].thinking += text
-    this.emit("content_block_delta", { type: "content_block_delta", index: this.index, delta: { type: "thinking_delta", thinking: text } })
+    if (item?.signature) this.content[this.index].signature = item.signature
+    if (text) {
+      this.content[this.index].thinking += text
+      this.emit("content_block_delta", { type: "content_block_delta", index: this.index, delta: { type: "thinking_delta", thinking: text } })
+    }
   }
 
-  tool(key        , id        , name        ) {
-    this.begin("tool", { type: "tool_use", id: id || `toolu_${randomUUID().replace(/-/g, "")}`, name, input: {} }, key)
-    this.content[this.index].partial = ""
+  tool(key        , id        , name        , signature) {
+    const same = this.open?.kind === "tool" && this.open.key === key
+    const toolId = same ? this.content[this.index].id : (id || `toolu_${randomUUID().replace(/-/g, "")}`)
+    if (!same) {
+      this.begin("tool", { type: "tool_use", id: toolId, name, input: {} }, key)
+      this.content[this.index].partial = ""
+    }
+    if (signature) rememberSignature(toolId, signature)
   }
 
   toolArguments(key        , json        ) {
     if (!json || this.open?.kind !== "tool" || this.open.key !== key) return
-    this.content[this.index].partial += json
-    this.emit("content_block_delta", { type: "content_block_delta", index: this.index, delta: { type: "input_json_delta", partial_json: json } })
+    const text = typeof json === "object" ? JSON.stringify(json) : json
+    this.content[this.index].partial += text
+    this.emit("content_block_delta", { type: "content_block_delta", index: this.index, delta: { type: "input_json_delta", partial_json: text } })
   }
 
   finish() {
@@ -450,11 +626,33 @@ const estimateInput = (body     ) => Math.ceil(JSON.stringify([body.system ?? ""
 
 function openAIRequest(protocol, upstream, body, headers, signal, value) {
   const chat = protocol !== "responses"
-  const request = chat ? chatRequest(body.model, body) : responsesRequest(body.model, body)
+  const request = chat ? chatRequest(body.model, body, upstream) : responsesRequest(body.model, body)
   // Responses runs with store:false. Carry reasoning forward on tool continuations.
   if (!chat && new URL(upstream.baseURL).hostname === "api.openai.com") request.include = ["reasoning.encrypted_content"]
-  applyVariant(protocol, request, value)
-  return post(upstream, chat ? "/v1/chat/completions" : "/v1/responses", request, headers, signal)
+  applyVariant(protocol, request, value, upstream.gemini)
+  return post(upstream, openAIPath(upstream.baseURL, chat ? "/chat/completions" : "/responses"), request, headers, signal)
+}
+
+function sendGeminiRequest(upstream, body, headers, signal, value) {
+  const request = geminiRequest(body.model, body, upstream)
+  applyVariant("gemini", request, value, upstream.gemini)
+  return geminiFetch(upstream, body.model, request, !!body.stream, headers, signal)
+}
+
+async function viaGemini(upstream, body, headers, res, signal, value) {
+  const response = await sendGeminiRequest(upstream, body, headers, signal, value)
+  if (!response.ok) return upstreamError(res, response)
+  const out = new AnthropicStream(res, body.model, !!body.stream)
+  out.usage.input_tokens = estimateInput(body)
+  out.start()
+  for await (const event of events(response, !!body.stream)) {
+    if (event.error) {
+      out.text("\n\n[provider error: request failed]")
+      break
+    }
+    geminiChunk(event, out)
+  }
+  out.finish()
 }
 
 async function viaOpenAI(protocol, upstream, body, headers, res, signal, value) {
@@ -485,6 +683,8 @@ export async function streamProvider(upstream, body, { signal, onText, onThought
     if (protocol === "anthropic") {
       applyVariant(protocol, request, model)
       response = await anthropicFetch(upstream, "/v1/messages", "POST", JSON.stringify(request), { "content-type": "application/json" }, signal)
+    } else if (protocol === "gemini") {
+      response = await sendGeminiRequest(upstream, request, headers, signal, model)
     } else {
       response = await openAIRequest(protocol, upstream, request, headers, signal, model)
     }

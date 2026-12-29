@@ -9,6 +9,7 @@ import { codexPresets, nativeLabel } from "./context/nativechanges.js"
 import { openCodexSkills } from "./component/codex-skills"
 import { sdkDefaults } from "./context/sdkdefaults.js"
 import { codexDefaults } from "./context/codexdefaults.js"
+import { geminiDefaults, isGeminiModel } from "./context/geminidefaults.js"
 import { isWorker, recentWork, workCounts, taskOutput } from "./context/tasklist"
 import { openWeekly } from "./component/weekly"
 import { UsageHistory } from "./component/usage-history"
@@ -59,8 +60,8 @@ import { closeRepoControls } from "./context/repo-control.js"
 import { dropsBlocked, selectionWithPaths, textWithPaths } from "./context/attachments"
 import { modelVariants } from "./context/variants"
 import { boxDir, ownSettings, resetBox, restartBox, setOwnSettings } from "./context/box"
-import { ensureMcpFile, importMcp, mcpFile } from "./context/mcp"
-import { activeMcp, isGithub, mcpLabel, mcpStatus } from "./context/mcp-routing.js"
+import { ensureMcpFile, importMcp, mcpFile, saveMcpServer, validMcpName } from "./context/mcp"
+import { activeMcp, isGithub, isGoogleMcp, isOnRequestMcp, isYoutubeMcp, mcpLabel, mcpMention, mcpScopeLabel, mcpStatus } from "./context/mcp-routing.js"
 import { discoverMods, ensureModsDir, modEnabled, modsDir, modsEnabled, modsShows, setModEnabled, setModsSetting } from "./context/mods"
 import { batch, createEffect, createMemo, createResource, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js"
 import { spawn, spawnSync } from "node:child_process"
@@ -1073,6 +1074,12 @@ function DialogHarnessSettings() {
         add("default:" + setting.key, setting.title, setting.description, selected?.name ?? "native", "Codex · next engine start")
       }
     }
+    if (isGeminiModel(store.model) || provider === "google") {
+      for (const setting of geminiDefaults) {
+        const selected = setting.options.find(o => o.value === config.geminiDefaults?.[setting.key])
+        add("gemini:" + setting.key, setting.title, setting.description, selected?.name ?? "default", "Gemini · next turn")
+      }
+    }
     if (engine) {
       for (const option of store.nativeOptions ?? [])
         add("native:" + option.id, option.name, option.description, nativeLabel(store, option), name + " · live")
@@ -1155,6 +1162,24 @@ function DialogHarnessSettings() {
         }} />)
       return
     }
+    if (id.startsWith("gemini:")) {
+      const setting = geminiDefaults.find(item => item.key === id.slice(7))
+      if (!setting) return
+      dialog.push(() => <DialogSelect title={setting.title + " · Gemini"}
+        current={config.geminiDefaults?.[setting.key] ?? "inherit"}
+        options={[{ title: "Use model default", value: "inherit" }, ...setting.options.map(item => ({ title: item.name, value: item.value }))]}
+        onSelect={item => {
+          if (!here()) return
+          const next = { ...config.geminiDefaults }
+          if (item.value === "inherit") delete next[setting.key]
+          else next[setting.key] = item.value
+          config.geminiDefaults = next
+          saveConfig()
+          dialog.pop()
+          toast.show({ variant: "info", message: "Gemini setting saved. Applies on the next turn.", duration: 3500 })
+        }} />)
+      return
+    }
     if (id.startsWith("sdk:")) {
       const key = id.slice(4)
       if (!sdkDefaults.some(item => item.key === key)) return
@@ -1197,7 +1222,71 @@ function DialogSkills(props) {
   )
 }
 
+function DialogGeminiSettings() {
+  const options = createMemo(() => {
+    configRevision()
+    return [
+      ...geminiDefaults.map(setting => {
+        const selected = setting.options.find(o => o.value === config.geminiDefaults?.[setting.key])
+        return {
+          value: "gemini:" + setting.key,
+          title: setting.title,
+          description: setting.description,
+          footer: selected?.name ?? "default",
+          category: "Gemini API & compatible routes",
+        }
+      }),
+      {
+        value: ":connect",
+        title: "Connect Google Gemini API key",
+        description: "aistudio.google.com · saved in Clanker-Code's key store (/connect)",
+        footer: providers.statuses?.google,
+        category: "Provider",
+      },
+      {
+        value: ":mcp",
+        title: "Google & YouTube MCP servers",
+        description: "set up, import or manage Google and YouTube MCP servers (/mcp-settings)",
+        category: "Provider",
+      },
+      ...(Object.keys(config.geminiDefaults ?? {}).length ? [{
+        value: ":reset",
+        title: "Reset Gemini settings to defaults",
+        description: "clear saved Gemini overrides",
+        category: "Provider",
+      }] : []),
+    ]
+  })
+  function configure(row) {
+    if (row.value === ":connect") return dialog.replace(() => <DialogConnect />)
+    if (row.value === ":mcp") return dialog.replace(() => <DialogMcp settings />)
+    if (row.value === ":reset") {
+      config.geminiDefaults = {}
+      saveConfig()
+      toast.show({ variant: "success", message: "Gemini settings reset to defaults" })
+      return
+    }
+    const setting = geminiDefaults.find(item => item.key === row.value.slice(7))
+    if (!setting) return
+    dialog.push(() => <DialogSelect title={setting.title + " · Gemini"}
+      current={config.geminiDefaults?.[setting.key] ?? "inherit"}
+      options={[{ title: "Use model default", value: "inherit" }, ...setting.options.map(item => ({ title: item.name, value: item.value }))]}
+      onSelect={item => {
+        const next = { ...config.geminiDefaults }
+        if (item.value === "inherit") delete next[setting.key]
+        else next[setting.key] = item.value
+        config.geminiDefaults = next
+        saveConfig()
+        dialog.pop()
+        toast.show({ variant: "info", message: "Gemini setting saved. Applies on the next turn.", duration: 3500 })
+      }} />)
+  }
+  return <DialogSelect title="Gemini settings" options={options()} memoryKey="gemini:settings"
+    onSelect={configure} onRightClick={configure} footer={<text fg={theme.textMuted}>Enter or right-click · configure</text>} />
+}
+
 const CONNECTABLE = [
+  { id: "google", name: "Google Gemini", hint: "API key from aistudio.google.com (Gemini models)" },
   { id: "opencode-go", name: "OpenCode Go", hint: "API key from opencode.ai (Go plan)" },
   { id: "opencode-zen", name: "OpenCode Zen", hint: "API key from opencode.ai (Zen)" },
   { id: "ollama", name: "Ollama", hint: "server URL, e.g. http://127.0.0.1:11434" },
@@ -1275,9 +1364,10 @@ function DialogConnect() {
           footer: providers.statuses?.[item.id],
           category: "Providers",
         })),
-        { title: "Add API endpoint", value: ":add", category: "Providers", description: "Local or hosted · OpenAI Chat, Responses or Anthropic Messages" },
+        { title: "Add API endpoint", value: ":add", category: "Providers", description: "Local or hosted · OpenAI Chat, Responses, Anthropic or Gemini" },
         { title: "Edit keys file", value: ":keys", description: authFile.replace(os.homedir(), "~"), category: "Keys" },
         { title: "Import from opencode", value: ":import", description: "copy providers, keys and MCP servers Clanker-Code doesn't have yet", category: "Keys" },
+        { title: "Import Gemini / Antigravity MCP servers", value: ":gemini-mcp", description: "copy missing servers from ~/.gemini/settings.json and Antigravity", category: "Keys" },
         { title: "Import Claude Code MCP servers", value: ":claude-mcp", description: "copy missing user servers from Claude Code", category: "Keys" },
       ]}
       onSelect={(option) => {
@@ -1286,6 +1376,11 @@ function DialogConnect() {
         if (option.value === ":keys") {
           if (!existsSync(authFile)) saveKey("", undefined)
           return openURL(authFile)
+        }
+        if (option.value === ":gemini-mcp") {
+          const servers = importMcp("gemini")
+          void refreshMcp()
+          return toast.show({ variant: "success", message: `Imported ${servers} Gemini / Antigravity MCP servers` })
         }
         if (option.value === ":claude-mcp") {
           const servers = importMcp("claude")
@@ -1301,7 +1396,7 @@ function DialogConnect() {
           <DialogPrompt
             secret={option.value !== "ollama"}
             title={option.value === "ollama" ? "Ollama server URL" : `${option.title} API key`}
-            placeholder={option.value === "ollama" ? "http://127.0.0.1:11434" : "sk-…"}
+            placeholder={option.value === "ollama" ? "http://127.0.0.1:11434" : option.value === "google" ? "AIza…" : "sk-…"}
             onConfirm={(value) => {
               const entry = { ...(config.providers?.[option.value] ?? {}) }
               if (option.value === "ollama" && warnIfExcluded(value.trim())) return
@@ -1903,6 +1998,97 @@ function DialogThemes() {
   void confirmed
 }
 
+const GOOGLE_MCP_PRESETS = [
+  { title: "Google Workspace", value: "google-workspace", description: "Drive, Gmail, Calendar, Docs, Sheets (@google)" },
+  { title: "Google Drive", value: "gdrive", description: "Search and read files in Google Drive (@gdrive)" },
+  { title: "Gmail", value: "gmail", description: "Read and draft Gmail messages (@gmail)" },
+  { title: "Google Calendar", value: "gcal", description: "Events and scheduling (@gcal)" },
+  { title: "Google Docs", value: "gdocs", description: "Documents (@gdocs)" },
+  { title: "Google Sheets", value: "gsheets", description: "Spreadsheets (@gsheets)" },
+  { title: "Google Maps", value: "gmaps", description: "Places and routing (@gmaps)" },
+  { title: "Google Cloud", value: "gcloud", description: "Cloud resources (@gcloud)" },
+  { title: "Firebase", value: "firebase", description: "Firebase projects (@firebase)" },
+  { title: "BigQuery", value: "bigquery", description: "BigQuery datasets and queries (@bigquery)" },
+  { title: "NotebookLM", value: "notebooklm", description: "NotebookLM notebooks (@notebooklm)" },
+]
+
+function openManagedMcpSetup(preset, { edit, onImported, onSaved }) {
+  const configureServer = (name, defaultEnvKey) => {
+    if (!validMcpName(name)) return toast.error("Invalid MCP server name.")
+    dialog.push(() => <DialogSelect localOnly title={"Configure " + mcpLabel(name) + " MCP"}
+      options={[
+        { title: "Local stdio command", value: "stdio", description: "Run a local MCP server binary, npx or uvx command" },
+        { title: "Remote HTTP MCP URL", value: "http", description: "Connect to a streamable HTTP MCP endpoint" },
+        { title: "Import from Gemini / Antigravity", value: "import", description: "~/.gemini/settings.json and Antigravity mcp_config.json" },
+        { title: "Edit local MCP file", value: "edit", description: "Open auth.json directly" },
+      ]}
+      onSelect={({ value }) => {
+        if (value === "edit") { dialog.pop(); return edit() }
+        if (value === "import") { dialog.pop(); return onImported() }
+        if (value === "http") {
+          return dialog.replace(() => <DialogPrompt title={mcpLabel(name) + " MCP URL"}
+            placeholder="https://example.com/mcp"
+            onConfirm={raw => {
+              const url = raw.trim()
+              if (!/^https?:\/\/[^/\s]+/i.test(url) || !URL.canParse(url)) return toast.error("Enter a valid HTTP or HTTPS MCP URL.")
+              const parsed = new URL(url)
+              if (parsed.username || parsed.password) return toast.error("Enter an MCP URL without embedded credentials.")
+              const allowSecret = parsed.protocol === "https:" || ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname)
+              if (!allowSecret) {
+                try { saveMcpServer(name, { type: "http", url }) } catch (error) { return toast.error(error) }
+                dialog.pop()
+                return onSaved(name)
+              }
+              dialog.replace(() => <DialogPrompt secret title={mcpLabel(name) + " Bearer token / API key (optional)"}
+                placeholder="Leave blank if the server handles auth itself"
+                onConfirm={token => {
+                  const key = token.trim()
+                  if (key && /[^!-~]/.test(key)) return toast.error("Paste a single token without spaces.")
+                  const server = { type: "http", url, ...(key ? { headers: { Authorization: "Bearer " + key } } : {}) }
+                  try { saveMcpServer(name, server) } catch (error) { return toast.error(error) }
+                  dialog.pop()
+                  onSaved(name)
+                }} />)
+            }} />)
+        }
+        dialog.replace(() => <DialogPrompt title={mcpLabel(name) + " command"}
+          placeholder={name === "youtube" ? "e.g. npx -y @modelcontextprotocol/server-youtube" : "e.g. uvx workspace-mcp"}
+          onConfirm={raw => {
+            const parts = raw.trim().split(/\s+/).filter(Boolean)
+            if (!parts.length) return toast.error("Enter the MCP server command.")
+            const [command, ...args] = parts
+            dialog.replace(() => <DialogPrompt secret title={(defaultEnvKey || "API key") + " (optional)"}
+              placeholder="Leave blank if configured separately or via OAuth"
+              onConfirm={secret => {
+                const key = secret.trim()
+                if (key && /[^!-~]/.test(key)) return toast.error("Paste a single key without spaces.")
+                const server = {
+                  command,
+                  ...(args.length ? { args } : {}),
+                  ...(key && defaultEnvKey ? { env: { [defaultEnvKey]: key } } : {}),
+                }
+                try { saveMcpServer(name, server) } catch (error) { return toast.error(error) }
+                dialog.pop()
+                onSaved(name)
+              }} />)
+          }} />)
+      }} />)
+  }
+  if (preset === "youtube") return configureServer("youtube", "YOUTUBE_API_KEY")
+  dialog.push(() => <DialogSelect localOnly title="Set up Google MCP"
+    options={[
+      ...GOOGLE_MCP_PRESETS.map(item => ({ ...item, category: "Google services" })),
+      { title: "Import from Gemini / Antigravity", value: ":import", category: "Other", description: "~/.gemini/settings.json and Antigravity mcp_config.json" },
+      { title: "Edit local MCP file", value: ":edit", category: "Other", description: "Add mcp:google-* entries to auth.json" },
+    ]}
+    onSelect={({ value }) => {
+      dialog.pop()
+      if (value === ":edit") return edit()
+      if (value === ":import") return onImported()
+      configureServer(value, value === "gmaps" ? "GOOGLE_MAPS_API_KEY" : "GOOGLE_API_KEY")
+    }} />)
+}
+
 function DialogMcp(props) {
   const owner = active()
   const engine = store.engine || "claude"
@@ -1911,16 +2097,27 @@ function DialogMcp(props) {
   const notify = message => toast.show({variant:"info",message,duration:4500})
   const settings = () => { if (local()) dialog.push(() => <DialogMcp settings />) }
   const edit = () => { if (local()) { ensureMcpFile(); openURL(mcpFile) } }
+  const importSource = source => {
+    const count = importMcp(source)
+    void refreshMcp()
+    return notify("Imported " + count + " servers. Reconnect or allow sharing to load newly added tools.")
+  }
   onMount(() => void refreshMcp())
   function choose({value}) {
     if (!local()) return
     if (value === ":manage") return settings()
     if (value === ":edit" || value === ":github") return edit()
-    if (value === ":claude" || value === ":opencode") {
-      const count = importMcp(value.slice(1))
-      void refreshMcp()
-      return notify("Imported " + count + " servers. Reconnect to load newly shared tools.")
+    if (value === ":google" || value === ":youtube") {
+      return openManagedMcpSetup(value.slice(1), {
+        edit,
+        onImported: () => importSource("gemini"),
+        onSaved: name => {
+          void refreshMcp()
+          notify("Saved " + mcpLabel(name) + " in auth.json. Select it here to allow on request (" + (mcpMention(name) ?? "@google") + ").")
+        },
+      })
     }
+    if (value === ":claude" || value === ":opencode" || value === ":gemini") return importSource(value.slice(1))
     const server = store.mcp.find(item => item.name === value)
     if (!server) return
     if (server.locked) return notify("Disabled in the MCP file. Use Ctrl+E to edit it locally.")
@@ -1934,24 +2131,30 @@ function DialogMcp(props) {
     }
     if (!enable || !server.managed) return change()
     // Never hand credentials to a new adapter just because its list was opened.
+    const onRequest = isOnRequestMcp(value)
     dialog.push(() => <DialogSelect localOnly title={"Share " + mcpLabel(value) + " with " + title + "?"}
       options={[
         {title:"Cancel",value:"no"},
-        {title:isGithub(value) ? "Allow on request" : "Share this server",value:"yes"},
+        {title:onRequest ? "Allow on request" : "Share this server",value:"yes"},
       ]} onSelect={option => { dialog.pop(); if (option.value === "yes") change() }}
-      footer={<text fg={theme.textMuted}>This harness can receive the server command, environment and headers{isGithub(value) ? " for an explicit GitHub request." : "."}</text>}/>)
+      footer={<text fg={theme.textMuted}>This harness can receive the server command, environment and headers{onRequest ? " for an explicit " + mcpScopeLabel(value) + " request." : "."}</text>}/>)
   }
   const options = createMemo(() => {
     const rows = store.mcp.map(server => ({
       title:mcpLabel(server.name), value:server.name,
       category:activeMcp(server) ? "Active" : "Servers",
-      description:server.status === "request" ? "Start a prompt with @github" : server.locked ? "Off in MCP file" : server.scope,
+      description:server.status === "request" ? "Start a prompt with " + (mcpMention(server.name) ?? "@github") : server.locked ? "Off in MCP file" : server.scope,
       footer:mcpStatus[server.status] ?? server.status,
       gutter:<text fg={activeMcp(server) ? theme.success : server.status==="failed" ? theme.error : theme.textMuted}>⊙</text>,
     }))
     if (props.settings) {
-      if (!store.mcp.some(row => isGithub(row.name))) rows.splice(store.mcp.filter(activeMcp).length,0,{title:"Set up GitHub",value:":github",category:"Servers",description:"Add mcp:github to the MCP file"})
+      const setupRows = []
+      if (!store.mcp.some(row => isGithub(row.name))) setupRows.push({title:"Set up GitHub",value:":github",category:"Servers",description:"Add mcp:github to the MCP file"})
+      if (!store.mcp.some(row => isGoogleMcp(row.name))) setupRows.push({title:"Set up Google MCP",value:":google",category:"Servers",description:"Google Workspace, Drive, Gmail, Calendar, Cloud, Firebase…"})
+      if (!store.mcp.some(row => isYoutubeMcp(row.name))) setupRows.push({title:"Set up YouTube",value:":youtube",category:"Servers",description:"Connect a YouTube MCP server (stdio or HTTP)"})
+      if (setupRows.length) rows.splice(store.mcp.filter(activeMcp).length,0,...setupRows)
       rows.push(
+        {title:"Import from Gemini / Antigravity",value:":gemini",category:"Manage",description:"~/.gemini/settings.json and Antigravity mcp_config.json"},
         {title:"Import from Claude Code",value:":claude",category:"Manage"},
         {title:"Import from opencode",value:":opencode",category:"Manage"},
         {title:"Edit local MCP file",value:":edit",category:"Manage",description:"Contains credentials"},
@@ -1967,8 +2170,7 @@ function DialogMcp(props) {
       }},
       {keybind:"ctrl+e",label:"edit file",run:edit},
     ]}
-    footer={<text fg={theme.textMuted}>{engine === "acode" ? "Choose an external harness to use MCP servers." :
-      "Enter toggles sharing · GitHub runs only on request"}</text>}/>
+    footer={<text fg={theme.textMuted}>Enter toggles sharing · GitHub, Google and YouTube run only on request</text>}/>
 }
 
 function DialogStatus() {
@@ -3008,7 +3210,7 @@ function DialogLogin() {
         description: h.installed ? "Configure this Clanker-Code profile" : h.install,
         footer: h.installed ? [h.bin, ...h.setup].join(" ") : "install",
       })),
-      { title: "Provider keys…", value: "connect", description: "OpenAI, DeepSeek, OpenCode Zen/Go, Ollama keys for Clanker-Code (/connect)", category: "Clanker-Code" },
+      { title: "Provider keys…", value: "connect", description: "Google Gemini, OpenAI, DeepSeek, OpenCode Zen/Go, Ollama keys for Clanker-Code (/connect)", category: "Clanker-Code" },
     ].sort((a, b) => providerOrder({ id: a.value.replace(/-logout$/, "") }, { id: b.value.replace(/-logout$/, "") }))
   })
   const run = async (file, args, title) => {
@@ -3195,6 +3397,7 @@ function DialogSettings() {
     { key: "codexQueue", title: "Codex follow-ups…", description: "messages sent during a turn · /queue", get: () => true, set: () => {} },
     { key: "codexMcp", title: "Share MCP servers with Codex", description: "pass enabled server commands, environment and headers to Codex", get: flag("codexMcp", false), set: write("codexMcp"), restart: true },
     { key: "opencodeMcp", title: "Share MCP servers with opencode", description: "pass enabled server commands, environment and headers to opencode", get: flag("opencodeMcp", false), set: write("opencodeMcp"), restart: true },
+    { key: "acodeMcp", title: "Share MCP servers with Clanker-Code", description: "connect enabled MCP servers in Clanker-Code's built-in harness (including Google Gemini)", get: flag("acodeMcp", false), set: write("acodeMcp"), restart: true },
     { key: "planning", title: "Planning checklist", description: "keep a plan with checkboxes", get: flag("planning", false), set: write("planning"), restart: true },
     { key: "subagents", title: "Subagents", description: "allow delegation · instructions on external harnesses", get: flag("subagents", true), set: write("subagents"), restart: true },
     { key: "subagentModels", title: "  Different models", description: "subagents may use another model", get: flag("subagentModels", true), set: write("subagentModels"), restart: true },
@@ -3292,6 +3495,7 @@ function DialogSettings() {
     if (key.startsWith("fable.")) return fableChat()
     if (key === "codexQueue" || key === "codexMcp") return nativeEngine() === "codex"
     if (key === "opencodeMcp") return nativeEngine() === "opencode"
+    if (key === "acodeMcp") return nativeEngine() === "acode"
     return true
   }
   const options = createMemo(() => {
@@ -3404,7 +3608,7 @@ function DialogSettings() {
         }
         const setting = settings.find((item) => item.key === option.value)
         if (!setting) return
-        if (["codexMcp","opencodeMcp"].includes(setting.key) && setting.get()) {
+        if (["codexMcp","opencodeMcp","acodeMcp"].includes(setting.key) && setting.get()) {
           // Turning off sharing also revokes individual grants for this adapter.
           const engine = setting.key.slice(0,-3)
           const denied = Object.entries(config.mcpAccess?.[engine] ?? {}).filter(([,on]) => !on)
@@ -3420,7 +3624,7 @@ function DialogSettings() {
         }
         if (setting.restart) {
           // Changing a connector should never reconnect another harness.
-          const target = setting.key === "codexMcp" ? "codex" : setting.key === "opencodeMcp" ? "opencode" : undefined
+          const target = setting.key === "codexMcp" ? "codex" : setting.key === "opencodeMcp" ? "opencode" : setting.key === "acodeMcp" ? "acode" : undefined
           for (const tab of tabs()) {
             if (target) {
               if (tab.store.engine === target) void tab.reloadMcp()
@@ -4990,6 +5194,7 @@ export function App() {
       run: () => { const tab = active(); dialog.replace(() => <UsageHistory tab={tab} />, undefined, "xlarge") } },
     { id: "session.spend", title: "Session tokens and API value by provider", category: "Session", slash: "spend", run: () => dialog.replace(() => <DialogHarness spend />, undefined, "large") },
     { id: "harness.settings", title: "Configure harness and provider", category: "Agent", slash: "harness-settings", slashAliases: ["harness-config"], run: () => dialog.replace(() => <DialogHarnessSettings />, undefined, "large") },
+    { id: "gemini.settings", title: "Configure Gemini options", category: "Agent", slash: "gemini", slashAliases: ["gemini-settings", "gemini-config"], run: () => dialog.replace(() => <DialogGeminiSettings />, undefined, "large") },
     { id: "harness.status", title: "Harness and session details", category: "Agent", slash: "harness", slashAliases: ["codex"], run: () => dialog.replace(() => <DialogHarness />, undefined, "large") },
     { id: "context.limit", title: "Context limit for session or model", category: "Agent", slash: "context-limit", run: () => openContextLimit() },
     { id: "model.acode", title: "Clanker-Code · connected models", category: "Agent", slash: "clanker", slashAliases:["ccode","acode"], run: () => dialog.replace(() => <DialogModels scope="acode" />, undefined, "large") },

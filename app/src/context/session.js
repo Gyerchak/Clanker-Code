@@ -53,7 +53,7 @@ import { log } from "./log"
 import { dataDir, stateDir } from "./paths"
 import { prepareClaudeBox } from "./box"
 import { sessionMcpPlan } from "./mcp"
-import { acpMcpRows, activeMcp, githubRequest, isGithub, mcpRows } from "./mcp-routing.js"
+import { acpMcpRows, activeMcp, isOnRequestMcp, mcpRequests, mcpRows, mcpScope, normalizeScopes, sameScopes } from "./mcp-routing.js"
 import { localBranch } from "./files.js"
 import { apiKeyFor, harnessModel, opencodeModel, providerEnv, providerKind, providerName, providers, refreshHarnessModels, refreshProviders, routerEnv, splitModel, updateModelFavorites, workerModelOptions } from "./providers"
 import { codexModels, acpEffort, acpModels, acpModes, harnessById, harnessLaunch, harnessModelName, rememberHarnessModels } from "./harnesses"
@@ -3068,7 +3068,8 @@ export function createSession(seed             ) {
       ...(policy.enabled ? [] : ["Agent", "Task"]),
     ]
     const own = acodeServer(api)
-    const mcp = sessionMcpPlan("claude", options.github)
+    const requestedScopes = [...normalizeScopes(options.mcpScopes ?? options.github)]
+    const mcp = sessionMcpPlan("claude", requestedScopes)
     showMcp(mcp.rows)
     log("start", JSON.stringify({ model: store.model, resume: options.resume, resumeAt: options.resumeAt, sessionId: options.sessionId, fork: options.fork, continue: options.continue }))
     const q = query({
@@ -3127,7 +3128,7 @@ export function createSession(seed             ) {
         },
       },
     })
-    current = { q, input, github:!!options.github, generation: gen, shapedByModel: !!(orch || routes) }
+    current = { q, input, github: requestedScopes.includes("github"), mcpScopes: requestedScopes, generation: gen, shapedByModel: !!(orch || routes) }
     if (!external) releasePlan = startPlanPoll()
     if (options.sessionId && !store.sessionID) setStore("sessionID", options.sessionId)
     primeSubagentRead()
@@ -3362,7 +3363,8 @@ export function createSession(seed             ) {
     setStore("version", undefined)
     if (harness.id === "codex") startCodexLedger(codexActivity, allSessions)
     setStore("commands", [])
-    const mcp = sessionMcpPlan(harness.id, options.github)
+    const requestedScopes = [...normalizeScopes(options.mcpScopes ?? options.github)]
+    const mcp = sessionMcpPlan(harness.id, requestedScopes)
     showMcp(mcp.rows)
     setStore("agents", [])
     setStore("engineVersion", undefined)
@@ -3526,7 +3528,7 @@ export function createSession(seed             ) {
         effort: () => store.effort,
         enabled: toolEnabled,
         permission: (tool, input, id, signal) => requestPermission(tool.name, input, {
-          toolUseID: id, signal, suppressAlwaysAllowRule: true, requireApproval: tool.kind === "execute",
+          toolUseID: id, signal, suppressAlwaysAllowRule: true, requireApproval: tool.kind === "execute" || (!!tool.mcpServer && !tool.readOnly),
         }),
         instructions: () => {
           const chat = currentAgent().id === "chat"
@@ -3552,7 +3554,7 @@ export function createSession(seed             ) {
       client = new AcpClient(store.cwd, handlers, launch, harness.name)
       client.proc.once("close", () => { expiry?.close(); quotaSync?.close(); bridge?.close() })
     }
-    oc = { client, github:!!options.github, agents: new Map(), id: resume ?? "", harness: harness.id, caps: {}, tools, bridge, baseline, contextQueue: [], finishedCompactions: new Set() }
+    oc = { client, github: requestedScopes.includes("github"), mcpScopes: requestedScopes, agents: new Map(), id: resume ?? "", harness: harness.id, caps: {}, tools, bridge, baseline, contextQueue: [], finishedCompactions: new Set() }
     if (harness.id === "codex") oc.contextWindow = launch.contextWindow
     setStore("localTools", harness.builtin ? client.availableTools().map(t => t.name) : bridge ? tools.map((t) => t.name) : [])
     const learn = (result     ) => {
@@ -3719,7 +3721,8 @@ export function createSession(seed             ) {
       const restored = harness.id === "codex" && resume === id && !store.context?.tokens && !oc.contextReported
         ? await savedCodexTokens(id, store.cwd) : undefined
       if (gen !== generation || oc?.client !== client) return
-      showMcp(oc.mcp = acpMcpRows(mcp.rows, mcpServers, true))
+      const accepted = acpMcpRows(mcp.rows, mcpServers, true)
+      showMcp(oc.mcp = harness.builtin && client.mcpStatus ? mcpRows(accepted, client.mcpStatus()) : accepted)
       // Do not move any saved work until the replacement is actually usable.
       // If model selection failed, /restart must retry the original thread.
       if (id !== resume) {
@@ -5373,10 +5376,11 @@ export function createSession(seed             ) {
   }
 
   /** Start Claude Code again for this tab: resume its conversation, or begin it. */
-  async function revive(github = false) {
+  async function revive(requested = false) {
+    const mcpScopes = [...normalizeScopes(requested)]
     const started = store.messages.some((m) => m.type === "user" && !m.unsent && !m.fromChain)
-    if (store.sessionID && started) await start({ resume: store.sessionID, github })
-    else await start({ sessionId: store.sessionID ?? randomUUID(), github })
+    if (store.sessionID && started) await start({ resume: store.sessionID, github: mcpScopes.includes("github"), mcpScopes })
+    else await start({ sessionId: store.sessionID ?? randomUUID(), github: mcpScopes.includes("github"), mcpScopes })
   }
 
   /** Send what waited, in order, now that the process runs. */
@@ -5400,7 +5404,7 @@ export function createSession(seed             ) {
     // The first idle send starts synchronously. Group the ready prefix before
     // sending it, or the first message would escape a simultaneous release.
     // Once busy, leave each subsequent row editable until normal dispatch.
-    const privateTurn = items.findIndex(item => item.extra?.github)
+    const privateTurn = items.findIndex(item => item.extra?.mcpScopes?.length || item.extra?.github)
     if (privateTurn >= 0) items = items.slice(0, Math.max(1, privateTurn))
     if (items.length > 1 && store.status === "idle" && !ocQueue.length && !ocPrompting) {
       const { count } = nextPromptBatch(items, oc?.harness ?? store.engine ?? "claude",
@@ -5618,8 +5622,11 @@ export function createSession(seed             ) {
       alertProvider(selectedBrand())
       // Keep the permission tied to this user turn, never to the thread,
       // an automatic continuation, pasted instructions or a Git timer.
-      if (githubRequest(text) && (!extra.pastes?.length || /^@github\b/i.test(text)))
-        extra = { ...extra, github:store.mcp.some(row => row.managed && isGithub(row.name) && row.access === "enabled") }
+      const requested = mcpRequests(text, !!extra.pastes?.length)
+      if (requested.length) {
+        const allowed = requested.filter(scope => store.mcp.some(row => row.managed && mcpScope(row.name) === scope && row.access === "enabled"))
+        if (allowed.length) extra = { ...extra, mcpScopes: allowed, github: allowed.includes("github") }
+      }
     }
     if (dispatchBlocked(oc)) {
       pushNotice("Prompt held. Choose an allowed model in /models.", "warning")
@@ -5643,10 +5650,12 @@ export function createSession(seed             ) {
     // Wait for the active turn before changing that list. Never steer an
     // unrelated prompt into a turn which has access to a private server.
     const adapter = oc || current
+    const wantScopes = [...normalizeScopes(extra.mcpScopes ?? extra.github)]
+    const haveScopes = [...normalizeScopes(adapter?.mcpScopes ?? adapter?.github)]
     if (adapter && store.ready && !store.fatal && !store.authRequired && !store.revert &&
-        (!!extra.github !== !!adapter.github || (adapter.github && store.status === "running"))) {
+        (!sameScopes(wantScopes, haveScopes) || (haveScopes.length > 0 && store.status === "running"))) {
       holdUnsent(text, extra, true)
-      if (store.status === "idle") void revive(!!extra.github)
+      if (store.status === "idle") void revive(wantScopes)
       return
     }
     if (deferFollowup(text, extra)) return
@@ -6076,10 +6085,12 @@ export function createSession(seed             ) {
 
   async function refreshMcp() {
     const source = current
-    const saved = sessionMcpPlan(store.engine, (oc || source)?.github).rows
+    const activeScopes = normalizeScopes((oc || source)?.mcpScopes ?? (oc || source)?.github)
+    const saved = sessionMcpPlan(store.engine, activeScopes).rows
     if (!source) {
       const reported = oc?.mcp?.filter(row =>
-        ["shared","pending","unsupported","missing"].includes(row.status) && (!isGithub(row.name) || oc.github)) ?? []
+        ["connected","failed","shared","pending","unsupported","missing"].includes(row.status) &&
+        (!mcpScope(row.name) || activeScopes.has(mcpScope(row.name)))) ?? []
       showMcp(mcpRows(saved, reported))
       return
     }
@@ -6112,7 +6123,7 @@ export function createSession(seed             ) {
       saveConfig()
       for (const tab of allSessions) {
         if (tab.disposed || (tab.store.engine || "claude") !== engine) continue
-        if (isGithub(name) && !(tab.store.mcp.some(row => row.name===name && activeMcp(row)))) void tab.refreshMcp()
+        if (isOnRequestMcp(name) && !(tab.store.mcp.some(row => row.name===name && activeMcp(row)))) void tab.refreshMcp()
         else void tab.reloadMcp()
       }
       return
@@ -6935,10 +6946,10 @@ export function createSession(seed             ) {
     if (store.status === "idle") {
       emit("idle", { error: info.error })
       emit("status", { status: "idle" })
-      if (!info.error && unsent.find(item => !item.followup)?.extra?.github) {
+      if (!info.error && (unsent.find(item => !item.followup)?.extra?.mcpScopes?.length || unsent.find(item => !item.followup)?.extra?.github)) {
         queueMicrotask(() => { if (!disposed && atEnd === generation && store.status === "idle") flushUnsent() })
       }
-      if (restartAfterTurn || (oc || current)?.github) {
+      if (restartAfterTurn || (oc || current)?.mcpScopes?.length || (oc || current)?.github) {
         restartAfterTurn = false
         void restart()
         return

@@ -1,7 +1,7 @@
 import { allowedProvider, eligibleModels, excludedModel } from "./modelpolicy.js"
 
 // Picker and favorite policy. Session, billing and transcript layers still understand historical ids.
-const ranks = new Map(["openai", "codex", "anthropic", "claude", "opencode", "opencode-zen", "opencode-go", "deepseek", "dsh"].map((id, i) => [id, i]))
+const ranks = new Map(["openai", "codex", "anthropic", "claude", "google", "antigravity", "opencode", "opencode-zen", "opencode-go", "deepseek", "dsh"].map((id, i) => [id, i]))
 function rank(id) {
   id = id.replace(/^acode\//, "")
   if (/^(?:opencode\/)?ollama(?:-local)?(?:\/|$)/.test(id)) return 100
@@ -216,6 +216,11 @@ export function selectableModels(ids, provider, catalogues) {
     const source = nested ? value.split("/")[0] : provider
     const catalog = catalogues[source === "opencode-zen" ? "opencode" : source === "codex" ? "openai" : source]
     if (catalog?.[id]?.deprecated || excludedModel(catalog?.[id])) return false
+    if (source === "google") {
+      if (!/^(gemini-|gemma-)/.test(id) || /embedding|imagen|veo|lyria|aqa|tts|transcribe|audio|realtime|live|image-gen|image-preview|robotics/i.test(id)) return false
+      const alias = value.replace(/-(?:\d{3}|\d{2}-\d{4}|\d{4}-\d{2}-\d{2})$/, "")
+      return alias === value || !offered.has(alias)
+    }
     if (source !== "openai" && source !== "codex") return true
     if (source === "openai" && (!/^(gpt-|o\d|codex|chatgpt)/.test(id) || /audio|realtime|tts|transcribe|image|search|embedding|moderation|instruct/.test(id))) return false
     const alias = value.replace(/-\d{4}-\d{2}-\d{2}$/, "")

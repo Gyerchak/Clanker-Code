@@ -25,11 +25,11 @@ import { goUsage, modelDirectory, onGoUsage, providerKind, providers, splitModel
 /** models.dev's reasoning controls for a model: effort levels, an on/off toggle, a thinking-token budget. */
 
 
-// v4 includes OpenAI's own API prices for native Codex sessions.
+// v5 includes Google Gemini prices, context windows and reasoning metadata.
 
 
-const CACHE_V = 4
-const DEV_PROVIDERS = ["anthropic", "openai", "deepseek", "opencode", "opencode-go", "ollama-cloud"]
+const CACHE_V = 5
+const DEV_PROVIDERS = ["anthropic", "openai", "google", "deepseek", "opencode", "opencode-go", "ollama-cloud"]
 const file = path.join(stateDir, "catalog.json")
 
 export const [catalog, setCatalog] = createStore

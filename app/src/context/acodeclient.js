@@ -6,6 +6,9 @@ import { z } from "zod"
 import { isReaVideo } from "../../tools/rea-animation/formats.js"
 import { reaAfterRead } from "./rea-policy.js"
 import { resolveFile, workspaceTools } from "./acodeworkspace.js"
+import { AcodeMcp } from "./acodemcp.js"
+import { config } from "./config"
+import { geminiMaxOutputTokens } from "./geminidefaults.js"
 import { directProvider } from "./providers"
 import { streamProvider } from "./proxy"
 import { appVersion } from "./version"
@@ -57,18 +60,24 @@ export class AcodeClient {
     this.model = options.model
     this.workspace = workspaceTools(cwd)
     this.tools = options.tools.map(localTool)
+    this.mcp = new AcodeMcp()
     this.messages = []
+  }
+
+  mcpStatus() {
+    return this.mcp.statuses()
   }
 
   async request(method, params) {
     switch (method) {
       case "initialize":
         return { agentInfo: { name: "Clanker-Code", version: appVersion() },
-          agentCapabilities: { sessionCapabilities: { resume: {} }, promptCapabilities: { image: true } } }
+          agentCapabilities: { sessionCapabilities: { resume: {} }, promptCapabilities: { image: true }, mcpCapabilities: { http: true } } }
       case "session/new":
       case "session/resume":
         this.id = params.sessionId ?? randomUUID()
         if (params.sessionId) this.messages = previousTurns(readConversation(this.id, this.cwd))
+        if (Array.isArray(params.mcpServers)) await this.mcp.connect(params.mcpServers, { cwd: this.cwd })
         return { sessionId: this.id }
       case "session/set_config_option":
         if (this.active) throw new Error("Wait for this reply to finish before changing models.")
@@ -89,6 +98,7 @@ export class AcodeClient {
   close() {
     this.closed = true
     this.active?.abort()
+    void this.mcp.close()
   }
 
   update(sessionUpdate, fields) {
@@ -99,7 +109,8 @@ export class AcodeClient {
     const mode = this.options.mode()
     if (mode === "chat") return []
     const workspace = this.workspace.filter(tool => mode !== "plan" || ["read", "search"].includes(tool.kind))
-    return [...workspace, ...this.tools.filter(t => this.options.enabled(t.name) && (mode !== "plan" || t.name !== "memory_save"))]
+    const mcpTools = this.mcp.tools().filter(tool => mode !== "plan" || tool.readOnly)
+    return [...workspace, ...this.tools.filter(t => this.options.enabled(t.name) && (mode !== "plan" || t.name !== "memory_save")), ...mcpTools]
   }
 
   async execute(block, tools, signal, afterRead) {
@@ -156,7 +167,7 @@ export class AcodeClient {
       // local models and never repeat a tool call on transport failure.
       for (let round = 0; round < 20; round++) {
         const tools = this.availableTools()
-        const body = { model, system, messages, max_tokens: 8192,
+        const body = { model, system, messages, max_tokens: geminiMaxOutputTokens(this.model, 8192, config.geminiDefaults),
           ...(tools.length && { tools: tools.map(({ name, description, input_schema }) => ({ name, description, input_schema })) }) }
         const messageId = randomUUID()
         const chunk = (event, text) => this.update(event, { messageId, content: { type: "text", text } })

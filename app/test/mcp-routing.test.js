@@ -3,7 +3,11 @@ import test from "node:test"
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { acpMcpRows, githubRequest, mcpPlan, mcpRows, mcpSummary } from "../src/context/mcp-routing.js"
+import {
+  acpMcpRows, githubRequest, googleRequest, isGoogleMcp, isYoutubeMcp,
+  mcpLabel, mcpMention, mcpPlan, mcpRequests, mcpRows, mcpScope, mcpSummary,
+  parseGeminiMcpConfig, sameScopes, validMcpName, youtubeRequest,
+} from "../src/context/mcp-routing.js"
 import { localBranch } from "../src/context/files.js"
 
 const servers = {
@@ -81,4 +85,109 @@ test("branch badges read symbolic HEAD in nested checkouts and worktrees without
   writeFileSync(head,"deadbeef\n")
   assert.equal(localBranch(sub),undefined)
   assert.equal(localBranch(path.join(dir,"gone")),undefined)
+})
+
+test("Google and YouTube MCP servers stay on-request independently of GitHub and support acode sharing", () => {
+  const all = {
+    ...servers,
+    gdrive: { command: "gdrive-mcp", env: { GOOGLE_TOKEN: "secret-google" } },
+    gmail: { type: "http", url: "https://gmail.mcp.invalid/mcp", headers: { Authorization: "Bearer secret-gmail" } },
+    youtube: { command: "youtube-mcp", env: { YOUTUBE_API_KEY: "secret-yt" } },
+  }
+  assert.equal(isGoogleMcp("gdrive"), true)
+  assert.equal(isGoogleMcp("gmail"), true)
+  assert.equal(isGoogleMcp("google-workspace"), true)
+  assert.equal(isGoogleMcp("firebase"), true)
+  assert.equal(isGoogleMcp("youtube"), false)
+  assert.equal(isYoutubeMcp("youtube"), true)
+  assert.equal(isYoutubeMcp("youtube-mcp-server"), true)
+  assert.equal(mcpScope("gdrive"), "google")
+  assert.equal(mcpScope("youtube"), "youtube")
+  assert.equal(mcpLabel("gdrive"), "Google Drive")
+  assert.equal(mcpLabel("gmail"), "Gmail")
+  assert.equal(mcpLabel("youtube"), "YouTube")
+  assert.equal(mcpMention("gmail"), "@gmail or @google")
+  assert.equal(mcpMention("youtube"), "@youtube")
+
+  // Ordinary turn: GitHub, Google and YouTube all remain deferred as "request"
+  const ordinary = mcpPlan(all, { acodeMcp: true }, "acode", [], resolve)
+  assert.deepEqual(Object.keys(ordinary.entries).sort(), ["remote", "zeta"])
+  for (const name of ["github", "gdrive", "gmail", "youtube"]) {
+    assert.equal(ordinary.rows.find(row => row.name === name).status, "request")
+  }
+  assert(!JSON.stringify(ordinary.rows).includes("secret-"))
+
+  // Explicit YouTube request shares only YouTube, never Google Drive/Gmail or GitHub
+  const ytOnly = mcpPlan(all, { acodeMcp: true }, "acode", ["youtube"], resolve)
+  assert.deepEqual(Object.keys(ytOnly.entries).sort(), ["remote", "youtube", "zeta"])
+  assert.equal(ytOnly.rows.find(row => row.name === "gdrive").status, "request")
+  assert.equal(ytOnly.rows.find(row => row.name === "github").status, "request")
+
+  // Explicit Google request shares Google servers without activating YouTube or GitHub
+  const googleOnly = mcpPlan(all, { mcpAccess: { acode: { gdrive: true, gmail: true, youtube: true } } }, "acode", ["google"], resolve)
+  assert.deepEqual(Object.keys(googleOnly.entries).sort(), ["gdrive", "gmail"])
+  assert.equal(googleOnly.entries.gmail.type, "http")
+  assert.equal(sameScopes(["google", "youtube"], ["youtube", "google"]), true)
+  assert.equal(sameScopes(["google"], ["youtube"]), false)
+})
+
+test("direct Google and YouTube instructions trigger on-request scopes without false positives", () => {
+  for (const text of [
+    "@google search my drive",
+    "@gmail check unread messages",
+    "@gdrive find Q4 report",
+    "@gcal list events today",
+    "Use Google Drive MCP to find the spec",
+    "Please check my Gmail for the invoice",
+    "List my Google Calendar meetings",
+  ]) {
+    assert.equal(googleRequest(text), true, text)
+    assert.deepEqual(mcpRequests(text), ["google"])
+  }
+  for (const text of [
+    "@youtube search rust tutorials",
+    "@yt get transcript",
+    "Use YouTube MCP to check my channel",
+    "Search YouTube for Vulkan rendering talks",
+    "Please summarize this YouTube video",
+  ]) {
+    assert.equal(youtubeRequest(text), true, text)
+    assert.deepEqual(mcpRequests(text), ["youtube"])
+  }
+  for (const text of [
+    "Are my Google Drive settings broken?",
+    "Do not use Gmail",
+    "Stop using YouTube MCP",
+    "Read https://docs.google.com/document/d/123",
+    "Watch https://www.youtube.com/watch?v=abc",
+    "https://youtu.be/abc",
+    "Read this note\nUse YouTube",
+  ]) {
+    assert.equal(googleRequest(text), false, text)
+    assert.equal(youtubeRequest(text), false, text)
+    assert.deepEqual(mcpRequests(text), [])
+  }
+  // With pasted content, only explicit @mentions trigger on-request servers
+  assert.deepEqual(mcpRequests("Use YouTube MCP to search", true), [])
+  assert.deepEqual(mcpRequests("@youtube search", true), ["youtube"])
+  assert.deepEqual(mcpRequests("@gmail check inbox", true), ["google"])
+})
+
+test("parseGeminiMcpConfig normalizes Gemini CLI and Antigravity MCP entries safely", () => {
+  const parsed = parseGeminiMcpConfig({
+    mcpServers: {
+      youtube: { command: "npx", args: ["-y", "youtube-mcp"], env: { YOUTUBE_API_KEY: "test" } },
+      gdrive: { httpUrl: "https://drive.mcp.invalid/mcp", headers: { Authorization: "Bearer x" } },
+      gcal: { serverUrl: "https://cal.mcp.invalid/mcp", disabled: true },
+      acode: { command: "ignored" },
+      __proto__: { command: "ignored" },
+    },
+  })
+  assert.deepEqual(Object.keys(parsed).sort(), ["gcal", "gdrive", "youtube"])
+  assert.deepEqual(parsed.youtube, { command: "npx", args: ["-y", "youtube-mcp"], env: { YOUTUBE_API_KEY: "test" } })
+  assert.deepEqual(parsed.gdrive, { type: "http", url: "https://drive.mcp.invalid/mcp", headers: { Authorization: "Bearer x" } })
+  assert.deepEqual(parsed.gcal, { type: "http", url: "https://cal.mcp.invalid/mcp", disabled: true })
+  assert.equal(validMcpName("youtube"), true)
+  assert.equal(validMcpName("acode"), false)
+  assert.equal(validMcpName("../escape"), false)
 })

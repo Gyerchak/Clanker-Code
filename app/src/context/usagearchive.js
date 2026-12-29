@@ -226,7 +226,8 @@ const dimensions = new Map([
 const others = {provider:"Other providers", engine:"Other harnesses", model:"Other models"}
 const display = {
   __proto__:null, acode:"Clanker-Code", claude:"Claude", codex:"Codex", dsh:"DeepSeek",
-  openai:"OpenAI", anthropic:"Anthropic", opencode:"OpenCode", ollama:"Ollama",
+  openai:"OpenAI", anthropic:"Anthropic", google:"Google Gemini", antigravity:"Google Antigravity",
+  opencode:"OpenCode", ollama:"Ollama",
   "opencode-zen":"OpenCode Zen", "opencode-go":"OpenCode Go",
 }
 function groupLabel(split, value) {

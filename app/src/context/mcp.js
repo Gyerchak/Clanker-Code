@@ -6,9 +6,11 @@ import { config, saveConfig } from "./config"
 import { log } from "./log"
 import { authFile, readAuthFile, writeAuthEntries } from "./auth"
 import { dataDir } from "./paths"
+import { harnessHome } from "./harnesshome"
 import { applyPersonalSeed } from "./personal"
 import { findBinary } from "./platform"
-import { mcpPlan } from "./mcp-routing.js"
+import { mcpPlan, parseGeminiMcpConfig, validMcpName } from "./mcp-routing.js"
+export { parseGeminiMcpConfig, validMcpName }
 
 // ---------------------------------------------------------------------------
 // Clanker-Code's own MCP servers live in its secrets file (auth.ts, auth.json; server env often holds tokens):
@@ -105,9 +107,44 @@ function opencodeServers()                        {
   return {}
 }
 
-/** Explicit import from /connect. Starting an unrelated harness must not copy or run another client’s servers. */
+function geminiServers() {
+  const out = Object.create(null)
+  const files = [
+    path.join(harnessHome("antigravity"), "settings.json"),
+    path.join(harnessHome("antigravity"), "mcp_config.json"),
+    ...(process.env.GEMINI_HOME ? [path.join(process.env.GEMINI_HOME, "settings.json")] : []),
+    home(".gemini", "settings.json"),
+    home(".gemini", "antigravity", "mcp_config.json"),
+  ]
+  for (const file of files) {
+    try {
+      const parsed = parseGeminiMcpConfig(JSON.parse(readFileSync(file, "utf8")))
+      for (const [name, entry] of Object.entries(parsed)) {
+        if (!out[name]) out[name] = entry
+      }
+    } catch {}
+  }
+  return out
+}
+
+/** Save or update a single managed MCP server entry inside Clanker-Code's 0600 auth.json store. */
+export function saveMcpServer(name, server) {
+  if (!validMcpName(name)) throw new Error("Invalid MCP server name.")
+  if (!server || typeof server !== "object") throw new Error("Invalid MCP server configuration.")
+  const servers = read()
+  servers[name] = server
+  write(servers)
+}
+
+/** Explicit import from /connect or /mcp-settings. Starting an unrelated harness must not copy or run another client’s servers. */
 export function importMcp(source) {
-  const incoming = source === "claude" ? claudeServers() : source === "opencode" ? opencodeServers() : {}
+  const incoming = source === "claude"
+    ? claudeServers()
+    : source === "opencode"
+      ? opencodeServers()
+      : source === "gemini" || source === "antigravity"
+        ? geminiServers()
+        : {}
   const servers = read()
   let added = 0
   for (const [name, entry] of Object.entries(incoming)) {
@@ -122,11 +159,11 @@ export function importMcp(source) {
   return added
 }
 
-export function sessionMcpPlan(engine = "claude", github = false) {
+export function sessionMcpPlan(engine = "claude", requested = false) {
   applyPersonalSeed()
   const resolveCommand = name => path.isAbsolute(name)
     ? existsSync(name) ? name : undefined
     : findBinary(name,{refresh:true})
-  return mcpPlan(read(), config, engine, github, resolveCommand)
+  return mcpPlan(read(), config, engine, requested, resolveCommand)
 }
 

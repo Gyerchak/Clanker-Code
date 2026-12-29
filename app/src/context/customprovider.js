@@ -1,6 +1,6 @@
 import { allowedProvider, eligibleEndpoint, excludedModel } from "./modelpolicy.js"
 const reserved = new Set([
-  "acode", "anthropic", "claude", "openai", "deepseek", "opencode-go", "opencode-zen",
+  "acode", "anthropic", "claude", "openai", "google", "gemini", "deepseek", "opencode-go", "opencode-zen",
   "ollama", "ollama-local", "ollama-cloud", "codex", "dsh", "opencode", "prototype",
   ...Object.getOwnPropertyNames(Object.prototype),
 ])
@@ -25,9 +25,21 @@ export function providerEndpoint(input) {
   const url = new URL(raw)
   if (!eligibleEndpoint(raw) || excludedModel(url.hostname)) throw new Error("This provider is excluded from Clanker-Code.")
   const path = url.pathname.replace(/\/+$/, "")
-  const suffix = path.match(/\/v1(?:\/(chat\/completions|responses|messages|models))?$/)
-  const root = suffix ? path.slice(0, suffix.index) : path
-  const protocol = suffix?.[1] === "messages" ? "anthropic" : suffix?.[1] === "responses" ? "responses" : "chat"
+  const googleOpenAI = path.match(/(\/v1(?:beta)?\/openai)(?:\/(chat\/completions|responses|models))?$/)
+  const geminiNative = !googleOpenAI && (path.match(/\/v1beta(?:\/models)?$/) || (url.hostname === "generativelanguage.googleapis.com" && !path))
+  let root = path
+  let protocol = "chat"
+  if (googleOpenAI) {
+    root = path.slice(0, googleOpenAI.index) + googleOpenAI[1]
+    protocol = googleOpenAI[2] === "responses" ? "responses" : "chat"
+  } else if (geminiNative) {
+    root = Array.isArray(geminiNative) ? path.slice(0, geminiNative.index) : ""
+    protocol = "gemini"
+  } else {
+    const suffix = path.match(/\/v1(?:\/(chat\/completions|responses|messages|models))?$/)
+    root = suffix ? path.slice(0, suffix.index) : path
+    protocol = suffix?.[1] === "messages" ? "anthropic" : suffix?.[1] === "responses" ? "responses" : "chat"
+  }
   const allowKey = url.protocol === "https:" || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
   return { baseURL: url.origin + root, name: url.host, protocol, allowKey }
 }

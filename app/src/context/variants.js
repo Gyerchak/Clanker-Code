@@ -6,6 +6,7 @@ import { eligibleEndpoint, routeExcluded } from "./modelpolicy.js"
 import { log } from "./log"
 import { providerKind, providers, splitModel } from "./providers"
 import { effortChoices, isSolInstant } from "./solinstant"
+import { geminiThinkingConfig, geminiVariantLevels, isGeminiModel } from "./geminidefaults.js"
 
 // ---------------------------------------------------------------------------
 // Variants (reasoning levels) of non-Claude models, like opencode: every model has its own set.
@@ -22,9 +23,12 @@ const DEV                         = { go: "opencode-go", zen: "opencode", cloud:
 function devModel(value        ) {
   const split = splitModel(value)
   const kind = providerKind(value)
-  const ids = [split.model, split.model.replace(/:latest$/, ""), split.model.replace(/:[^:]*$/, "")]
-  // The model's own provider first (a saved key for deepseek/openai/…), then the opencode gateways.
-  const sources = [...new Set([split.provider.id, ...(DEV[kind] ? [DEV[kind]] : Object.values(DEV))])]
+  const slash = split.model.indexOf("/")
+  const nestedProvider = slash > 0 ? split.model.slice(0, slash) : undefined
+  const nestedModel = slash > 0 ? split.model.slice(slash + 1) : undefined
+  const ids = [split.model, split.model.replace(/:latest$/, ""), split.model.replace(/:[^:]*$/, ""), ...(nestedModel ? [nestedModel] : [])]
+  // The model's own provider first (a saved key for deepseek/openai/google/…), then the opencode gateways.
+  const sources = [...new Set([split.provider.id, ...(nestedProvider ? [nestedProvider] : []), ...(DEV[kind] ? [DEV[kind]] : Object.values(DEV))])]
   for (const source of sources) for (const id of ids) if (catalog.dev[source]?.[id]) return catalog.dev[source][id]
   return undefined
 }
@@ -50,7 +54,7 @@ function guess(id        )       {
   if (/claude-/.test(name)) return effortSpec(["low", "medium", "high", "xhigh", "max"])
   if (/(^|\/)gpt-(?:5|6)|(^|\/)o\d/.test(name)) return effortSpec(["minimal", "low", "medium", "high"])
   if (/gpt-oss/.test(name)) return effortSpec(["low", "medium", "high"])
-  if (/gemini/.test(name)) return effortSpec(["low", "high"])
+  if (/gemini/.test(name)) return effortSpec(geminiVariantLevels(id))
   return effortSpec([])
 }
 
@@ -140,9 +144,19 @@ const budgetFor = (variant        , maxTokens                    ) => {
  * for "anthropic", the translated OpenAI body for "chat" / "responses". Without a chosen variant the
  * request stays as Claude Code made it (the model's default).
  */
-export function applyVariant(protocol                                    , request     , value                    ) {
+export function applyVariant(protocol                                    , request     , value                    , geminiSettings) {
   if (!value || !splitModel(value)) return
   const variant = chosenVariant(value)
+  if (protocol === "gemini") {
+    const thinking = geminiThinkingConfig(value, variant, geminiSettings)
+    if (thinking) {
+      request.generationConfig = {
+        ...request.generationConfig,
+        thinkingConfig: { ...request.generationConfig?.thinkingConfig, ...thinking },
+      }
+    }
+    return
+  }
   if (!variant) return
   const model = spec(value.split("#")[0])
   const effort = model.efforts.includes(variant)
@@ -160,6 +174,10 @@ export function applyVariant(protocol                                    , reque
     return
   }
   if (protocol === "chat") {
+    if (isGeminiModel(value)) {
+      request.reasoning_effort = variant === "max" ? "high" : variant
+      return
+    }
     if (effort) request.reasoning_effort = variant
     else request.thinking = off ? { type: "disabled" } : { type: "enabled", ...(model.budget ? { budget_tokens: budgetFor(variant, request.max_tokens) } : {}) }
     return

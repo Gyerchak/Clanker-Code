@@ -34,23 +34,72 @@ export async function* events(response, stream = true) {
 }
 
 const FINISH = { stop: "end_turn", length: "max_tokens", tool_calls: "tool_use", function_call: "tool_use", content_filter: "refusal" }
+const GEMINI_FINISH = {
+  STOP: "end_turn",
+  MAX_TOKENS: "max_tokens",
+  SAFETY: "refusal",
+  RECITATION: "refusal",
+  BLOCKLIST: "refusal",
+  PROHIBITED_CONTENT: "refusal",
+  SPII: "refusal",
+  IMAGE_SAFETY: "refusal",
+  MALFORMED_FUNCTION_CALL: "end_turn",
+}
 
 export function chatChunk(chunk, out) {
   if (chunk.usage) {
     out.usage.input_tokens = chunk.usage.prompt_tokens ?? out.usage.input_tokens
     out.usage.output_tokens = chunk.usage.completion_tokens ?? out.usage.output_tokens
+    const cached = chunk.usage.prompt_tokens_details?.cached_tokens
+    if (typeof cached === "number" && cached > 0) out.usage.cache_read_input_tokens = cached
   }
   const choice = chunk.choices?.[0]
   if (!choice) return
   const delta = choice.delta ?? choice.message ?? {}
-  out.thinking(delta.reasoning_content ?? delta.reasoning ?? "")
-  out.text(delta.content ?? delta.refusal ?? "")
+  const deltaSig = delta.extra_content?.google?.thought_signature
+  const thought = delta.reasoning_content ?? delta.reasoning ?? ""
+  out.thinking(thought, thought && deltaSig ? { signature: deltaSig } : undefined)
+  out.text(delta.content ?? delta.refusal ?? "", undefined, !thought ? deltaSig : undefined)
   for (const [i, call] of (delta.tool_calls ?? []).entries()) {
     const key = String(call.index ?? i)
-    if (call.id || call.function?.name) out.tool(key, call.id, call.function?.name ?? "")
+    const sig = call.extra_content?.google?.thought_signature
+    if (call.id || call.function?.name || sig) out.tool(key, call.id, call.function?.name ?? "", sig)
     out.toolArguments(key, call.function?.arguments ?? "")
   }
   if (choice.finish_reason || choice.message) out.stopReason = FINISH[choice.finish_reason] ?? "end_turn"
+}
+
+export function geminiChunk(chunk, out) {
+  if (chunk.usageMetadata) {
+    const usage = chunk.usageMetadata
+    if (typeof usage.promptTokenCount === "number") out.usage.input_tokens = usage.promptTokenCount
+    if (typeof usage.candidatesTokenCount === "number" || typeof usage.thoughtsTokenCount === "number") {
+      out.usage.output_tokens = (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0)
+    }
+    if (typeof usage.cachedContentTokenCount === "number" && usage.cachedContentTokenCount > 0) {
+      out.usage.cache_read_input_tokens = usage.cachedContentTokenCount
+    }
+  }
+  const candidate = chunk.candidates?.[0]
+  if (!candidate) {
+    if (chunk.promptFeedback?.blockReason) out.stopReason = "refusal"
+    return
+  }
+  for (const part of candidate.content?.parts ?? []) {
+    if (!part || typeof part !== "object") continue
+    const sig = part.thoughtSignature
+    if (part.thought) {
+      out.thinking(part.text ?? "", sig ? { signature: sig } : undefined)
+    } else if (part.functionCall) {
+      const id = part.functionCall.id || `toolu_${randomUUID().replace(/-/g, "")}`
+      const key = part.functionCall.id || `gfc_${randomUUID()}`
+      out.tool(key, id, part.functionCall.name ?? "", sig)
+      out.toolArguments(key, part.functionCall.args ?? {})
+    } else if (part.text !== undefined || sig) {
+      out.text(part.text ?? "", undefined, sig)
+    }
+  }
+  if (candidate.finishReason) out.stopReason = GEMINI_FINISH[candidate.finishReason] ?? "end_turn"
 }
 
 function responseItem(item, out) {
@@ -161,21 +210,26 @@ class Turn {
     return block
   }
 
-  text(text, id) {
-    if (!text) return
-    this.part("text", id).text += text
-    this.onText?.(text)
+  text(text, id, signature) {
+    if (!text && !signature) return
+    const block = this.part("text", id)
+    if (text) {
+      block.text += text
+      this.onText?.(text)
+    }
+    if (signature) block.thoughtSignature = signature
   }
 
   thinking(text, item, id = item?.id) {
-    if (!text && !item?.encrypted_content) return
+    if (!text && !item?.encrypted_content && !item?.signature) return
     const block = this.part("thinking", id)
     block.thinking += text
     if (item?.encrypted_content) block.reasoning = item
+    if (item?.signature) block.signature = item.signature
     if (text) this.onThought?.(text)
   }
 
-  tool(key, id, name) {
+  tool(key, id, name, signature) {
     let block = this.calls.get(key)
     if (!block) {
       block = { type: "tool_use", id: id || `toolu_${randomUUID()}`, name, input: {} }
@@ -185,6 +239,7 @@ class Turn {
       if (id) block.id = id
       if (name && name !== block.name) block.name += name
     }
+    if (signature) block.thoughtSignature = signature
   }
 
   toolArguments(key, json) {
@@ -225,7 +280,7 @@ class Turn {
 }
 
 export async function readProvider(response, protocol, { signal, onText, onThought }) {
-  const consume = protocol === "anthropic" ? anthropicChunk : protocol === "chat" ? chatChunk : responsesChunk
+  const consume = protocol === "anthropic" ? anthropicChunk : protocol === "gemini" ? geminiChunk : protocol === "chat" ? chatChunk : responsesChunk
   const out = new Turn()
   out.onText = onText
   out.onThought = onThought
