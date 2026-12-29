@@ -251,3 +251,38 @@ test("running totals are scoped to provider, harness, model, source and focused 
     if (filters.session) assert.equal(data.sessions.length, 2)
   }
 })
+
+test("cached date ranges retain accounting, filters and labels only at the same database revision", t => {
+  const {app,box} = fixture(t)
+  const range = {range:"custom",from:now-minute,to:now+minute}
+  app.record({id:"local",engine:"codex",rows:[row("local",now)]})
+  const first = app.read(range,now)
+  first.total.tokens = 0
+  first.sessions[0].name = "Modified in caller"
+  assert.equal(app.read(range,now+1).total.tokens,100)
+  assert.notEqual(app.read(range,now+1).sessions[0].name,first.sessions[0].name)
+  assert.equal(app.read({...range,model:"another"},now).total.tokens,0)
+  assert.equal(app.read({...range,sourceIds:[first.sources[0].id]},now).total.tokens,100)
+  assert.throws(() => app.read({...range,sourceIds:["bad source"]},now),RangeError)
+
+  app.rename("local","Renamed locally")
+  assert.equal(app.read(range,now).sessions[0].name,"Renamed locally")
+  box.record({id:"box",engine:"codex",rows:[row("remote window",now,{model:"elsewhere"})]})
+  const changed = app.read(range,now)
+  assert.equal(changed.total.tokens,200)
+  assert.ok(changed.models.includes("elsewhere"))
+  box.peers.rename("Renamed on the other connection")
+  assert.equal(app.read(range,now).sources[0].machine,"Renamed on the other connection")
+})
+
+test("calendar cache changes at local midnight and its current year boundary", t => {
+  const {app} = fixture(t)
+  const midnight = Date.UTC(2025,11,31,23)
+  app.record({id:"future",engine:"codex",rows:[row("first of January",midnight)]})
+  const query = {range:"year",year:2026,timezone:"Europe/Warsaw"}
+  assert.equal(app.read(query,midnight-1).total.tokens,0)
+  assert.equal(app.read(query,midnight-1).currentYear,2025)
+  assert.equal(app.read(query,midnight).total.tokens,100)
+  assert.equal(app.read(query,midnight).currentYear,2026)
+  assert.equal(app.read(query,midnight-1).total.tokens,0)
+})

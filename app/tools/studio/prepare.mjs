@@ -4,7 +4,7 @@ import {closeSync,constants,fstatSync,lstatSync,mkdirSync,openSync,readSync,real
 import {audio,images,isAssetName,library,lookup,videos} from "./assets.mjs"
 import {inspectPicture,writePicture} from "./reference.mjs"
 
-const usage=`assets prepare --out NEW_FOLDER [--reuse PREVIOUS/manifest.json [--reuse-only]] [--subject LABEL] FILE|own-NAME … [--needs LABEL] …
+const usage=`assets prepare --out NEW_FOLDER [--subject LABEL] FILE|own-NAME … [--needs LABEL] …
 Repeat --subject for separate groups. Use --needs alone with --out for a missing list.
 Choose trusted local files only, up to 128 inputs including expanded names and needs,
 1 GiB total. Private snapshots and picture studies stay outside the asset library.
@@ -15,7 +15,6 @@ const maxBytes=1024**3, maxItems=128
 const pictures=new Set([...images,...videos,".gif",".avif"])
 const digest=data=>createHash("sha256").update(data).digest("hex")
 const privateFile={mode:0o600,flag:"wx"}
-const manifestData=subjects=>JSON.stringify({version:1,subjects},null,2)+"\n"
 
 function local(arg) {
   const drive=process.platform==="win32" && /^[A-Za-z]:[\\/]/.test(arg)
@@ -77,8 +76,7 @@ function pictureHeader(file) {
 }
 
 function parse(args) {
-  let out,current,reuse
-  let reuseOnly=false
+  let out,current
   const subjects=[]
   const group=label=>{
     const g={label,inputs:[],missing:[]}
@@ -87,18 +85,12 @@ function parse(args) {
   }
   for(let i=0;i<args.length;i++){
     const arg=args[i]
-    if(arg==="--reuse-only"){
-      if(reuseOnly)throw Error("Choose --reuse-only once")
-      reuseOnly=true
-    } else if(["--subject","--needs","--out","--reuse"].includes(arg)){
+    if(["--subject","--needs","--out"].includes(arg)){
       const value=args[++i]
       if(!value?.trim()||value.startsWith("--")||value.length>4096)throw Error("Missing or invalid value for "+arg)
       if(arg==="--out"){
         if(out)throw Error("Choose one --out folder")
         out=local(value)
-      } else if(arg==="--reuse"){
-        if(reuse)throw Error("Choose one --reuse manifest")
-        reuse=local(value)
       } else if(arg==="--subject")current=group(value)
       else group(value).missing.push(value)
     } else {
@@ -108,66 +100,17 @@ function parse(args) {
       subject.inputs.push(arg)
     }
   }
-  if(reuseOnly&&!reuse)throw Error("--reuse-only requires --reuse")
   if(!out||!subjects.length||subjects.some(s=>!s.inputs.length&&!s.missing.length))throw Error(usage)
   noLinks(dirname(out))
   const root=library()
   const rel=relative(lstatSync(root,{throwIfNoEntry:false})?realpathSync(root):root,out)
   if(!isAbsolute(rel)&&rel!==".."&&!rel.startsWith(".."+sep))throw Error("Prepare outside the private asset library")
-  return {out,subjects,reuse,reuseOnly}
-}
-
-// A reference sheet is part of the reviewed set. Verify its image and both reports.
-function studyDigest(folder,base) {
-  return digest([".png",".json",".md"].map(ext=>snapshot(join(folder,base+ext),maxBytes).sha256).join(":"))
-}
-
-// Rebuild the complete record from this invocation only. Duplicate bytes share
-// the first snapshot and study, but each occurrence keeps its own source path.
-function reusePrepared(manifest,subjects) {
-  if(subjects.length>maxItems || !lstatSync(manifest,{throwIfNoEntry:false}))return
-  const expected=[],known=new Map(),studies=[]
-  let count=0,total=0
-  for(const {label,inputs,missing} of subjects){
-    if(missing.length || (count+=inputs.length)>maxItems)return
-    const sources=[]
-    for(const input of inputs){
-      if(isAssetName(input))return
-      const source=local(input),ext=extname(source).toLowerCase()
-      if(!supported.has(ext))return
-      const row=snapshot(source,maxBytes-total)
-      total+=row.bytes
-      if(!known.has(row.sha256)){
-        row.file="sources/"+row.sha256+ext
-        if(pictures.has(ext)){
-          if(!pictureHeader(source))return
-          const base="study-"+(known.size+1)
-          row.sheet=base+".png"
-          row.studyDigest=studyDigest(dirname(manifest),base)
-          studies.push(base)
-        }
-        known.set(row.sha256,row)
-      }
-      sources.push({source,...known.get(row.sha256)})
-    }
-    expected.push({label,missing,sources})
-  }
-  const info=preparedInfo(manifest,manifestData(expected))
-  return {manifest:info.manifest,ready:info.files.length,missing:0,needs:[],sheets:studies.length,warnings:0,reused:true}
+  return {out,subjects}
 }
 
 export function prepareReferences(args) {
   if(!args.length || (args.length===1 && args[0]==="--help"))return usage
-  const {out,subjects,reuse,reuseOnly}=parse(args)
-  if(reuse && !lstatSync(out,{throwIfNoEntry:false})){
-    try {
-      const hit=reusePrepared(reuse,subjects)
-      if(hit)return hit
-    } catch {
-      // An unusable cache is a miss. Fresh preparation enforces all input guards.
-    }
-  }
-  if(reuseOnly)return {reused:false}
+  const {out,subjects}=parse(args)
   const sources=join(out,"sources"), manifest=join(out,"manifest.json")
   const known=new Map()
   let count=0,total=0,sheets=0,warnings=0,missing=0
@@ -198,7 +141,6 @@ export function prepareReferences(args) {
         if(picture){
           writePicture(out,base,picture)
           row.sheet=base+".png"
-          row.studyDigest=studyDigest(out,base)
           sheets++
         }
       }
@@ -230,7 +172,7 @@ export function prepareReferences(args) {
       }
       missing+=subject.missing.length
     }
-    const data=manifestData(subjects)
+    const data=JSON.stringify({version:1,subjects},null,2)+"\n"
     if(Buffer.byteLength(data)>1024**2)throw Error("Manifest exceeds 1 MiB. Use shorter labels or smaller groups.")
     writeFileSync(manifest,data,privateFile)
     writeFileSync(join(out,"manifest.sha256"),digest(data)+"\n",privateFile)
@@ -247,12 +189,11 @@ export function prepareReferences(args) {
 
 // The checksum detects edits, not authorship. Never follow provenance, sheet or
 // arbitrary path fields. Only open digest-named snapshots under this folder.
-export function preparedInfo(file,expectedData) {
+export function preparedInfo(file) {
   const path=local(file),root=dirname(path)
   if(basename(path)!=="manifest.json")throw Error("Select the prepared manifest.json")
   const data=small(path,1024**2)
   if(small(join(root,"manifest.sha256"),65).toString()!==digest(data)+"\n")throw Error("Prepared manifest changed")
-  if(expectedData!==undefined && !data.equals(Buffer.from(expectedData)))throw Error("Prepared selection changed")
   const doc=JSON.parse(data)
   const subjects=doc?.subjects
   if(doc?.version!==1||!Array.isArray(subjects)||subjects.length>maxItems)throw Error("Invalid prepared manifest")

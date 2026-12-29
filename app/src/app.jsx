@@ -50,7 +50,7 @@ import { codexStats, deleteHarnessSession, nativeHistory, renameHarnessSession }
 import { knownSessionSpend, scanAllSpend } from "./context/spendhistory"
 import { otherWindows, sendTabs } from "./context/windows"
 import { billingLabel, catalog, CLAUDE_IDS, contextText, modelMeta, priceText, refreshCatalog, SUBAGENT_TIERS, tierModels } from "./context/catalog"
-import { sessionUsage, spendDetails } from "./context/apivalue"
+import { spendDetails } from "./context/apivalue"
 import { useKeyboard, usePaste, useRenderer, useTerminalDimensions } from "@opentui/solid"
 import { opencodeBinary } from "./context/acp"
 import { desktopState, lanChoices, onRemoteEvent, remoteDevices, remoteLoginQr, remotePairing, remoteSettings, remoteState, revokeAllDevices, revokeDevice, setRemoteSetting, setRemoteUsers, setSinglePassword, setupDesktop, startRemoteServer, stopDesktop, stopRemoteServer } from "./context/remote"
@@ -144,7 +144,8 @@ import { agentColor, setTheme, themeName, themeList, theme } from "./context/the
 import { log, logFile } from "./context/log"
 import { Logo } from "./component/logo"
 import { Prompt, setPromptText, usedText } from "./component/prompt"
-import { displayQuota } from "./context/codexusage"
+import { displayQuota, indexedChildren } from "./context/codexusage"
+import { createTabViews } from "./context/tabview.js"
 import { ModBand, ModStatus } from "./component/mods"
 import { cycleChild, openChild, Session, TASK_KINDS, taskEntries } from "./routes/session"
 import { dialog, DialogConfirm, DialogHost, DialogPrompt, DialogSelect, setDialogRefocus, truncate } from "./ui/dialog"
@@ -1713,7 +1714,7 @@ function DialogHarness(props) {
       if (value == null || value === "") return
       rows.push({ title, value: String(rows.length), description: String(value), category })
     }
-    const view = sessionUsage(store, now())
+    const view = active().usage(now())
     if (props.spend) {
       spendDetails(view, add)
       if (!rows.length) add("Usage", "No recorded requests in this conversation yet.")
@@ -4420,6 +4421,11 @@ function Home() {
 
 export function App() {
   const renderer = useRenderer()
+  const views = createTabViews(indexedChildren)
+  onCleanup(onSessionEvent(event => {
+    if (event.type === "closed") views.forget(event.session)
+  }))
+  onCleanup(views.dispose)
   appRenderer = renderer
   const dimensions = useTerminalDimensions()
   const hoverHelp = useHoverHelp(renderer, () => [active(), route(), pluginRoute()])
@@ -4478,7 +4484,9 @@ export function App() {
   // Like opencode's "Scroll on send": a sent prompt brings the transcript to its end (unless switched off).
   onSessionEvent((event) => {
     if (event.type !== "sent" || event.session !== active() || config.scrollOnSend === false) return
-    setTimeout(() => refs.scroll?.scrollTo(refs.scroll.scrollHeight), 10)
+    setTimeout(() => {
+      if (event.session === active()) refs.scroll?.scrollTo(refs.scroll.scrollHeight)
+    }, 10)
   })
   onSessionEvent((event) => {
     if (event.type !== "toast") return
@@ -5324,7 +5332,7 @@ export function App() {
         <TabBar />
       </Show>
       <box flexGrow={1} minHeight={0}>
-        {/* Keyed on the focused tab: switching tabs remounts its view (prompt, scroll position, draft). */}
+        {/* Keep interactive controls keyed to the focused tab. The cache owns only reusable display data. */}
         {/* The child must take the tab as a parameter: Solid only re-runs keyed children with arity > 0. */}
         <Show when={active()} keyed>
           {(_tab         ) => (
@@ -5334,7 +5342,7 @@ export function App() {
                 <Home />
               </Match>
               <Match when={route() === "session"}>
-                <Session />
+                <Session views={views} />
               </Match>
             </Switch>
           )}

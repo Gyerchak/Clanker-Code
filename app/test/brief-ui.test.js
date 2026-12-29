@@ -145,7 +145,7 @@ test("sidebar toggles and right-click choices work in the focused tab and surviv
 })
 
 test("Creative mode owns media choices on both sidebars and keeps them scoped to the current session",async()=>{
-  const {openCreative,rows,terminal,state,focus,config,calls}=await ui()
+  const {openCreative,rows,terminal,state,focus,calls}=await ui()
   const removed=["image-sources","video-sources","negative-prompts","image-match","video-match","production","patch-history"]
   assert.ok(rows().every(r=>!removed.includes(r.id)))
   const labels=terminal().map(r=>r.label)
@@ -166,45 +166,16 @@ test("Creative mode owns media choices on both sidebars and keeps them scoped to
       }
     }
   }
+  // Manual reference selection must still be reachable with Creative mode on or off.
   const menu=openCreative()
-  const reuse=menu.options.find(item=>item.value==="reuseLocalMedia")
-  assert.equal(reuse.footer,"on")
-  menu.onSelect(reuse)
-  assert.equal(state().reuseLocalMedia,"off")
-  config.sessionAgentMix=JSON.parse(JSON.stringify(config.sessionAgentMix))
-  assert.equal(openCreative().options.find(o=>o.value==="reuseLocalMedia").footer,"off")
+  const manual=menu.options.find(item=>item.value==="references")
+  assert.equal(manual.title,"Prepare references…")
+  menu.onSelect(manual)
+  assert.equal(calls.at(-1),"creative.references")
   focus(1)
-  menu.onSelect(reuse)
-  assert.equal(state().reuseLocalMedia,"on")
   assert.equal(state().enabled,false)
   assert.ok(openCreative().options.some(o=>o.value==="image-sources"))
-  focus(0)
-  assert.equal(state().reuseLocalMedia,"off")
-})
-
-test("Continue after upload is a per-chat preference and respects a paused reuse switch",async()=>{
-  const {openCreative,focus,state,config,calls}=await ui()
-  const row=video=>openCreative(video).options.find(r=>r.value==="continueAfterUpload")
-  const toggle=key=>{
-    const d=openCreative()
-    d.onSelect(d.options.find(item=>item.value===key))
-  }
-  assert.equal(row(true).footer,"on")
-  toggle("continueAfterUpload")
-  assert.equal(state().reuseLocalMedia,"on")
-  config.sessionAgentMix=JSON.parse(JSON.stringify(config.sessionAgentMix))
-  assert.equal(row(false).footer,"off")
-  const previous=openCreative()
-  focus(1)
-  previous.onSelect({value:"continueAfterUpload"})
-  assert.equal(state().continueAfterUpload,"on")
-  assert.equal(state().enabled,false)
-  focus(0)
-  assert.equal(state().continueAfterUpload,"off")
-  toggle("continueAfterUpload")
-  toggle("reuseLocalMedia")
-  assert.equal(row(false).footer,"paused")
-  toggle("reuseLocalMedia")
-  assert.equal(row(true).footer,"on")
-  assert.deepEqual(calls,[])
+  const last=calls.length
+  menu.onSelect(manual)
+  assert.equal(calls.length,last)
 })

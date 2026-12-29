@@ -6,7 +6,9 @@ import { calendarYear, intervalAxis, quotaAttribution } from "./usagecalendar.js
 import { createHash } from "node:crypto"
 import { chmodSync, closeSync, mkdirSync, openSync } from "node:fs"
 import path from "node:path"
+import { hostname } from "node:os"
 import { DatabaseSync } from "node:sqlite"
+import { deserialize, serialize } from "node:v8"
 
 const HOUR = 3600000
 const ranges = new Map([["1h", HOUR], ["5h", 5 * HOUR], ["24h", 24 * HOUR], ["3d", 72 * HOUR], ["7d", 168 * HOUR], ["30d", 720 * HOUR], ["90d", 2160 * HOUR], ["365d", 8760 * HOUR], ["all", 0]])
@@ -200,26 +202,78 @@ export function usageArchive(directory, source) {
   const mark = db.prepare("INSERT OR REPLACE INTO imports VALUES (?, ?)")
   function indexed(id, at) { return imported.get(sessionKey(source, id))?.modified === at }
   function markIndexed(id, at) { mark.run(sessionKey(source, id), at) }
-  // A trackpad can send many ticks for a single gesture. Read one bounded
-  // block and reuse it while the user moves within it. Never reuse another
-  // filter's rows, or data preceding a local/paired history update.
-  let page
+  const version = db.prepare("SELECT total_changes() local, data_version peer FROM pragma_data_version")
+  let snapshot, page, catalog, fixed
   function read(query = {}, now) {
-    if (query.pageSize == null || query.range === "year") return queryHistory(db, peers.locations(), query, now)
+    const at = now === undefined ? Date.now() : now
+    const change = version.get()
+    const host = hostname()
+    const sameVersion = other => other?.local === change.local && other.peer === change.peer
+    if (!sameVersion(snapshot) || snapshot.host !== host) {
+      snapshot = {...change,host}
+      page = catalog = fixed = undefined
+    }
+    const calendar = query.range === "year" ? calendarYear(query.year,query.timezone,at) : undefined
+    // A custom interval has fixed edges. A calendar changes when its displayed
+    // year changes or another of its days starts in the selected time zone.
+    const timeKey = calendar ? ["calendar",calendar.currentYear,calendar.edges.findLastIndex(edge => edge <= at)] :
+      query.range === "custom" ? ["fixed"] : now === undefined ? ["live"] : ["exact",now]
     const {pan:requested, pageSize, ...filters} = query
+    const key = now === undefined || Number.isFinite(now) ? historyKey(filters,timeKey) : undefined
+    const paged = pageSize != null && !calendar
     const size = field(pageSize,1,120,120)
     const pan = field(requested,0,Number.MAX_SAFE_INTEGER,0)
-    const key = JSON.stringify([filters,now,revision(db)])
-    if (page?.key === key && Date.now() < page.expires) {
-      const view = sliceWindow(page.block,size,pan)
+    // Keep the existing short-lived block for a trackpad gesture. Different
+    // filters or committed writes always require a fresh block.
+    if (paged && key !== undefined && page?.key === key && Date.now() < page.expires) {
+      const view = sliceWindow(deserialize(page.data),size,pan)
       if (view) return view
     }
-    const offset = Math.max(0,pan-Math.floor((120-size)/2))
-    const block = queryHistory(db, peers.locations(), {...filters,pan:offset}, now)
-    page = {key,block,expires:Date.now()+10000}
-    return sliceWindow(block,size,pan)
+    const offset = paged ? Math.max(0,pan-Math.floor((120-size)/2)) : pan
+    const stable = key !== undefined && (calendar || query.range === "custom" || now !== undefined)
+    if (!paged && stable && fixed?.key === key && fixed.offset === offset) return deserialize(fixed.data)
+    const choices = catalog ?? historyCatalog(db,peers)
+    const block = queryHistory(db, choices, {...filters,pan:offset}, at, calendar)
+    // A different connection can commit during a read. Never retain a
+    // snapshot built across versions, even if the caller got usable rows.
+    if (sameVersion(version.get())) {
+      if (!catalog && choices.routes.length + choices.windows.length + choices.locations.size <= 1024 &&
+          serialize(choices).byteLength <= 256*1024) catalog = choices
+      if ((paged && key !== undefined || stable) && block.sessions.length <= 2048) {
+        const data = serialize(block)
+        if (data.byteLength <= 1024*1024) {
+          if (paged) page = {key,data,expires:stable ? Infinity : Date.now()+10000}
+          else fixed = {key,offset,data}
+        }
+      }
+    }
+    return paged ? sliceWindow(block,size,pan) : block
   }
-  return { observe, record, rename, indexed, markIndexed, identify, hasEarlierBoxes, peers, read, close: () => db.close() }
+  return { observe, record, rename, indexed, markIndexed, identify, hasEarlierBoxes, peers, read, close() {
+    page = catalog = fixed = undefined
+    db.close()
+  } }
+
+}
+
+// Key only scalar and string-array filters so invalid inputs still reach validation.
+function historyKey(filters, time) {
+  const values = Object.entries(filters).sort(([a],[b]) => a.localeCompare(b))
+  if (values.length > 32 || values.some(([,value]) =>
+    value != null && typeof value !== "string" && typeof value !== "boolean" &&
+    !Number.isFinite(value) && !(Array.isArray(value) && value.length <= 80 && value.every(item => typeof item === "string")))) return
+  const key = JSON.stringify([values.map(([name,value])=>[name,typeof value,value]),time])
+  if (key.length <= 16384) return key
+}
+
+function historyCatalog(db, peers) {
+  // Discover choices across periods so an empty interval keeps its filter.
+  return {
+    locations: peers.locations(),
+    routes: db.prepare(`SELECT DISTINCT provider, engine, model
+      FROM activity JOIN sessions ON sessions.id=activity.session`).all(),
+    windows: db.prepare("SELECT id,name,provider,engine FROM meters ORDER BY name").all(),
+  }
 }
 
 function revision(db) {
@@ -295,7 +349,7 @@ function archiveScale(db, axis, width) {
     scales.set(db,cache)
   }
   const key = axis ? axis.interval+"@"+axis.timezone : "auto/"+width
-  if (cache.peaks.has(key)) return cache.peaks.get(key)
+  if (cache.peaks.has(key)) return structuredClone(cache.peaks.get(key))
   let tokens = 0, amount = 0
   if (axis) {
     // All calendar edges occur on minute boundaries. Iterate occupied
@@ -320,22 +374,21 @@ function archiveScale(db, axis, width) {
   const total = db.prepare("SELECT total(tokens) tokens, total(amount) amount FROM activity").get()
   const scale = {globalPeak:{tokens,amount,quota:100}, globalTotal:{...total}}
   if (cache.peaks.size >= 12) cache.peaks.delete(cache.peaks.keys().next().value)
-  cache.peaks.set(key,scale)
+  cache.peaks.set(key,structuredClone(scale))
   return scale
 }
 
 // Time windows are half-open, with one additional millisecond at the live
 // edge so a just-arrived record is included. Only dated requests make bars.
-function queryHistory(db, locations, query = {}, now = Date.now()) {
+function queryHistory(db, {locations,routes,windows}, query, now, calendar) {
   const custom = query.range === "custom"
-  const calendar = query.range === "year" ? calendarYear(query.year,query.timezone,now) : undefined
   const first = Number(query.from), until = Number(query.to)
   if (custom && (!Number.isSafeInteger(first) || !Number.isSafeInteger(until) || first < 0 ||
       until > Date.UTC(2101, 0, 1) || until - first < 60000)) throw new RangeError("Choose a valid time range of at least one minute.")
   const range = custom || calendar || ranges.has(query.range) ? query.range : "24h"
   const span = custom ? until - first : ranges.get(range)
   const offset = span ? field(query.offset, 0, Math.floor((custom ? first : now) / span), 0) : 0
-  const sources = [...locations.values()]
+  const sources = [...locations.values()].map(item => ({...item}))
   const source = ["acode", "box"].includes(query.source) || sources.some(item => item.id === query.source) ? query.source : "all"
   const sourceIds = selectedIds(query.sourceIds, 48, /^[a-zA-Z0-9:_\/-]{1,160}$/)
   const sessionIds = selectedIds(query.sessionIds, 80, /^[a-f0-9]{32}$/)
@@ -343,11 +396,6 @@ function queryHistory(db, locations, query = {}, now = Date.now()) {
   const focus = session ? [session] : sessionIds
   const split = query.split === "session" || dimensions.has(query.split) ? query.split : "source"
   const requestedInterval = ["hour","day","week","month"].includes(query.interval) ? query.interval : "auto"
-  // Discover choices across periods so an empty interval never loses the
-  // active filter. Keep provider/model on requests, harness on sessions.
-  const routes = db.prepare(`SELECT DISTINCT provider, engine, model
-    FROM activity JOIN sessions ON sessions.id=activity.session`).all()
-  const windows = db.prepare("SELECT id,name,provider,engine FROM meters ORDER BY name").all()
   const choices = values => [...new Set(values.filter(Boolean))].sort()
   const provider = short(query.provider)
   const engine = short(query.engine, 40)
@@ -359,7 +407,7 @@ function queryHistory(db, locations, query = {}, now = Date.now()) {
   // Model-level activity cannot be converted into a plan reading. Go is
   // shared across harnesses, other meters belong to one harness.
   const meters = windows.filter(w => !model && (!provider || w.provider === provider) &&
-    (!engine || w.engine === "go" || w.engine === engine))
+    (!engine || w.engine === "go" || w.engine === engine)).map(window => ({...window}))
   const selected = !calendar && meters.find(m => m.id === query.meter)
   const meter = selected?.id || ""
   const args = [], where = []

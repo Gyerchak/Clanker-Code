@@ -20,6 +20,25 @@ export function rolloutPath(value) {
   return path.resolve(value)
 }
 
+// The published worker index is replaced as a unit. The sidebar, spending
+// poller and workflow map can share one traversal for a given tab and index.
+export function childLookup() {
+  let index, results
+  return (rows, store) => {
+    const {engine, sessionID, cwd} = store
+    if (engine !== "codex" || !sessionID) return []
+    if (index !== rows) {
+      index = rows
+      results = new WeakMap()
+    }
+    const cached = results.get(store)
+    if (cached && cached.sessionID === sessionID && cached.cwd === cwd) return cached.children
+    const children = descendants(rows, [store])
+    results.set(store, {sessionID, cwd, children})
+    return children
+  }
+}
+
 export function descendants(rows, roots) {
   const byParent = new Map()
   for (const row of rows) {

@@ -31,7 +31,6 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { readAttachment } from "./attachments"
-import { transferKey } from "./reference-inputs.js"
 import { config, configRevision, saveConfig } from "./config"
 import { log } from "./log"
 import { liveBuild, replacingEngine } from "./live"
@@ -40,7 +39,6 @@ import { findBinary, openCommand } from "./platform"
 // tabs before session: tabs.js has to load first (it imports session.js, which reaches back to it).
 import { active as activeTab, focusTab, newSession, tabs } from "./tabs"
 import { displayQuota, indexedChildren } from "./codexusage"
-import { sessionUsage } from "./apivalue"
 import { isWorker, taskEntries, taskOutput } from "./tasklist"
 import { codexChildKey, workerTranscript } from "./codexworkers"
 import { accessEngine, accessEngineName, accessFor, setAccess } from "./access"
@@ -405,7 +403,7 @@ function tabActivity(session) {
   const claude = !s.engine && !s.model?.includes("/")
   return {
     ...tabSummary(session), sessionId: s.sessionID, modelValue: s.model, ready: s.ready,
-    context: s.context, quota: webQuota(s), ...webActivity(s),
+    context: s.context, quota: webQuota(s), ...webActivity(session),
     limits: claude ? planHistoryWindows() : {},
   }
 }
@@ -742,10 +740,7 @@ async function saveUploads(list) {
       mkdirSync(sub,{mode:0o700})
       const file=path.join(sub,name)
       writeFileSync(file,bytes,{flag:"wx",mode:0o600})
-      const attachment=await readAttachment(file)
-      // Correlate duplicate local checks only for bytes received in this session.
-      if(bytes.length)attachment[transferKey]=randomBytes(16).toString("hex")
-      out.push(attachment)
+      out.push(await readAttachment(file))
     }
     return out
   } catch(error) {
@@ -1019,7 +1014,7 @@ function checkChanges() {
     const sig = `${config.thinking}:${config.thinkingExpanded}:${sidebarChoice(config, session.store.sessionID, "transcriptDetail")}:${session.store.activityRevision}:${speakerSlots(s.sessionID)?JSON.stringify(speakerState(s.sessionID)):""}:${controls}:${Object.keys(session.store.tasks ?? {}).join(",")}:${messages.length}:${last?.type === "assistant" ? last.parts.length : 0}:${grows}:${last?.error ?? ""}:${flags}:${session.store.status}:${session.store.permissions.length}:${!!session.store.pause}`
     const previous = signatures.get(session.key)
     const tail = messages.at(-1)
-    const fields = [sig, configRevision(), setupMissing(), providerAlert()?.until, viewFor(s).workRevision(), s.sessionID, s.ready, s.fatal, s.model, s.modelId, s.effort, s.nativeEffort, s.mode, session.currentAgent().id, s.automaticMode, mainProfile(config, s.sessionID), s.pause?.until,
+    const fields = [sig, configRevision(), setupMissing(), providerAlert()?.until, viewFor(s).workRevision(), viewFor(s).transcriptRevision(), s.sessionID, s.ready, s.fatal, s.model, s.modelId, s.effort, s.nativeEffort, s.mode, session.currentAgent().id, s.automaticMode, mainProfile(config, s.sessionID), s.pause?.until,
       s.pause?.reason, last?.id, last?.end, lastPart?.text, lastPart?.output, tail?.id, tail?.text, tail?.output, tail?.running,
       s.permissions[0]?.id, s.canSteer, s.engine === "codex" && queueTogether(s), s.engine === "codex" && queueOrganized(s)]
     if (!previous || fields.some((value, i) => value !== previous[i])) {
@@ -2010,9 +2005,10 @@ function webTiming(spend) {
   }
 }
 
-function webActivity(s) {
-  if (!s) return {}
-  const spend = sessionUsage(s)
+function webActivity(session) {
+  if (!session) return {}
+  const s = session.store
+  const spend = session.usage()
   // A one-shot HTTP request does not need subscriptions to every tool.
   let activity
   if (signatureTimer) activity = viewFor(s).activity()
@@ -2029,7 +2025,19 @@ function webActivity(s) {
     queueOrganized: s.engine === "codex" && queueOrganized(s) }
 }
 
-function webTab(session, full, local = false) {
+function webTranscript(session, local, known) {
+  const s = session.store
+  const build = () => webMessages(session, undefined, local)
+  if (known == null || !signatureTimer || s.status === "running" || s.permissions.length) return { messages: build() }
+  // A saved focus or draft also changes configRevision. Only settings used
+  // by webMessages belong in the transcript's cache key.
+  const scope = JSON.stringify([local, session.key, s.sessionID, s.engine, s.model,
+    sidebarChoice(config, s.sessionID, "thinking"), sidebarChoice(config, s.sessionID, "thinkingExpanded"),
+    sidebarChoice(config, s.sessionID, "transcriptDetail"), config.remote?.files, config.attachmentPreviews])
+  return viewFor(s).transcript(scope, known, build)
+}
+
+function webTab(session, full, local = false, known) {
   const s = session.store
   const quota = webQuota(s)
   return {
@@ -2048,11 +2056,11 @@ function webTab(session, full, local = false) {
     cost: (s.historyCost ?? 0) + s.cost + (s.liveCost ?? 0),
     subCost: (s.historySubCost ?? 0) + (s.subCost ?? 0) + (s.liveSubCost ?? 0),
     // The sidebar's control rows (Schedules, Resume at, Stop at, Break, the switches, Access).
-    ...(full ? { controls: controlRows(s, phoneServerState()).map(({ color, ...row }) => row), ...webActivity(s) } : {}),
+    ...(full ? { controls: controlRows(s, phoneServerState()).map(({ color, ...row }) => row), ...webActivity(session) } : {}),
     ...(full
       ? {
           providerAlert: providerAlert(),
-          messages: webMessages(session, undefined, local),
+          ...webTranscript(session, local, known),
           plan: latestPlan(s.messages),
           setupMissing: setupMissing(),
           permissions: s.permissions.map((item) => ({ id: item.id, tool: item.tool, suppressOnce: item.suppressOnce, suppressAlways: item.suppressAlways, title: permissionTitle(item), detail: toolTitle({ input: item.input }) })),
@@ -2148,8 +2156,9 @@ async function webApi(request, response, url, parts, who) {
     if (what === "worker") return workerResponse(findSession(url.searchParams.get("tab")), url, response)
     // The plan meters alone (the page asks every few seconds while it is open): readings plus the live estimate.
     if (what === "limits") {
-      const tab = findSession(url.searchParams.get("tab") ?? "")?.store
-      return json(response, 200, { release: webRelease(), ...webActivity(tab), mcp: mcpSidebar(tab?.mcp, who.local), quota: webQuota(tab), context: tab?.context, model: tab?.model, ...planHistoryWindows() })
+      const session = findSession(url.searchParams.get("tab") ?? "")
+      const tab = session?.store
+      return json(response, 200, { release: webRelease(), ...webActivity(session), mcp: mcpSidebar(tab?.mcp, who.local), quota: webQuota(tab), context: tab?.context, model: tab?.model, ...planHistoryWindows() })
     }
     if (what === "boot") {
       const { agentList } = await import("./session")
@@ -2202,7 +2211,7 @@ async function webApi(request, response, url, parts, who) {
     }
     if (what === "tab") {
       const session = findSession(parts[3])
-      return session ? json(response, 200, webTab(session, true, !!who.local)) : json(response, 404, { error: "no such tab" })
+      return session ? json(response, 200, webTab(session, true, !!who.local, url.searchParams.get("messages"))) : json(response, 404, { error: "no such tab" })
     }
     if (what === "alive") return json(response, 200, { pages: streams.size })
     // Everything the terminal's command list (ctrl+p) has, and the dialog open now (drawn by the page natively).

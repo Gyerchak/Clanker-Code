@@ -65,6 +65,7 @@ function deviceName() {
 let leaving = false
 /** This device's sign-in stopped working (revoked, another device took the single account, expired): back to sign-in. */
 function signedOut(reason) {
+  parked.clear()
   if (tokenKind === "web") throw new Error("This page's key is old: open Clanker-Code again from clanker-web.")
   if (leaving) return
   leaving = true
@@ -1672,12 +1673,41 @@ function render() {
 }
 
 // ---------------------------------------------------------------------------------------------------- actions
+// Retain only detached transcripts. Approval UI, controls, live players and
+// paused prompts never enter this cache. A server validator gates reattachment.
+const parked = new Map()
+function matchesTab(tab, summary) {
+  return summary && tab.sessionId === summary.sessionId && tab.engine === summary.engine &&
+    tab.transcriptDetail === summary.transcriptDetail
+}
+function parkMessages() {
+  const tab = state.tab
+  if (!tab?.messagesRevision || !matchesTab(tab, state.boot.tabs.find(t => t.key === state.active))) return
+  const box = $("messages")
+  if (box.source !== tab.messages || box.ownerKey !== state.active) return
+  const chat = $("chat")
+  const top = chat.scrollHeight - chat.scrollTop - chat.clientHeight <= 40 ? null : chat.scrollTop
+  box.queueMerge?.remove()
+  box.replaceWith(box.cloneNode(false))
+  parked.set(state.active, { box, top, sessionId: tab.sessionId, engine: tab.engine,
+    transcriptDetail: tab.transcriptDetail, messagesRevision: tab.messagesRevision })
+  if (parked.size > 4) parked.delete(parked.keys().next().value)
+}
+
 let bootRequest = 0
 async function refreshBoot() {
   // The access settings in it are for this page's tab.
   const request = ++bootRequest
   const boot = await get(`web/boot${state.active ? `?tab=${encodeURIComponent(state.active)}` : ""}`)
   if (request !== bootRequest && state.boot) return
+  if (state.boot && state.boot.users.current !== boot.users.current) {
+    parked.clear()
+    ++tabRequest
+    location.reload()
+    return
+  }
+  for (const [key, entry] of parked)
+    if (!matchesTab(entry, boot.tabs.find(t => t.key === key))) parked.delete(key)
   state.boot = boot
   if (state.composingNew) return finishBoot()
   if (!state.active || !state.boot.tabs.some((tab) => tab.key === state.active)) activate(state.boot.active ?? state.boot.tabs[0]?.key)
@@ -1696,16 +1726,33 @@ async function refreshTab() {
   const key = state.active
   if (!key) return render()
   const request = ++tabRequest
+  const saved = parked.get(key)
+  const known = saved?.messagesRevision ?? state.tab?.messagesRevision
+  let restored
   try {
-    const tab = await get(`web/tab/${key}`)
+    const tab = await get(`web/tab/${encodeURIComponent(key)}?messages=${known ?? ""}`)
     // Another tab was picked while this one loaded: its answer is stale.
     if (state.active !== key || request !== tabRequest) return
+    if (tab.messages === undefined) {
+      if (!known || tab.messagesRevision !== known || !matchesTab(saved ?? state.tab, tab)) return
+      if (saved) {
+        if (parked.get(key) !== saved) return
+        restored = saved
+        $("messages").queueMerge?.remove()
+        $("messages").replaceWith(saved.box)
+        saved.box.after(saved.box.queueMerge)
+        saved.box.initialized = false
+        tab.messages = saved.box.source
+      } else tab.messages = state.tab.messages
+    }
+    parked.delete(key)
     state.tab = tab
   } catch {
     // A failed load keeps what is shown (a reconnect brings it up to date).
     if (state.active !== key) return
   }
   render()
+  if (restored) $("chat").scrollTop = restored.top ?? $("chat").scrollHeight
 }
 async function refreshSessions() {
   try {
@@ -2251,6 +2298,7 @@ async function switchUser(name, create = false) {
   toast(`Switching to ${name}…`, 6000)
   try { await post("web/user", { name, action: create ? "new" : "switch" }) }
   catch (error) { return toast(error.message) }
+  parked.clear()
   clearVoiceDrafts()
   setTimeout(waitForRestart, 1200)
 }
@@ -2354,6 +2402,8 @@ function clearVoiceDrafts() {
 }
 function activate(key, carryDraft = false) {
   if (state.active === key) return
+  ++tabRequest
+  parkMessages()
   cancelVoiceWork()
   pruneVoicePlayers(true)
   $("worker-view").close()
@@ -2399,7 +2449,7 @@ function layout(part, hidden) {
 function wire() {
   // Delegate once. A streaming reply should never walk the entire transcript
   // to rebind every old code block and link.
-  $("messages").addEventListener("click", event => {
+  $("chat").addEventListener("click", event => {
     const link = event.target.closest("a[href^='http']")
     if (link && tokenKind === "web") {
       event.preventDefault()
@@ -2859,6 +2909,7 @@ async function main() {
       toast("The selected phone tab has closed")
       target = undefined
     }
+    listen()
     await refreshTab()
     if (view) {
       const chat = $("chat")
@@ -2869,7 +2920,6 @@ async function main() {
       preferences:"preferences.list", direction:"preferences.direction"}
     if (target && Object.hasOwn(panels,target.panel) && state.active === target.key) await runCommandId(panels[target.panel])
     else await refreshDialog()
-    listen()
     void refreshSessions()
   } catch (error) {
     $("messages").innerHTML = `<div class="msg-notice error">${escape(error.message)}</div>`

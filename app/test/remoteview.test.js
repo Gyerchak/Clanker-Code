@@ -124,3 +124,35 @@ test("remote transcript keeps old waiting rows and includes recent ones once", (
   const {waiting} = followupSnapshot(messages)
   assert.deepEqual(transcriptWindow(messages, 1, waiting).map(row=>row.id), ["scheduled","hold"])
 })
+
+test("web transcript validators follow edited history, tab scope and the queue", live, t => {
+  const [s, set] = createStore({ messages: [assistant({ type: "text", text: "Hi" }), { type: "user", text: "next" }] })
+  const view = createRemoteView(s, () => [])
+  t.after(view.dispose)
+  let builds = 0
+  const read = (stamp, scope = "local") => view.transcript(scope, stamp, () => {
+    builds++
+    view.queue()
+    return [{ text: s.messages[0].parts[0].text }, { text: s.messages.at(-1).text }]
+  })
+  const first = read()
+  assert.ok(first.messagesRevision)
+  assert.deepEqual(read(first.messagesRevision), { messagesRevision: first.messagesRevision })
+  assert.equal(builds, 1)
+  set("messages", 0, "parts", 0, "text", "Ho")
+  assert.equal(view.transcriptRevision(), 1)
+  const edited = read(first.messagesRevision)
+  assert.equal(edited.messages[0].text, "Ho")
+  assert.notEqual(edited.messagesRevision, first.messagesRevision)
+  set("messages", 2, {type:"user", text:"new"})
+  const added = read(edited.messagesRevision)
+  assert.equal(added.messages.at(-1).text, "new")
+  set("messages", 1, "queued", true)
+  const queued = read(added.messagesRevision)
+  assert.ok(queued.messages)
+  const remote = read(queued.messagesRevision, "remote")
+  assert.ok(remote.messages)
+  for (const row of [{ queued:true }, { attachments:[{}] }, { voiceNotes:[{}] }, { variant:"local-record" },
+    {text:"a".repeat(512 * 1024 + 1)}, {parts:Array(2001).fill({type:"text",text:"x"})}])
+    assert.deepEqual(view.transcript("remote", "", () => [row]), { messages:[row] })
+})

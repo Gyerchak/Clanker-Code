@@ -13,7 +13,7 @@ import { appendPastPrompt, promptRecallOptions } from "../context/promptrecall.j
 import { quotaValue, quotaReset } from "../../phone/quota.js"
 import { workLabels, workLayout } from "../context/footerlayout"
 import { shownContext } from "../context/meter-motion"
-import { amountText, sessionUsage } from "../context/apivalue"
+import { amountText } from "../context/apivalue"
 import { RGBA, TextAttributes } from "@opentui/core"
 import { displayQuota } from "../context/codexusage"
 import { isWindows } from "../context/platform"
@@ -876,7 +876,7 @@ export function Prompt(props                                         ) {
 
   // Footer follows the active provider. The sidebar keeps the linked total.
   const cost = createMemo(() => {
-    const view = sessionUsage(store)
+    const view = session.usage()
     if (!view || !(view.total.tokens || view.total.total)) return
     const amount = amountText(view.current)
     return amount + (view.others.length ? " " + view.current.label : " API")

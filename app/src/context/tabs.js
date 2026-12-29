@@ -3,7 +3,7 @@ import { autoModelEligible, engineInstalled, modelInstalled, startupModel } from
 import { batch, createRoot, createSignal } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { randomUUID } from "node:crypto"
-import { config, saveConfig, flushConfig, reloadConfig } from "./config"
+import { config, saveConfig, saveTabState, flushConfig, reloadConfig } from "./config"
 import { opencodeApi } from "./acp"
 import { log } from "./log"
 import { allWindowTabs, otherWindows, publishTabs, tabOffset } from "./windows"
@@ -557,9 +557,17 @@ function writeTabs() {
     const open = allWindowTabs()
     const focused = activeTab()?.store.sessionID
     const { key, legacy } = tabScope()
-    config.tabs = { ...(config.tabs ?? {}), [key]: { open, active: focused && open.includes(focused) ? focused : undefined } }
-    if (!open.length && !legacy.length) delete config.tabs[key]
-    saveConfig()
+    const selected = focused && open.includes(focused) ? focused : undefined
+    const saved = config.tabs?.[key]
+    if (!open.length && !legacy.length) {
+      if (!saved) return
+      const next = {...config.tabs}
+      delete next[key]
+      saveTabState(next)
+    } else if (saved?.active !== selected || saved?.open?.length !== open.length ||
+        open.some((id,i) => saved.open[i] !== id)) {
+      saveTabState({...config.tabs, [key]:{open,active:selected}})
+    }
   }
 }
 

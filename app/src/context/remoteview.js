@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto"
 import { waitingPrompt } from "./promptqueue.js"
 import { createReaction, createRoot } from "solid-js"
 import { isWorker, recentWork, taskEntries } from "./tasklist.js"
@@ -61,14 +62,52 @@ export function taskSnapshot(entries, now) {
   return { tasks, workflow, timed }
 }
 
+// Don't retain live controls, media players or unusually large detached DOM
+// trees in the browser. Check the projection once, never on a validator hit.
+function reusable(messages) {
+  let chars = 0, parts = 0
+  for (const row of messages) {
+    if (row.queued || row.unsent || row.followup || row.attachments?.length ||
+        row.voiceNotes?.length || row.variant === "local-record") return false
+    chars += (row.text?.length ?? 0) + (row.error?.length ?? 0)
+    parts += row.parts?.length ?? 0
+    if (parts > 2000) return false
+    for (const part of row.parts ?? []) {
+      chars += (part.text?.length ?? 0) + (part.output?.length ?? 0) + (part.input?.length ?? 0)
+    }
+    if (chars > 512 * 1024) return false
+  }
+  return true
+}
+
 export function createRemoteView(s, indexed) {
   return createRoot(dispose => {
-    const queue = lazyProjection(() => followupSnapshot(s.messages))
+    // Keep only a validator. Solid tracks the actual projection (including older
+    // parts and same-length edits), and the queue tracks prompts outside its window.
+    let stamp, scope, edits = 0
+    const invalidate = () => {
+      if (stamp) edits++
+      stamp = undefined
+    }
+    const watch = createReaction(invalidate)
+    const queue = lazyProjection(() => followupSnapshot(s.messages), invalidate)
     let time, revision = 0
     // A worker can report new settings without adding a chat message.
     const work = lazyProjection(() => taskSnapshot(taskEntries(s, indexed(s)), time), () => revision++)
     return {
-      queue, dispose, workRevision: () => revision,
+      queue, dispose, workRevision: () => revision, transcriptRevision: () => edits,
+      transcript(identity, known, build) {
+        if (stamp && scope === identity && stamp === known) return { messagesRevision: stamp }
+        let messages
+        watch(() => { messages = build() })
+        if (!reusable(messages)) {
+          invalidate()
+          return { messages }
+        }
+        if (!stamp || scope !== identity) stamp = randomBytes(16).toString("hex")
+        scope = identity
+        return { messages, messagesRevision: stamp }
+      },
       activity(now = Date.now()) {
         time = now
         const { tasks, workflow, timed } = work()

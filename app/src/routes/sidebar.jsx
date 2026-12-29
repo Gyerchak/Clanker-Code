@@ -6,6 +6,7 @@ import { botControl } from "../context/botstatus"
 import { quotaNote, quotaReset } from "../../phone/quota.js"
 import { thinkingText } from "../context/usagebreakdown.js"
 import { recentWork, workCounts } from "../context/tasklist"
+import { TabView } from "../context/tabview.js"
 import { PlanRow } from "../component/control-row"
 import { mcpSidebar } from "../context/mcp-sidebar.js"
 import { repoControl } from "../context/repo-control.js"
@@ -14,7 +15,7 @@ import { RGBA, TextAttributes } from "@opentui/core"
 import { accessControl, harnessControl, followupControl, scheduleControls, showFableControls } from "../context/controls"
 import os from "node:os"
 import { useTerminalDimensions } from "@opentui/solid"
-import { createMemo, createSignal, For, Index, Match, onCleanup, Show, Switch } from "solid-js"
+import { createMemo, createSignal, For, Index, Match, onCleanup, Show, Switch, useContext } from "solid-js"
 import { catalog, planTitle } from "../context/catalog"
 import { providerKind } from "../context/providers"
 import { fableFallback, fableUpgrade, limits, liveWindow, orchestrator, subagentRouting } from "../context/session"
@@ -35,7 +36,7 @@ import { UsageHistory } from "../component/usage-history"
 import { historyId } from "../context/usagehistory"
 import { UsageBar } from "../component/prompt"
 import { displayQuota } from "../context/codexusage"
-import { amountText, sessionUsage, tokenText } from "../context/apivalue"
+import { amountText, tokenText } from "../context/apivalue"
 import { FileTreeSection } from "../component/filetree"
 import { TASK_KINDS, currentPlan, taskEntries } from "./session"
 import { Slot } from "../plugin/slots"
@@ -110,9 +111,9 @@ function UsageTable(props) {
 
 export function ContextSection() {
   const [now, setNow] = createSignal(Date.now())
-  const timer = setInterval(() => (store.thinkingSince !== undefined || store.subThinkingOpen?.length) && setNow(Date.now()), 1000)
+  const timer = setInterval(() => (store.thinkingSince != null || store.subThinkingOpen?.length || store.elapsedOpen || store.workerElapsedOpen?.length) && setNow(Date.now()), 1000)
   onCleanup(() => clearInterval(timer))
-  const view = createMemo(() => sessionUsage(store, now()))
+  const view = createMemo(() => active().usage(now()))
   return (
     <Show when={view()}>
       {data => (
@@ -274,9 +275,11 @@ function McpSection() {
 
 export function TasksSection(props) {
   const entries = createMemo(() => props.entries ?? taskEntries())
-  const counts = createMemo(() => workCounts(entries()))
+  const view = useContext(TabView)
+  const cached = () => view?.feed.entries() === entries() ? view : undefined
+  const counts = createMemo(() => cached()?.work() ?? workCounts(entries()))
   const running = () => counts().workers.running + counts().tasks.running
-  const visible = createMemo(() => recentWork(entries(), props.full ? 40 : 4))
+  const visible = createMemo(() => cached()?.recent()(props.full) ?? recentWork(entries(), props.full ? 40 : 4))
   const groups = createMemo(() =>
     TASK_KINDS.map((kind) => ({ ...kind, items: visible().filter((entry) => entry.kind === kind.id) })).filter((group) => group.items.length),
   )

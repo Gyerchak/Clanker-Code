@@ -3,18 +3,18 @@ import { VoiceNotePlayer } from "../component/voicenote"
 import { IncidentLog } from "../component/incidentlog"
 import { agentIdentity } from "../../phone/tree.js"
 import { clankerToolId, formatClankerTool } from "../../phone/tool-names.js"
-import { createTaskFeed } from "../context/taskfeed"
 import { indexedChildren } from "../context/codexusage"
-import { workCounts, subagentTitle, taskEntries as collectTasks } from "../context/tasklist"
+import { TabView } from "../context/tabview.js"
+import { subagentTitle, taskEntries as collectTasks } from "../context/tasklist"
 import { movePrompt, sendPromptNow, promptActions, scheduleWaiting, selectedPrompt, selectForMerge } from "../component/queue"
 import { waitingPrompt, queueDate } from "../context/promptqueue"
 import { followupNotes } from "../context/followups"
 import { foldedHistory, transcriptRows, visibleTranscriptParts } from "../context/transcriptrows"
 export { TASK_KINDS, subagentTitle, titlecase } from "../context/tasklist"
-import { TextAttributes } from "@opentui/core"
+import { MarkdownRenderable, TextAttributes } from "@opentui/core"
 import { spawn } from "node:child_process"
 import { useRenderer, useTerminalDimensions } from "@opentui/solid"
-import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, Show, Switch } from "solid-js"
+import { createEffect, createMemo, createRenderEffect, createSignal, For, Match, on, onCleanup, onMount, Show, Switch, useContext } from "solid-js"
 import { actions, refs, dockedSidebarWidth, showScrollbar, showThinking, thinkingOpen, transcriptDetail } from "../context/app"
 import { shortcut } from "../context/keymap"
 import { dialog } from "../ui/dialog"
@@ -60,7 +60,7 @@ export function duration(ms        ) {
   return `${minutes}m ${Math.round(seconds % 60)}s`
 }
 
-// One feed follows the focused store for the lifetime of the session view.
+// Commands follow the active view. The feed itself belongs to one concrete tab.
 // Commands can also run from Home, where there is no mounted subscriber.
 let focusedFeed
 export const taskEntries = () => focusedFeed?.entries() ?? collectTasks(store, indexedChildren(store))
@@ -106,13 +106,17 @@ const MOD_PANE_WIDTH = 46
 const TRANSCRIPT_WINDOW = 30
 const HISTORY_PAGE = 6
 
-export function Session() {
+export function Session(props) {
   const dimensions = useTerminalDimensions()
-  const feed = createTaskFeed(store, indexedChildren)
+  const tab = active()
+  const store = tab.store
+  const view = props.views.visit(tab)
+  const {feed, work} = view
+  // Release orphaned replies after history replacement, edits or rewind.
+  onMount(view.replies.clear)
   focusedFeed = feed
   onCleanup(() => { if (focusedFeed === feed) focusedFeed = undefined })
   const entries = feed.entries
-  const work = createMemo(() => entries().length ? workCounts(entries()) : undefined)
   const selectedWorker = createMemo(() => store.child && entries().find((entry) => entry.part === store.child))
   const dockWidth = createMemo(() => dockedSidebarWidth(dimensions().width))
   const dockMods = createMemo(() => modPanesVisible() && dimensions().width >= 120 &&
@@ -122,8 +126,7 @@ export function Session() {
   // A subagent opened from its saved log may have no row in the conversation any more: its stand-in then.
   const childPart = createMemo(() => (store.child ? (active().findToolPart(store.child) ?? store.logParts?.[store.child]) : undefined))
   const transcript = createMemo(() => (store.child ? (store.children[store.child] ?? []) : store.messages))
-  const pausedPrompts = createMemo(() => store.child ? [] :
-    store.messages.filter(m => m.followup === "paused" && waitingPrompt(m)))
+  const pausedPrompts = () => store.child ? [] : view.paused()
   const childResult = createMemo(() => {
     const part = childPart()
     if (!part?.output || part.status !== "completed" || selectedWorker()?.running) return
@@ -137,13 +140,24 @@ export function Session() {
   })
   // Pin the first mounted message while reading history. Appending a new
   // reply must not silently unmount a row above the reader and shift the view.
-  const [pinnedStart, setPinnedStart] = createSignal()
+  let saved = view.position
+  view.position = undefined
+  if (saved && (saved.id !== store.sessionID || saved.child !== store.child ||
+      transcript()[saved.start] !== saved.first)) saved = undefined
+  const [pinnedStart, setPinnedStart] = createSignal(saved?.start)
   const windowStart = createMemo(() => Math.max(0, Math.min(pinnedStart() ?? Infinity, transcript().length - TRANSCRIPT_WINDOW)))
   const windowed = createMemo(() => transcript().slice(windowStart()))
   createEffect(on([() => store.child, () => store.sessionID], () => setPinnedStart(undefined), { defer: true }))
+  onCleanup(() => {
+    if (refs.scroll === scroll) refs.scroll = undefined
+    if (!scroll || scroll.isDestroyed || tab.disposed || !awayFromBottom()) return
+    const row = scroll.getChildren().find(item => item.id?.startsWith("msg-") && item.y + item.height > scroll.viewport.y)
+    if (row) view.position = {id:store.sessionID, child:store.child, start:windowStart(),
+      first:transcript()[windowStart()], anchor:row.id, offset:scroll.viewport.y-row.y}
+  })
   // Long local reports open on their first line. Only a new report moves the reader.
   createEffect(on(()=>transcript().at(-1)?.id,id=>{
-    if(!id || transcript().at(-1)?.variant!=="local-record")return
+    if(saved || !id || transcript().at(-1)?.variant!=="local-record")return
     const box=scroll
     box?.afterLayout(()=>{
       if(box.isDestroyed || scroll!==box || transcript().at(-1)?.id!==id)return
@@ -155,7 +169,8 @@ export function Session() {
   actions.reveal = (id        , highlight = false) => {
     const index = transcript().findIndex((m) => m.id === id)
     if (index >= 0 && index < windowStart()) setPinnedStart(Math.max(0, index - 5))
-    setTimeout(() => refs.scroll?.scrollChildIntoView(`msg-${id}`), 0)
+    const target = scroll
+    setTimeout(() => { if (target && refs.scroll === target && !target.isDestroyed) target.scrollChildIntoView(`msg-${id}`) }, 0)
     // A found message lights up for a moment, like a match in a text editor.
     if (highlight) {
       setHighlighted(id)
@@ -202,7 +217,7 @@ export function Session() {
   })
 
   const updateAway = () => {
-    if (!scroll) return
+    if (!scroll || saved) return
     const away = scroll.scrollTop + scroll.viewport.height < scroll.scrollHeight - 2
     setAwayFromBottom(away)
     if (scroll.scrollTop <= 0 && windowStart() > 0) showEarlier()
@@ -211,6 +226,7 @@ export function Session() {
   }
 
   return (
+    <TabView.Provider value={view}>
     <Sidebars entries={entries()}>
       <Show when={store.codeMode}>
         <CodeModeView
@@ -239,6 +255,13 @@ export function Session() {
             ref={(r                     ) => {
               scroll = r
               refs.scroll = r
+              if (saved) r.afterLayout(() => {
+                if (r.isDestroyed || refs.scroll !== r || !saved) return
+                const row = r.getChildren().find(item => item.id === saved.anchor)
+                if (row) r.scrollTo(Math.max(0, r.scrollTop + row.y - r.viewport.y + saved.offset))
+                saved = undefined
+                updateAway()
+              })
               r.verticalScrollBar.on("change", updateAway)
               // Content that shrinks under the reader (a folded activity row) scrolls nothing, so no scroll event
               // would take "Jump to latest" away (opencode 2.4.3).
@@ -358,6 +381,7 @@ export function Session() {
         </box>
       </Show>
     </Sidebars>
+    </TabView.Provider>
   )
 }
 
@@ -1004,6 +1028,42 @@ function ProgressView(props) {
   )
 }
 
+// OpenTUI owns the Markdown tree while attached. On a tab switch detach
+// completed text before its parent is destroyed. Links and click state live
+// on the fresh parent, so no input handlers outlive the focused tab.
+function ReplyMarkdown(props) {
+  const cache = useContext(TabView)?.replies
+  const tab = active()
+  let host, node
+  const element = <box ref={el => { host = el }} flexShrink={0} />
+  createRenderEffect(() => {
+    const part = props.part
+    const content = part.text.trim()
+    const style = syntax()
+    const fg = theme.markdownText, bg = theme.background, border = theme.border
+    if (!node) {
+      node = cache?.take(part,host,style) ?? new MarkdownRenderable(host.ctx, {
+        syntaxStyle:style, content, streaming:!part.done, internalBlockMode:"top-level",
+        tableOptions:{style:"grid",cellPaddingX:1,borderColor:border}, conceal:true, fg, bg,
+      })
+      host.add(node)
+    } else {
+      if (node.syntaxStyle !== style) {
+        node.syntaxStyle = style
+        node.fg = fg
+        node.bg = bg
+        node.tableOptions = {style:"grid",cellPaddingX:1,borderColor:border}
+      }
+      if (node.content !== content) node.content = content
+      if (node.streaming !== !part.done) node.streaming = !part.done
+    }
+  })
+  onCleanup(() => {
+    if (node && !tab.disposed && active() !== tab) cache?.keep(props.part,host,node)
+  })
+  return element
+}
+
 function TextPartView(props                    ) {
   const renderer = useRenderer()
   let pressed
@@ -1036,16 +1096,7 @@ function TextPartView(props                    ) {
       <Show when={props.part.plan}>
         <text fg={theme.textMuted}>Proposed plan</text>
       </Show>
-      <markdown
-        syntaxStyle={syntax()}
-        content={props.part.text.trim()}
-        streaming={!props.part.done}
-        internalBlockMode="top-level"
-        tableOptions={{ style: "grid", cellPaddingX: 1, borderColor: theme.border }}
-        conceal={true}
-        fg={theme.markdownText}
-        bg={theme.background}
-      />
+      <ReplyMarkdown part={props.part} />
     </box>
   )
 }

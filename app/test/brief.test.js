@@ -25,7 +25,7 @@ test("Follow my request defaults cover an existing box, fresh config and minimal
       assert.deepEqual(sidebarChoice(ctx,null,"followBrief"),{enabled:false,level:"balanced"})
     }
   }
-  for(const name of ["follow-brief","visual-prompt-review","reuse-local-media"]){
+  for(const name of ["follow-brief","visual-prompt-review"]){
     const row=cards.find(x=>x.slug===name)
     assert.ok(row.file.endsWith("SKILL.md"))
   }
@@ -138,36 +138,14 @@ test("Studio command refuses a graph with inactive conditioning and preserves or
   assert.equal(load(out).s.inputs.cfg,1.5)
 })
 
-test("local media guidance follows the creative switch and never grants upload status",()=>{
+test("retired reference settings in saved profiles cannot add instructions or change generation access",()=>{
   for(const output of ["animation","still","model"]){
-    const mix={creative:{enabled:true,output}}
-    const profile=filmProfile(mix,[],mode)
-    assert.equal(profile.quality.reuseLocalMedia,"on")
-    assert.match(directionPreview(profile),/reuse-local-media.*Never turn a download into a user upload/)
-    mix.creative.reuseLocalMedia="off"
-    assert.doesNotMatch(directionPreview(filmProfile(mix,[],mode)),/reuse-local-media/)
-    mix.creative.reuseLocalMedia="on"
-    assert.doesNotMatch(directionPreview(filmProfile({...mix,preferencesPaused:true},[],mode)),/reuse-local-media/)
-  }
-})
-
-test("continuation guides only requested work and exports no attachment metadata",()=>{
-  for(const output of ["animation","still","model"]){
-    const mix={creative:{enabled:true,output,attachment:"private-path",generation:{video:{allowed:[]}}}}
-    const profile=filmProfile(mix,[],mode)
-    const preview=directionPreview(profile)
-    assert.equal(profile.quality.continueAfterUpload,"on")
-    assert.equal(preview.match(/Continue after upload/g).length,1)
-    assert.match(preview,/creation or revision/)
-    assert.match(preview,/An attachment alone.*question.*never starts a render/)
-    assert.match(preview,/all required approvals/)
-    assert.match(preview,/export to the chosen destination/)
-    assert.doesNotMatch(JSON.stringify(profile),/private-path/)
-    assert.deepEqual(profile.generation.video.allowed,[])
-    for(const patch of [{enabled:false},{continueAfterUpload:"off"},{reuseLocalMedia:"off"}]){
-      const quiet=filmProfile({creative:{...mix.creative,...patch}},[],mode)
-      assert.doesNotMatch(directionPreview(quiet),/Continue after upload/)
-    }
-    assert.doesNotMatch(directionPreview(filmProfile({...mix,preferencesPaused:true},[],mode)),/Continue after upload/)
+    const creative={enabled:true,output,generation:{video:{allowed:[]}}}
+    const profile=filmProfile({creative},[],mode)
+    const legacy=filmProfile({creative:{...creative,reuseLocalMedia:"on",continueAfterUpload:"on",attachment:"private-path"}},[],mode)
+    assert.deepEqual(legacy,profile)
+    assert.deepEqual(legacy.generation.video.allowed,[])
+    assert.doesNotMatch(JSON.stringify(legacy),/private-path|reuseLocalMedia|continueAfterUpload/)
+    assert.doesNotMatch(directionPreview(legacy),/Continue after upload|Reuse local media/)
   }
 })

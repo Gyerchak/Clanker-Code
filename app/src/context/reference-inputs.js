@@ -2,28 +2,6 @@ import {basename,isAbsolute,resolve} from "node:path"
 import {homedir} from "node:os"
 import {isAssetName} from "../../tools/studio/assets.mjs"
 
-// A per-transfer key for the local reference cache only. Symbols do not travel
-// in JSON, transcripts or tool calls. This never grants access or upload status.
-export const transferKey=Symbol("reference cache")
-
-// Only recheck the same explicitly approved attachments still in this chat.
-// Plain paths, pending messages and manual reference rows use normal confirmation.
-export function repeatSelection(rows,messages) {
-  if(!rows.length)return
-  const keys=[]
-  for(const row of rows){
-    const a=row.item
-    if(!a || row.isDraft || !["image","video","audio"].includes(a.kind))return
-    const receipt=a.path?a[transferKey]:a.kind==="image"?a.originalId:undefined
-    if(!receipt)return
-    const message=messages.find(m=>m.type==="user" && m.id!=null &&
-      !m.unsent && !m.queued && !m.followup && !m.scheduledAt && m.attachments?.includes(a))
-    if(!message)return
-    keys.push([message.id,row.id,row.label,a.kind,receipt])
-  }
-  return JSON.stringify(keys)
-}
-
 // Listing candidates never opens a file or writes clipboard data.
 export function chatReferences(messages,draft) {
   const found=new Map()

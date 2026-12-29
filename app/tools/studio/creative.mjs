@@ -3,8 +3,6 @@
 import { negativeModes, matchLevels, promptInstructions } from "./brief.mjs"
 
 export const creativeOptions = Object.freeze(Object.fromEntries(Object.entries({
-  reuseLocalMedia: ["on","off"],
-  continueAfterUpload: ["on","off"],
   negativePrompts: negativeModes.map(option=>option.value),
   imageMatch: matchLevels.map(option=>option.value),
   videoMatch: matchLevels.map(option=>option.value),
@@ -135,40 +133,23 @@ export function productionMix(mix = {}) {
   return { ...mix, workflow, ...(cards ? {toolWorkflows:cards} : {}) }
 }
 
-// This is workflow guidance, never a submission or a grant of access.
-export function continueAfterUpload(state) {
-  return state.enabled !== false && state.reuseLocalMedia==="on" && state.continueAfterUpload==="on"
-}
-
-function uploadedReferenceWorkflow(state) {
-  if (!continueAfterUpload(state)) return
-  return [
-    "Continue after upload · When the user requests creation or revision and supplies the needed reference in this chat, carry that request through using the same eligible upload while available. Reuse earlier decisions without asking again.",
-    "Verify the source and its intended role. A path, download, draft or cached copy alone cannot establish a user upload. An attachment alone, a question or a review request never starts a render.",
-    "Prepare the inputs, apply the enabled prompt and review settings, generate, check the actual result and correct observed defects within the approved limits. Render, verify and export to the chosen destination. Report the result once.",
-    "Respect source restrictions and all required approvals, including paid work and transfers. Stop on missing access, changed inputs, stalled progress or a material choice only the user can make.",
-  ].join(" ")
-}
-
 // Keep the creative instructions short and independent of style library size.
 export function creativeBrief(input, timing) {
   const q=qualityOptions(input)
   const fps=timing?.fps ?? q.fps
   const seconds=timing?.frames ? +(timing.frames/fps).toFixed(3) : q.seconds
-  const afterUpload=uploadedReferenceWorkflow({...q,enabled:input?.enabled})
-  const reuse=q.reuseLocalMedia==="on" && "Reuse local media · Use the reuse-local-media skill to check already selected files and verified reference sets before requesting the same material again. Preserve its origin and permissions. Never turn a download into a user upload. If a required upload is missing, state the gap once and continue only with eligible work."
   const audio=q.audio==="silent" ? "Deliver silent picture unless explicitly requested. Never fill gaps with stock beeps, placeholder synthesizers or a generic bed."
     : q.audio==="approved stems" ? "Use only approved original or licensed stems. Check perspective and sync against specific on-screen events. Leave unsupported cues silent."
     : "Preserve the provided source audio and verify sync. Leave new sections silent without approved material."
   if(q.renderer==="Blender" && ["model","still"].includes(q.output))return [
-    "## Creative mode", methodNote(q), reuse, afterUpload,
+    "## Creative mode", methodNote(q),
     "Direction · "+q.fidelity+". Check normals, pivot, units, material slots, topology and linked textures. Compare the silhouette at front, side and three-quarter views. No soundtrack or time-based deliverable is needed unless requested.",
     q.output==="still" && promptInstructions({...q,videoMatch:"off"}),
     q.output==="still" && "Render a still at "+q.resolution+" using "+q.renderSamples+" samples for the first study. Inspect surface detail at full size.",
   ].filter(Boolean).join("\n\n")
   return [
     "## Creative mode",
-    methodNote(q), reuse, afterUpload,
+    methodNote(q),
     `Direction · ${q.fidelity}. Renderer · ${q.renderer}. Finish · ${q.finish}. Default delivery · ${q.resolution} at ${fps} fps, ${seconds}s study. The brief controls duration, format and subject.`,
     `Staging · ${q.cast}, ${q.animation}, ${q.depth}, ${q.camera}. Editing · ${q.edit}. Establish intent, obstacle, physical action, reaction and a consequence. Tie each cut and each graphic to a specific change in meaning.`,
     `Inspect ${q.samples} reference frames and both sides of cuts. Compare ${q.alternatives} rehearsals with one variable changed at a time. Review · ${q.review}. Check composition, anatomy, contact, timing, style and continuity before scaling. Compare the encoded result to the evidence and a plausible alternative. Keep rejected drafts and a correction log.`,

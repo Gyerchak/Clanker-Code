@@ -46,7 +46,6 @@ import { PlanRow } from "../component/control-row"
 import { runCommand } from "../context/keymap"
 import { registerPromptPart, registerToolPart } from "../context/session"
 import { sessionCostReport } from "../context/sessioncost"
-import { sessionUsage } from "../context/apivalue"
 import { confirmReset, resetRows } from "../component/prebuild"
 import { sourceCommands } from "../component/generation"
 import { mediaGuidance, mediaTools } from "../context/generation"
@@ -56,7 +55,7 @@ import { briefFor } from "../context/brief"
 import { patchHistoryCommand, patchHistoryInstructions } from "../context/patch-history"
 import { briefInstructions } from "../../tools/studio/brief.mjs"
 import { CreativeRows, CreatorDialog } from "../component/creative"
-import { continueAfterUpload, creativeBrief, creatorState, productionMix, toggleVideo } from "../../tools/studio/creative.mjs"
+import { creativeBrief, creatorState, productionMix, toggleVideo } from "../../tools/studio/creative.mjs"
 import { projectActionGuidance } from "../context/rea-policy.js"
 import { presetReaSettings } from "../context/setupchoices.js"
 import { openRea, registerRea, toggleRea } from "../component/rea"
@@ -342,7 +341,7 @@ export function compose(mix = scopeMix(), sessionId) {
     // These methods are supplied by their live switches.
     // Avoid duplicating entire skill texts or reviving a disabled switch.
     const chosen = picked(layer, mix).filter(slug =>
-      !(["toolSkills","toolWorkflows"].includes(layer.key) && ["follow-brief","visual-prompt-review","patch-history","reuse-local-media"].includes(slug)) &&
+      !(["toolSkills","toolWorkflows"].includes(layer.key) && ["follow-brief","visual-prompt-review","patch-history"].includes(slug)) &&
       (layer.key!=="toolWorkflows" || !mix.toolSkills?.includes(slug)))
     if (!chosen.length) continue
     const all = options(layer, chosen)
@@ -946,7 +945,7 @@ function previewContext(){
   const parts=tab.previewContext()
   const mode=tab.currentAgent()
   if(mode.prompt)parts.push({id:"Working mode · "+mode.name,text:mode.prompt})
-  const text=sessionCostReport({ store:tab.store, parts, usage:sessionUsage(tab.store), ...tab.costInventory() })
+  const text=sessionCostReport({ store:tab.store, parts, usage:tab.usage(), ...tab.costInventory() })
   dialog.push(()=><PreviewDialog title="Session Token Costs .md" text={text} reference />,undefined,"xlarge")
 }
 function openSetups(){
@@ -1303,13 +1302,7 @@ export const agentsPlugin         = (api) => {
       { name:"blood.tools", title:"Blood · develop and test", category:"Tools", slashName:"blood", run:()=>openBlood("app",showProduction) },
       { name:"blood.studio", title:"Bloodshot · film and media", category:"Tools", slashName:"bloodshot", run:()=>openBlood("film",showProduction) },
       { name:"creative.continuity", title:"Review continuity", category:"Tools", slashName:"continuity", run:()=>openBlood("continuity",showProduction) },
-      { name:"creative.references", title:"Prepare references", category:"Tools", slashName:"references", run:()=>openReferences(showProduction,()=>{
-        const mix=perSession()?sessionMix(sessionId()):config.agentMix ?? {}
-        const c=creatorState(mix)
-        const reuse=c.enabled && c.reuseLocalMedia==="on" && !mix.preferencesPaused &&
-          typeof mix.handwritten!=="string" && !!profilePartMode(mix,"creative")
-        return {reuse,continueUpload:reuse && continueAfterUpload(c)}
-      }) },
+      { name:"creative.references", title:"Prepare references", category:"Tools", slashName:"references", run:()=>openReferences(showProduction) },
       { name:"creative.production", title:"3D models and animation", category:"Tools", slashName:"animation", slashAliases:["3d"],
         run:()=>{ sidebarScope(); openProduction(scopeMix,editCreator,showProduction) } },
       { name:"creative.drivers", title:"Check renderers and drivers", category:"Tools", slashName:"render-check",

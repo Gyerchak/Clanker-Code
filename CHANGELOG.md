@@ -1,5 +1,21 @@
 # Changelog
 
+## v6.25.0 — 2026-12-29
+
+- Switching tabs now reuses completed Markdown, recent tasks, plans, queue counts and reading positions in memory. The web client checks for changes before restoring a transcript. Drafts, permissions and live messages stay tied to their own tab.
+- The sidebar, prompt, spending views and web client share session statistics. Token counts, costs and worker totals refresh on new data. Usage history reuses date and calendar results while the database and filters are unchanged.
+- Includes the Clanker-Box REA-Media setup update for optional local packages and model files. The references workflow keeps manual selection and confirmation from v6.24.2.
+
+## v6.24.2 — 2026-12-29
+
+- Reverted **Continue after upload** and **Reuse local media**, including the automatic reference check, its skill and the `--reuse` and `--reuse-only` flags.
+- Use `/references` to select and confirm files manually. Existing reference sets still work with `plan --from`. Media, projects and other creative preferences are unchanged.
+
+## v6.24.1 — 2026-12-29
+
+- Fixed REA-Media setup discovery for selected text, speech, speaker and track options. With REA-Media switched on, **Set up missing tools** now lists missing packages and model files separately. The scan does not run the interpreter or start downloads.
+- Documented the eight project check preferences and their access limits in the shared guide and box starter notes.
+
 ## v6.24.0 — 2026-12-29
 
 - Added **Continue after upload** to Creative mode and Video Creator. It starts on with local media reuse. Once you supply the needed material for an existing request, the agent can continue without repeating settled questions. Required approvals remain in place.

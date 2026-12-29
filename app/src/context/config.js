@@ -312,6 +312,17 @@ export function syncSavedQueue(id) {
 let timer
 export function saveConfig() {
   setRevision((n) => n + 1)
+  scheduleWrite()
+}
+
+// Focusing an existing tab changes the next launch, not the current
+// preferences. Keep normal multi-window merging and the exit flush.
+export function saveTabState(value) {
+  config.tabs = value
+  scheduleWrite()
+}
+
+function scheduleWrite() {
   clearTimeout(timer)
   timer = setTimeout(writeConfig, 100)
 }

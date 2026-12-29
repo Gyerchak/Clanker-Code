@@ -5,7 +5,7 @@ import { sharedStateDir } from "./usage"
 import { loginStamp, quotaLogin } from "./quotasync"
 import { combinedSamples, estimateQuota, fresherSample, pendingUsage, periodOf, planThreads, sameWindow, storeSample, usageRecord, validPending } from "./codexestimate.js"
 import { codexChildRows } from "./harnesssessions"
-import { descendants, rolloutPath, workerRows } from "./codexworkers"
+import { childLookup, rolloutPath, workerRows } from "./codexworkers"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { createSignal } from "solid-js"
@@ -27,9 +27,10 @@ const [samples, publish] = createSignal({ samples: [], streams: [] }, {
 })
 const [lastHits, publishHits] = createSignal({}, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) })
 const [indexed, setIndexed] = createSignal([])
+const childrenFor = childLookup()
 export function indexedChildren(store) {
   if (store.engine !== "codex" || !store.sessionID) return []
-  return descendants(indexed(), [store])
+  return childrenFor(indexed(),store)
 }
 
 // session/load may omit usage. Use only the most recent request's size

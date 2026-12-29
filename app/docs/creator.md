@@ -40,14 +40,6 @@ Live uses the current configuration. In a saved setup, a change belongs to that 
 
 Right-click **Creative mode** or open `/creative` to find **Picture generation**, **Video generation**, **Negative prompts**, **Image match**, **Video match** and **3D & animation**. The related **Video Creator** settings also offer these six controls.
 
-**Reuse local media** is an on/off control in Creative mode settings. It defaults to on while Creative mode is active. Reuse applies only to authorized, eligible local files, preserves their origin and never uploads them automatically.
-
-Toggle **Continue after upload** beside **Reuse local media** in `/creative` or Video Creator. It defaults to on while Creative mode and reuse are on. It gives the agent a standing instruction to resume an explicitly requested creation or revision in the same chat once genuine user uploads are available. The agent prepares the inputs, applies enabled negative prompts and reviews, makes authorized corrections, renders, verifies and exports to the chosen destination without repeating resolved questions.
-
-The preference applies during the active chat and runs no background jobs. An attachment alone never starts generation. Local paths and downloads do not count as user uploads. The preference grants no permissions and sends no files or messages automatically. See [Prepare references](research.md#prepare-references-before-production) for when local preparation needs confirmation.
-
-In `/references`, selecting the same files with the same labels in the same chat checks the original files and the saved copies before reusing a complete set. Changes to a file, its role or its path cause a fresh preparation. For a CLI job, add `--reuse OLD_FOLDER/manifest.json` to `assets prepare --out NEW_FOLDER` and supply the same inputs. Use the manifest returned by Studio. Existing inputs remain unchanged. A reused file retains its original source and permissions.
-
 | Control | Default | What to check |
 | --- | --- | --- |
 | Negative prompts | Always | A separate exclusion prompt reaches each active image and motion sampler. Verify effective guidance. |

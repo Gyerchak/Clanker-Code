@@ -1,3 +1,4 @@
+import { createMemo, createRoot } from "solid-js"
 import { providerKey, providerLabel } from "./cumulative"
 import { attachTiming, splitUsage, thinkingText, timingText } from "./usagebreakdown.js"
 
@@ -22,6 +23,33 @@ function add(target, item) {
   target.streaming = true
   target[item.subTokens ? "subStreaming" : "mainStreaming"] = true
   target.partial ||= !!item.missing
+}
+
+// Own this memo with the session, since the prompt and sidebars can remount.
+// Solid tracks the nested fields changed by ledger reconciliation. An open
+// clock needs the caller's current timestamp, including background workers.
+export function createSessionUsage(store) {
+  const live = Symbol("live")
+  let cached, release, disposed = false
+  function read(now = Date.now()) {
+    if (disposed) return sessionUsage(store, now)
+    cached ??= createRoot(dispose => {
+      release = dispose
+      return createMemo(() => {
+        if (store.thinkingSince != null || store.subThinkingOpen?.length ||
+            store.elapsedOpen || store.workerElapsedOpen?.length) return live
+        return sessionUsage(store)
+      })
+    }, null)
+    const result = cached()
+    return result === live ? sessionUsage(store, now) : result
+  }
+  function dispose() {
+    disposed = true
+    release?.()
+    cached = release = undefined
+  }
+  return { read, dispose }
 }
 
 export function sessionUsage(store, now = Date.now()) {

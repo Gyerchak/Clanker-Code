@@ -219,7 +219,10 @@ function AnimationSettings(props) {
       { title:n === localFeatures.length ? "Clear local extras" : "Select all local extras", value:"extras",
         category:"Local options", footer:n+" / "+localFeatures.length,
         description:"Keep detection settings and languages. Optional models must already be installed." },
-      ...setupOption("rea-animation"),
+      ...(missing && config.reaAnimation?.enabled === true
+        ? [{ title:"Set up missing tools…", value:":setup-tools", footer:"/setup-tools", category:"Tools",
+             description:"Review missing packages and model files for selected features" }]
+        : setupOption("rea-animation")),
       { title:"Check installation", value:"check", category:"Runtime",
         description:info()?.error || info()?.pythonPath || "Detecting rea-video…", footer:info()?.version },
       { title:"Python runtime", value:"pythonPath", category:"Runtime", description:config.reaAnimation?.pythonPath || info()?.pythonPath || "Auto-detect" },

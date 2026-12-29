@@ -57,12 +57,6 @@ export function CreatorDialog(props) {
       description:props.video ? "Use video direction and review settings on creative work" : "Turn creative preferences on or off. Edit the choices below at any time.",
       footer:state().enabled && (!props.video || state().video) ? "on" : "off"},
     ...(!props.video ? [{title:"Video Creator…",value:"video", description:"Performance, camera, sound, output and review",footer:state().video ? "on" : "off"}] : []),
-    {title:"Reuse local media",value:"reuseLocalMedia",category:"References",footer:state().reuseLocalMedia,
-      description:"Reuse verified files you already selected. Keep the original source and permissions."},
-    {title:"Continue after upload",value:"continueAfterUpload",category:"References",
-      footer:state().continueAfterUpload==="off" ? "off" : state().reuseLocalMedia==="off" ? "paused" : "on",
-      description:state().reuseLocalMedia==="off" ? "Turn on Reuse local media to use this preference." :
-        "Finish the requested work with eligible chat attachments. Required approvals still apply."},
     {title:"Prepare references…",value:"references",category:"References",description:"Choose chat attachments or local files and check missing items"},
     ...["image","video"].map(kind=>{
       const count=allowedSources(state(),kind).length
@@ -98,7 +92,6 @@ export function CreatorDialog(props) {
     const key=item.value
     if(key==="enabled")return save(props.video ? toggleVideo(state()) : {enabled:!state().enabled})
     if(key==="video")return props.openVideo()
-    if(key==="reuseLocalMedia" || key==="continueAfterUpload")return save({[key]:state()[key]==="on"?"off":"on"})
     if(key==="image-sources"||key==="video-sources")return runCommand(advanced?key+".advanced":key)
     if(creatorSwitches.some(control => key === control.id+".settings"))return runCommand(key)
     if(key==="references")return runCommand("creative.references")

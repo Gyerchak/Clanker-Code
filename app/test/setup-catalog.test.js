@@ -333,3 +333,33 @@ test("Blender installed outside PATH needs configuration without another install
     assert.match(row.verify, /render-check/)
   }
 })
+
+test("REA-Media setup follows selected local extras without launching the runtime", async t => {
+  const { put, scan, path, env } = fixture(t)
+  env.XDG_DATA_HOME = path("data")
+  const dir = "data/clanker-code/tools/rea-animation/"
+  const site = dir+".venv/lib/python3.12/site-packages/"
+  put(dir+".venv/bin/python", "#!/bin/sh\ntouch "+path("executed"))
+  put(site+"rea_video-0.1.0.dist-info/METADATA")
+  for (const name of ["__main__","pipeline","cli","videomd"]) put(site+"rea_video/"+name+".py")
+  for (const mod of ["numpy","cv2","PIL","yaml","videomd","onnxruntime"]) put(site+mod+"/__init__.py","")
+  const prefs = {enabled:true,ocr:true,asr:true,speakers:false,stems:false}
+  const scanExtras = async () => scopeRows([...(await scan({config:{reaAnimation:prefs}})).values()], "rea-animation")
+    .filter(row => row.id.startsWith("rea-media-") || row.id.startsWith("rea-model-"))
+  const first = await scanExtras()
+  assert.deepEqual(first.map(row=>row.id).sort(), ["rea-media-ocr","rea-media-speech","rea-model-asr-auto"])
+  assert.ok(first.every(row=>!row.recommended))
+  put(site+"rapidocr/__init__.py","")
+  put(site+"sherpa_onnx/__init__.py","")
+  assert.deepEqual((await scanExtras()).map(row=>row.id),["rea-model-asr-auto"])
+  prefs.asr=false
+  assert.deepEqual(await scanExtras(),[])
+  prefs.ocrLang="ja"
+  assert.deepEqual((await scanExtras()).map(row=>row.id),["rea-model-ocr-ja"])
+  put(dir+"models/japan_PP-OCRv4_rec_mobile.onnx")
+  assert.deepEqual(await scanExtras(),[])
+  prefs.enabled=false
+  prefs.stems=true
+  assert.deepEqual(await scanExtras(),[])
+  assert.equal(existsSync(path("executed")),false)
+})

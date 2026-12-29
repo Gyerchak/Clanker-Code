@@ -35,7 +35,7 @@ import {
   tool,
   claudeAvailable, claudeExecutable, claudeSdk,
 } from "./claudesdk"
-import { batch, createSignal } from "solid-js"
+import { batch, createMemo, createRoot, createSignal } from "solid-js"
 import { createStore, produce, reconcile, unwrap } from "solid-js/store"
 import { randomUUID } from "node:crypto"
 import { z } from "zod"
@@ -84,6 +84,7 @@ export { isSubagentTool } from "./tasklist"
 import { codexDollars } from "./codexcost"
 import { reasoningActivity, reasoningForTurn } from "./transcriptparts"
 import { cumulativeSpend, providerKey } from "./cumulative"
+import { createSessionUsage } from "./apivalue.js"
 
 // Claude Code's model list as a Claude-login process reports it. A process pointed at another provider
 // renames every Claude alias to that provider's model (and drops some), so those tabs use this list.
@@ -2726,10 +2727,12 @@ export function createSession(seed             ) {
   let currentStreamMessage = ""
   let mcpPoll
 
+  const usageView = createSessionUsage(store)
   const self = {
     key,
     store,
     setStore,
+    usage: usageView.read,
     refreshIndexedChild,
     async refreshModels() {
       const owner = current
@@ -3309,6 +3312,9 @@ export function createSession(seed             ) {
     disposed = true
     limitResetListeners.delete(onLimitReset)
     allSessions.delete(self)
+    usageView.dispose()
+    disposeWaiting?.()
+    waitingRows = disposeWaiting = undefined
     clearTimeout(mcpPoll)
     clearInterval(spendPoll)
     clearInterval(sessionSpendPoll)
@@ -5104,8 +5110,16 @@ export function createSession(seed             ) {
   let sdkWaitingEdit = false
   // Only entries still owned locally can be changed. Do not edit an in-flight
   // RPC, steering request, pending retry, or an ambiguous delivery.
+  let waitingRows, disposeWaiting
   function waitingItems() {
-    return store.messages.filter(waitingPrompt)
+    if (disposed) return []
+    // Keep the index across composer and sidebar remounts. Never expose the
+    // memo's array to the queue's reorder and edit operations.
+    waitingRows ??= createRoot(dispose => {
+      disposeWaiting = dispose
+      return createMemo(() => store.messages.filter(waitingPrompt))
+    }, null)
+    return waitingRows().slice()
   }
   function queuedItem(id) {
     return ocQueue.find(item => item.id === id) ??
