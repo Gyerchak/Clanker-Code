@@ -5,7 +5,7 @@
 - New chats show a clickable /login hint below the prompt when no signed-in provider or usable local model is detected. Opening it keeps the draft.
 - Pause one queued prompt and keep it pinned above the composer until Resume, including while idle or after reopening. Other messages keep moving. Use Alt+P in the queue list or the controls in the terminal, browser and phone.
 - Keep Codex startup events with their own thread. Two windows sharing Clanker-Code state can no longer resume the same Codex thread at once. Each conversation keeps its own compaction history.
-- Integrate Adrian’s Google Gemini provider and /gemini settings, native MCP tools and on-request Google and YouTube integration. Keep media connectors separate, scope Gemini continuations by session and respect Web access for search grounding.
+- [Adrian (@Bl0tniaQus)](https://github.com/Bl0tniaQus) contributed the [native Gemini provider, `/gemini` settings and Google and YouTube MCP routing](https://github.com/Gyerchak/Clanker-Code/commit/1cf12a36d9aa4ccb788f27eb9b343072eeb44dc1). Media connectors stay separate, tool calls stay with their session and search grounding respects Web access.
 
 ## v6.15.0 — 2026-12-29
 

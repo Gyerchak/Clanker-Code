@@ -7,6 +7,8 @@
 
 Run different coding agents in separate tabs. Follow their work in the terminal, open a browser window or pair your phone to a running session. See which tools are running, review changes and compare usage by provider.
 
+[Adrian (@Bl0tniaQus)](https://github.com/Bl0tniaQus) contributed [native Google Gemini support](https://github.com/Gyerchak/Clanker-Code/commit/1cf12a36d9aa4ccb788f27eb9b343072eeb44dc1), including `/gemini` settings and on-request MCP connections for Google and YouTube.
+
 <p align="center">
   <img src="workflow.png" width="58%" alt="Browser workflow map showing parallel agents and a shell command">
   <img src="phone.png" width="33%" alt="The same work on a paired phone">
