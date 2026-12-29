@@ -475,6 +475,10 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .9; }
 .controls .ctl .icon { padding: 0; }
 .game-launch { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px; }
 .game-launch #factory { color:var(--primary); }
+.history-launch { display: flex; align-items: stretch; gap: 5px; }
+.history-launch #usage-history { flex: 1; min-width: 0; }
+.history-launch #ai-trash:not([hidden]) { display:grid; place-items:center; flex:0 0 38px; height:auto; color:var(--primary); border:1px solid var(--border); border-radius:8px; }
+.history-launch #ai-trash:hover { background:var(--element); border-color:currentColor; }
 .controls .ctl-git.off { opacity:1; }
 .controls .ctl-git.off > span { opacity:.63; }
 .controls .ctl-git { gap:3px; }

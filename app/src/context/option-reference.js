@@ -29,6 +29,7 @@ const sections = [
     ["sidebars", "Sidebar arrangement", "Choose left session, right workspace, both, combined, or hidden. Panels may open as overlays in a narrow terminal."],
     ["appearance", "Theme and shortcuts", "Use /themes to choose a color theme, /shortcuts to find keys, and /hints to toggle on-screen shortcut hints."],
     ["saved-settings", "Saved settings", "Use /settings to save, restore, or reset settings. Changes can apply immediately, to a new engine, or after a restart."],
+    ["memoryclean", "AiTrash", "Use /memoryclean with optional criteria to open the local cleanup window. Confirm the scan and the final selection separately. Local rules use no model. Learning from confirmed choices is optional."],
     ["usage", "Usage and spend", "/spend shows the conversation and /usage shows history. T selects sessions. D groups by session, provider, harness or model. I sets the interval and number of visible bars. Scroll the graph to browse dates. Z switches between the visible peak and a common global scale."],
   ]],
   ["Tools and integrations", [

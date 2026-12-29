@@ -1,5 +1,11 @@
 # Changelog
 
+## v6.21.0 — 2026-12-29
+
+- Open AiTrash with `/memoryclean [criteria]`, `/aitrash` or the bin next to Usage history. Choose local Clanker-Code data, boxes and drives, select file types and set an inclusive age range or Any time.
+- Confirm the scan and review a private report of full paths. Use model suggestions or offline rules with optional learning from past choices. Search, check or uncheck files and review the exact selection before confirming Move to Trash.
+- AiTrash rechecks each selected file, skips changed or protected entries and records move results. The local tool never asks a model to move files and has no permanent deletion fallback.
+
 ## v6.20.0 — 2026-12-29
 
 - Grouped picture and video generation, negative prompts, match controls and 3D & animation inside Creative mode. Patch history now lives in REA.

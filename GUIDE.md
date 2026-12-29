@@ -10,6 +10,7 @@
 - [Discord Bot and Companion](app/docs/bots.md) · local practice, four independent model roles, optional speech and two-way app sync. Both services start off.
 - [Modes and saved setups](app/docs/workspace.md) · Tab and Shift+Tab, custom profiles, local context estimates and scheduled prompts.
 - [Additional agents](app/docs/harnesses.md) · Mistral Vibe, Oh My Pi, Hermes and Antigravity. Install an agent separately and use `/login` to configure it.
+- [AiTrash](app/docs/workspace.md#aitrash) · choose the bin beside Usage history or enter `/memoryclean old rotated logs`. Confirm the scan, review each path, then confirm **Move to Trash**. **Use local rules** runs offline.
 - [Testing and human review](app/docs/testing.md) · choose checks by category and collect answers in a local window.
 - [Communication](app/docs/communication.md) and [voice presets](app/docs/voice.md) · dictionaries, answer languages, dictation and playback.
 - [Studio tools](app/tools/README.md) · private media, Blender motion transfer and terrain maps.

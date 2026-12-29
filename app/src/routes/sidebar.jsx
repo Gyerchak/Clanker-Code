@@ -790,7 +790,12 @@ function SessionHeader(props) {
         <WorkflowButton command="tasks.factory" label="Factory" />
       </box>
       <WorkflowButton command="tasks.workflow" label="⑂  Workflow map" running={props.running} />
-      <WorkflowButton command="usage.history" label="▥  Usage history" />
+      <box flexDirection="row" flexShrink={0} backgroundColor={theme.backgroundElement}>
+        <box flexGrow={1} minWidth={0}><WorkflowButton command="usage.history" label="▥  Usage history" /></box>
+        <text fg={theme.primary} selectable={false} flexShrink={0} wrapMode="none"
+          ref={commandHelp("work.memoryclean", "AiTrash · review files for cleanup")}
+          onMouseUp={e => { if (e.button===0) runCommand("work.memoryclean") }}>{" 🗑 "}</text>
+      </box>
       <Show when={currentPlan()}>
         {plan => <box flexDirection="row" gap={1} paddingLeft={1} paddingRight={1} backgroundColor={theme.backgroundElement}
           ref={helpRef("Current plan", "Open the session’s plan and review its steps and progress.")} onMouseUp={e => { if (e.button === 0) openPlan() }}>

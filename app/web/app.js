@@ -28,7 +28,7 @@ if (!token) {
 const onThisComputer = ["127.0.0.1", "localhost", "[::1]", "::1"].includes(location.hostname)
 const localVoice = () => tokenKind === "web" && onThisComputer
 const localBoxes = () => tokenKind === "web" && onThisComputer
-const visibleCommands = (commands = []) => localBoxes() ? commands : commands.filter(command => command.id !== "boxes.manage")
+const visibleCommands = (commands = []) => localBoxes() ? commands : commands.filter(command => !["boxes.manage","work.memoryclean"].includes(command.id))
 // What /api/remote/info says about the server (its name, folder, how devices sign in, its certificate).
 let info
 
@@ -605,6 +605,32 @@ $("factory").onclick = ()=>openStudio(true)
 $("speaker-card").onclick=()=>runCommandId("speaker.settings")
 $("speaker-card").oncontextmenu=event=>{event.preventDefault();void runCommandId("speaker.settings")}
 $("usage-history").onclick = () => openUsageHistory(get)
+$("ai-trash").onclick = () => openAiTrash()
+
+let openingAiTrash = false
+async function openAiTrash(prompt="") {
+  if (!localBoxes()) return toast("AiTrash is available on the local computer.")
+  if (prompt.length>2000) return toast("Use at most 2,000 characters for the cleanup prompt.")
+  if (openingAiTrash) return false
+  const popup = window.open("about:blank","_blank","popup,width=1000,height=820")
+  if (!popup) return toast("Allow this local site to open the AiTrash window.")
+  popup.opener = null
+  openingAiTrash = true
+  try {
+    const result = await post("web/aitrash",{key:state.active,prompt})
+    if (popup.closed) return false
+    const link = new URL(result.url)
+    if (link.protocol!=="http:" || link.hostname!=="127.0.0.1" || !link.hash) throw Error("Unexpected AiTrash address.")
+    popup.location.replace(link.href)
+    return true
+  } catch (error) {
+    popup.close()
+    toast(error.message)
+    return false
+  } finally {
+    openingAiTrash = false
+  }
+}
 $("usage").onclick = event => {
   const meter = event.target.closest("[data-meter]")
   if (meter) openUsageHistory(get, meter.dataset.meter)
@@ -993,6 +1019,7 @@ async function runCommandId(id) {
   if (id === "tasks.factory") return openStudio(true)
   if (id === "tasks.compactGame") return workflow.open("game")
   if (id === "usage.history") return openUsageHistory(get)
+  if (id === "work.memoryclean") return openAiTrash()
   if (id === "tab.close") return state.active ? closeTab(state.active) : toast("Select an open tab first.")
   if (!id) return
   try {
@@ -1626,6 +1653,7 @@ async function refreshBoot() {
 }
 function finishBoot() {
   document.querySelector(".start-recommended").hidden = !localBoxes()
+  $("ai-trash").hidden = !localBoxes()
   $("hint").hidden = state.boot.promptHints === false
   $("user-name").textContent = state.boot.users.current
   $("avatar").textContent = state.boot.users.current.slice(0, 1).toUpperCase()
@@ -1724,6 +1752,22 @@ async function sendMessage() {
   const voice = voiceDraft
   if (voice && !text) return toast("Add a transcript or message before sending the recording.")
   if (voice && text.startsWith("/")) return toast("Send the voice message as text, or remove it to run a command.")
+  const cleanup = /^\/(?:memoryclean|aitrash)(?:\s+([\s\S]*))?$/i.exec(text)
+  if (cleanup) {
+    if (state.files.length) return toast("Remove attachments before opening AiTrash.")
+    const key = state.active, original = input.value, user = state.boot?.users.current
+    if (!await openAiTrash(cleanup[1] ?? "")) return
+    if (user !== state.boot?.users.current || attachmentQueue.pending(key)) return
+    // The composer may now belong to a different tab, even with identical text.
+    if (state.active !== key) {
+      const saved = drafts.get(key)
+      if (saved?.text === original && !saved.files.length && !saved.voice) drafts.delete(key)
+    } else if (input.value === original && !state.files.length && !voiceDraft && !recording && !transcribing) {
+      input.value = ""
+      autosize()
+    }
+    return
+  }
   if (/^\/box(?:es)?$/i.test(text) && !state.files.length) {
     input.value = ""
     autosize()

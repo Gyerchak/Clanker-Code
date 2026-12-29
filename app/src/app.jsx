@@ -2838,6 +2838,18 @@ function DialogRemote() {
   )
 }
 
+async function openAiTrash(prompt = "") {
+  if (isRemoteLinkInput()) return
+  const tab = active()
+  try {
+    const { launchAiTrash } = await import("./context/aitrash-launch.js")
+    await launchAiTrash(tab,prompt)
+    toast.show({variant:"info", message:"AiTrash opened locally. Choose locations and confirm the scan."})
+  } catch (error) {
+    toast.show({variant:"error",message:error.message || "Could not open AiTrash."})
+  }
+}
+
 function openHistorySync(renderer) {
   if (isRemoteLinkInput()) return
   dialog.push(() => <HistorySync
@@ -4816,6 +4828,7 @@ export function App() {
     { id: "session.parent", title: "Go to parent session", category: "Session", palette: false, enabled: () => !!store.child && !dialog.open, run: () => openChild(undefined) },
     { id:"speaker.toggle",title:"Talk · toggle the animated voice window",category:"Voice",slash:"talk",run:toggleSpeaker },
     { id:"speaker.settings",title:"Talk · character, voice and agent",category:"Voice",slash:"talk-settings",slashAliases:["speaker","companion-voice"],run:openSpeaker },
+    { id:"work.memoryclean", title:"AiTrash · review files for cleanup", category:"Session", slash:"memoryclean", slashAliases:["aitrash"], run:()=>openAiTrash(), runArgs:text=>openAiTrash(text) },
     { id:"work.clean",title:"Clean one project’s temporary work",category:"Session",slash:"cleanprojekt",run:()=>openWorkCleanup(false) },
     { id:"work.cleanAll",title:"Clean all projects in this workspace",category:"Session",slash:"cleanprojekts",run:()=>openWorkCleanup(true) },
     { id:"tasks.game",title:"Game · Studio / Factory",slash:"game",slashAliases:["game-visualisation","game-visualization"],category:"Session",

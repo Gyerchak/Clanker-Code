@@ -2298,6 +2298,18 @@ async function webApi(request, response, url, parts, who) {
   if ((what === "user" || what === "quit") && !screen && source?.kind !== "headless") return json(response, 409, { error: "only a Clanker-Code without a terminal (clanker-web, background) can do this" })
   if (what === "user" && !webEnvSaved.CLANKER_WEB_CONTROL) return json(response, 409, { error: "users can be switched in clanker-web only" })
   switch (what) {
+    case "aitrash": {
+      if (!who.local || !request.headers.authorization || parts.length!==3)
+        return json(response,403,{error:"Use AiTrash on the local desktop."})
+      if (body.key && !session) return json(response,409,{error:"This tab closed. Reopen AiTrash."})
+      try {
+        const { launchAiTrash } = await import("./aitrash-launch.js")
+        const link=await launchAiTrash(session ?? activeTab(),body.prompt ?? "",true)
+        return json(response,200,{url:link})
+      } catch {
+        return json(response,409,{error:"Cannot open AiTrash. Check the local installation and try again."})
+      }
+    }
     case "new": {
       // A new chat's tab, on the model and mode picked in the page.
       const { newSession } = await import("./tabs")
@@ -2406,7 +2418,7 @@ async function webApi(request, response, url, parts, who) {
       } catch (error) { return json(response,400,{error:error.message}) }
     }
     case "command": {
-      if (["settings.factory","settings.reset","settings.reset.new","setup.preset","setup.preset.new"].includes(body.id)) {
+      if (["work.memoryclean","settings.factory","settings.reset","settings.reset.new","setup.preset","setup.preset.new"].includes(body.id)) {
         if (!who.local) return json(response,403,{error:"Use the local app for this setting."})
         if (body.key && !session) return json(response,409,{error:"The selected chat is no longer open."})
       }

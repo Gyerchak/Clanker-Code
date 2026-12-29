@@ -56,6 +56,29 @@ Choose **Usage history** under Workflow map or type `/usage`. Choose **90d** or 
 
 The quota graph shows account readings. **Split by** estimates each group’s contribution in **percentage points** from positive changes between comparable readings, weighted by local tokens recorded in that interval. Paired computers are excluded. Choose **Total** for the original account readings. Resets start a new window. A starting balance or usage without attributable activity stays unallocated. These numbers cannot predict an individual model’s exact cost against the shared limit.
 
+## AiTrash
+
+Open the bin beside **Usage history**, enter `/memoryclean` (alias `/aitrash`), or start with criteria such as `/memoryclean old rotated logs and temporary render files`. A separate window opens in the local browser. Keep the originating tab open. If you refresh the window or leave it idle for 30 minutes, reopen the command and use **Saved reports**.
+
+1. Choose local Clanker-Code data, the active box when running inside one, all registered boxes, or individual drives. **All locations** selects every listed location. The system drive covers your home folder. Choose one or more file types. **Any time** includes recent files. **Between** includes both limits in whole days since last modification.
+2. Enter your criteria or select **Use local rules**. **Review scan** shows the locations and settings. Only **Start scan** begins the search.
+3. Review the saved inventory. Each file has a path, age, size, reason and checkbox. Search narrows the rows on screen. **Select shown** and **Clear shown** affect those rows only. Hidden selections still count and appear in the final list.
+4. Choose **Review selection**. Check the full list and size. **Change selection** returns to the checkboxes. **Move to Trash** authorizes just that list for one submission. If five minutes pass, review the selection again.
+
+### What gets sent and stored
+
+Prompt review uses the selected model and may cost up to ten requests of 40 candidates each. It sends your instructions and metadata including filtered base names, type, age, size and confidence. Keep private details out of the prompt. File contents and directory paths stay local. The model recommends IDs. If the model or adapter cannot complete a review, all paths start unchecked.
+
+**Use local rules** runs without a model. On Linux, rules suggest temporary and cache files in recognized scratch folders and rotated logs in log folders once they are at least seven days old. Other matches require manual selection. **Learn from confirmed choices** stores counts by location type, file type, extension and age group. This can suppress suggestions like files you kept. **Forget learned choices** clears the counts. Learning is optional and cannot authorize a move.
+
+AiTrash stores the prompt, settings, complete candidate paths, file identities and suggestions in a private JSON report under the current Clanker-Code state directory in `aitrash/`. **Saved reports** shows up to 30 recent reports with copyable paths. A separate receipt records moves, skips and failures. Reopening a completed report shows its receipt.
+
+### Scan limits and safety
+
+The scanner checks file metadata. It skips recognized software, package and install locations, repositories, credentials, conversation data, hidden entries, linked files and nested mounts. Recognition relies on names, directory markers and file attributes. Check unfamiliar files and generic archives yourself. Scans stop at 20,000 entries, 400 candidates or 48 nested levels. A partial report displays a warning. Narrow the scope before scanning again.
+
+Only the local tool moves checked files. It verifies the report and rechecks locations, identities and age before moving each file. Linux also checks accessible open file descriptors. File use can change during a move. A refused Trash operation is reported as a failure. There is no permanent deletion fallback. Restore moved files from your system Trash or Recycle Bin.
+
 ## Review temporary files
 
 - `/cleanprojekt` opens a picker for one folder, prioritizing matches from the active session.
