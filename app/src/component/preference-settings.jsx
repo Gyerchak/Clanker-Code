@@ -10,6 +10,30 @@ const strengthRows = preferenceModes.map(mode => ({title:mode.title, value:mode.
 const partKey = item => item.slug ? item.key + ":" + item.slug : item.key
 const check = on => <text fg={on ? theme.success : theme.textMuted}>{on ? "[x]" : "[ ]"}</text>
 
+const serverModes = [
+  { title: "Background", value: "background", description: "Run the server without an open terminal" },
+  { title: "Persistent terminal", value: "terminal", description: "Run the server in a visible terminal" },
+  { title: "Off", value: "off", description: "Leave server lifetime to the agent" },
+]
+
+export function serverPreferenceRow(props) {
+  const mode = props.serverChoice()
+  const label = serverModes.find(option => option.value === mode).title
+  return {
+    title: "Keep servers running", value: ":servers", gutter: check(mode !== "off"),
+    description: "Until this Clanker-Code window closes · right-click or Ctrl+O for mode",
+    footer: props.mix().preferencesPaused && mode !== "off" ? label + " · paused" : label,
+  }
+}
+
+export function pickServerMode(props) {
+  dialog.push(() => <DialogSelect title={"Keep servers running · " + props.scope()}
+    current={props.serverChoice()} options={serverModes} onSelect={row => {
+      props.setServerMode(row.value)
+      dialog.pop()
+    }}/>)
+}
+
 export function pickStrength(props) {
   dialog.push(() => <DialogSelect title={"When to apply · " + props.scope()}
     current={preferenceMode(props.mix()).id} options={strengthRows} onSelect={row => {
@@ -109,6 +133,7 @@ export function PreferenceSettings(props) {
       {title:"Apply everywhere",value:"sync",gutter:check(linked(mix)),
         description:linked(mix) ? "Individual changes uncheck this" : "Check to reset all overrides and exclusions",
         footer:linked(mix) ? "On" : count ? count+" custom" : "Off"},
+      serverPreferenceRow(props),
       {title:"In-context knowledge",value:"knowledge",description:"Unselected choices",footer:knowledgeLabel(mix)},
       {title:"Technical preferences",value:"preferences",category:"Individual rules",description:"Selected and available cards"},
       {title:"Other parts",value:"parts",category:"Individual rules",description:"Profile layers, selected entries and optional guidance"},
@@ -117,7 +142,11 @@ export function PreferenceSettings(props) {
     ]
   })
   return <DialogSelect title={"Preference settings · " + props.scope() + (props.mix().preferencesPaused ? " · paused" : "")}
-    options={options()} onSelect={row => {
+    options={options()}
+    onRightClick={row => { if (row.value === ":servers") pickServerMode(props) }}
+    actions={[{keybind:"ctrl+o",label:"server mode",run:row => { if (row.value === ":servers") pickServerMode(props) }}]}
+    onSelect={row => {
+      if (row.value === ":servers") return props.toggleServerMode()
       if (row.value === "when") return pickStrength(props)
       if (row.value === "knowledge") return knowledgePicker(props)
       if (row.value === "sync") {

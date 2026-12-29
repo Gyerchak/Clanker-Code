@@ -57,6 +57,32 @@
           <div class="panel-title" id="tasks-title">Tasks</div>
           <div id="tasks" class="facts"></div>
         </div>
+        <div class="panel" id="server-panel" hidden>
+          <div class="panel-title" tabindex="-1" id="server-title">Servers</div>
+          <div id="server-list"></div>
+          <template id="server-template">
+            <div class="server-row">
+              <button class="server-toggle" aria-expanded="false"><strong></strong><small></small></button>
+              <a target="_blank" rel="noopener noreferrer" hidden></a>
+              <div class="server-actions" hidden>
+                <button data-server="terminal">View terminal</button>
+                <button data-server="stop">Terminate process</button>
+                <button data-server="restart">Restart</button>
+                <button data-server="clear">Clear</button>
+              </div>
+            </div>
+          </template>
+          <template id="server-console">
+            <section class="server-log">
+              <header>
+                <strong></strong>
+                <button data-server="stop">Stop</button>
+                <button data-server="background">Hide terminal</button>
+              </header>
+              <pre tabindex="0"></pre>
+            </section>
+          </template>
+        </div>
         <div class="panel">
           <div class="panel-title">Tab</div>
           <div class="row-buttons">
@@ -89,6 +115,7 @@
           </div>
           <div id="messages" class="messages"></div>
         </section>
+        <div id="server-terminals"></div>
         <footer class="composer-wrap" id="composer-wrap">
           <div id="permissions"></div>
           <div class="composer">
@@ -121,6 +148,7 @@
               <button id="open-game" title="Game · Studio / Factory">Game</button>
               <button id="open-map" title="Open workflow process map" aria-haspopup="dialog">Map</button>
             </div>
+            <button id="server-count" class="hidden" aria-controls="server-panel" title="Show managed servers"></button>
             <button id="status-limits" class="hidden" title="View usage and reset times" aria-controls="usage"></button>
           </div>
           <div class="hint" id="hint">Enter to send · Shift+Enter for a new line</div>

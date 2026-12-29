@@ -110,7 +110,7 @@ def verify():
 
 
 if __name__ == '__main__':
-    root = Path.home()/'.cache/acode-tests'
+    root = Path.home()/'.cache/clanker-tests'
     root.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(dir=root) as directory:
         work = Path(directory)

@@ -11,7 +11,7 @@ import path from "node:path"
 export function filmProfile(mix, choices, mode) {
   const paused = !!mix.preferencesPaused
   const bySlug = new Map(choices.map(c => [c.slug, c]))
-  const picked = paused ? [] : [...new Set(mix.creativeStyle ?? [])]
+  const picked = paused || mix.pausedGroups?.creativeStyle ? [] : [...new Set(mix.creativeStyle ?? [])]
   const profile = picked.flatMap(slug => {
     const item = bySlug.get(slug)
     if (!item) return []

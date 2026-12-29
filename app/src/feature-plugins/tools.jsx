@@ -1,3 +1,5 @@
+import { availableServerMode, previewGuidance, previewTools } from "../context/server-tools.js"
+import { openServers } from "../component/servers"
 import { openAnti, reviewLast, toggleAnti } from "../component/anti-slop"
 import { antiGuidance, antiTools, reviewReply } from "../context/anti-slop"
 import { openToolSetup } from "../component/tool-setup"
@@ -42,6 +44,13 @@ export const toolsPlugin         = (api) => {
     if (config.harnessAccess?.[accessEngine(store)]?.[key] !== undefined) return true
     return (presetOption(config,id,"optionalGuidance") ?? config.optionalGuidance) !== false
   }
+  const previewMode = session => availableServerMode(config,session,accessFor(session?.store))
+  api.lifecycle.onDispose(registerToolPart("preview-servers", (session,kit) =>
+    previewTools(session,kit,()=>previewMode(session))))
+  api.lifecycle.onDispose(registerPromptPart("preview-servers", context =>
+    context?.serverAvailable !== false && previewGuidance(previewMode(context?.session))))
+  api.keymap.registerLayer({commands:[{name:"servers.show",title:"Manage preview servers",category:"Tools",
+    slashName:"servers",run:()=>openServers()}]})
   api.lifecycle.onDispose(onSessionEvent(afterSetup))
   api.lifecycle.onDispose(onSessionEvent(reviewReply))
   api.lifecycle.onDispose(registerPromptPart("clanker-anti-slop",antiGuidance))

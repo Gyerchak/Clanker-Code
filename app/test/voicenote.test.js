@@ -9,7 +9,7 @@ const backend = new URL("../src/context/voicenote.js", import.meta.url).href
 const linux = process.platform === "linux"
 
 function fixture(t) {
-  const root = mkdtempSync(path.join(realpathSync(tmpdir()), "acode-voice-note-"))
+  const root = mkdtempSync(path.join(realpathSync(tmpdir()), "clanker-voice-note-"))
   t.after(() => rmSync(root, { force: true, recursive: true }))
   const bin = path.join(root, "bin")
   mkdirSync(bin)

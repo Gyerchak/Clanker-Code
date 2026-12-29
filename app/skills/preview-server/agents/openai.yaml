@@ -1,0 +1,4 @@
+interface:
+  display_name: "Local preview server"
+  short_description: "Keep a local preview running until the user stops it"
+  default_prompt: "Use $preview-server to start my local preview and verify its URL."

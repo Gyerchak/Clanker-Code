@@ -8,6 +8,7 @@ import { activeBrand, alertProvider, configuredBrand } from "./provideralerts.js
 import { localRecordCommand, recordNotice } from "./localrecord.js"
 import { recordPlan, removePlan } from "./current-plan.js"
 import { extraModes, enabledRows, localChoice, availableSetups, useSetup, presetOption, presetReaSettings } from "./setupchoices.js"
+import { availableServerMode } from "./server-tools.js"
 import { generationDenial } from "../../tools/studio/generation-policy.mjs"
 import { creatorState } from "../../tools/studio/creative.mjs"
 import { optionalPart, profilePartMode } from "./profile-policy.js"
@@ -3436,6 +3437,7 @@ export function createSession(seed             ) {
     const toolEnabled = name => {
       if (gen !== generation) return false
       if (name === "creative_generate" || name === "creative_review") return mediaPolicy().enabled && store.mode!=="plan" && store.approvalOption?.currentValue!=="read-only"
+      if (name === "server_start" || name === "server_status") return availableServerMode(config,api,accessFor(store)) !== "off"
       if (name === "rea_inspect") return presetReaSettings(config,store.sessionID)?.enabled === true
       if (name === "rea_animation_inspect") return videoInspection(config, store.sessionID).enabled === true
       if (name === "anti_slop") return antiPolicy(store).on && antiPolicy(store).agent
@@ -4781,6 +4783,7 @@ export function createSession(seed             ) {
     if (!bridge || !tools.some((t) => t.name === "todowrite")) skip.add("planning")
     const context = {
       sessionId: id, session: api,
+      serverAvailable: !!bridge && tools.some(t => t.name === "server_start"),
       reaAvailable: !!bridge && tools.some(t => t.name === "rea_inspect"),
       reaAnimationAvailable: !!bridge && tools.some(t => t.name === "rea_animation_inspect"),
     }
@@ -6749,6 +6752,7 @@ export function createSession(seed             ) {
           blockedPath: opts.blockedPath,
           suggestions: opts.suggestions,
           defaultToNo: opts.defaultToNo,
+          previewServer: opts.previewServer,
           suppressAlways: opts.suppressAlwaysAllowRule,
           suppressOnce: opts.suppressOnce,
           agentID: opts.agentID,
@@ -8442,6 +8446,15 @@ export function createSession(seed             ) {
     currentAgent,
     currentModel,
     modelLabel,
+    async approveServer(plan,signal) {
+      if (disposed || signal.aborted || availableServerMode(config,api,accessFor(store)) === "off") return false
+      const gen = generation
+      const display = [plan.command, ...plan.args].map(word => /^[a-zA-Z0-9_./:=+-]+$/.test(word) ? word : JSON.stringify(word)).join(" ")
+      const decision = await requestPermission("Bash", {
+        command:display, description:"Start preview server · port " + plan.port + " · " + plan.cwd,
+      }, {toolUseID:randomUUID(),signal,requireApproval:true,suppressAlwaysAllowRule:true,previewServer:true})
+      return !disposed && gen === generation && decision.behavior === "allow"
+    },
     async approveGeneration(plan,signal) {
       const paid = plan.method!=="comfy"
       const title = "Generate "+plan.kind+" · "+plan.source+" · "+plan.model+(paid ? " · may incur charges" : " · local")

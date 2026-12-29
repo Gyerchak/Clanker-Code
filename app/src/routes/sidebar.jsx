@@ -32,6 +32,8 @@ import {
 } from "../context/app"
 import { dialog, DialogSelect, truncate } from "../ui/dialog"
 import { Spinner } from "../component/spinner"
+import { SidebarServers } from "../component/servers.jsx"
+import { servers } from "../context/servers.js"
 import { UsageHistory } from "../component/usage-history"
 import { historyId } from "../context/usagehistory"
 import { UsageBar } from "../component/prompt"
@@ -888,9 +890,10 @@ function Sidebar(props) {
             </Match>
             <Match when={sideTab() === "work"}>
               <TasksSection entries={props.entries} full />
+              <SidebarServers />
               <PlanSection />
               <TodoSection />
-              <Show when={!props.entries.length && !currentPlan()}>
+              <Show when={!props.entries.length && !servers().length && !currentPlan()}>
                 <text fg={theme.textMuted}>No tasks, plan or checklist in this session yet.</text>
               </Show>
             </Match>

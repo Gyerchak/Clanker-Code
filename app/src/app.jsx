@@ -19,6 +19,7 @@ import { HistorySync } from "./component/history-sync"
 import { isRemoteLinkInput } from "./context/filelinks.js"
 import { rememberedServers } from "./remote/client.js"
 import { showBoxDialog } from "./component/box-dialog"
+import { openServerActions, openServers, serverTaskOptions, ServerTerminalPanel } from "./component/servers.jsx"
 import { renameUsage } from "./context/usagehistory"
 import { openStudio, Workflow } from "./component/workflow"
 import { openSpeaker, toggleSpeaker, watchSpeaker } from "./component/speaker"
@@ -2393,11 +2394,40 @@ function DialogTasks(props) {
         : []
     if (matches.length > visible.length)
       rows.push({ title: "Show older work", value: ":more", category: "History", footer: (matches.length - visible.length) + " more", side: false })
-    return terms.length ? rows : [...rows, ...filters]
+    const previews = section() === "other" ? [] : serverTaskOptions(terms)
+    return terms.length ? [...previews, ...rows] : [...previews, ...rows, ...filters]
   })
   const only = (option) => {
     if (!option.value.startsWith("kind:") || option.value === "kind:all") return
     setShown([option.value.slice(5)])
+  }
+  const stopTask = (key, owner = active()) => {
+    if (active() !== owner || store.engine) return
+    const entry = tasks().find(item => item.key === key)
+    if (!entry?.task || !entry.running) return
+    void owner.stopTask(entry.task)
+      .then(ok => toast.show({ variant: ok ? "success" : "warning", message: ok ? "Stopped task" : "Couldn't stop task" }))
+      .catch(toast.error)
+  }
+  const taskMenu = (option) => {
+    if (option.serverId) return openServerActions(option.serverId)
+    if (option.value.startsWith("kind:")) return only(option)
+    const entry = tasks().find(item => item.key === option.value)
+    if (!entry || isRemoteLinkInput()) return
+    const owner = active()
+    dialog.push(() => <DialogSelect terminalOnly filter={false} title="Task actions"
+      options={[
+        { title: "View output", value: "output" },
+        ...(!store.engine && tasks().some(item => item.key === entry.key && item.task && item.running)
+          ? [{ title: "Terminate process", value: "stop" }] : []),
+      ]}
+      onSelect={(action) => {
+        if (isRemoteLinkInput() || active() !== owner) return
+        dialog.pop()
+        if (action.value === "stop") stopTask(entry.key, owner)
+        else actions.task(entry)
+      }}
+    />)
   }
   return (
     <DialogSelect
@@ -2417,7 +2447,9 @@ function DialogTasks(props) {
       options={options()}
       emptyText={section() === "workers" ? "No subagents in this session" : "No tasks in this session"}
       side={{ label: "only", run: only }}
+      onRightClick={taskMenu}
       onSelect={(option) => {
+        if (option.serverId) return openServerActions(option.serverId)
         if (option.value === ":more") return setLimit(n => n + 60)
         if (option.value === "kind:all") return setShown(undefined)
         if (option.value.startsWith("kind:")) {
@@ -2433,13 +2465,7 @@ function DialogTasks(props) {
         {
           keybind: "ctrl+s",
           label: "stop",
-          run: (option) => {
-            const entry = tasks().find((item) => item.key === option.value)
-            if (!entry?.task || !entry.running) return
-            void active()
-              .stopTask(entry.task)
-              .then((ok) => toast.show({ variant: ok ? "success" : "warning", message: ok ? "Stopped task" : "Couldn't stop task" }))
-          },
+          run: (option) => stopTask(option.value),
         },
       ]}
     />
@@ -4818,6 +4844,7 @@ export function App() {
     { id: "tasks.workers", title: "Subagents", slash: "workers", category: "Session", run: () => dialog.replace(() => <DialogTasks section="workers" />, undefined, "large") },
     { id: "tasks.other", title: "Tools and processes", slash: "background-tasks", category: "Session", run: () => dialog.replace(() => <DialogTasks section="other" />, undefined, "large") },
     { id: "tasks.list", title: "Tasks (subagents, tools and processes)", category: "Session", slash: "tasks", slashAliases: ["agents-running", "bashes"], run: () => dialog.replace(() => <DialogTasks />, undefined, "large") },
+    { id: "servers.list", title: "Managed preview servers", category: "Session", slash: "servers", run: () => openServers() },
     {
       id: "config.reload",
       title: "Reload configuration",
@@ -5348,6 +5375,7 @@ export function App() {
           )}
         </Show>
       </box>
+      <ServerTerminalPanel />
       <Slot name="app_bottom" />
       <Slot name="app" />
       <Show when={leaderActive()}>

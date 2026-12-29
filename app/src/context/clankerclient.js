@@ -127,12 +127,15 @@ export class ClankerClient {
     let output, failed = false
     try {
       if (!tool || !this.availableTools().includes(tool)) throw new Error("Tool unavailable in the current mode.")
-      const decision = await this.options.permission(tool, block.input, toolCallId, signal)
+      // The local preview tool checks its plan and requests Bash approval itself,
+      // just as it does through the ACP and Claude bridges.
+      const inlineApproval = tool.name === "server_start" && this.tools.includes(tool)
+      const decision = inlineApproval ? undefined : await this.options.permission(tool, block.input, toolCallId, signal)
       signal.throwIfAborted()
-      if (decision.behavior !== "allow") throw new Error(decision.message || "Permission denied")
+      if (!inlineApproval && decision?.behavior !== "allow") throw new Error(decision?.message || "Permission denied")
       if (!this.availableTools().includes(tool)) throw new Error("The tool was disabled while waiting for permission.")
       this.update("tool_call_update", { toolCallId, status: "in_progress" })
-      const input = decision.updatedInput ?? block.input
+      const input = decision?.updatedInput ?? block.input
       if (block.name === "rea_animation_inspect" || block.name === "rea_inspect")
         await resolveFile(await realpath(this.cwd), input.file, signal)
       output = await tool.run(input, { signal })

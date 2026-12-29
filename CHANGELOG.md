@@ -1,5 +1,20 @@
 # Changelog
 
+## v6.28.0 — 2026-12-29
+
+- Left-click **Styles**, **Studio workflows**, **Dictionaries** or **Expressions** in the right sidebar to pause or resume that group without losing your choices. Empty groups open their picker. Right-click to edit selections and Ctrl+click **Dictionaries** to cycle the display language.
+
+## v6.27.0 — 2026-12-29
+
+- **Keep servers running** starts on with Preferences. Local previews launched through `server_start` stay in this Clanker-Code window after the agent finishes or you switch tabs. Right-click the preference to choose Background, Persistent terminal or Off.
+- Open `/servers` or right-click a preview in Subagents to see its output, hide its terminal or terminate the process without a model call. The local web app offers the same controls. Stopped previews wait for a user restart.
+- The preview-server skill checks existing servers and asks the agent to verify the URL before sharing it. New launches show the command and working folder for approval.
+
+## v6.26.1 — 2026-12-29
+
+- Test runs now use `~/.cache/clanker-tests` and Clanker names for temporary log and voice-note folders.
+- The web launcher uses `.clanker-web.pid` for new browser profiles and respects existing locks from earlier versions. Closing a secondary window removes only its own temporary profile.
+
 ## v6.26.0 — 2026-12-29
 
 - Open **/rea → Analysis** to choose several file checks. Search by name, use Select all, Clear or Reset, then press Ctrl+S to apply. Esc cancels the draft.

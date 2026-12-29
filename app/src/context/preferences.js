@@ -2,6 +2,8 @@ import { builtInChoice } from "./identity.js"
 import { config, configRevision } from "./config"
 import { memoryEnabled } from "./conversations"
 import { preferenceMode, preferenceModes } from "../../tools/preference-modes.mjs"
+import { preferenceMix } from "./server-preference.js"
+import { groupControl } from "./group-switches.js"
 export { preferenceMode, preferenceModes }
 
 const available = (id) => builtInChoice(config.plugin_enabled,"clanker-" + id) !== false
@@ -9,7 +11,7 @@ const available = (id) => builtInChoice(config.plugin_enabled,"clanker-" + id) !
 export function preferenceControl(s) {
   configRevision()
   const shared = config.agentMixFile && config.agentMixFile !== "prompt"
-  const mix = (!shared && config.sessionAgentMix?.[s?.sessionID]) || config.agentMix
+  const mix = preferenceMix(config, s?.sessionID)
   const on = !mix?.preferencesPaused
   const mode = preferenceMode(mix)
   const label = on ? mode.title : "off"
@@ -36,12 +38,5 @@ export function memoryControl(s) {
 
 export function studioControl(s) {
   configRevision()
-  const shared = config.agentMixFile && config.agentMixFile !== "prompt"
-  const mix = (!shared && config.sessionAgentMix?.[s?.sessionID]) || config.agentMix
-  const count = mix?.toolWorkflows?.length || 0
-  return {
-    id: "studio", available: available("agents"), icon: "◇", on: count > 0 && !mix?.preferencesPaused, color: "primary",
-    label: "Studio workflows", extra: mix?.preferencesPaused ? " · paused" : count ? " · " + count : "",
-    action: "Left workflows · Right styles", hint: "right click for styles", click: "preferences.studio", right: "preferences.styles",
-  }
+  return { ...groupControl(preferenceMix(config, s?.sessionID), "studio"), available: available("agents") }
 }

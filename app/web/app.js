@@ -28,7 +28,7 @@ if (!token) {
 const onThisComputer = ["127.0.0.1", "localhost", "[::1]", "::1"].includes(location.hostname)
 const localVoice = () => tokenKind === "web" && onThisComputer
 const localBoxes = () => tokenKind === "web" && onThisComputer
-const visibleCommands = (commands = []) => localBoxes() ? commands : commands.filter(command => !["boxes.manage","work.memoryclean"].includes(command.id))
+const visibleCommands = (commands = []) => localBoxes() ? commands : commands.filter(command => !["boxes.manage","work.memoryclean","servers.show"].includes(command.id))
 // What /api/remote/info says about the server (its name, folder, how devices sign in, its certificate).
 let info
 
@@ -686,6 +686,116 @@ function renderContext() {
   if (box.content !== html) box.innerHTML = box.content = html
 }
 
+// Servers belong to the window. Keep rows and terminals mounted across tab changes and log updates.
+const serverViews = new Map()
+function showServers() {
+  if (!localBoxes()) return toast("Servers are available in local Clanker-Code web.")
+  if (!serverViews.size) return toast("No managed servers in this window.")
+  layout("left", false)
+  $("server-title").focus({ preventScroll: true })
+  $("server-title").scrollIntoView({ block: "center", inline: "nearest" })
+}
+$("server-count").onclick = showServers
+
+function serverView(id) {
+  const row = $("server-template").content.firstElementChild.cloneNode(true)
+  const log = $("server-console").content.firstElementChild.cloneNode(true)
+  const toggle = row.querySelector(".server-toggle")
+  const actions = row.querySelector(".server-actions")
+  function expand(open) {
+    actions.hidden = !open
+    toggle.setAttribute("aria-expanded", String(open))
+    if (open) actions.scrollIntoView({ block: "nearest" })
+  }
+  toggle.onclick = () => expand(actions.hidden)
+  row.oncontextmenu = event => {
+    event.preventDefault()
+    expand(true)
+    actions.querySelector("button:not([hidden])").focus()
+  }
+  row.onkeydown = event => {
+    if (event.key === "Escape" && !actions.hidden) {
+      event.preventDefault()
+      expand(false)
+      toggle.focus()
+    }
+  }
+  let pending = false
+  row.onclick = log.onclick = async event => {
+    const action = event.target.closest("[data-server]")?.dataset.server
+    if (!action || pending || !localBoxes()) return
+    pending = true
+    try {
+      await post("web/server", { key: state.active, id, action })
+      if (!actions.hidden) {
+        expand(false)
+        toggle.focus({ preventScroll: true })
+      }
+      if (action === "terminal" && narrow()) setSidebarHidden("left", true)
+    } catch (error) {
+      toast(error.message)
+    } finally {
+      pending = false
+      requestLimits()
+    }
+  }
+  $("server-list").append(row)
+  const view = { row, log, actions, toggle }
+  serverViews.set(id, view)
+  return view
+}
+
+function renderServers(servers) {
+  if (!localBoxes()) servers = []
+  if (!Array.isArray(servers)) return
+  const ids = new Set(servers.map(server => server.id))
+  for (const [id, { row, log }] of serverViews) {
+    if (ids.has(id)) continue
+    row.remove()
+    log.remove()
+    serverViews.delete(id)
+  }
+  let running = 0
+  for (const server of servers) {
+    const { id, status, label, port, pid, detail, url } = server
+    const { row, log, actions, toggle } = serverViews.get(id) ?? serverView(id)
+    const stopped = status === "stopped" || status === "failed"
+    const terminal = server.mode === "terminal"
+    const title = [label, port && ":" + port].filter(Boolean).join(" ")
+    if (!stopped) running++
+    row.dataset.status = status
+    toggle.querySelector("strong").textContent = title
+    toggle.querySelector("small").textContent = [status, pid && "PID " + pid, detail].filter(Boolean).join(" · ")
+    const link = row.querySelector("a")
+    link.hidden = status !== "running" || !/^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(url)
+    if (!link.hidden) link.href = link.textContent = url
+    const mode = actions.firstElementChild
+    mode.dataset.server = terminal ? "background" : "terminal"
+    mode.textContent = terminal ? "Hide terminal" : "View terminal"
+    actions.querySelector('[data-server="stop"]').hidden = log.querySelector('[data-server="stop"]').hidden = stopped || status === "stopping"
+    actions.querySelector('[data-server="restart"]').hidden = !stopped
+    actions.querySelector('[data-server="clear"]').hidden = !stopped
+    const output = log.querySelector("pre")
+    if (!terminal) {
+      log.remove()
+      output.textContent = ""
+      continue
+    }
+    log.querySelector("strong").textContent = title + " · " + status
+    if (!log.isConnected) $("server-terminals").append(log)
+    const text = server.output || "No output yet."
+    if (output.textContent !== text) {
+      const follow = output.scrollHeight - output.clientHeight - output.scrollTop < 8
+      output.textContent = text
+      if (follow) output.scrollTop = output.scrollHeight
+    }
+  }
+  $("server-panel").hidden = !servers.length
+  $("server-count").classList.toggle("hidden", !servers.length)
+  $("server-count").classList.toggle("active", !!running)
+  $("server-count").textContent = $("server-title").textContent = "Servers " + running + "/" + servers.length
+}
+
 const workerStatus = (task) => task.running ? "Running" : task.failed ? "Failed" : task.saved ? "Saved" : "Finished"
 function renderTasks() {
   const tasks = state.tab?.tasks ?? []
@@ -921,6 +1031,13 @@ function restoreView() {
 let readingLimits = false
 let nextLimits = 0
 let pendingLimits = false
+function requestLimits() {
+  if (readingLimits) pendingLimits = true
+  else {
+    nextLimits = 0
+    void refreshLimits()
+  }
+}
 async function refreshLimits() {
   if (readingLimits || !state.boot || document.visibilityState !== "visible") return
   if (!workflow.visible() && state.tab?.status !== "running" && !state.tab?.thinkingNow && Date.now() < nextLimits) return
@@ -930,6 +1047,7 @@ async function refreshLimits() {
     const limits = await get(`web/limits?tab=${encodeURIComponent(key ?? "")}`)
     if (key !== state.active) return
     state.boot.limits = limits
+    renderServers(limits.servers)
     if (tab && tab === state.tab && state.tab.key === key && limits.model === state.tab.modelValue) {
       state.tab.quota = limits.quota
       state.tab.context = limits.context
@@ -956,7 +1074,7 @@ async function refreshLimits() {
 }
 setInterval(refreshLimits, 500)
 
-const workspaceToggles = new Set(["creative", "video", "brief"])
+const workspaceToggles = new Set(["studio", "styles", "dictionary", "expressions", "creative", "video", "brief"])
 
 /** The terminal sidebar's control rows: a click, a right click and ctrl+click run the same commands as there. */
 function renderControls() {
@@ -1038,7 +1156,7 @@ function renderControls() {
       }
     }
     if (["remote", "remoteconnect", "discord", "companion"].includes(row.id)) connections.append(div)
-    else if (workspaceToggles.has(row.id) || ["preferences", "studio", "styles", "antislop", "rea", "rea-animation", "memory", "auto-learn", "access", "harness", "sessioncost"].includes(row.id)) workspace.append(div)
+    else if (workspaceToggles.has(row.id) || ["preferences", "antislop", "rea", "rea-animation", "memory", "auto-learn", "access", "harness", "sessioncost"].includes(row.id)) workspace.append(div)
     else box.append(div)
   }
   $("workspace-controls").hidden = !workspace.childElementCount
@@ -1046,6 +1164,7 @@ function renderControls() {
 }
 
 async function runCommandId(id) {
+  if (id === "servers.show") return showServers()
   if (id === "boxes.manage") return openBoxSettings()
   if (id === "tasks.workflow") return workflow.open()
   if (id === "tasks.game") return openStudio()
@@ -1747,6 +1866,7 @@ async function refreshTab() {
     }
     parked.delete(key)
     state.tab = tab
+    renderServers(tab.servers)
   } catch {
     // A failed load keeps what is shown (a reconnect brings it up to date).
     if (state.active !== key) return
@@ -1878,6 +1998,7 @@ async function sendMessage() {
   autosize()
   try {
     const slash = attachments.length || voice ? undefined
+      : text.toLowerCase() === "/servers" ? "servers.show"
       : text.toLowerCase() === "/setup-tools" ? "tools.setup"
       : /^\/(?:prebuild|preset|present)$/i.test(text) ? "setup.preset"
       : /^\/anti-?slop$/i.test(text) ? "antislop.settings"
@@ -2845,11 +2966,7 @@ function listen() {
   eventStream("api/events", {
     usage: data => {
       if (data.key !== state.active) return
-      if (readingLimits) pendingLimits = true
-      else {
-        nextLimits = 0
-        void refreshLimits()
-      }
+      requestLimits()
     },
     tab: (data) => !document.hidden && data.key === state.active && later("tab", refreshTab),
     tabs: () => !document.hidden && later("tabs", async () => {

@@ -23,6 +23,7 @@ import { config, flushConfig } from "./context/config"
 import { active, adoptTabs, app, continueLast, flushTabs, handoffTabs, initTabs, disposeAll, openSession, refreshSessions, restoreHandoff, restoreTabs, setApp, startFresh, tabs } from "./context/tabs"
 import { repoBusy } from "./context/repo-actions.js"
 import { studioRunning, closeStudio } from "./context/nativegame.js"
+import { managedServers } from "./context/servers.js"
 import { takeHandoff, watchBuilds } from "./context/live"
 import { dialog } from "./ui/dialog"
 import { toast } from "./ui/toast"
@@ -171,6 +172,7 @@ renderer.stdin.on("data", () => { lastActivity = Date.now() })
 function updateBlocker() {
   if (repoBusy()) return "the repository update to finish"
   if (studioRunning()) return "the session studio to close"
+  if (managedServers.live()) return "preview servers to stop (/servers)"
   if (exiting || renderer.isDestroyed || renderer.controlState === "explicit_suspended") return "the terminal"
   if (dialog.open) return "the open dialog"
   if (voice.recording || voice.thinking || voice.speaking) return "voice activity"
@@ -222,7 +224,7 @@ async function shutdown(code = 0) {
   flushConfig()
   closeWindow()
   void stopPlugins().catch(() => {})
-  setTimeout(() => process.exit(code), 50)
+  void managedServers.shutdown().finally(() => setTimeout(() => process.exit(code), 50))
   // The terminal may already be gone (window closed): nothing left to restore or print to.
   try {
     renderer.destroy()
@@ -252,6 +254,7 @@ const paintTerminal = () => {
 }
 createRoot(() => solid.createEffect(paintTerminal))
 process.on("exit", () => {
+  managedServers.shutdown(true)
   if (headless) return
   try {
     process.stdout.write("\x1b]111\x07")

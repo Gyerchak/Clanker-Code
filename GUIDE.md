@@ -349,6 +349,8 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   Orchestrator limits are requests to native agents. Availability,
   model choice and the permissions inherited by workers depend on the adapter and parent session.
 - Choose **Language order** in `/preferences` to add the optional C++23, C23, JavaScript, CSS and Python guidance. Press **Ctrl+E** on a technical preference to edit its local Markdown copy, then **Ctrl+S** to save. The local copy overrides the bundled card of the same name. Toggle the card with Enter.
+- **Keep servers running** is on by default while Preferences is active. Right-click it in `/preferences` or press **Ctrl+O** to choose **Background**, **Persistent terminal**, or **Off**. A managed preview survives replies and tab changes until you stop it or quit its Clanker-Code window.
+- Open `/workers` or `/servers`, right-click the preview and choose **Terminate process**. You can also show the output, hide the terminal, or restart a finished server. These controls work without a model call.
 - **Preferences** in the sidebar switches all selected preferences off or on with a left click.
   Right-click it or use `/preference-settings` to choose **When to apply**. The sidebar shows the effective strength for each selected technical preference.
   **Be aware** is the default. You can also choose **When best**, **When necessary**,

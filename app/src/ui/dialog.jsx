@@ -445,7 +445,8 @@ export function DialogSelect   (props
       unmirror(mirrorKey)
       return
     }
-    const options = flat()
+    const options = flat().filter(option => !option.terminalOnly)
+    const mirroredSelection = selected()?.terminalOnly ? options[0] : selected()
     const byValue = (value) => options.find((option) => String(option.value) === String(value))
     mirror(
       mirrorKey,
@@ -461,8 +462,8 @@ export function DialogSelect   (props
         filter: store.filter,
         tabs: props.tabs,
         tab: props.tab,
-        selected: selected()?.value !== undefined ? String(selected().value) : undefined,
-        selectedCategory: props.modelPicker ? selected()?.category : undefined,
+        selected: mirroredSelection?.value !== undefined ? String(mirroredSelection.value) : undefined,
+        selectedCategory: props.modelPicker ? mirroredSelection?.category : undefined,
         options: options.map((option) => ({
           value: String(option.value),
           title: plain(option.title),
@@ -910,11 +911,13 @@ export function DialogPrompt(props                                              
   const confirm = () => props.onConfirm(props.secret ? secret : input?.value ?? "")
   const initial = props.secret ? "" : props.value ?? ""
   const mirrorKey = {}
-  mirror(mirrorKey, { kind: "prompt", localOnly: !!props.localOnly, title: plain(props.title), placeholder: props.placeholder ?? "", value: initial, secret: props.secret }, {
-    confirm: ({ text }) => void props.onConfirm(String(text ?? "")),
-    close: () => void (props.onCancel ? props.onCancel() : dialog.pop()),
-  })
-  onCleanup(() => unmirror(mirrorKey))
+  if (!props.terminalOnly) {
+    mirror(mirrorKey, { kind: "prompt", localOnly: !!props.localOnly, title: plain(props.title), placeholder: props.placeholder ?? "", value: initial, secret: props.secret }, {
+      confirm: ({ text }) => void props.onConfirm(String(text ?? "")),
+      close: () => void (props.onCancel ? props.onCancel() : dialog.pop()),
+    })
+    onCleanup(() => unmirror(mirrorKey))
+  }
   useLayer({
     priority: 101,
     commands: () => [],

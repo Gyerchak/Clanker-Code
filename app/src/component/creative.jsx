@@ -7,6 +7,7 @@ import { openToolSetup } from "./tool-setup"
 import { Show } from "solid-js"
 import { creatorState, creativeOptions, defaults, videoQuality, toggleVideo } from "../../tools/studio/creative.mjs"
 import { PlanRow } from "./control-row"
+import { groupControl } from "../context/group-switches.js"
 import { reaControl } from "./rea"
 import { allowedSources } from "../../tools/studio/generation-policy.mjs"
 import { reaAnimationControl } from "./rea-animation"
@@ -34,8 +35,7 @@ const labels = {
 export function CreativeRows(props) {
   const settings = () => creatorState(props.mix)
   return <>
-    <PlanRow icon="◈" label="Styles" on={!!props.mix.creativeStyle?.length} extra={props.mix.creativeStyle?.length ? " · " + props.mix.creativeStyle.length : ""}
-      click="preferences.styles" right="preferences.styles" action="Choose visual styles" />
+    <PlanRow {...groupControl(props.mix, "styles")} color={theme.success} />
     <PlanRow icon={settings().enabled ? "◉" : "○"} label="Creative mode" on={settings().enabled} color={theme.success}
       click="creative.toggle" right="creative.settings" action="Toggle · Right settings" hint="Generation, references, match checks and 3D & animation"/>
     <Show when={settings().enabled}>

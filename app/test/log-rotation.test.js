@@ -14,7 +14,7 @@ const importLogger = `import { log, logFile } from ${JSON.stringify(logger)}\n`
 
 function fixture(t) {
   // macOS commonly exposes its temporary directory through a symlink.
-  const root = mkdtempSync(path.join(realpathSync(tmpdir()), "acode-log-test-"))
+  const root = mkdtempSync(path.join(realpathSync(tmpdir()), "clanker-log-test-"))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const env = {
     ...process.env,

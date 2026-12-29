@@ -192,7 +192,7 @@ export function communicationBody(mix, part) {
   const settings = communicationSettings(mix)
   const sections = []
   for (const kind of ["dictionary", "expressions"]) {
-    if ((part && part !== kind) || !settings[kind].length) continue
+    if (mix.pausedGroups?.[kind] || (part && part !== kind) || !settings[kind].length) continue
     const list = collections(settings, kind)
     const parts = settings[kind].map(id => list.find(item => item.id === id)).filter(Boolean).map(item => {
       if (kind === "dictionary") return dictionaryText(item, settings)

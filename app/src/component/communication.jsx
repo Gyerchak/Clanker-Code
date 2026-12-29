@@ -1,4 +1,6 @@
-import { createMemo, createSignal, For } from "solid-js"
+import { createMemo, createSignal } from "solid-js"
+import { PlanRow } from "./control-row"
+import { groupControl } from "../context/group-switches.js"
 import {
   addCollection, answerLanguages, collections, communicationSettings, cycleDisplay,
   dictionaryLanguages, displayEntry, editCollection, editEntry, emojiLevels, emojiPalettes,
@@ -62,20 +64,22 @@ export function openCommunication(mix, updateMix, key = "dictionary", onClose) {
 
 export function CommunicationControls(props) {
   const [hover, setHover] = createSignal()
-  const rows = createMemo(() => communicationRows(props.mix()))
-  return <For each={rows()}>{item => (
+  const answers = createMemo(() => communicationRows(props.mix()).find(item => item.value === prefix + "answers"))
+  return <>
+    <PlanRow {...groupControl(props.mix(), "dictionary")} color={theme.success} />
+    <PlanRow {...groupControl(props.mix(), "expressions")} color={theme.success} />
     <box paddingLeft={1} flexShrink={0}
-      backgroundColor={hover() === item.value ? theme.backgroundElement : theme.backgroundPanel}
-      onMouseOver={() => setHover(item.value)} onMouseOut={() => setHover(undefined)}
+      backgroundColor={hover() ? theme.backgroundElement : theme.backgroundPanel}
+      onMouseOver={() => setHover(true)} onMouseOut={() => setHover(false)}
       onMouseUp={event => {
         if (event.button === 0 || event.button === 2)
-          communicationAction(item, props.mix, props.updateMix, event.button === 2, props.onClose)
+          communicationAction(answers(), props.mix, props.updateMix, event.button === 2, props.onClose)
       }}>
-      <text fg={hover() === item.value ? theme.text : theme.textMuted} wrapMode="none" truncate>
-        <span style={{ fg: theme.primary }}>◇</span>  {item.title} · {item.footer}
+      <text fg={hover() ? theme.text : theme.textMuted} wrapMode="none" truncate>
+        <span style={{ fg: theme.primary }}>◇</span>  {answers().title} · {answers().footer}
       </text>
     </box>
-  )}</For>
+  </>
 }
 
 function prompt(title, value, done, optional = false) {

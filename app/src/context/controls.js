@@ -3,6 +3,7 @@ import { briefFor } from "./brief"
 import { briefLevels, matchLevels, negativeModes } from "../../tools/studio/brief.mjs"
 import { videoInspection } from "./rea-animation-policy.js"
 import { currentMix } from "./workerprofiles.js"
+import { groupControl } from "./group-switches.js"
 import { creatorState } from "../../tools/studio/creative.mjs"
 import { botControl } from "./botstatus.js"
 import { sidebarChoice, presetReaSettings } from "./setupchoices.js"
@@ -176,7 +177,7 @@ export function controlRows(s, phone) {
     { id:"thinking-expanded", icon:"▾", on:sidebarChoice(config, s.sessionID, "thinkingExpanded") ?? sidebarChoice(config, s.sessionID, "transcriptDetail")==="high", label:"Expand summaries", click:"session.expand.thinking" },
     ...schedules.filter(row => row.id !== "break"),
     ...[preferenceControl(s), studioControl(s)].filter((row) => row.available),
-    { id:"styles", icon:"◈", on:!!mix.creativeStyle?.length, label:"Styles", extra:mix.creativeStyle?.length ? " · "+mix.creativeStyle.length : "", click:"preferences.styles" },
+    groupControl(mix, "styles"),
     { id:"creative",icon:creative.enabled?"◉":"○",on:creative.enabled,label:"Creative mode",click:"creative.toggle",right:"creative.settings",hint:"Generation, references, match checks and 3D & animation" },
     ...(creative.enabled ? [
       { id:"video",icon:creative.video?"◉":"○",on:creative.video,label:"Video Creator",click:"video.toggle",right:"video.settings" },
@@ -185,6 +186,8 @@ export function controlRows(s, phone) {
     { id:"rea",icon:inspectFiles?"◉":"○",on:inspectFiles,label:"REA",click:"rea.toggle",right:"rea.settings",hint:"File reports, project checks, Patch history and Download fallback" },
     { id:"rea-animation",icon:inspection.enabled?"◉":"○",on:!!inspection.enabled,label:"REA-Media",extra:inspection.automatic?" · VideoCreator":"",click:"rea-animation.toggle",right:"rea-animation.settings" },
     briefControl(s),
+    groupControl(mix, "dictionary"),
+    groupControl(mix, "expressions"),
     ...[memoryControl(s)].filter((row) => row.available),
     { id:"auto-learn", icon:"◉", on:sidebarChoice(config, s.sessionID, "memoryLearn")!==false, label:"Auto-learn", click:"memory.learn", right:"memory.list" },
     { id:"mcp", icon:"⊙", on:!!mcp.active, color:mcp.failed?"warning":"success", label:"MCP servers", extra:" · "+mcp.label, click:"mcp.list", right:"mcp.settings" },

@@ -106,7 +106,7 @@ export function groupedByMode(mix, key, items) {
 export function includedMix(mix, layers) {
   const view = {...mix}
   for (const {key} of layers) {
-    if (Array.isArray(mix[key])) view[key] = mix[key].filter(slug => profilePartMode(mix,key,slug))
+    if (Array.isArray(mix[key])) view[key] = mix.pausedGroups?.[key] ? [] : mix[key].filter(slug => profilePartMode(mix,key,slug))
   }
   if (!profilePartMode(mix,"creative")) view.creative = {enabled:false}
   return view
@@ -123,7 +123,7 @@ export function contextReference(mix, groups) {
   const sections = []
   for (const group of groups) {
     const level = knowledge[group.domain]
-    if (level === "none" || !profilePartMode(mix,group.key)) continue
+    if (level === "none" || mix.pausedGroups?.[group.key] || !profilePartMode(mix,group.key)) continue
     const selected = new Set(Array.isArray(mix[group.key]) ? mix[group.key] : [])
     const entries = group.items().filter(row => !selected.has(row.slug))
     for (const {mode, items} of groupedByMode(mix,group.key,entries)) {

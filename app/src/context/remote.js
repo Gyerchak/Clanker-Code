@@ -11,6 +11,7 @@ import { providerAlert } from "./provideralerts.js"
 import { providerLoginNeeded } from "./provider-login"
 import { localRecordCommand, privateExhibit, remoteNotice } from "./localrecord.js"
 import { latestPlan } from "./current-plan.js"
+import { serverSnapshot, serverAction } from "./server-web.js"
 import { sidebarChoice } from "./setupchoices.js"
 import { mainProfile, idleWorkerSeats, workerDisplayPolicy } from "./workerprofiles.js"
 import { imageAvailable, openChatImage } from "./originalimage.js"
@@ -276,6 +277,11 @@ const permissionTitle = (item) => formatToolName(
   [item.tool, item.title, item.displayName].find(isClankerToolLabel) ?? item.title ?? item.displayName ?? item.tool,
 )
 
+// Activity rows are abbreviated. Approval must show the entire command and directory.
+const permissionDetail = item => item.previewServer
+  ? item.input.description + "\n" + item.input.command
+  : toolTitle({ input:item.input })
+
 function visiblePart(part, session) {
   return part.type === "text" || part.type === "tool" || part.type === "compaction" ||
     (part.type === "reasoning" && sidebarChoice(config, session.store.sessionID, "thinking") !== "hide")
@@ -413,7 +419,7 @@ function tabDetail(session) {
     ...tabActivity(session),
     providerAlert: providerAlert(),
     messages: plainMessages(session),
-    permissions: session.store.permissions.map((item) => ({ id: item.id, tool: item.tool, suppressOnce: item.suppressOnce, suppressAlways: item.suppressAlways, title: permissionTitle(item), detail: toolTitle({ input: item.input }) })),
+    permissions: session.store.permissions.map((item) => ({ id: item.id, tool: item.tool, suppressOnce: item.suppressOnce, suppressAlways: item.suppressAlways, title: permissionTitle(item), detail: permissionDetail(item) })),
   }
 }
 
@@ -2037,7 +2043,7 @@ function webTranscript(session, local, known) {
   return viewFor(s).transcript(scope, known, build)
 }
 
-function webTab(session, full, local = false, known) {
+function webTab(session, full, local = false, known, localServerAccess = false) {
   const s = session.store
   const quota = webQuota(s)
   return {
@@ -2045,6 +2051,7 @@ function webTab(session, full, local = false, known) {
     sessionId: s.sessionID,
     modelValue: s.model,
     companion: local ? speakerState(s.sessionID) : undefined,
+    servers: full && local && localServerAccess ? serverSnapshot() : undefined,
     mcp: mcpSidebar(s.mcp, local && full),
     git: local && full ? repoControl(s.cwd||process.cwd()) : undefined,
     quota,
@@ -2063,7 +2070,7 @@ function webTab(session, full, local = false, known) {
           ...webTranscript(session, local, known),
           plan: latestPlan(s.messages),
           setupMissing: setupMissing(),
-          permissions: s.permissions.map((item) => ({ id: item.id, tool: item.tool, suppressOnce: item.suppressOnce, suppressAlways: item.suppressAlways, title: permissionTitle(item), detail: toolTitle({ input: item.input }) })),
+          permissions: s.permissions.map((item) => ({ id: item.id, tool: item.tool, suppressOnce: item.suppressOnce, suppressAlways: item.suppressAlways, title: permissionTitle(item), detail: permissionDetail(item) })),
           instantVariant: isSolInstant(s.model),
           efforts: s.engine && s.nativeEfforts?.length ? s.nativeEfforts.filter(item => item !== "default" || isSolInstant(s.model)) : modelVariants(s.model) ?? s.models?.find((model) => model.value === s.model)?.supportedEffortLevels ?? [],
         }
@@ -2158,7 +2165,8 @@ async function webApi(request, response, url, parts, who) {
     if (what === "limits") {
       const session = findSession(url.searchParams.get("tab") ?? "")
       const tab = session?.store
-      return json(response, 200, { release: webRelease(), ...webActivity(session), mcp: mcpSidebar(tab?.mcp, who.local), quota: webQuota(tab), context: tab?.context, model: tab?.model, ...planHistoryWindows() })
+      return json(response, 200, { release: webRelease(), ...webActivity(session),
+        servers: who.local && request.headers.authorization ? serverSnapshot() : undefined, mcp: mcpSidebar(tab?.mcp, who.local), quota: webQuota(tab), context: tab?.context, model: tab?.model, ...planHistoryWindows() })
     }
     if (what === "boot") {
       const { agentList } = await import("./session")
@@ -2211,7 +2219,7 @@ async function webApi(request, response, url, parts, who) {
     }
     if (what === "tab") {
       const session = findSession(parts[3])
-      return session ? json(response, 200, webTab(session, true, !!who.local, url.searchParams.get("messages"))) : json(response, 404, { error: "no such tab" })
+      return session ? json(response, 200, webTab(session, true, !!who.local, url.searchParams.get("messages"), !!request.headers.authorization)) : json(response, 404, { error: "no such tab" })
     }
     if (what === "alive") return json(response, 200, { pages: streams.size })
     // Everything the terminal's command list (ctrl+p) has, and the dialog open now (drawn by the page natively).
@@ -2289,6 +2297,16 @@ async function webApi(request, response, url, parts, who) {
       log("voice transcription", error)
       return json(response,503,{error:"Local transcription unavailable. Type the message or check /voice."})
     }
+  }
+  if (what === "server") {
+    if (request.method !== "POST" || parts.length !== 3 || !who.local || !request.headers.authorization ||
+        !/^application\/json(?:$|;)/i.test(request.headers["content-type"] ?? "")) return json(response,403,{error:"Local desktop access required"})
+    const body = await readBody(request, 8 * KB)
+    if (!body?.key || !findSession(body.key)) return json(response,409,{error:"Select an open tab."})
+    try {
+      if (await serverAction(body)) return json(response,200,{ok:true})
+    } catch {}
+    return json(response,409,{error:"Server action unavailable. Check the current server and port."})
   }
   if (what === "file-link") {
     if (request.method !== "POST" || parts.length !== 3 || !who.local || !request.headers.authorization ||
@@ -2433,7 +2451,7 @@ async function webApi(request, response, url, parts, who) {
       } catch (error) { return json(response,400,{error:error.message}) }
     }
     case "command": {
-      if (["work.memoryclean","settings.factory","settings.reset","settings.reset.new","setup.preset","setup.preset.new"].includes(body.id)) {
+      if (["servers.show","work.memoryclean","settings.factory","settings.reset","settings.reset.new","setup.preset","setup.preset.new"].includes(body.id)) {
         if (!who.local) return json(response,403,{error:"Use the local app for this setting."})
         if (body.key && !session) return json(response,409,{error:"The selected chat is no longer open."})
       }

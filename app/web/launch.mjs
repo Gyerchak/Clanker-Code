@@ -9,6 +9,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import net from "node:net"
 import { clankerEnv, clearClankerEnv } from "../src/context/environment.js"
 import { storageDirectory } from "../src/context/storage.js"
+import { acquireProfile } from "./profile-lock.mjs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -97,28 +98,13 @@ function profileDir() {
   // Snap browsers can't open profiles in hidden folders of the home: theirs go under ~/snap/<name>/common.
   const snap = browser?.startsWith("/snap/") ? path.join(home, "snap", path.basename(browser), "common", "clanker-code-web") : undefined
   const parent = snap ?? path.join(base, `web-${engine}`)
-  let dir = path.join(parent, name)
-  // Older launchers must see the same lock before opening this profile.
-  const lock = (folder) => path.join(folder, ".acode-web.pid")
-  try {
-    const pid = Number(readFileSync(lock(dir), "utf8"))
-    process.kill(pid, 0)
-    if (pid !== process.pid) dir = path.join(parent, `${name}-${process.pid}`)
-  } catch {}
-  mkdirSync(dir, { recursive: true })
-  writeFileSync(lock(dir), String(process.pid))
-  profileInUse = dir
-  return dir
+  profileInUse = acquireProfile(parent, name)
+  return profileInUse.dir
 }
 
 let profileInUse
-/** On the way out: a second window's own profile copy goes (they piled up); the main one keeps its data. */
 function cleanProfile() {
-  if (!profileInUse) return
-  try {
-    if (profileInUse.endsWith(`-${process.pid}`)) rmSync(profileInUse, { recursive: true, force: true })
-    else rmSync(path.join(profileInUse, ".acode-web.pid"), { force: true })
-  } catch {}
+  try { profileInUse?.release() } catch {}
 }
 
 function openWindow(url) {

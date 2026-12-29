@@ -9,6 +9,7 @@ import { needsTools, setupOption } from "../context/setup-tools"
 import { openToolSetup } from "../component/tool-setup"
 import { CommunicationControls, communicationAction, communicationRows, openCommunication } from "../component/communication"
 import { communicationBody } from "../context/communication.js"
+import { toggleGroup } from "../context/group-switches.js"
 import { SetupPicker, setupName, nextSetup, switchSetup, promptReport } from "../component/setups"
 import { availableSetups, followBriefFor, isOnboardingSetup, preferenceOverride, presetChanges, restoreBuiltInRecords, restoreSetups } from "../context/setupchoices.js"
 import { legacyPreferenceHeader, legacyPreferenceRecovery } from "../context/builtinpreference-recovery.js"
@@ -39,8 +40,9 @@ import { accessFor, accessEngineName } from "../context/access"
 import { inventoryRoot, localInventory, toolkitSections, toolPrompt, searchToolkit } from "../context/toolprofile.js"
 import { groupedByMode, includedMix, contextReference, profilePartMode, knowledgeFor, knowledgeLabel, optionalPart, override } from "../context/profile-policy.js"
 import { optionReference } from "../context/option-reference.js"
-import { PreferenceSettings, pickStrength, editPartRule } from "../component/preference-settings"
+import { PreferenceSettings, pickStrength, editPartRule, pickServerMode, serverPreferenceRow } from "../component/preference-settings"
 import { preferenceSection, profileIntro, profileLayers, selectedSlugs } from "../context/profiletext.js"
+import { serverModeChoice } from "../context/server-preference.js"
 import { studioControl, preferenceControl, preferenceMode, memoryControl } from "../context/preferences"
 import { PlanRow } from "../component/control-row"
 import { runCommand } from "../context/keymap"
@@ -293,7 +295,7 @@ function referenceGroups(mix) {
     key:layer.key, title:layer.title,
     domain:layer.key === "preferences" ? "preferences" : "library",
     items:() => layer.key === "toolWorkflows"
-      ? publishedCards(layer).filter(row => row.slug !== "patch-history" && !mix.toolSkills?.includes(row.slug))
+      ? publishedCards(layer).filter(row => !["patch-history","preview-server"].includes(row.slug) && !mix.toolSkills?.includes(row.slug))
       : publishedCards(layer),
   }))
   if (knowledgeFor(mix).options !== "none") {
@@ -341,7 +343,7 @@ export function compose(mix = scopeMix(), sessionId) {
     // These methods are supplied by their live switches.
     // Avoid duplicating entire skill texts or reviving a disabled switch.
     const chosen = picked(layer, mix).filter(slug =>
-      !(["toolSkills","toolWorkflows"].includes(layer.key) && ["follow-brief","visual-prompt-review","patch-history"].includes(slug)) &&
+      !(["toolSkills","toolWorkflows"].includes(layer.key) && ["follow-brief","visual-prompt-review","patch-history","preview-server"].includes(slug)) &&
       (layer.key!=="toolWorkflows" || !mix.toolSkills?.includes(slug)))
     if (!chosen.length) continue
     const all = options(layer, chosen)
@@ -620,7 +622,23 @@ const communicationParts = [
   {slug:"expressions",title:"Expressions"},
   {slug:"answers",title:"Chat answers"},
 ]
+function serverChoice() {
+  configRevision()
+  return serverModeChoice(config, editingSession() ? sessionId() : undefined)
+}
+
+function setServerMode(mode) {
+  const modes = config.previewServerModes
+  config.previewServerModes = editingSession()
+    ? { ...modes, sessions: { ...modes?.sessions, [sessionId()]: mode } }
+    : { ...modes, default: mode }
+  saveConfig()
+  for (const tab of tabs()) if (!editingSession() || tab.store.sessionID === sessionId()) tab.refreshProfile()
+}
+
 const settingsProps = {
+  serverChoice, setServerMode,
+  toggleServerMode: () => setServerMode(serverChoice() === "off" ? "background" : "off"),
   mix:scopeMix, update:updateMix, scope:scopeLabel, cards:ruleCards,
   parts:mix => [...ruleParts(mix), ...communicationParts.map(row => ({...row,key:"communication",category:"Communication"}))],
   referenceEstimate:knowledge => {
@@ -680,7 +698,7 @@ function StudioPicker({ state }) {
     const entry = state.rows.find(row => row.slug === option.value)
     if (!entry) return
     state.cursor = option.value
-    const text = previewWorkflow(entry, entry.state, scopeMix().preferencesPaused ? [] : titlesOf(styleLayer))
+    const text = previewWorkflow(entry, entry.state, scopeMix().preferencesPaused || scopeMix().pausedGroups?.creativeStyle ? [] : titlesOf(styleLayer))
     dialog.push(() => <PreviewDialog title={entry.title} text={text} reference />)
   }
   return <DialogSelect profilePicker title={"Studio workflows · " + (state.preference ?? scopeLabel()) + " · " + (scopeMix().preferencesPaused ? "paused" : preferenceMode(scopeMix()).title)}
@@ -763,6 +781,7 @@ function DialogLayer(props) {
   }
   const preview = (option) => {
     if (communicationAction(option,scopeMix,updateMix,true)) return
+    if (option.value === ":servers") return pickServerMode(settingsProps)
     if (option.value === ":testing") return openTesting(true)
     if (option.value === ":voice") return runCommand("voice.menu")
     if (option.value === ":toolkit") return showToolkit(true)
@@ -816,6 +835,7 @@ function DialogLayer(props) {
     const indicator = (enabled) => <text fg={enabled ? theme.success : theme.textMuted}>{enabled ? "◉" : "○"}</text>
     return [
       { title: "Preferences", value: ":toggle", description: "right-click for settings", footer: on ? "on" : "off", gutter: indicator(on) },
+      serverPreferenceRow(settingsProps),
       { title: "When to apply", value: ":strength", keywords:"preference strength intensity", description:"Default strength", footer:mode.title },
       { title: "Preference settings", value: ":settings", keywords:"apply everywhere options in-context knowledge reference individual exclude", description:"Individual rules and in-context knowledge", footer:knowledgeLabel(mix) },
       { title: studioLayer.title, value: ":studio", keywords: "studio tools workflows music voice video photos FL Studio OpenUtau",
@@ -850,6 +870,7 @@ function DialogLayer(props) {
       onRightClick={preview}
       onSelect={(option) => {
         if (communicationAction(option,scopeMix,updateMix)) return
+        if (option.value === ":servers") return settingsProps.toggleServerMode()
         if (option.value === ":testing") return openTesting(true)
         if (option.value === ":voice") return runCommand("voice.menu")
         if (option.value === ":toolkit" || option.value === ":preview") return preview(option)
@@ -1065,7 +1086,7 @@ export function AgentsSection() {
         </Show>
       </box>
       <PlanRow {...preferenceControl(active().store)} color={theme.success} />
-      <PlanRow {...studioControl(active().store)} color={theme.primary} />
+      <PlanRow {...studioControl(active().store)} color={theme.success} />
       <CreativeRows mix={mix()} />
       <CommunicationControls mix={mix} updateMix={(k,v)=>{sidebarScope();updateMix(k,v)}} onClose={applyChanges}/>
       <box flexDirection="row" gap={1} paddingLeft={panelWidth() >= 30 ? 1 : 0} flexShrink={0}>
@@ -1333,6 +1354,22 @@ export const agentsPlugin         = (api) => {
       { name:"setup.cycle", title:"Next setup",category:"Agent",keybind:"shift+tab",run:cycleSetup },
       { name:"setup.reload",title:"Reload saved setup",category:"Agent",keybind:"alt+r",run:reloadSetup },
       { name:"setup.context",title:"Session Token Costs .md",category:"Agent",slashName:"context-cost",slashAliases:["token-costs"],run:previewContext },
+      ...["studio","styles","dictionary","expressions"].map(id=>({
+        name:"preferences."+id+".toggle", title:"Toggle "+id, hidden:true, run:()=>{
+          sidebarScope()
+          const mix = { ...scopeMix() }
+          const paused = toggleGroup(mix,id)
+          if (paused) mix.pausedGroups = paused
+          else delete mix.pausedGroups
+          storeMix(mix)
+          applyChanges()
+        },
+      })),
+      {name:"preferences.dictionary.cycle",title:"Cycle dictionary display language",hidden:true,run:()=>{
+        sidebarScope()
+        communicationAction({value:":communication/dictionary"},scopeMix,updateMix)
+        applyChanges()
+      }},
       ...["dictionary","expressions","answers"].map(key=>({name:"preferences."+key,title:"Configure "+key,category:"Agent",slashName:key,
         run:()=>{sidebarScope();openCommunication(scopeMix,updateMix,key,applyChanges)}})),
       { name: "agents.mix", title: "Agents (working profile)", category: "Agent", slashName: "mix", run: () => openAgents() },
