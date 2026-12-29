@@ -1,3 +1,4 @@
+import { clankerEnv } from "./environment.js"
 import { beginSpeech, needsSpeechLevels, speechLevels, wavLevels } from "./speechmotion.js"
 import { outputParameters } from "./voicedelivery.js"
 import { discardVoiceNote, reserveVoiceCapture, storeRenderedVoiceNote } from "./voicenote.js"
@@ -114,23 +115,26 @@ function findPython(key                                  , module        , candi
   })
 }
 
+// Search each voice component separately so existing installs can be upgraded independently.
+const voicePaths = file => ["clanker-voice", "acode-voice"].map(dir => path.join(HOME, ".local/share", dir, file))
+
 export const kokoroPython = () =>
   findPython("kokoroPython", "kokoro", [
-    path.join(HOME, ".local/share/acode-voice/kokoro/bin/python"),
+    ...voicePaths("kokoro/bin/python"),
     path.join(HOME, "ai-tools/kokoro/bin/python"),
     "python3",
   ])
 
 export const whisperPython = () =>
   findPython("whisperPython", "faster_whisper", [
-    path.join(HOME, ".local/share/acode-voice/whisper/bin/python"),
+    ...voicePaths("whisper/bin/python"),
     path.join(HOME, "ai-tools/faster-whisper/bin/python"),
     "python3",
   ])
 
 export function applio()                                              {
   return cached("applio", () => {
-    const dirs = [vc().paths?.applio, path.join(HOME, "Applio"), path.join(HOME, ".local/share/acode-voice/Applio")].filter(
+    const dirs = [vc().paths?.applio, path.join(HOME, "Applio"), ...voicePaths("Applio")].filter(
       (item)                 => !!item,
     )
     for (const dir of dirs) {
@@ -160,7 +164,7 @@ export function rvcModels()             {
           list.push({ name: params.name ?? `slot ${slot}`, pth, index: index && existsSync(index) ? index : undefined, source: "w-okada · slot " + slot })
         } catch {}
       }
-    for (const root of [path.join(HOME, ".local/share/acode-voice/rvc"), applio() && path.join(applio() .dir, "logs")].filter(
+    for (const root of [...voicePaths("rvc"), applio() && path.join(applio() .dir, "logs")].filter(
       (item)                 => !!item && existsSync(item),
     ))
       for (const name of readdirSync(root)) {
@@ -183,7 +187,7 @@ export function singers()                                  {
   return cached("singers", () => {
     const roots = [
       ...(vc().paths?.singers ?? []),
-      process.env.ACODE_SINGERS,
+      clankerEnv("SINGERS"),
       process.env.XDG_DATA_HOME && path.join(process.env.XDG_DATA_HOME, "OpenUtau/Singers"),
       path.join(HOME, ".local/share/OpenUtau/Singers"),
       path.join(HOME, "Library/OpenUtau/Singers"),

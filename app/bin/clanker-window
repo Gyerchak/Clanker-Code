@@ -1,5 +1,4 @@
 #!/bin/sh
-if [ -n "${CLANKER_WINDOW_BASE:-${CCODE_WINDOW_BASE:-}}" ]; then export ACODE_WINDOW_BASE="${CLANKER_WINDOW_BASE:-$CCODE_WINDOW_BASE}"; fi
 # clanker-window — open a terminal window running clanker (or the given command) in which files dropped onto the
 # window reach clanker.
 #
@@ -53,14 +52,14 @@ for path in paths:
 PYTHON
 }
 
-# ACODE_WINDOW_BASE=100x30 supplies the normal terminal size. Set it to
+# CLANKER_WINDOW_BASE=100x30 supplies the normal terminal size. Set it to
 # off to keep the terminal's own dimensions. Never resize an existing tty.
 APP="$(basename "${TERM_APP:-}")"
-BASE="${ACODE_WINDOW_BASE:-}"
+BASE="${CLANKER_WINDOW_BASE:-${CCODE_WINDOW_BASE:-${ACODE_WINDOW_BASE:-}}}"
 if [ -z "$BASE" ] && [ "$APP" = alacritty ]; then BASE="$(alacritty_size)"; fi
 SIZE=""
 if [ -n "$BASE" ] && [ "$BASE" != off ]; then
-  runtime="${ACODE_NODE:-node}"
+  runtime="${CLANKER_NODE:-${CCODE_NODE:-${ACODE_NODE:-node}}}"
   if [ -x "$DIR/../runtime/node" ]; then runtime="$DIR/../runtime/node"; fi
   SIZE="$("$runtime" "$DIR/../scripts/window-size.mjs" "$BASE" 2>/dev/null)"
 fi
@@ -71,7 +70,7 @@ case "$APP" in
   alacritty)
     if [ -n "$SIZE" ]; then FIT="$FIT -o window.dimensions.columns=${SIZE%x*} -o window.dimensions.lines=${SIZE#*x}"; fi
     if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -n "${DISPLAY:-}" ]; then
-      exec env -u WAYLAND_DISPLAY ACODE_WAYLAND_DISPLAY="$WAYLAND_DISPLAY" "$TERM_APP" $FIT --title "$TITLE" -e "$@"
+      exec env -u WAYLAND_DISPLAY CLANKER_WAYLAND_DISPLAY="$WAYLAND_DISPLAY" "$TERM_APP" $FIT --title "$TITLE" -e "$@"
     fi
     exec "$TERM_APP" $FIT --title "$TITLE" -e "$@" ;;
   konsole) exec "$TERM_APP" -e "$@" ;;

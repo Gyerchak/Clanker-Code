@@ -22,7 +22,7 @@ test("newest numeric revision replaces missing favorites, merging variants witho
   assert.deepEqual(upgradeFavorites(result.favorites, result.favoriteVariants, sources).upgrades, [])
 })
 
-test("gateway routes, including acode from either catalogue format, stay separate", () => {
+test("gateway routes, including Clanker-Code from either catalogue format, stay separate", () => {
   const sources = [
     provider("opencode", "openai/gpt-6.3-sol", "other/gpt-7-sol"),
     provider("acode", "openai/gpt-6.4-sol"),

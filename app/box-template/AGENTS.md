@@ -11,7 +11,7 @@ learned in `memory/`.
 ## The box boundary
 
 - Files elsewhere on the PC may be read as allowed by the active harness and user.
-- Keep all writes inside this box folder or its scratch folder `$ACODE_BOX_SCRATCH`
+- Keep all writes inside this box folder or its scratch folder `$CLANKER_BOX_SCRATCH`
   (normally `/tmp/clanker-box/<box ID>`). This applies to shell commands and tool calls on every harness.
 - Use the trash (`gio trash <path>`) for approved deletions. Never use `rm`.
 - Never print or commit API keys or passwords.

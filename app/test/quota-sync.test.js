@@ -27,7 +27,7 @@ test("only newer authoritative readings from a matching window are accepted", ()
 })
 
 test("sibling windows exchange only meter data and disconnect after login changes", async t => {
-  const directory = mkdtempSync(path.join(os.tmpdir(), "acode-quota-"))
+  const directory = mkdtempSync(path.join(os.tmpdir(), "clanker-quota-"))
   const login = path.join(directory, "fixture-login")
   writeFileSync(login, "first")
   const setup = { directory, engine: "codex", login, write: writeFileSync }
@@ -80,7 +80,7 @@ test("weekly-only Codex plans use duration regardless of adapter slot", () => {
 })
 
 test("an early weekly window change advances the box without reviving an old deadline", t => {
-  const directory = mkdtempSync(path.join(os.tmpdir(), "acode-week-"))
+  const directory = mkdtempSync(path.join(os.tmpdir(), "clanker-week-"))
   const channel = quotaChannel({ directory, engine: "codex", login: path.join(directory, "login"),
     write: writeFileSync, onChange() {} })
   t.after(() => { channel.close(); rmSync(directory, { recursive: true, force: true }) })

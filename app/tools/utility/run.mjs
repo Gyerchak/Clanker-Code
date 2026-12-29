@@ -72,7 +72,7 @@ function documents(operation, args) {
     const [, page, output] = args
     if (!/^[1-9]\d{0,6}$/.test(page) || extname(output).toLowerCase() !== '.png')
       fail('Use a positive page number and a new PNG output path.')
-    const scratch = mkdtempSync(join(tmpdir(), 'acode-pdf-'))
+    const scratch = mkdtempSync(join(tmpdir(), 'clanker-pdf-'))
     try {
       const prefix = join(scratch, 'page')
       command('pdftoppm', ['-f', page, '-l', page, '-r', '144', '-singlefile', '-png', input, prefix])

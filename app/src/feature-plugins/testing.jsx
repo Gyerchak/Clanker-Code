@@ -79,9 +79,9 @@ export function openTesting(nested = false) {
 export const testingPlugin = api => {
   const lifetime = new AbortController()
   api.lifecycle.onDispose(() => lifetime.abort())
-  api.lifecycle.onDispose(registerPromptPart("acode-testing", context =>
+  api.lifecycle.onDispose(registerPromptPart("clanker-testing", context =>
     testingPrompt(sidebarChoice(config, context?.sessionId ?? context?.session?.store.sessionID, "testingPreferences"), accessFor(context?.session?.store))))
-  api.lifecycle.onDispose(registerToolPart("acode-testing", (session, sdk) =>
+  api.lifecycle.onDispose(registerToolPart("clanker-testing", (session, sdk) =>
     reviewTools(session, sdk, () => ({ preferences: sidebarChoice(config, session.store.sessionID, "testingPreferences"), access: accessFor(session.store) }), lifetime.signal)))
   api.keymap.registerLayer({ commands: [
     { name: "testing.open", title: "Testing preferences", category: "Agent", slashName: "testing", run: () => openTesting() },

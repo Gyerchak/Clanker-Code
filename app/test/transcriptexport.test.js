@@ -25,7 +25,7 @@ test("JSON exports loaded turns and delivery state, excluding private fields and
 })
 
 test("exports refuse loading history and create private files without overwriting earlier ones",async t=>{
-  const cwd = await mkdtemp(path.join(os.tmpdir(),"acode-export-"))
+  const cwd = await mkdtemp(path.join(os.tmpdir(),"clanker-export-"))
   t.after(()=>rm(cwd,{recursive:true,force:true}))
   const s = {cwd,sessionID:"sessionXX",messages:[],booting:true}
   let renders=0

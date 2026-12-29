@@ -1,4 +1,5 @@
 
+import { builtInChoice } from "../context/identity.js"
 import { createRoot, createSignal } from "solid-js"
 import { execFile } from "node:child_process"
 import { mkdirSync } from "node:fs"
@@ -42,7 +43,9 @@ function publish() {
 }
 
 function isEnabled(entry       ) {
-  return entry.locked || (config.plugin_enabled?.[entry.meta.id] ?? config.plugin_enabled?.[entry.meta.id.replace(/^acode-/, "occ-")]) !== false
+  const {id, source} = entry.meta
+  const enabled = source === "internal" ? builtInChoice(config.plugin_enabled,id) : config.plugin_enabled?.[id]
+  return entry.locked || enabled !== false
 }
 
 function report(id        , error         , what = "failed") {

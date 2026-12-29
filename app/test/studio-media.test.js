@@ -10,8 +10,8 @@ import {assets,catalog,library,lookup} from "../tools/studio/assets.mjs"
 function fixture(t){
   const dir=mkdtempSync(join(tmpdir(),"studio-media-"))
   t.after(()=>rmSync(dir,{recursive:true,force:true}))
-  const env={...process.env,ACODE_BOX_DIR:join(dir,"box"),XDG_DATA_HOME:join(dir,"data"),XDG_CONFIG_HOME:join(dir,"config")}
-  delete env.ACODE_MAIN_CONFIG
+  const env={...process.env,CLANKER_BOX_DIR:join(dir,"box"),XDG_DATA_HOME:join(dir,"data"),XDG_CONFIG_HOME:join(dir,"config")}
+  delete env.CLANKER_MAIN_CONFIG
   const run=(...args)=>execFileSync(process.execPath,[join(toolRoot,"studio.mjs"),...args],{cwd:dir,env,encoding:"utf8",stdio:"pipe"})
   return {dir,run,env,root:library(env)}
 }
@@ -19,7 +19,7 @@ function fixture(t){
 test("assets stay scoped, reject unsafe paths and never replace an existing source",t=>{
   const {dir,env,root}=fixture(t)
   assert.equal(root,join(dir,"box/assets"))
-  assert.equal(library({...env,ACODE_BOX_DIR:""}),join(dir,"data/clanker-code/assets"))
+  assert.equal(library({...env,CLANKER_BOX_DIR:""}),join(dir,"data/clanker-code/assets"))
   const src=join(dir,"a.png")
   writeFileSync(src,"source")
   const [copy]=assets(["add","own-characters","Żaba",src],root).files

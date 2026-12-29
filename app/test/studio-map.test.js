@@ -9,7 +9,7 @@ import {toolRoot} from "../tools/catalog.mjs"
 test("map projects a local DEM, labels the transect and exports aligned GIS data",t=>{
   const cwd=mkdtempSync(join(tmpdir(),"studio-map-"))
   t.after(()=>rmSync(cwd,{recursive:true,force:true}))
-  const py=process.env.ACODE_PYTHON||"python3"
+  const py=process.env.CLANKER_PYTHON||"python3"
   const opts={cwd,stdio:"pipe",encoding:"utf8"}
   const requirements="from osgeo import gdal,ogr,osr; import numpy as np; from scipy.ndimage import gaussian_filter; from PIL import Image,ImageFont; ImageFont.truetype('DejaVuSans.ttf',20); gdal.UseExceptions()"
   if(spawnSync(py,["-c",requirements],opts).status!==0)return t.skip("Needs GDAL Python, NumPy, SciPy, Pillow and DejaVu")

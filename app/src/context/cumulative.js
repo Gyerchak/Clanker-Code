@@ -1,5 +1,6 @@
 // Cost and token totals for one logical conversation. A model change can make
 // a new native thread, but never turns the replay copy into new API usage.
+import { CLANKER_ENGINE } from "./identity.js"
 import { catalog, codexPrice, modelMeta } from "./catalog"
 import { config } from "./config"
 import { readConversation, sessionChain } from "./conversations"
@@ -200,15 +201,16 @@ export async function cumulativeSpend(id, cwd, engine, model, resolveEngine, pen
         }
         if (!await codexSpend(part, cwd, { seen: codex, record, meters, onTiming, onActivity: part === id ? onActivity : undefined })) record({ partial: true })
         if (Object.keys(timing.thinking).length || Object.keys(timing.elapsed).length) codexTiming[part] = timing
-      } else if (kind === "acode") {
+      } else if (kind === CLANKER_ENGINE) {
         let turn = 0
         for (const row of readConversation(part, cwd) ?? []) {
           if (row.type !== "assistant") continue
           turn++
           // Forks retain turn UUIDs. One turn can contain several tool calls.
-          for (const [i, usage] of (row.acodeUsage ?? []).entries())
+          const usageRows = row.clankerUsage ?? row.acodeUsage ?? []
+          for (const [i, usage] of usageRows.entries())
             record(usage, (row.id || part + "/" + turn) + "/" + i, usage.time || row.end || row.start)
-          if (!row.acodeUsage?.length && row.parts?.length) record({ partial: true })
+          if (!usageRows.length && row.parts?.length) record({ partial: true })
         }
       } else if (kind === "dsh") await deepseekUsage(part, cwd, record, native)
       else if (kind === "opencode") opencodeUsage(part, cwd, record, native)

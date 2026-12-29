@@ -36,7 +36,7 @@ test("the default Copilot writer uses a clean, tool-free CLI turn and falls back
   const dir=await mkdtemp(path.join(tmpdir(),"clanker-copilot-test-"))
   const cli=path.join(dir,"copilot")
   const env={PATH:dir,HOME:dir,XDG_DATA_HOME:dir,COPILOT_HOME:dir,COPILOT_GITHUB_TOKEN:"",GH_TOKEN:"private",GITHUB_TOKEN:"private",
-    COPILOT_ALLOW_ALL:"true",COPILOT_PROVIDER_BASE_URL:"private",ACODE_BOX_DIR:"private"}
+    COPILOT_ALLOW_ALL:"true",COPILOT_PROVIDER_BASE_URL:"private",CLANKER_BOX_DIR:"private"}
   const prior={...process.env}
   t.after(async()=>{
     for (const key of Object.keys(env)) {
@@ -55,7 +55,7 @@ test("the default Copilot writer uses a clean, tool-free CLI turn and falls back
     const home = env.COPILOT_HOME
     fs.writeFileSync(env.PATH+"/request",JSON.stringify({
       args:process.argv.slice(2), cwd:process.cwd(), files:fs.readdirSync("."), home,
-      leaked:["GH_TOKEN","GITHUB_TOKEN","COPILOT_ALLOW_ALL","COPILOT_PROVIDER_BASE_URL","ACODE_BOX_DIR"].filter(k=>env[k]),
+      leaked:["GH_TOKEN","GITHUB_TOKEN","COPILOT_ALLOW_ALL","COPILOT_PROVIDER_BASE_URL","CLANKER_BOX_DIR"].filter(k=>env[k]),
       config:JSON.parse(fs.readFileSync(home+"/config.json","utf8")), input:fs.readFileSync(0,"utf8")
     }))
     console.log("Update navigation")

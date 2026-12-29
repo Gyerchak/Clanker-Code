@@ -8,7 +8,7 @@ import { reviewAllowed, setTestingChoice, testingChoices, testingKinds, testingP
 import { startReview, reviewTools } from "../src/context/humanreview.js"
 
 function fixture(t) {
-  const cwd = mkdtempSync(join(tmpdir(),"acode-review-"))
+  const cwd = mkdtempSync(join(tmpdir(),"clanker-review-"))
   t.after(() => rmSync(cwd,{recursive:true,force:true}))
   return cwd
 }

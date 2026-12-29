@@ -16,7 +16,7 @@ async function localTool(args, singerDir) {
   if (!script) throw new Error("The offline voice tools are missing from this installation.")
   try {
     await exec(process.execPath, [script, ...args], {
-      env: { ...process.env, ...(singerDir && { ACODE_SINGERS: path.dirname(singerDir) }) },
+      env: { ...process.env, ...(singerDir && { CLANKER_SINGERS: path.dirname(singerDir) }) },
       timeout: 660000,
       maxBuffer: 1024 * 1024,
       windowsHide: true,

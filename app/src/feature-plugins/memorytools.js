@@ -1,3 +1,4 @@
+import { clankerEnv } from "../context/environment.js"
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -10,7 +11,7 @@ import { dataDir } from "../context/paths"
 export { openMemories, openMemoriesChanged, setOpen } from "../context/conversations"
 export { readMemory } from "../context/memorylibrary"
 
-const boxDir = process.env.ACODE_BOX_DIR
+const boxDir = clankerEnv("BOX_DIR")
 const projects = new Map()
 export const projectMemoryRoot = (cwd) => projectRoot(dataDir, cwd)
 export const autoMemoryDir = (cwd) => path.join(os.homedir(), ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), "memory")

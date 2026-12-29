@@ -52,11 +52,11 @@ test("project shot times onto a shared clock, excluding duplicate changes and th
 
 async function setup(t) {
   const cwd = await mkdtemp(join(tmpdir(),"rea video "))
-  const initial = process.env.ACODE_BOX_DIR
-  process.env.ACODE_BOX_DIR = cwd
+  const initial = process.env.CLANKER_BOX_DIR
+  process.env.CLANKER_BOX_DIR = cwd
   t.after(async () => {
-    if (initial === undefined) delete process.env.ACODE_BOX_DIR
-    else process.env.ACODE_BOX_DIR = initial
+    if (initial === undefined) delete process.env.CLANKER_BOX_DIR
+    else process.env.CLANKER_BOX_DIR = initial
     await rm(cwd,{recursive:true,force:true})
   })
   return {cwd, workspaceOnly:true}
@@ -133,7 +133,7 @@ test("isolated video execution uses a single snapshot, discards diagnostics and 
   await assert.rejects(runReaAnimation("timing",file,{...options,timeoutMs:250}),/timed out/)
 })
 
-test("real rea-video probes, times and writes a validated local breakdown", {skip:process.env.ACODE_REA_ANIMATION_TEST!=="1"},async t => {
+test("real rea-video probes, times and writes a validated local breakdown", {skip:(process.env.CLANKER_REA_ANIMATION_TEST ?? process.env.ACODE_REA_ANIMATION_TEST)!=="1"},async t => {
   const options = await setup(t)
   const file = join(options.cwd,"real clip.mp4")
   execFileSync("ffmpeg",["-nostdin","-v","error","-f","lavfi","-i","testsrc2=s=320x180:r=24:d=1.5",

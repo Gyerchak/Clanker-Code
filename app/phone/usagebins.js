@@ -17,7 +17,7 @@ export function usageBins(bins, metric, cumulative) {
       return { tokens, amount, partial }
     }
   }
-  const acode = running(), box = running()
+  const clanker = running(), box = running()
   const sources = new Map(), sessions = new Map(), groups = new Map()
   function roll(series, rows) {
     for (const id of Object.keys(rows ?? {})) if (!series.has(id)) series.set(id, running())
@@ -25,7 +25,8 @@ export function usageBins(bins, metric, cumulative) {
   }
   return bins.map(b => {
     const bySource = roll(sources, b.bySource), bySession = roll(sessions, b.bySession), byGroup = roll(groups, b.byGroup)
-    return { ...b, acode: acode(b.acode), box: box(b.box),
+    // The archive uses "acode" as the stable source ID for Clanker-Code.
+    return { ...b, acode: clanker(b.acode), box: box(b.box),
       ...(bySource && {bySource}), ...(bySession && {bySession}), ...(byGroup && {byGroup}) }
   })
 }

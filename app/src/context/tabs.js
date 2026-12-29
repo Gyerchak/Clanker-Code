@@ -532,7 +532,7 @@ export async function restoreHandoff(saved) {
 }
 
 // ---------------------------------------------------------------------------
-// Persistence: open tabs per directory come back on the next plain `acode`.
+// Persistence: open tabs per directory come back on the next plain `clanker`.
 // ---------------------------------------------------------------------------
 
 let persistTimer
@@ -565,7 +565,7 @@ function writeTabs() {
 
 /**
  * Restore saved tabs as dormant (history only); only the focused one boots.
- * With `keepActive`, the current tab stays focused (e.g. `acode -c`) and the saved ones come back beside it.
+ * With `keepActive`, the current tab stays focused (e.g. `clanker -c`) and the saved ones come back beside it.
  * Returns false when nothing was saved.
  */
 export async function restoreTabs(options                                           = {}) {

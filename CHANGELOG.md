@@ -1,5 +1,19 @@
 # Changelog
 
+## v6.17.0 — 2026-12-29
+
+- Added **Download fallback** to `/rea`. It starts on and guides the agent to check the creator’s other official sources before giving one result. Web and download permissions still apply.
+- Added Studio’s `creator-post` command to find a public TikTok upload by creator, title and duration. Supply a new MP4 destination to save the matching upload and verify its streams.
+
+## v6.16.2 — 2026-12-29
+
+- Added links to Adrian’s GitHub profile and original Gemini commit in the project guides and v6.16.0 release notes.
+
+## v6.16.1 — 2026-12-29
+
+- Rename the built-in client, workspace and MCP modules to clankerclient.js, clankerworkspace.js and clankermcp.js. New code uses ClankerClient and ClankerMcp. Update the matching tests, plugin names, status messages and resume instructions.
+- Use CLANKER_* for launcher, box, web and Studio options. Older launchers, voice installations, saved preferences, usage history, MCP permissions and model IDs remain readable.
+
 ## v6.16.0 — 2026-12-29
 
 - New chats show a clickable /login hint below the prompt when no signed-in provider or usable local model is detected. Opening it keeps the draft.

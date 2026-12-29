@@ -7,7 +7,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 
 test("help and version exit without loading a session or creating state", t => {
-  const cwd = mkdtempSync(path.join(tmpdir(), "acode-flag-"))
+  const cwd = mkdtempSync(path.join(tmpdir(), "clanker-flag-"))
   t.after(() => rmSync(cwd, { force: true, recursive: true }))
   const cli = fileURLToPath(new URL("../scripts/start.mjs", import.meta.url))
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url)))

@@ -454,7 +454,7 @@ def run_utau(styles_file):
         speed = max(0.5, min(1.6, float(req.get("speed", 1))))
         note = (0.15 + (note - 0.15) * intensity) / speed
         note *= {"held": 1.35, "brisk": 0.75}.get(articulation, 1)
-        tmp = tempfile.TemporaryDirectory(prefix="acode-utau-")
+        tmp = tempfile.TemporaryDirectory(prefix="clanker-utau-")
         jobs = []  # (index, sample or None for a pause, pitch, seconds, attack only)
         k = 0
         missing = set()

@@ -1,3 +1,4 @@
+import { clankerEnv } from "./environment.js"
 import { createSignal } from "solid-js"
 import path from "node:path"
 import { config, configRevision, saveConfig } from "./config"
@@ -12,8 +13,8 @@ import { copilotModel, draftCommit } from "./repo-writer.js"
 const defaults={action:"push",trigger:"change",minutes:15,idle:false,writer:true,model:copilotModel,effort:"default"}
 const [current,setCurrent]=createSignal({})
 const scans=new Map()
-const box=process.env.ACODE_BOX_DIR && path.resolve(process.env.ACODE_BOX_DIR)
-const approval=box && boxApproval(dataDir,box,process.env.ACODE_BOX_ID)
+const box=clankerEnv("BOX_DIR") && path.resolve(clankerEnv("BOX_DIR"))
+const approval=box && boxApproval(dataDir,box,clankerEnv("BOX_ID"))
 export const repoWorkspace=cwd=>boxWorkspace(cwd,box)
 export const isBoxWorkspace=cwd=>!!box && repoWorkspace(cwd)===box
 

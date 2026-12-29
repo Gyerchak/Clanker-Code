@@ -1,3 +1,4 @@
+import { clankerEnv } from "../env.mjs"
 import {constants,copyFileSync,lstatSync,mkdirSync,readdirSync,chmodSync,existsSync} from "node:fs"
 import {join,resolve,basename,extname,dirname} from "node:path"
 import {homedir} from "node:os"
@@ -13,7 +14,8 @@ const key=s=>own(s).normalize("NFC").toLowerCase()
 const ext=f=>extname(f).toLowerCase()
 
 export function library(env=process.env) {
-  return env.ACODE_BOX_DIR ? resolve(env.ACODE_BOX_DIR,"assets") :
+  const boxDir = clankerEnv("BOX_DIR", env)
+  return boxDir ? resolve(boxDir,"assets") :
     resolve(env.XDG_DATA_HOME||join(homedir(),".local/share"),"clanker-code/assets")
 }
 function directory(path,create=false){

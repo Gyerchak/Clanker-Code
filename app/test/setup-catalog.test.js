@@ -7,7 +7,7 @@ import { scanCatalog } from "../tools/setup/catalog.mjs"
 import { scopeRows } from "../tools/setup/plan.mjs"
 
 function fixture(t) {
-  const home = mkdtempSync(join(tmpdir(), "acode-catalog-"))
+  const home = mkdtempSync(join(tmpdir(), "clanker-catalog-"))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   const path = name => join(home, name)
   const put = (name, value = "fixture") => {

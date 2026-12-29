@@ -1,3 +1,4 @@
+import { clankerEnv } from "./environment.js"
 import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { execFile, spawn } from "node:child_process"
 import os from "node:os"
@@ -11,20 +12,20 @@ import { log } from "./log"
 import { findBinary } from "./platform.js"
 
 // ---------------------------------------------------------------------------
-// clanker-box: when Clanker-Code runs inside a box (launched by box/scripts/clanker-box.sh, which sets ACODE_BOX_DIR), the box
+// clanker-box: when Clanker-Code runs inside a box (launched by box/scripts/clanker-box.sh, which sets CLANKER_BOX_DIR), the box
 // uses Clanker-Code's own settings by default. "Own settings" gives the box its own copy (cfg/clanker-code,
 // switched on by the cfg/own-settings marker). A box reset always targets that private copy.
 // Changing either restarts Clanker-Code: exit code 75 tells the launcher to start it again.
 // ---------------------------------------------------------------------------
 
-export const boxDir = process.env.ACODE_BOX_DIR || undefined
+export const boxDir = clankerEnv("BOX_DIR") || undefined
 export const BOX_RESTART = 75
 
 const marker = () => path.join(boxDir , "cfg", "own-settings")
 const ownNotice = "This box uses its own Clanker-Code settings (cfg/clanker-code). Remove this file to use Clanker-Code's settings.\n"
 const boxConfig = () => path.join(boxDir , "cfg", "clanker-code", "config.json")
 const boxDefaults = () => path.join(boxDir , "box", "settings.json")
-const mainConfig = () => process.env.ACODE_MAIN_CONFIG || path.join(os.homedir(), ".config", "clanker-code", "config.json")
+const mainConfig = () => clankerEnv("MAIN_CONFIG") || path.join(os.homedir(), ".config", "clanker-code", "config.json")
 
 /** True when this box keeps its own settings (false: Clanker-Code's shared settings). */
 export function ownSettings() {

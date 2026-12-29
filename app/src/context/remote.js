@@ -1,3 +1,5 @@
+import { CLANKER_ENGINE } from "./identity.js"
+import { clankerEnv } from "./environment.js"
 import { attachmentLimits, safeAttachmentName } from "../../phone/attachments.js"
 import { clankerToolId, formatClankerTool, formatToolName, isClankerToolLabel } from "../../phone/tool-names.js"
 import { lanInterfaces } from "./lan.js"
@@ -71,7 +73,7 @@ const uploadDir = path.join(stateDir, "phone-uploads")
 const DEFAULT_PORT = 7787
 const PORT_TRIES = 50
 let version
-const acodeVersion = () => (version ??= (() => {
+const clankerVersion = () => (version ??= (() => {
   try {
     return JSON.parse(readFileSync(path.join(appDir, "..", "package.json"), "utf8")).version
   } catch {
@@ -756,7 +758,7 @@ async function handleApi(request, response, url, who) {
   if (request.method === "GET" && parts[1] === "state")
     return json(response, 200, {
       host: os.hostname(),
-      version: acodeVersion(),
+      version: clankerVersion(),
       files: remoteSettings().files,
       tabs: tabs().map(tabSummary),
       desktop: { available: !!DESKTOP_HELPER && remoteSettings().desktop, secure: remoteSettings().tls !== "off" },
@@ -1029,10 +1031,11 @@ function remoteInfo() {
   const folder = process.cwd()
   const home = os.homedir()
   return {
+    // Pairing identifier accepted by installed terminal clients.
     app: "agent-code", product: "Clanker-Code",
-    version: acodeVersion(),
+    version: clankerVersion(),
     name: os.hostname(),
-    window: process.env.ACODE_BOX_DIR ? "box" : "clanker",
+    window: clankerEnv("BOX_DIR") ? "box" : "clanker",
     folder: folder === home || folder.startsWith(`${home}${path.sep}`) ? `~${folder.slice(home.length)}` : folder,
     auth: auth.authMode(),
     tls: fingerprint,
@@ -1108,7 +1111,7 @@ const localHostHeader = (request) => {
 
 /** One handler for both servers: mode "remote" (the Remote server) or "web" (clanker-web's own, on 127.0.0.1). */
 async function handle(request, response, mode) {
-  const url = new URL(request.url ?? "/", "http://acode")
+  const url = new URL(request.url ?? "/", "http://clanker")
   const ip = request.socket.remoteAddress ?? ""
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) response.setHeader(name, value)
   // DNS rebinding: a page on another site whose name points at 127.0.0.1 would send its own Host. Only for servers
@@ -1421,7 +1424,7 @@ const DESKTOP_HELPER = [path.join(appDir, "..", "src", "remote-desktop", "deskto
 const VOICE_SCRIPT = [path.join(appDir, "..", "voice", "clanker_voice.py")].find(existsSync)
 const ONE_SCREEN_MARK = path.join(stateDir, "desktop-one-screen.json")
 const DESKTOP_IDLE_STOP = 15_000
-const TEST_DESKTOP = process.env.ACODE_DESKTOP_TEST === "1"
+const TEST_DESKTOP = clankerEnv("DESKTOP_TEST") === "1"
 const COMMANDS = new Set(["move", "rel", "button", "click", "scroll", "key", "combo", "text", "view", "quality", "keyframe", "audio", "mic", "desktops", "desktop", "windows", "activate", "apps", "launch", "files", "open", "oneScreen"])
 const desktop = { proc: undefined, viewers: new Set(), stopTimer: undefined, buffer: Buffer.alloc(0), cache: {}, pending: new Map(), nextId: 1, icons: new Set(), quality: "", keyAsked: 0, whisper: undefined }
 
@@ -1619,7 +1622,7 @@ function onViewerBinary(viewer, data) {
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 function upgrade(request, socket) {
-  const url = new URL(request.url ?? "/", "http://acode")
+  const url = new URL(request.url ?? "/", "http://clanker")
   const ip = request.socket.remoteAddress ?? ""
   // The phone app, served under /phone/, asks for it relative to that.
   if (!["/api/desktop/ws", "/phone/api/desktop/ws"].includes(url.pathname) || String(request.headers.upgrade ?? "").toLowerCase() !== "websocket" || !request.headers["sec-websocket-key"]) return socket.destroy()
@@ -1873,7 +1876,7 @@ async function desktopApi(request, response, url, parts) {
 }
 
 // ---------------------------------------------------------------------------
-// The web app (clanker-web): Clanker-Code itself runs without a terminal (ACODE_HEADLESS=1, drawing into memory) and this
+// The web app (clanker-web): Clanker-Code itself runs without a terminal (CLANKER_HEADLESS=1, drawing into memory) and this
 // server, on 127.0.0.1 only, gives the browser app its pages (web/), the same API the phone uses, and what a desktop
 // app needs on top: the session list, models, modes and settings, users, and the program's own screen as a live
 // "terminal view" (frames out; keys and mouse in), so everything the terminal has is reachable from the browser.
@@ -1892,7 +1895,7 @@ export function updateBusy() {
 }
 
 function webRelease() {
-  const build = config.liveUpdates !== false && process.env.ACODE_LIVE_UPDATE !== "0" && liveBuild()
+  const build = config.liveUpdates !== false && clankerEnv("LIVE_UPDATE") !== "0" && liveBuild()
   return build ? { page: build.page, css: build.css, waiting: replacingEngine(build) } : undefined
 }
 let webEnvSaved = {}
@@ -1987,7 +1990,7 @@ function planHistoryWindows() {
 
 function webQuota(s) {
   if (!s) return
-  const go = /^(acode\/)?opencode-go\//.test(s.model) && (!s.engine || s.engine === "acode")
+  const go = /^(acode\/)?opencode-go\//.test(s.model) && (!s.engine || s.engine === CLANKER_ENGINE)
   return go
     ? ["rolling", "weekly", "monthly"].filter(key => catalog.go?.[key]).map(key => withHistory("go", { name: key, ...catalog.go[key] }, key))
     : s.engine ? displayQuota(s).map(item => withHistory(s.engine, item)) : undefined
@@ -2072,19 +2075,19 @@ async function webModels() {
 }
 
 function webUsers() {
-  const root = webEnvSaved.ACODE_WEB_USERS
+  const root = webEnvSaved.CLANKER_WEB_USERS
   let names = []
   try {
     names = readdirSync(root).filter((name) => statSync(path.join(root, name)).isDirectory())
   } catch {}
-  return { current: webEnvSaved.ACODE_WEB_USER || "main", list: ["main", ...names.filter((name) => name !== "main" && !/^\.+$/.test(name))] }
+  return { current: webEnvSaved.CLANKER_WEB_USER || "main", list: ["main", ...names.filter((name) => name !== "main" && !/^\.+$/.test(name))] }
 }
 
 /** Tell the launcher what to do next (another user, a restart) and leave: it starts Clanker-Code again. */
 function webRelaunch(next) {
-  if (webEnvSaved.ACODE_WEB_CONTROL)
+  if (webEnvSaved.CLANKER_WEB_CONTROL)
     try {
-      writeFileSync(webEnvSaved.ACODE_WEB_CONTROL, JSON.stringify(next))
+      writeFileSync(webEnvSaved.CLANKER_WEB_CONTROL, JSON.stringify(next))
     } catch (error) {
       log("web control", error)
     }
@@ -2148,7 +2151,7 @@ async function webApi(request, response, url, parts, who) {
       // The access settings are for the page's tab (`tab`), else the focused one.
       const forTab = (findSession(url.searchParams.get("tab") ?? "") ?? activeTab())?.store
       return json(response, 200, {
-        version: acodeVersion(),
+        version: clankerVersion(),
         cwd: app.cwd,
         host: os.hostname(),
         users: webUsers(),
@@ -2169,7 +2172,7 @@ async function webApi(request, response, url, parts, who) {
         active: active()?.key,
         defaultModel: config.model ?? "haiku",
         defaultAgent: config.chatByDefault === false ? "build" : "chat",
-        box: !!process.env.ACODE_BOX_DIR,
+        box: !!clankerEnv("BOX_DIR"),
       })
     }
     if (what === "sessions") {
@@ -2293,7 +2296,7 @@ async function webApi(request, response, url, parts, who) {
   // Restarts, other users and quitting belong to clanker-web's launcher (or a headless window): a terminal window's
   // own user would lose their window to a remote click.
   if ((what === "user" || what === "quit") && !screen && source?.kind !== "headless") return json(response, 409, { error: "only a Clanker-Code without a terminal (clanker-web, background) can do this" })
-  if (what === "user" && !webEnvSaved.ACODE_WEB_CONTROL) return json(response, 409, { error: "users can be switched in clanker-web only" })
+  if (what === "user" && !webEnvSaved.CLANKER_WEB_CONTROL) return json(response, 409, { error: "users can be switched in clanker-web only" })
   switch (what) {
     case "new": {
       // A new chat's tab, on the model and mode picked in the page.
@@ -2459,8 +2462,8 @@ async function webApi(request, response, url, parts, who) {
 export function startWebServer(memory, env = {}) {
   screen = memory
   webEnvSaved = env
-  webToken = env.ACODE_WEB_TOKEN || randomBytes(18).toString("base64url")
-  webCode = env.ACODE_WEB_CODE
+  webToken = env.CLANKER_WEB_TOKEN || randomBytes(18).toString("base64url")
+  webCode = env.CLANKER_WEB_CODE
   // The memory renderer is this window's screen for remote devices too, unless src/index.jsx registered one already.
   if (!source)
     setRemoteScreen({
@@ -2470,7 +2473,7 @@ export function startWebServer(memory, env = {}) {
       resize: (cols, rows) => memory.resize(cols, rows),
     })
   watchDialogs()
-  const port = Number(env.ACODE_WEB_PORT) || 7790
+  const port = Number(env.CLANKER_WEB_PORT) || 7790
   listenToSessions()
   // Nothing draws by itself without a terminal: a few frames a second keep layout, scrolling and the view current.
   let drawing = false
@@ -2485,7 +2488,7 @@ export function startWebServer(memory, env = {}) {
     webServer.listen(port, "127.0.0.1", () => {
       log("web server", `http://127.0.0.1:${port}/`)
       // The launcher waits for this line.
-      console.error(`ACODE_WEB_READY ${port}`)
+      console.error(`${env.legacyReady ? "ACODE" : "CLANKER"}_WEB_READY ${port}`)
       resolve(port)
     })
   })

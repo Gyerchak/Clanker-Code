@@ -1,3 +1,4 @@
+import { CLANKER_MCP } from "./identity.js"
 import { randomUUID } from "node:crypto"
 import { mkdtempSync, rmdirSync } from "node:fs"
 import { createServer } from "node:net"
@@ -17,8 +18,8 @@ process.stdin.pipe(socket).pipe(process.stdout)
 `
 
 export async function acpTools(tools, active) {
-  const dir = process.platform === "win32" ? undefined : mkdtempSync(path.join(os.tmpdir(), "acode-"))
-  const address = dir ? path.join(dir, "tools") : "\\\\.\\pipe\\acode-" + randomUUID()
+  const dir = process.platform === "win32" ? undefined : mkdtempSync(path.join(os.tmpdir(), "clanker-"))
+  const address = dir ? path.join(dir, "tools") : "\\\\.\\pipe\\clanker-" + randomUUID()
   const sockets = new Set()
   async function connect(socket) {
     // The adapter may never connect to the bridge. Load the MCP server only
@@ -28,7 +29,7 @@ export async function acpTools(tools, active) {
       import("@modelcontextprotocol/sdk/server/stdio.js"),
     ])
     if (socket.destroyed) return
-    const mcp = new McpServer({ name: "acode", version: "1.0.0" })
+    const mcp = new McpServer({ name: CLANKER_MCP, version: "1.0.0" })
     socket.once("close", () => void mcp.close().catch(() => {}))
     for (const { name, description, schema, run } of tools) {
       mcp.registerTool(name, { description, inputSchema: z.object(schema) }, async (args) => {
@@ -63,7 +64,7 @@ export async function acpTools(tools, active) {
   server.on("error", (error) => log("Clanker-Code tools", String(error)))
   server.unref()
   return {
-    entry: { name: "acode", command: process.execPath, args: ["--input-type=commonjs", "-e", relay, address], env: [] },
+    entry: { name: CLANKER_MCP, command: process.execPath, args: ["--input-type=commonjs", "-e", relay, address], env: [] },
     close() {
       if (server.listening) server.close()
       for (const socket of sockets) socket.destroy()

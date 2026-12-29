@@ -1,11 +1,12 @@
 // Box approvals live in user data, outside the repositories and settings exports.
 // A short-lived SQLite transaction elects one scheduler, even across windows.
+import { clankerEnv } from "./environment.js"
 import { createHash, randomUUID } from "node:crypto"
 import { existsSync, mkdirSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
 import path from "node:path"
 
-export function boxWorkspace(cwd, box=process.env.ACODE_BOX_DIR) {
+export function boxWorkspace(cwd, box=clankerEnv("BOX_DIR")) {
   if(!box || !cwd)return cwd
   const rel=path.relative(box,cwd)
   return rel===".." || rel.startsWith(".."+path.sep) || path.isAbsolute(rel) ? cwd : path.resolve(box)

@@ -1,3 +1,4 @@
+import { CLANKER_ENGINE } from "./identity.js"
 import { mkdirSync, statSync, readFileSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -22,9 +23,9 @@ import { effectiveLimit, limitChoice } from "./contextlimit"
 /** Keys for the env variables a harness reads, by the Clanker-Code provider whose key they take (/connect). */
 // This adapter is part of the application. It needs no external executable,
 // login session or model-discovery process of its own.
-export const ACODE_HARNESS = { id: "acode", name: "Clanker-Code", builtin: true }
+export const CLANKER_HARNESS = { id: CLANKER_ENGINE, name: "Clanker-Code", builtin: true }
 export const HARNESSES = [
-  ACODE_HARNESS,
+  CLANKER_HARNESS,
   {
     id: "opencode",
     name: "opencode",
@@ -283,7 +284,7 @@ export function codexModels() {
   if (Date.now() - codexChecked < 500) return codexCatalog
   codexChecked = Date.now()
   try {
-    // The CLI, acode and its boxes share a Codex login. Compare the embedded
+    // The CLI, Clanker-Code and its boxes share a Codex login. Compare the embedded
     // fetch dates so copying an older cache cannot roll the picker back.
     const homes = new Set([harnessHome("codex"), path.join(dataDir, "harnesses", "codex"),
       process.env.CODEX_HOME || path.join(os.homedir(), ".codex")])

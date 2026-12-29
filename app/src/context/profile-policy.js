@@ -1,3 +1,4 @@
+import { builtInChoice } from "./identity.js"
 import { preferenceMode, preferenceModes } from "../../tools/preference-modes.mjs"
 
 // Overrides belong to a mix. Absence means inherit, never copy a changing
@@ -7,11 +8,11 @@ export const optionalParts = [
   ["handwritten","Handwritten instructions"],
   ["creative","Creative mode"],
   ["direction","Studio direction"],
-  ["acode-testing","Testing"],
-  ["acode-anti-slop","Anti-slop"],
-  ["acode-tools-prefer","Machine and tools"],
-  ["acode-memory","Learning from failures"],
-  ["acode-memory-tools","Memory and open notes"],
+  ["clanker-testing","Testing"],
+  ["clanker-anti-slop","Anti-slop"],
+  ["clanker-tools-prefer","Machine and tools"],
+  ["clanker-memory","Learning from failures"],
+  ["clanker-memory-tools","Memory and open notes"],
   ["planning","Planning checklist"],
   ["talk","Talk"],
 ]
@@ -19,9 +20,9 @@ const optionalIds = new Set(optionalParts.map(([id]) => id))
 const modes = new Map(preferenceModes.map(mode => [mode.id,mode]))
 const own = (map,key) => map && Object.hasOwn(map,key) ? map[key] : undefined
 export const linked = mix => !Object.keys(mix.contextRules?.when ?? {}).length
-export const override = (mix,key) => own(mix.contextRules?.when,key)
+export const override = (mix,key) => builtInChoice(mix.contextRules?.when,key)
 export function profilePartMode(mix = {}, key, item) {
-  const parent = override(mix, key === "memory-manual" ? "acode-memory-tools" : key)
+  const parent = override(mix, key === "memory-manual" ? "clanker-memory-tools" : key)
   const child = item && override(mix, key + ":" + item)
   if (parent === "exclude" || child === "exclude") return
   return modes.get(child) ?? modes.get(parent) ?? preferenceMode(mix)
@@ -41,6 +42,12 @@ export function changeWhen(mix, key, value, groups = []) {
     return rules
   }
   const when = {...rules.when}
+  // Clear a superseded override even when the new choice is Inherit.
+  if (key.startsWith("clanker-")) {
+    const suffix = key.slice("clanker-".length)
+    delete when["acode-" + suffix]
+    delete when["occ-" + suffix]
+  }
   if (value === "exclude" || modes.has(value)) when[key] = value
   else delete when[key]
   if (Object.keys(when).length) rules.when = when
@@ -51,7 +58,7 @@ export function changeWhen(mix, key, value, groups = []) {
 // This controls optional text only. It never grants access, starts a tool,
 // changes an adapter's settings or suppresses required policy.
 export function optionalPart(mix, id, text) {
-  if (id === "memory-manual") id = "acode-memory-tools"
+  if (id === "memory-manual") id = "clanker-memory-tools"
   if (!text || !optionalIds.has(id)) return text
   const mode = profilePartMode(mix,id)
   if (!mode) return

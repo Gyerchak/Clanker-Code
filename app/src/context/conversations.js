@@ -1,3 +1,4 @@
+import { CLANKER_ENGINE } from "./identity.js"
 import { applyVoiceLinks, voiceLinks } from "./voicelinks.js"
 import { discardVoiceNote, validateVoiceNote } from "./voicenote.js"
 // A native thread is one segment of an Clanker-Code conversation. Each segment
@@ -209,7 +210,7 @@ export function writeConversation(id, cwd, engine, messages) {
     if (messages.some(row => row.voiceNotes?.length)) saveVoiceLinks(id, cwd, messages)
     // Keep /sessions local and cheap for adapters without a native DB reader.
     // Never launch all four agents or parse entire chats to list one folder.
-    if (engine === "acode" || acpClient(engine)) {
+    if (engine === CLANKER_ENGINE || acpClient(engine)) {
       const first = messages.find(message => message.type === "user" && !message.unsent && !message.queued)
       if (first) atomicText(indexFile(id), JSON.stringify({
         id, engine, cwd: value.cwd, lastModified: Date.now(), title: String(first.text ?? "").slice(0, 250), ...boxOwner(cwd),
@@ -228,7 +229,7 @@ export function acpConversationIndex(ids) {
     if (!name.endsWith(".json")) continue
     try {
       const row = JSON.parse(readFileSync(path.join(indexDir, name), "utf8"))
-      if (typeof row.id === "string" && row.id && (row.engine === "acode" || acpClient(row.engine)) && path.basename(indexFile(row.id)) === name)
+      if (typeof row.id === "string" && row.id && (row.engine === CLANKER_ENGINE || acpClient(row.engine)) && path.basename(indexFile(row.id)) === name)
         rows.push(row)
     } catch {}
   }

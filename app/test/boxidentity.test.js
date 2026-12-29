@@ -11,7 +11,7 @@ const creator = fileURLToPath(new URL("../bin/clanker-box", import.meta.url))
 const bash = process.platform !== "win32"
 
 function fixture(t) {
-  const tests = path.join(homedir(), ".cache", "acode-tests")
+  const tests = path.join(homedir(), ".cache", "clanker-tests")
   mkdirSync(tests, { recursive: true })
   const root = mkdtempSync(path.join(realpathSync(tests), "boxes-"))
   t.after(() => rmSync(root, { force: true, recursive: true }))

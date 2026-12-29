@@ -1,3 +1,4 @@
+import { clankerEnv } from "../env.mjs"
 import { spawn } from "node:child_process"
 import { constants } from "node:fs"
 import { lstat, mkdir, mkdtemp, open, realpath, rename, rm } from "node:fs/promises"
@@ -63,7 +64,7 @@ function invoke(python, args, dir, signal) {
 
 export async function reaAnimationStatus(options = {}) {
   const pythonPath = runtime(options)
-  const dir = await mkdtemp(join(tmpdir(),"acode-video-check-"))
+  const dir = await mkdtemp(join(tmpdir(),"clanker-video-check-"))
   try {
     const time = AbortSignal.timeout(15000)
     const result = await invoke(pythonPath, ["status"], dir, options.signal ? AbortSignal.any([time,options.signal]) : time)
@@ -156,7 +157,8 @@ export async function runReaAnimation(id, file, options = {}) {
   }
   if (await realpath(path) !== path) throw Error("Choose a video without linked paths.")
   const save = id === "breakdown"
-  const root = save ? (process.env.ACODE_BOX_DIR ? join(process.env.ACODE_BOX_DIR,"work/rea-animation") : join(data,"rea-animation")) : tmpdir()
+  const boxDir = clankerEnv("BOX_DIR")
+  const root = save ? (boxDir ? join(boxDir,"work/rea-animation") : join(data,"rea-animation")) : tmpdir()
   if (save) await mkdir(root,{recursive:true,mode:0o700})
   const dir = await mkdtemp(join(root,".inspection-"))
   try {

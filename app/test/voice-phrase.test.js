@@ -27,13 +27,13 @@ test("phrase units preserve the language and installed bank aliases are explicit
 const espeak = spawnSync("espeak-ng", ["--version"], { stdio: "ignore" }).status === 0
 
 test("offline prepare writes private OpenUtau projects for all five languages", { skip: !espeak }, t => {
-  const tests = path.join(homedir(), ".cache", "acode-tests")
+  const tests = path.join(homedir(), ".cache", "clanker-tests")
   mkdirSync(tests, { recursive: true })
   const root = mkdtempSync(path.join(realpathSync(tests), "voice-phrase-"))
   t.after(() => rmSync(root, { force: true, recursive: true }))
   const tool = fileURLToPath(new URL("../tools/voice/voice.mjs", import.meta.url))
   const env = {
-    ...process.env, ACODE_BOX_DIR: "", ACODE_SINGERS: path.join(root, "singers"),
+    ...process.env, CLANKER_BOX_DIR: "", CLANKER_SINGERS: path.join(root, "singers"),
     XDG_CACHE_HOME: path.join(root, "cache"), XDG_DATA_HOME: path.join(root, "data"),
     XDG_CONFIG_HOME: path.join(root, "config"), XDG_STATE_HOME: path.join(root, "state"),
   }
@@ -60,8 +60,8 @@ test("offline prepare writes private OpenUtau projects for all five languages", 
     assert.ok(existsSync(path.join(output, "voice.ustx")))
     assert.notEqual(voice("prepare", language, input, output).status, 0)
   }
-  assert.equal(existsSync(env.ACODE_SINGERS), false)
-  const singer = path.join(env.ACODE_SINGERS, "Custom")
+  assert.equal(existsSync(env.CLANKER_SINGERS), false)
+  const singer = path.join(env.CLANKER_SINGERS, "Custom")
   mkdirSync(singer, { recursive: true })
   writeFileSync(path.join(singer, "character.txt"), "name=Custom\n")
   writeFileSync(path.join(singer, "oto.ini"), "sample.wav=あ,0,0,0,0,0\n")

@@ -20,8 +20,9 @@ OWN_MARKER="$CFG_DIR/own-settings"    # created/removed by clanker: Settings →
 SCRATCH_DIR="/tmp/clanker-box/$ESCAPED"   # the box's scratch space (writes allowed here too)
 LOCKFILE="${TMPDIR:-/tmp}/clanker-box$ESCAPED.lock"
 ORIG_XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-}"
-if [ -n "${ACODE_MAIN_CONFIG:-}" ]; then
-  ORIG_XDG_CONFIG_HOME="$(dirname "$(dirname "$ACODE_MAIN_CONFIG")")"
+main_config="${CLANKER_MAIN_CONFIG:-${CCODE_MAIN_CONFIG:-${ACODE_MAIN_CONFIG:-}}}"
+if [ -n "$main_config" ]; then
+  ORIG_XDG_CONFIG_HOME="$(dirname "$(dirname "$main_config")")"
 fi
 # Retain a working path for already-open windows after the v6 rename.
 moved_over() {
@@ -39,7 +40,7 @@ moved_over "${XDG_CONFIG_HOME:-$HOME/.config}"
 moved_over "${XDG_STATE_HOME:-$HOME/.local/state}"
 moved_over "$CFG_DIR"
 moved_over "$SESSIONS_DIR/state"
-ACODE_CONFIG="${ACODE_MAIN_CONFIG:-${ORIG_XDG_CONFIG_HOME:-$HOME/.config}/clanker-code/config.json}"
+main_config="${main_config:-${ORIG_XDG_CONFIG_HOME:-$HOME/.config}/clanker-code/config.json}"
 LAUNCH_LOG="$SESSIONS_DIR/state/launcher.log"
 
 log() { mkdir -p "$(dirname "$LAUNCH_LOG")"; printf '[%s] %s\n' "$(date '+%F %T')" "$*" >> "$LAUNCH_LOG" 2>/dev/null || true; }
@@ -58,9 +59,9 @@ on_exit() {
 trap on_exit EXIT
 trap 'log "error at line $LINENO: $BASH_COMMAND"' ERR
 
-ACODE_BIN=""
+clanker_bin=""
 for c in "$BOX_DIR/box/bin/clanker" "$(command -v clanker 2>/dev/null || true)" "$HOME/.local/bin/clanker" "$HOME/Clanker-Code/bin/clanker"; do
-  [ -n "$c" ] && [ -x "$c" ] && { ACODE_BIN="$c"; break; }
+  [ -n "$c" ] && [ -x "$c" ] && { clanker_bin="$c"; break; }
 done
 
 prepare_env() {
@@ -69,12 +70,12 @@ prepare_env() {
 }
 
 set_box_paths() {
-  unset ACODE_BOX_ID
+  unset CLANKER_BOX_ID CCODE_BOX_ID ACODE_BOX_ID
   local candidate
   if [ -f "$BOX_DIR/box/id" ] && [ ! -L "$BOX_DIR/box/id" ]; then
     read -r candidate < "$BOX_DIR/box/id" || true
     if [[ "${candidate:-}" =~ ^[0-9a-f]{32}$ ]]; then
-      export ACODE_BOX_ID="$candidate"
+      export CLANKER_BOX_ID="$candidate" ACODE_BOX_ID="$candidate"
       SCRATCH_DIR="${TMPDIR:-/tmp}/clanker-box/$candidate"
       LOCKFILE="$SESSIONS_DIR/state/launcher-$candidate.lock"
     fi
@@ -84,7 +85,7 @@ set_box_paths() {
 doctor() {
   set_box_paths
   echo "clanker-box — $BOX_DIR"
-  [ -n "$ACODE_BIN" ] && echo "  ✓ clanker: $ACODE_BIN" || { echo "  ✗ clanker not found (~/Clanker-Code/bin/clanker)"; exit 1; }
+  [ -n "$clanker_bin" ] && echo "  ✓ clanker: $clanker_bin" || { echo "  ✗ clanker not found (~/Clanker-Code/bin/clanker)"; exit 1; }
   command -v node >/dev/null 2>&1 && echo "  ✓ node $(node --version)" || echo "  ✗ node missing (clanker needs Node ≥ 26)"
   local instructions=AGENTS.md
   if [ ! -f "$BOX_DIR/AGENTS.md" ] && [ -f "$BOX_DIR/CLAUDE.md" ]; then instructions=CLAUDE.md; fi
@@ -96,7 +97,7 @@ doctor() {
   done
   echo "  · harness sessions: $SESSIONS_DIR/harnesses (DeepSeek Harness, OpenCode, Codex)"
   if [ -e "$SESSIONS_DIR/claude" ]; then echo "  · Claude sessions: $SESSIONS_DIR/claude"; fi
-  if [ -f "$OWN_MARKER" ]; then echo "  · settings:        own ($CFG_DIR/clanker-code/config.json)"; else echo "  · settings:        clanker's ($ACODE_CONFIG)"; fi
+  if [ -f "$OWN_MARKER" ]; then echo "  · settings:        own ($CFG_DIR/clanker-code/config.json)"; else echo "  · settings:        clanker's ($main_config)"; fi
   echo "  · scratch:         $SCRATCH_DIR"
   echo "Health check done."
 }
@@ -104,9 +105,9 @@ doctor() {
 MODE="${1:-run}"
 ARG2="${2:-}"
 # Everything after "--" goes to clanker.
-ACODE_ARGS=()
+clanker_args=()
 for ((i = 1; i <= $#; i++)); do
-  if [ "${!i}" = "--" ]; then ACODE_ARGS=("${@:i+1}"); break; fi
+  if [ "${!i}" = "--" ]; then clanker_args=("${@:i+1}"); break; fi
 done
 [ "$ARG2" = "--" ] && ARG2=""
 
@@ -116,16 +117,17 @@ case "$MODE" in
   *) echo "usage: clanker-box.sh [run [continue] | app | web | doctor]" >&2; exit 2 ;;
 esac
 
-if [ -z "$ACODE_BIN" ]; then
+if [ -z "$clanker_bin" ]; then
   echo "clanker not found — expected ~/Clanker-Code/bin/clanker (or box/bin/clanker)." >&2
   exit 1
 fi
 
 # Inherited launches (for example opening another box from /box) keep the
 # same machine-wide registry even when their parent has isolated XDG state.
-export ACODE_SHARED_STATE="${ACODE_SHARED_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/clanker-code}"
-ACODE_RESOLVED="$(python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$ACODE_BIN" 2>/dev/null || printf '%s' "$ACODE_BIN")"
-creator="$(dirname "$ACODE_RESOLVED")/clanker-box"
+export CLANKER_SHARED_STATE="${CLANKER_SHARED_STATE:-${CCODE_SHARED_STATE:-${ACODE_SHARED_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/clanker-code}}}"
+export ACODE_SHARED_STATE="$CLANKER_SHARED_STATE"
+resolved_bin="$(python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$clanker_bin" 2>/dev/null || printf '%s' "$clanker_bin")"
+creator="$(dirname "$resolved_bin")/clanker-box"
 if [ -x "$creator" ]; then
   "$creator" --desktop "$BOX_DIR" >/dev/null 2>&1 || log "could not refresh the box registry and desktop launcher"
 fi
@@ -134,7 +136,7 @@ mkdir -p "$SESSIONS_DIR/state"
 
 # Let the PTY child run this script in regular mode and own the lock and restart loop.
 if [ "$MODE" = app ]; then
-  exec "$(dirname "$ACODE_BIN")/clanker-app" --box "$BOX_DIR" "${ACODE_ARGS[@]}"
+  exec "$(dirname "$clanker_bin")/clanker-app" --box "$BOX_DIR" "${clanker_args[@]}"
 fi
 
 # Several windows per box work like a browser's: a second start opens a new window with a new tab (Clanker-Code
@@ -154,7 +156,7 @@ if [ -f "$LOCKFILE" ]; then
   fi
 fi
 [ -f "$LOCKFILE" ] || { echo $$ > "$LOCKFILE"; LOCK_TAKEN=1; }
-log "start (clanker: $ACODE_BIN)"
+log "start (clanker: $clanker_bin)"
 
 prepare_env
 
@@ -164,7 +166,7 @@ use_settings() {
     mkdir -p "$CFG_DIR/clanker-code"
     local cfg="$CFG_DIR/clanker-code/config.json"
     # First time: the box's defaults (box/settings.json) plus clanker's providers.
-    [ -f "$cfg" ] || python3 -I - "$BOX_DIR/box/settings.json" "$ACODE_CONFIG" "$cfg" <<'PY' || log "could not create own settings"
+    [ -f "$cfg" ] || python3 -I - "$BOX_DIR/box/settings.json" "$main_config" "$cfg" <<'PY' || log "could not create own settings"
 import json, sys
 defaults_file, main_file, out = sys.argv[1:]
 def read(path):
@@ -187,21 +189,24 @@ PY
     log "settings: own ($cfg)"
   else
     if [ -n "$ORIG_XDG_CONFIG_HOME" ]; then export XDG_CONFIG_HOME="$ORIG_XDG_CONFIG_HOME"; else unset XDG_CONFIG_HOME; fi
-    log "settings: clanker ($ACODE_CONFIG)"
+    log "settings: clanker ($main_config)"
   fi
 }
 
 export XDG_STATE_HOME="$SESSIONS_DIR/state"
-export ACODE_BOX_DIR="$BOX_DIR"
-export ACODE_STUDIO="$(dirname "$ACODE_RESOLVED")/../tools/studio.mjs"
-export ACODE_BOX_SCRATCH="$SCRATCH_DIR"
-export ACODE_MAIN_CONFIG="$ACODE_CONFIG"
+export CLANKER_BOX_DIR="$BOX_DIR"
+export CLANKER_STUDIO="$(dirname "$resolved_bin")/../tools/studio.mjs"
+export CLANKER_BOX_SCRATCH="$SCRATCH_DIR"
+export CLANKER_MAIN_CONFIG="$main_config"
+# A box can carry its own older launcher in box/bin.
+export ACODE_BOX_DIR="$CLANKER_BOX_DIR" ACODE_STUDIO="$CLANKER_STUDIO"
+export ACODE_BOX_SCRATCH="$CLANKER_BOX_SCRATCH" ACODE_MAIN_CONFIG="$CLANKER_MAIN_CONFIG"
 
 cd "$BOX_DIR"
 # The box in the web app (clanker-web): the same box settings, sessions and memory, in a browser window.
 if [ "$MODE" = web ]; then
   use_settings
-  exec "$(dirname "$ACODE_BIN")/clanker-web" "$BOX_DIR" --user main "${ACODE_ARGS[@]}"
+  exec "$(dirname "$clanker_bin")/clanker-web" "$BOX_DIR" --user main "${clanker_args[@]}"
 fi
 printf '\033]0;%s\007\033]2;%s\007' "$BOX_NAME" "$BOX_NAME"
 
@@ -212,14 +217,14 @@ while :; do
   set +e
   trap - ERR   # clanker's own exit codes are not launcher errors
   if { : </dev/tty; } 2>/dev/null; then
-    "$ACODE_BIN" "${ACODE_ARGS[@]}" "$BOX_DIR" </dev/tty
+    "$clanker_bin" "${clanker_args[@]}" "$BOX_DIR" </dev/tty
   else
-    "$ACODE_BIN" "${ACODE_ARGS[@]}" "$BOX_DIR"
+    "$clanker_bin" "${clanker_args[@]}" "$BOX_DIR"
   fi
   status=$?
   set -e
   trap 'log "error at line $LINENO: $BASH_COMMAND"' ERR
   # A restart reopens the box normally (the passed arguments were for the first start only).
-  [ "$status" -eq 75 ] && { log "restart"; ACODE_ARGS=(); continue; }
+  [ "$status" -eq 75 ] && { log "restart"; clanker_args=(); continue; }
   exit "$status"
 done

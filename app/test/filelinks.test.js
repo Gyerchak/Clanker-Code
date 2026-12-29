@@ -39,7 +39,7 @@ test("the browser recognizes only file links emitted by its Markdown renderer", 
 })
 
 test("opening a link resolves a regular file or its existing parent folder", (t) => {
-  const cwd = mkdtempSync(path.join(os.tmpdir(), "acode-file-links-"))
+  const cwd = mkdtempSync(path.join(os.tmpdir(), "clanker-file-links-"))
   t.after(() => rmSync(cwd, { force: true, recursive: true }))
   const dir = path.join(cwd, "exports")
   const file = path.join(dir, "mobile copy.mp4")

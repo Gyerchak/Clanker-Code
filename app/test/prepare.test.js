@@ -10,11 +10,11 @@ import {prepareReferences,readPrepared} from "../tools/studio/prepare.mjs"
 
 function fixture(t){
   const dir=mkdtempSync(join(tmpdir(),"studio-prepare-"))
-  const prior=process.env.ACODE_BOX_DIR
-  process.env.ACODE_BOX_DIR=dir
+  const prior=process.env.CLANKER_BOX_DIR
+  process.env.CLANKER_BOX_DIR=dir
   t.after(()=>{
-    if(prior===undefined)delete process.env.ACODE_BOX_DIR
-    else process.env.ACODE_BOX_DIR=prior
+    if(prior===undefined)delete process.env.CLANKER_BOX_DIR
+    else process.env.CLANKER_BOX_DIR=prior
     rmSync(dir,{recursive:true,force:true})
   })
   const out=join(dir,"prepared")

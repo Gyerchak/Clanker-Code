@@ -7,6 +7,7 @@ import { spawn, spawnSync } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import net from "node:net"
+import { clankerEnv, clearClankerEnv } from "../src/context/environment.js"
 import { storageDirectory } from "../src/context/storage.js"
 import os from "node:os"
 import path from "node:path"
@@ -52,9 +53,13 @@ const userGiven = !!user
 user = user ?? prefs.user ?? "main"
 
 // --- the browser ---------------------------------------------------------------------------------------------------
+// Each launch creates its own credentials. Never forward a parent session's
+// token or pairing code, including aliases, to the browser or the new core.
+clearClankerEnv(process.env, "WEB_TOKEN", "WEB_CODE")
+const browserEnv = clearClankerEnv({ ...process.env }, "BOX_DIR", "MAIN_CONFIG")
 const which = (name) => {
   if (path.isAbsolute(name)) return existsSync(name) ? name : undefined
-  const result = spawnSync(win ? "where" : "which", [name], { encoding: "utf8" })
+  const result = spawnSync(win ? "where" : "which", [name], { encoding: "utf8", env: browserEnv })
   return result.status === 0 ? result.stdout.split(/\r?\n/)[0].trim() : undefined
 }
 const CHROMIUM = mac
@@ -93,6 +98,7 @@ function profileDir() {
   const snap = browser?.startsWith("/snap/") ? path.join(home, "snap", path.basename(browser), "common", "clanker-code-web") : undefined
   const parent = snap ?? path.join(base, `web-${engine}`)
   let dir = path.join(parent, name)
+  // Older launchers must see the same lock before opening this profile.
   const lock = (folder) => path.join(folder, ".acode-web.pid")
   try {
     const pid = Number(readFileSync(lock(dir), "utf8"))
@@ -135,9 +141,9 @@ function openWindow(url) {
       ].join("\n"),
     )
     writeFileSync(path.join(profile, "chrome", "userChrome.css"), "#TabsToolbar, #nav-bar, #PersonalToolbar, #sidebar-box, #sidebar-splitter { visibility: collapse !important; }\n")
-    return spawn(browser, ["--profile", profile, "--no-remote", "--new-instance", "--name", "clanker-code", "--class", "clanker-code", url], { stdio: "ignore" })
+    return spawn(browser, ["--profile", profile, "--no-remote", "--new-instance", "--name", "clanker-code", "--class", "clanker-code", url], { stdio: "ignore", env: browserEnv })
   }
-  return spawn(browser, [`--app=${url}`, `--user-data-dir=${profile}`, "--class=clanker-code", "--no-first-run", "--no-default-browser-check", "--disable-features=Translate", "--window-size=1320,860"], { stdio: "ignore" })
+  return spawn(browser, [`--app=${url}`, `--user-data-dir=${profile}`, "--class=clanker-code", "--no-first-run", "--no-default-browser-check", "--disable-features=Translate", "--window-size=1320,860"], { stdio: "ignore", env: browserEnv })
 }
 
 // --- Clanker-Code, without a terminal --------------------------------------------------------------------------------
@@ -163,20 +169,26 @@ let window
 let quitting = false
 
 function userEnv(name) {
+  const env = { ...browserEnv }
   // "main" is the Clanker-Code you already have; any other user is a setup of its own (settings, keys, tabs, chats).
   if (name === "main") {
-    const box = process.env.ACODE_BOX_DIR
-    const env = {}
-    if (box && process.env.ACODE_MAIN_CONFIG) {
+    const box = clankerEnv("BOX_DIR")
+    const mainConfig = clankerEnv("MAIN_CONFIG")
+    if (box !== undefined) env.CLANKER_BOX_DIR = box
+    if (mainConfig !== undefined) env.CLANKER_MAIN_CONFIG = mainConfig
+    if (box && mainConfig) {
       const cfg = path.join(box,"cfg")
-      env.XDG_CONFIG_HOME = existsSync(path.join(cfg,"own-settings")) ? cfg : path.dirname(path.dirname(process.env.ACODE_MAIN_CONFIG))
+      env.XDG_CONFIG_HOME = existsSync(path.join(cfg,"own-settings")) ? cfg : path.dirname(path.dirname(mainConfig))
     }
     return { cwd: folder, env }
   }
   const dir = path.join(usersDir, name)
   for (const part of ["config", "state", "data", "workspace"]) mkdirSync(path.join(dir, part), { recursive: true })
   // A named web user has its own workspace, even when selected from a box.
-  return { cwd: path.join(dir, "workspace"), env: { ACODE_BOX_DIR:"", ACODE_MAIN_CONFIG:"", XDG_CONFIG_HOME: path.join(dir, "config"), XDG_STATE_HOME: path.join(dir, "state"), XDG_DATA_HOME: path.join(dir, "data") } }
+  env.XDG_CONFIG_HOME = path.join(dir, "config")
+  env.XDG_STATE_HOME = path.join(dir, "state")
+  env.XDG_DATA_HOME = path.join(dir, "data")
+  return { cwd: path.join(dir, "workspace"), env }
 }
 
 function startCore() {
@@ -189,13 +201,13 @@ function startCore() {
   rmSync(control, { force: true })
   core = spawn(process.execPath, ["--experimental-ffi", "--no-warnings", path.join(root, "scripts", "start.mjs")], {
     cwd,
-    env: { ...process.env, ...env, ACODE_HEADLESS: "1", ACODE_WEB_PORT: String(port), ACODE_WEB_TOKEN: token, ACODE_WEB_CODE: codeSpent ? "" : code, ACODE_WEB_CONTROL: control, ACODE_WEB_USERS: usersDir, ACODE_WEB_USER: user },
+    env: { ...env, CLANKER_HEADLESS: "1", CLANKER_WEB_PORT: String(port), CLANKER_WEB_TOKEN: token, CLANKER_WEB_CODE: codeSpent ? "" : code, CLANKER_WEB_CONTROL: control, CLANKER_WEB_USERS: usersDir, CLANKER_WEB_USER: user },
     stdio: ["ignore", "ignore", "pipe"],
   })
   let ready = false
   core.stderr.on("data", (chunk) => {
     const text = chunk.toString()
-    if (!ready && text.includes("ACODE_WEB_READY")) {
+    if (!ready && /(?:CLANKER|ACODE)_WEB_READY/.test(text)) {
       ready = true
       // The code in the window's address works once: later starts (another user, a reset) don't accept it again.
       codeSpent = true
@@ -224,7 +236,7 @@ function startCore() {
       next = JSON.parse(readFileSync(control, "utf8"))
     } catch {}
     rmSync(control, { force: true })
-    if (!next && exitCode === 75 && process.env.ACODE_BOX_DIR) next = { restart: true }
+    if (!next && exitCode === 75 && clankerEnv("BOX_DIR")) next = { restart: true }
     // No note: it quit (/exit) or crashed. Either way this ends here (no restart loop).
     if (!next || next.quit) {
       if (!next && exitCode) console.error(`clanker-web: Clanker-Code stopped (exit ${exitCode}); see its log in your state folder (clanker-code/log.txt).`)

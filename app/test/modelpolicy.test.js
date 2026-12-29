@@ -57,7 +57,7 @@ test("picker and favorite upgrades ignore excluded metadata before comparing rel
 // Exercise the real discovery and dispatch boundaries in a fresh process.
 // No current user configuration, login stores, binaries or network access.
 test("ACP aliases, automatic metadata refresh, custom routes and streams reject excluded requests before fetch", t => {
-  const dir = mkdtempSync(path.join(tmpdir(), "acode-policy-"))
+  const dir = mkdtempSync(path.join(tmpdir(), "clanker-policy-"))
   t.after(() => rmSync(dir, {recursive:true, force:true}))
   symlinkSync(fileURLToPath(new URL("../node_modules", import.meta.url)),path.join(dir,"node_modules"),"junction")
   buildSync({bundle:true,format:"esm",platform:"node",packages:"external",outfile:path.join(dir,"policy.mjs"),

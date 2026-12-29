@@ -1,3 +1,4 @@
+import { clankerEnv } from "../env.mjs"
 import { execFile } from "node:child_process"
 import { constants } from "node:fs"
 import { access, copyFile, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises"
@@ -57,7 +58,7 @@ function parseArgs(action, args) {
 
 async function installedBloodshot() {
   const name = process.platform === "win32" ? "bloodshot.exe" : "bloodshot"
-  const override = process.env.ACODE_BLOODSHOT
+  const override = clankerEnv("BLOODSHOT")
   const candidates = override ? [path.resolve(override)] : [
     ...(process.env.PATH ?? "").split(path.delimiter).filter(Boolean).map((dir) => path.resolve(dir, name)),
     path.join(os.homedir(), ".local", "bin", name),
@@ -70,7 +71,7 @@ async function installedBloodshot() {
       if (!["ENOENT", "EACCES", "ENOTDIR"].includes(error.code)) throw error
     }
   }
-  throw new Error("Bloodshot executable unavailable. Set ACODE_BLOODSHOT to its installed path.")
+  throw new Error("Bloodshot executable unavailable. Set CLANKER_BLOODSHOT to its installed path.")
 }
 
 function localPath(value) {
@@ -236,7 +237,7 @@ export async function mediaJob(action, args) {
   const requested = localPath(flags.out)
   const out = path.join(await realpath(path.dirname(requested)), path.basename(requested))
   const inputs = files.map(localPath)
-  const scratch = await mkdtemp(path.join(os.tmpdir(), "acode-blood-media-"))
+  const scratch = await mkdtemp(path.join(os.tmpdir(), "clanker-blood-media-"))
   try {
     const command = await commandFor(action, inputs, flags, scratch, out)
     await mkdir(out)

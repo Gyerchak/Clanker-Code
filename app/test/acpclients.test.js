@@ -40,7 +40,7 @@ test("Sol-Instant requires a genuine Codex ID and retains the native wire effort
 // Bundle just the CLI-independent modules. Use an isolated child so the
 // fixtures cannot inherit a developer's real credentials or state.
 test("ACP discovery preserves nested IDs, isolates profiles and indexes only saved chats", t => {
-  const root = mkdtempSync(path.join(tmpdir(), "acode acp "))
+  const root = mkdtempSync(path.join(tmpdir(), "clanker acp "))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const adapter = path.join(root, "fixture.mjs")
   writeFileSync(adapter, `
@@ -89,7 +89,7 @@ test("ACP discovery preserves nested IDs, isolates profiles and indexes only sav
   } })
   const check = spawnSync(process.execPath, [outfile], { cwd: root, encoding: "utf8", timeout: 10000,
     env: { HOME: root, USERPROFILE: root, XDG_CONFIG_HOME: root, XDG_STATE_HOME: root, XDG_DATA_HOME: root,
-      ACODE_BOX_DIR: path.join(root, "box"), PATH: path.dirname(process.execPath), SystemRoot: process.env.SystemRoot } })
+      CLANKER_BOX_DIR: path.join(root, "box"), PATH: path.dirname(process.execPath), SystemRoot: process.env.SystemRoot } })
   assert.ifError(check.error)
   assert.equal(check.status, 0, check.stderr)
 })

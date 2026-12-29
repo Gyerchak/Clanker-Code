@@ -1,3 +1,4 @@
+import { CLANKER_ENGINE, CLANKER_MCP } from "./identity.js"
 // Runtime reports are distinct from configured servers. In particular ACP's
 // session/new accepts a list, but doesn't confirm individual connections.
 export const isMediaServer = name => /^media-(local|copilot|gpt|gemini|qwen|other)$/.test(name)
@@ -18,7 +19,7 @@ export const isOnRequestMcp = name => mcpScope(name) !== undefined
 export const activeMcp = row => row.status === "connected" || row.status === "shared"
 
 const LABELS = [
-  [/^acode$/i, "Clanker-Code"],
+  [/^(?:acode|clanker)$/i, "Clanker-Code"],
   [/^(?:github(?:[-_]mcp(?:[-_]server)?)?|mcp[-_]github)$/i, "GitHub"],
   [/^(?:(?:google[-_])?youtube(?:[-_]mcp(?:[-_]server)?)?|mcp[-_]youtube|yt(?:[-_]mcp)?)$/i, "YouTube"],
   [/^(?:google(?:[-_]mcp(?:[-_]server)?)?|mcp[-_]google)$/i, "Google"],
@@ -144,7 +145,8 @@ export function mcpAccess(config, engine, name, disabled) {
   if (disabled) return "disabled"
   const overrides = config.mcpAccess?.[engine]
   if (overrides && Object.hasOwn(overrides, name)) return overrides[name] ? "enabled" : "disabled"
-  return engine === "claude" || engine === "dsh" || config[engine+"Mcp"] === true ? "enabled" : "unshared"
+  const shared = engine === CLANKER_ENGINE ? config.clankerMcp ?? config.acodeMcp : config[engine+"Mcp"]
+  return engine === "claude" || engine === "dsh" || shared === true ? "enabled" : "unshared"
 }
 
 const SCOPE_ORDER = { github: 3, google: 2, youtube: 1 }
@@ -154,7 +156,7 @@ const SCOPE_ORDER = { github: 3, google: 2, youtube: 1 }
 export function mcpRows(configured, reported = []) {
   const rows = new Map(configured.map(row => [row.name, row]))
   for (const {name,status,scope} of reported) {
-    if (!name || name === "acode") continue
+    if (!name || name === CLANKER_MCP) continue
     const saved = rows.get(name)
     rows.set(name, { ...saved, name, status:status || "pending", scope:saved?.scope || scope })
   }
@@ -176,7 +178,7 @@ export function mcpPlan(servers, config, engine, requested, resolveCommand, medi
   const activeScopes = normalizeScopes(requested)
   const rows = [], entries = Object.create(null)
   for (const [name,{disabled,...server}] of Object.entries(servers)) {
-    if (!name || name === "acode") continue
+    if (!name || name === CLANKER_MCP) continue
     const access = mcpAccess(config,engine,name,disabled)
     const row = {name, managed:true, scope:"Clanker-Code", locked:!!disabled, access, status:access}
     rows.push(row)
@@ -209,7 +211,7 @@ export function acpMcpRows(rows, offered, accepted = false) {
     {...row, status:!names.has(row.name) ? "unsupported" : accepted ? "shared" : "pending"}))
 }
 
-const RESERVED_MCP_NAMES = new Set(["acode", ...Object.getOwnPropertyNames(Object.prototype)])
+const RESERVED_MCP_NAMES = new Set([CLANKER_MCP, "clanker", ...Object.getOwnPropertyNames(Object.prototype)])
 export function validMcpName(name) {
   return typeof name === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(name) && !RESERVED_MCP_NAMES.has(name)
 }

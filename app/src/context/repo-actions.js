@@ -1,5 +1,6 @@
 // Deliberate, local-only project actions. A plan never contacts a remote.
 // Execution takes only the reviewed plan, never a command from a message.
+import { clankerEnv } from "./environment.js"
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 import { lstat, readFile, readdir, realpath, mkdtemp, rm, writeFile } from "node:fs/promises"
@@ -36,7 +37,7 @@ const privateFile = /(^|\/)(?:personal|\.ssh|\.gnupg|\.env(?:\..*)?|auth\.json|c
 export async function repoRoot(cwd) {
   const home=await realpath(os.homedir())
   const here=await realpath(cwd)
-  if (process.env.ACODE_BOX_DIR && here===await realpath(process.env.ACODE_BOX_DIR)) return path.join(here,"Projekt")
+  if (clankerEnv("BOX_DIR") && here===await realpath(clankerEnv("BOX_DIR"))) return path.join(here,"Projekt")
   if (here===home) {
     const source=hasGitCheckout(root) && await optionalGit(root,"rev-parse","--show-toplevel")
     if (!source || source===home) throw Error("Open a project folder with Git repositories.")

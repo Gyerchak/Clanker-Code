@@ -26,7 +26,7 @@ test("Vulkan validates settings and protects existing takes before compiling",t=
 })
 
 test("Vulkan renders a silent moving take with editable sources",
-  {skip:process.env.ACODE_VULKAN_RENDER_TEST!=="1"},t=>{
+  {skip:(process.env.CLANKER_VULKAN_RENDER_TEST ?? process.env.ACODE_VULKAN_RENDER_TEST)!=="1"},t=>{
     const {cwd,run}=fixture(t)
     assert.match(run("check").toString(),/passed/)
     run("render","--out","new take","--first","5","--frames","12","--size","192x108","--samples","2")
@@ -47,7 +47,7 @@ test("Vulkan renders a silent moving take with editable sources",
 })
 
 test("Vulkan guide and IDs track the same swing at absolute frames, with grayscale depth",
-  {skip:process.env.ACODE_VULKAN_RENDER_TEST!=="1"},t=>{
+  {skip:(process.env.CLANKER_VULKAN_RENDER_TEST ?? process.env.ACODE_VULKAN_RENDER_TEST)!=="1"},t=>{
     const {cwd,run}=fixture(t)
     function render(pass,first,tempo,camera="front") {
       run("render","--out",pass,"--first",String(first),"--frames","1","--size","320x180","--samples","1",

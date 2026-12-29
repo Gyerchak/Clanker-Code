@@ -16,7 +16,7 @@ function fixture(t) {
   const scratch=join(cwd,"scratch"), bin=join(cwd,"bin")
   mkdirSync(scratch)
   mkdirSync(bin)
-  const env={...process.env,PATH:bin,HOME:cwd,ACODE_BOX_SCRATCH:scratch,TMPDIR:scratch}
+  const env={...process.env,PATH:bin,HOME:cwd,CLANKER_BOX_SCRATCH:scratch,TMPDIR:scratch}
   const fake=(name,body)=>writeFileSync(join(bin,name),"#!/bin/sh\n"+body+"\n",{mode:0o700})
   return {cwd,scratch,env,fake}
 }
@@ -71,7 +71,7 @@ test("render-check times out a stalled tool and removes temporary files",
   })
 
 test("render-check exercises installed Blender, H.264 and Vulkan",
-  {skip:process.env.ACODE_RENDER_CHECK_TEST!=="1"},async t=>{
+  {skip:(process.env.CLANKER_RENDER_CHECK_TEST ?? process.env.ACODE_RENDER_CHECK_TEST)!=="1"},async t=>{
     const {scratch,env}=fixture(t)
     const report=await checkRenderers({env:{...env,PATH:process.env.PATH}})
     assert.ok(report.ok,JSON.stringify(report))

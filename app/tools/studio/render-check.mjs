@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { clankerEnv } from "../env.mjs"
 import {spawn} from "node:child_process"
 import {mkdtemp, rm, stat, writeFile} from "node:fs/promises"
 import {tmpdir} from "node:os"
@@ -170,7 +171,7 @@ async function diagnose(cwd,env,timeoutMs) {
 export async function checkRenderers({env=process.env,timeoutMs=40000}={}) {
   let cwd
   try {
-    cwd=await mkdtemp(join(env.ACODE_BOX_SCRATCH||tmpdir(),"studio-check-"))
+    cwd=await mkdtemp(join(clankerEnv("BOX_SCRATCH", env)||tmpdir(),"studio-check-"))
   } catch(error) {
     const hint="Check temporary directory permissions and free space."
     return {ok:false,summary:"Temporary storage unavailable",devices:[],

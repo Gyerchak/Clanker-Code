@@ -90,7 +90,7 @@ test("preparation uses only selected user inputs and active draft chips, resolvi
 test("CLI carries verified snapshots and open needs into plans and refuses changed copies",t=>{
   const cwd=temp(t)
   const run=(...args)=>spawnSync(process.execPath,[join(toolRoot,"studio.mjs"),...args],{cwd,encoding:"utf8",
-    env:{...process.env,XDG_CONFIG_HOME:cwd,ACODE_BOX_DIR:cwd}})
+    env:{...process.env,XDG_CONFIG_HOME:cwd,CLANKER_BOX_DIR:cwd}})
   writeFileSync(join(cwd,"notes.md"),"User-provided field notes")
   const prepare=run("assets","prepare","--out","Refs","--subject","City","notes.md","--needs","West elevation")
   assert.equal(prepare.status,0,prepare.stderr)

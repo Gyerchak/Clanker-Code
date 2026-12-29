@@ -1,4 +1,5 @@
 // Markdown is inert. Browsing, selecting and previewing a recipe never executes it.
+import { clankerEnv } from "./env.mjs"
 import { accessSync, constants, lstatSync, readFileSync, readdirSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { join, resolve, dirname, basename, delimiter } from "node:path"
@@ -8,9 +9,11 @@ const here = dirname(fileURLToPath(import.meta.url))
 // Works both in the bundled dist/index.js and when the CLI imports this file.
 export const toolRoot = resolve(here, "../tools")
 export function workflowRoots(configDir, env = process.env) {
-  const main = env.ACODE_MAIN_CONFIG && env.ACODE_BOX_DIR ? dirname(env.ACODE_MAIN_CONFIG) : configDir
+  const mainConfig = clankerEnv("MAIN_CONFIG", env)
+  const boxDir = clankerEnv("BOX_DIR", env)
+  const main = mainConfig && boxDir ? dirname(mainConfig) : configDir
   return [...new Set([toolRoot, main && join(main, "tools"), configDir && join(configDir, "tools"),
-    env.ACODE_BOX_DIR && join(env.ACODE_BOX_DIR, "tools")].filter(Boolean).map(dir => join(dir,"workflows")))]
+    boxDir && join(boxDir, "tools")].filter(Boolean).map(dir => join(dir,"workflows")))]
 }
 
 const words = s => (s || "").split(/\s+/).filter(Boolean)
@@ -71,7 +74,7 @@ export function readWorkflows(roots, selected, report = () => {}) {
 
 export function locateTool(name,env=process.env) {
   const home=env.HOME||homedir()
-  const audio=env.ACODE_AUDIO_HOME||join(home,".local/share/clanker-code/tools/audio")
+  const audio=clankerEnv("AUDIO_HOME", env)||join(home,".local/share/clanker-code/tools/audio")
   const paths={
     "FL-Studio":join(env.FL_ROOT||join(home,"Wine/FlStudio"),"FL64.exe"),
     "FL-Cloud":join(env.FL_ROOT||join(home,"Wine/FlStudio"),"FL Cloud Plugins/FL Cloud Plugins.exe"),
@@ -79,8 +82,8 @@ export function locateTool(name,env=process.env) {
     "MotionGuide":join(env.GUIDE_HOME||join(home,"ai-tools/cpp-motion-guide"),"engine/scene.hpp"),
     "FilmSkill":join(home,".codex/skills/cpp-content-creation/scripts/director.mjs"),
     "ComfyUI":join(home,"ComfyUI/main.py"),
-    "OpenUtau":join(env.ACODE_OPENUTAU||"/opt/openutau","OpenUtau.Core.dll"),
-    "Kokoro":env.ACODE_KOKORO_PYTHON||join(home,"ai-tools/kokoro/bin/python"),
+    "OpenUtau":join(clankerEnv("OPENUTAU", env)||"/opt/openutau","OpenUtau.Core.dll"),
+    "Kokoro":clankerEnv("KOKORO_PYTHON", env)||join(home,"ai-tools/kokoro/bin/python"),
   }
   const special=Object.hasOwn(paths,name)
   if(!/^[\w.+-]+$/.test(name)) return

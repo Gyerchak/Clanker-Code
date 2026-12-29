@@ -1,3 +1,4 @@
+import { clankerEnv } from "./environment.js"
 import { createSignal } from "solid-js"
 import { followSpeech } from "./speechmotion.js"
 import { screenSources, thumbnail } from "./studio-image.js"
@@ -71,7 +72,7 @@ async function launchWindow(hooks,factory=false) {
   const exe=["../bin/clanker-game","../../bin/clanker-game"].map(rel=>fileURLToPath(new URL(rel,import.meta.url))).find(existsSync)
   if(!exe)return false
   const args=["--session-pipe",...(portraitOnly?["--talk"]:factory?["--factory"]:[])]
-  if (process.env.ACODE_REDUCED_MOTION==="1")args.push("--reduced-motion")
+  if (clankerEnv("REDUCED_MOTION")==="1")args.push("--reduced-motion")
   const child=spawn(exe,args,{cwd:path.dirname(exe),stdio:["pipe","pipe","pipe"],env:gameEnvironment(),windowsHide:true})
   const index=studioIndex()
   const {promise,resolve,reject}=Promise.withResolvers()

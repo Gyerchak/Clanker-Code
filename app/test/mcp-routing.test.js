@@ -87,7 +87,7 @@ test("branch badges read symbolic HEAD in nested checkouts and worktrees without
   assert.equal(localBranch(path.join(dir,"gone")),undefined)
 })
 
-test("Google and YouTube MCP servers stay on-request independently of GitHub and support acode sharing", () => {
+test("Google and YouTube MCP servers stay on-request independently of GitHub and support Clanker-Code sharing", () => {
   const all = {
     ...servers,
     gdrive: { command: "gdrive-mcp", env: { GOOGLE_TOKEN: "secret-google" } },
@@ -110,7 +110,7 @@ test("Google and YouTube MCP servers stay on-request independently of GitHub and
   assert.equal(mcpMention("youtube"), "@youtube")
 
   // Ordinary turn: GitHub, Google and YouTube all remain deferred as "request"
-  const ordinary = mcpPlan(all, { acodeMcp: true }, "acode", [], resolve)
+  const ordinary = mcpPlan(all, { clankerMcp: true }, "acode", [], resolve)
   assert.deepEqual(Object.keys(ordinary.entries).sort(), ["remote", "zeta"])
   for (const name of ["github", "gdrive", "gmail", "youtube"]) {
     assert.equal(ordinary.rows.find(row => row.name === name).status, "request")
@@ -118,7 +118,7 @@ test("Google and YouTube MCP servers stay on-request independently of GitHub and
   assert(!JSON.stringify(ordinary.rows).includes("secret-"))
 
   // Explicit YouTube request shares only YouTube, never Google Drive/Gmail or GitHub
-  const ytOnly = mcpPlan(all, { acodeMcp: true }, "acode", ["youtube"], resolve)
+  const ytOnly = mcpPlan(all, { clankerMcp: true }, "acode", ["youtube"], resolve)
   assert.deepEqual(Object.keys(ytOnly.entries).sort(), ["remote", "youtube", "zeta"])
   assert.equal(ytOnly.rows.find(row => row.name === "gdrive").status, "request")
   assert.equal(ytOnly.rows.find(row => row.name === "github").status, "request")
@@ -194,7 +194,7 @@ test("parseGeminiMcpConfig normalizes Gemini CLI and Antigravity MCP entries saf
 
 test("media connectors stay out of on-request Google, GitHub and YouTube turns",()=>{
   const media={"media-gpt":{command:"media"}, "media-google":{disabled:true,command:"disabled"}}
-  const opts={acodeMcp:true}
+  const opts={clankerMcp:true}
   const plan=mcpPlan({...media,gmail:{command:"mail"},youtube:{command:"yt"}},opts,"acode",["google","youtube"],x=>x)
   assert.deepEqual(Object.keys(plan.entries),["gmail","youtube"])
   assert.equal(plan.rows.find(row=>row.name==="media-gpt").media,true)

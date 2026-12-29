@@ -13,7 +13,7 @@ const data = (id, name, key, n=100) => ({id, name, engine:"codex",rows:[{
 }]})
 const clean = value => JSON.parse(JSON.stringify(value))
 function setup(t, label) {
-  const dir=mkdtempSync(path.join(tmpdir(),"acode-pair-"))
+  const dir=mkdtempSync(path.join(tmpdir(),"clanker-pair-"))
   const handles=[]
   const connect = (code="acode") => {
     const db=usageArchive(dir,code)

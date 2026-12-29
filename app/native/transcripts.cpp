@@ -261,7 +261,7 @@ napi_value dispatch(napi_env env, napi_callback_info info) {
   job->listing = job->end == -1;
   job->path.resize(len);
   napi_get_value_string_utf8(env, args[0], job->path.data(), len + 1, &len);
-  napi_create_string_utf8(env, "acode.transcripts", NAPI_AUTO_LENGTH, &name);
+  napi_create_string_utf8(env, "clanker.transcripts", NAPI_AUTO_LENGTH, &name);
   if (napi_create_promise(env, &job->promise, &promise) != napi_ok ||
       napi_create_async_work(env, nullptr, name, execute, complete, job.get(),
                              &job->work) != napi_ok ||

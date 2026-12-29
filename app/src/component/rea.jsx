@@ -8,7 +8,8 @@ import { realpath } from "node:fs/promises"
 import { reaCapabilities, reaStatus, runRea } from "../../tools/rea/index.js"
 import { config, configRevision, saveConfig } from "../context/config"
 import { presetOption, presetReaSettings } from "../context/setupchoices.js"
-import { reaAnalysis, reaInstructions } from "../context/rea-policy.js"
+import { accessFor } from "../context/access.js"
+import { downloadFallback, downloadGuidance, reaAnalysis, reaInstructions } from "../context/rea-policy.js"
 import { active, tabs } from "../context/tabs"
 import { dialog, DialogPrompt, DialogSelect } from "../ui/dialog"
 import { toast } from "../ui/toast"
@@ -114,6 +115,8 @@ function ReaSettings(props) {
       { title:"REA", value:"enabled", footer:reaOn(props.sessionId)?"on":"off", description:config.rea?.needsCheck ? "Runtime changed · enable to verify it for all profiles" :
         presetOption(config,props.sessionId,"rea")!==undefined ? "Preset override for this profile · reports visible to the agent" :
         boxDir && ownSettings() ? "Box settings · reports visible to the agent" : "Shared setting · reports visible to the agent" },
+      { title:"Download fallback", value:"downloadFallback", footer:downloadFallback(config.rea)?"on":"off",
+        description:"For requested downloads, check official cross-posts before answering. Requires web and download access." },
       { title:"Inspect a file…", value:"run", description:busy() ? "Reading…" : "Local report · Artifact detects source files automatically" },
       { title:"Analysis", value:"analysis", footer:current().id, description:current().description },
       { title:"Time limit", value:"timeout", footer:timeout()+"s", description:"Maximum time per inspection" },
@@ -127,6 +130,7 @@ function ReaSettings(props) {
   }
   return <DialogSelect title="REA · Reverse Engineer Anything" options={items()} filter={false} onSelect={async item => {
     if (item.value==="enabled") return toggleRea(props.sessionId)
+    if (item.value==="downloadFallback") return save({downloadFallback:!downloadFallback(config.rea)},props.sessionId)
     if (item.value===":setup-tools") return openToolSetup("rea")
     if (item.value==="check") return check()
     if (item.value==="cliPath" || item.value==="nodePath") return choosePath(item.value,item.title)
@@ -159,6 +163,11 @@ let showReport
 export function registerRea(api, registerToolPart, registerPromptPart, preview) {
   showReport = preview
   api.lifecycle.onDispose(registerToolPart("rea",reaTools))
+  // An ordinary profile part, separate from the repeated local inspection reminders.
+  api.lifecycle.onDispose(registerPromptPart("rea-download", context => {
+    const access = accessFor(context?.session?.store)
+    return downloadGuidance(config.rea, access.web && access.downloads)
+  }))
   api.lifecycle.onDispose(registerPromptPart("rea", context =>
     reaInstructions(presetReaSettings(config,context?.session?.store.sessionID ?? context?.sessionId),context?.reaAvailable)))
 }

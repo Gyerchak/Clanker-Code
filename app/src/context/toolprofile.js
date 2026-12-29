@@ -1,3 +1,4 @@
+import { clankerEnv } from "./environment.js"
 import { readFileSync, statSync } from "node:fs"
 import path from "node:path"
 
@@ -5,9 +6,9 @@ import path from "node:path"
 // the prompt. Never launch a tool, inspect a model tree or read the index here.
 export function inventoryRoot(configDir, env = process.env) {
   const local = path.join(configDir, "agents", "tools-inventory")
-  if (!env.ACODE_BOX_DIR || !env.ACODE_MAIN_CONFIG) return local
+  if (!clankerEnv("BOX_DIR", env) || !clankerEnv("MAIN_CONFIG", env)) return local
   try { if (statSync(local).isDirectory()) return local } catch {}
-  return path.join(path.dirname(env.ACODE_MAIN_CONFIG), "agents", "tools-inventory")
+  return path.join(path.dirname(clankerEnv("MAIN_CONFIG", env)), "agents", "tools-inventory")
 }
 
 function report(file, limit) {

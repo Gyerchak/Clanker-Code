@@ -1,5 +1,6 @@
 // Local selection only. An explicit or saved selection belongs to its own
 // engine. Never launch another harness to discover a default model.
+import { CLANKER_MODEL_PREFIX } from "./identity.js"
 import { routeExcluded } from "./modelpolicy.js"
 import { existsSync } from "node:fs"
 import os from "node:os"
@@ -45,7 +46,7 @@ export function startupModel(requested) {
   if (ready) return ready + "/@current"
   if (configured("claude") && claudeAvailable()) return undefined
   if (native.length) return native[0] + "/@current"
-  return claudeAvailable() ? undefined : "acode/@current"
+  return claudeAvailable() ? undefined : CLANKER_MODEL_PREFIX + "@current"
 }
 
 // The optional Haiku router is itself a paid Claude request. Do not copy

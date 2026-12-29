@@ -1,6 +1,4 @@
 #!/bin/sh
-if [ -n "${CLANKER_NODE:-${CCODE_NODE:-}}" ]; then export ACODE_NODE="${CLANKER_NODE:-$CCODE_NODE}"; fi
-if [ -n "${CLANKER_NATIVE:-${CCODE_NATIVE:-}}" ]; then export ACODE_NATIVE="${CLANKER_NATIVE:-$CCODE_NATIVE}"; fi
 # Clanker-Code: Claude Code with an opencode-style TUI
 # Follow relative links too, including on macOS without GNU readlink.
 self=$0
@@ -9,11 +7,13 @@ while [ -L "$self" ]; do
   case "$link" in /*) self=$link ;; *) self="$(dirname "$self")/$link" ;; esac
 done
 DIR="$(cd -P "$(dirname "$self")/.." && pwd)" || exit 1
-if [ "${1:-}" != --doctor ] && [ -z "${ACODE_RECOVER_LAUNCH:-}" ] && [ "${ACODE_NATIVE:-1}" != 0 ] && [ -x "$DIR/dist/clanker" ]; then
-  exec "$DIR/dist/clanker" "clanker" "${ACODE_NODE:-$(command -v node 2>/dev/null)}" "$@"
+native="${CLANKER_NATIVE:-${CCODE_NATIVE:-${ACODE_NATIVE:-1}}}"
+recovered_launcher="${CLANKER_RECOVER_LAUNCH:-${CCODE_RECOVER_LAUNCH:-${ACODE_RECOVER_LAUNCH:-}}}"
+runtime="${CLANKER_NODE:-${CCODE_NODE:-${ACODE_NODE:-$(command -v node 2>/dev/null)}}}"
+if [ "${1:-}" != --doctor ] && [ -z "$recovered_launcher" ] && [ "$native" != 0 ] && [ -x "$DIR/dist/clanker" ]; then
+  exec "$DIR/dist/clanker" "clanker" "$runtime" "$@"
 fi
-recovered_launcher=${ACODE_RECOVER_LAUNCH:-}
-unset ACODE_RECOVER_LAUNCH
+unset CLANKER_RECOVER_LAUNCH CCODE_RECOVER_LAUNCH ACODE_RECOVER_LAUNCH
 . "$DIR/scripts/node.sh"
 case "${1:-}" in --help|-h|--version|-v) exec "$NODE" "$DIR/scripts/start.mjs" "$@" ;; esac
 if [ ! -f "$DIR/dist/index.js" ] || [ ! -f "$DIR/dist/web/app.js" ] || [ ! -f "$DIR/dist/live.json" ] ||
@@ -28,9 +28,10 @@ if [ ! -f "$DIR/dist/index.js" ] || [ ! -f "$DIR/dist/web/app.js" ] || [ ! -f "$
   if [ ! -f "$DIR/dist/index.js" ]; then exit 1; fi
 fi
 # A source build can create the native terminal launcher on this invocation.
-if [ -z "$recovered_launcher" ] && [ "${ACODE_NATIVE:-1}" != 0 ] && [ -x "$DIR/dist/clanker" ] && [ "${1:-}" != --doctor ]; then
+if [ -z "$recovered_launcher" ] && [ "$native" != 0 ] && [ -x "$DIR/dist/clanker" ] && [ "${1:-}" != --doctor ]; then
   exec "$DIR/dist/clanker" clanker "$NODE" "$@"
 fi
 # clanker-window runs Alacritty through XWayland (so dropped files arrive): clanker itself still talks to Wayland.
-if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -n "${ACODE_WAYLAND_DISPLAY:-}" ]; then export WAYLAND_DISPLAY="$ACODE_WAYLAND_DISPLAY"; fi
+saved_display="${CLANKER_WAYLAND_DISPLAY:-${CCODE_WAYLAND_DISPLAY:-${ACODE_WAYLAND_DISPLAY:-}}}"
+if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -n "$saved_display" ]; then export WAYLAND_DISPLAY="$saved_display"; fi
 exec "$NODE" --experimental-ffi --no-warnings "$DIR/scripts/start.mjs" "$@"

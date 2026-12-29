@@ -1,3 +1,4 @@
+import { builtInChoice } from "../context/identity.js"
 import { helpRef } from "../component/hover-help"
 import { SpeakerPanel } from "../component/speaker"
 import { speakerSlots } from "../context/companion"
@@ -15,7 +16,7 @@ import { toolChoices, skillText } from "../context/toolskills.js"
 import { openTesting, testingSummary } from "./testing"
 import { vc, voice } from "../context/voice"
 import { onTabEvent } from "../context/tabs"
-// acode-agents: a layered "working profile" for Claude, after OpenCodeBox's AgentMixer.
+// clanker-agents: a layered "working profile" for Claude, after OpenCodeBox's AgentMixer.
 // Pick options per layer (who you are, Claude's role, character, how to think, how to work, …); Clanker-Code composes
 // them into one organised section of Claude's system prompt. Only prompt layers are kept: everything here
 // genuinely reaches the model. Library: <Clanker-Code>/agents/<layer>/<NN-name>.md; your own: ~/.config/clanker-code/agents.
@@ -398,7 +399,7 @@ const TARGETS                                                = [
 const target = ()         => (version(), config.agentMixFile ?? "prompt")
 
 // Blocks written before the rename (occ-agents) are recognised too, so they are replaced, not doubled.
-const BLOCK = /\n*<!-- (?:acode|occ)-agents:start[^>]*-->[\s\S]*?<!-- (?:acode|occ)-agents:end -->\n*/
+const BLOCK = /\n*<!-- (?:clanker|acode|occ)-agents:start[^>]*-->[\s\S]*?<!-- (?:clanker|acode|occ)-agents:end -->\n*/
 /** Put `text` in Clanker-Code's marked block at the end of `file` (or take the block out); the rest is left alone. */
 function writeBlock(file        , text                    ) {
   let current = ""
@@ -407,7 +408,7 @@ function writeBlock(file        , text                    ) {
   } catch {}
   const rest = current.replace(BLOCK, "\n").trim()
   const next = text
-    ? `${rest ? rest + "\n\n" : ""}<!-- acode-agents:start · written by Clanker-Code (/mix); edit it there -->\n${text}\n<!-- acode-agents:end -->\n`
+    ? `${rest ? rest + "\n\n" : ""}<!-- clanker-agents:start · written by Clanker-Code (/mix); edit it there -->\n${text}\n<!-- clanker-agents:end -->\n`
     : rest
       ? rest + "\n"
       : ""
@@ -1142,7 +1143,7 @@ function showToolkit(nested = false) {
   const store = active()?.store
   const access = accessFor(store)
   const inventory = localInventory(inventoryRoot(configDir))
-  const prefer = (config.plugin_enabled?.["acode-tools"] ?? config.plugin_enabled?.["occ-tools"] ?? true) && access.preferTools
+  const prefer = (builtInChoice(config.plugin_enabled,"clanker-tools") ?? true) && access.preferTools
   const context = prefer ? toolPrompt(inventory) : "Prefer installed tools is off. No inventory is added to the prompt."
   const rows = [
     { title: "Tool context", text: context, description: prefer ? "≈" + short(tokens(context)) + " tokens" : "off" },
@@ -1261,7 +1262,7 @@ export const agentsPlugin         = (api) => {
     else if (id) resetTemporary("tab", id)
   }))
   // Each session's prompt gets that session's own mix (a copy of the default, made when it first starts).
-  api.lifecycle.onDispose(registerPromptPart("acode-agents", (context) => {
+  api.lifecycle.onDispose(registerPromptPart("clanker-agents", (context) => {
     if (context?.workerMix) {
       // Workers do not call the ordinary prompt-parts loop. Avoid writing
       // their profile to the parent session's direction file.
@@ -1289,7 +1290,7 @@ export const agentsPlugin         = (api) => {
     }
   }))
   if (target() !== "prompt") syncFiles()
-  api.slots.register({ id: "acode-agents", order: 160, slots: { sidebar_workspace: () => <AgentsSection /> } })
+  api.slots.register({ id: "clanker-agents", order: 160, slots: { sidebar_workspace: () => <AgentsSection /> } })
   api.keymap.registerLayer({
     commands: [
       { name:"blood.tools", title:"Blood · develop and test", category:"Tools", slashName:"blood", run:()=>openBlood("app",showProduction) },

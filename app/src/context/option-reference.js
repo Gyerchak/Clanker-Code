@@ -33,7 +33,7 @@ const sections = [
   ]],
   ["Tools and integrations", [
     ["toolkit", "Machine and tools", "Use /toolkit to inspect the local tools and /setup-tools to review missing installations and configuration."],
-    ["rea", "REA file inspection", "Use /rea and /rea-animation to choose supported file analysis or video breakdown. Use /references to gather authorized inputs for a task."],
+    ["rea", "REA file inspection", "Use /rea for file analysis and Download fallback. Use /rea-animation for video breakdown. Use /references to gather authorized inputs for a task."],
     ["memory", "Memory and auto-learn", "Use /memories to manage notes and /auto-learn to control lesson saving. Auto-learn can be switched independently of open notes."],
     ["quality", "Anti-slop", "Use /anti-slop to select quality checks, guidance, and review settings."],
     ["voice", "Voice and communication", "/voice covers dictation, reading replies, and recording retention. /talk-settings configures a speaking companion. Use /dictionary, /expressions, and /answers for communication preferences."],

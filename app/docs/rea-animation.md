@@ -44,7 +44,7 @@ py -3.12 -m venv "$tool/.venv"
 node tools/studio.mjs rea-animation status
 ```
 
-To reuse a trusted installation, choose its absolute Python executable under **Python runtime** or set `ACODE_REA_ANIMATION_PYTHON`. The app setting takes precedence. The Studio CLI uses the environment or the default path and runs independently of the switch.
+To reuse a trusted installation, choose its absolute Python executable under **Python runtime** or set `CLANKER_REA_ANIMATION_PYTHON`. The app setting takes precedence. The Studio CLI uses the environment or the default path and runs independently of the switch.
 
 ```sh
 node tools/studio.mjs rea-animation list

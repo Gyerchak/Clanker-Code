@@ -1,3 +1,4 @@
+import { clankerEnv } from "../env.mjs"
 import { isAbsolute, join } from "node:path"
 import { file, json, names } from "./probes.mjs"
 
@@ -8,7 +9,7 @@ function voiceBank(dir) {
   return samples(dir) || names(dir, 48).some(name => samples(join(dir, name)))
 }
 
-function conversionModel(home, base, paths, applio, selected) {
+function conversionModel(home, voiceRoots, paths, applio, selected) {
   const slots = typeof paths.wOkadaSlots === "string" ? paths.wOkadaSlots : join(home, "voice-changer/server/model_dir")
   const match = path => (!selected || selected === path) && file(path)
   if (names(slots).some(slot => {
@@ -16,7 +17,7 @@ function conversionModel(home, base, paths, applio, selected) {
     return voiceChangerType === "RVC" && typeof modelFile === "string" &&
       /^[^/\\]+\.pth$/i.test(modelFile) && match(join(slots, slot, modelFile))
   })) return true
-  return [join(base, "rvc"), join(applio, "logs")].some(root => names(root).some(name => {
+  return [...voiceRoots.map(root => join(root, "rvc")), join(applio, "logs")].some(root => names(root).some(name => {
     const dir = join(root, name)
     const pth = names(dir).sort().find(f => !/^[GD]_/.test(f) && f.endsWith(".pth"))
     return pth && match(join(dir, pth))
@@ -26,7 +27,7 @@ function conversionModel(home, base, paths, applio, selected) {
 export function scanVoice({ home, env, config, platform, hardware, linuxSystem, cuda,
   which, executable, interpreter, missing, cached, add, program }) {
   const voice = config.voice || {}, paths = voice.paths || {}
-  const base = join(home, ".local/share/acode-voice")
+  const voiceRoots = [join(home, ".local/share/clanker-voice"), join(home, ".local/share/acode-voice")]
   const linux = platform === "linux"
   const features = ["voice", "audio"]
   const voiceItem = (id, title, reason, steps, verify, options) =>
@@ -52,30 +53,30 @@ export function scanVoice({ home, env, config, platform, hardware, linuxSystem, 
     ["whisper", "faster-whisper dictation", "whisperPython", "faster-whisper", ["faster_whisper", "ctranslate2", "numpy"], "faster-whisper numpy", true],
   ]
   for (const [id, title, key, legacy, modules, packages, recommended] of runtimes) {
-    const candidates = [paths[key], join(base, id, "bin/python"), join(home, "ai-tools", legacy, "bin/python"),
+    const candidates = [paths[key], ...voiceRoots.map(root => join(root, id, "bin/python")), join(home, "ai-tools", legacy, "bin/python"),
       which("python3")].filter(p => typeof p === "string" && p)
     const python = candidates.find(p => !missing(p, modules).length)
-    const studio = env.ACODE_KOKORO_PYTHON || join(home, "ai-tools/kokoro/bin/python")
+    const studio = clankerEnv("KOKORO_PYTHON", env) || join(home, "ai-tools/kokoro/bin/python")
     if (python && id === "kokoro" && missing(studio, modules).length) {
       add("studio-kokoro", "Audio production", ["audio"], "Studio narration interpreter",
         "The reply reader has an environment, but the Studio speech command uses another path.",
-        ["Reuse the working /voice interpreter. Set ACODE_KOKORO_PYTHON to its absolute executable path in Studio’s environment. Leave voice.paths.kokoroPython unchanged."],
+        ["Reuse the working /voice interpreter. Set CLANKER_KOKORO_PYTHON to its absolute executable path in Studio’s environment. Leave voice.paths.kokoroPython unchanged."],
         "Use that interpreter to import kokoro, misaki, numpy and torch, then run voice/clanker_voice.py probe.",
         { kind: "setup", recommended: false })
     }
     if (!python) {
-      const options = [...candidates, interpreter(join(base, id)), id === "kokoro" && studio].filter(executable)
+      const options = [...candidates, ...voiceRoots.map(root => interpreter(join(root, id))), id === "kokoro" && studio].filter(executable)
       const absent = options.map(p => missing(p, modules)).sort((a, b) => a.length - b.length)[0] || modules
       const ready = absent.length === 0
       voiceItem(id, title, ready ? "The worker needs a configured interpreter path." :
         "No complete Python environment detected for " + absent.join(", ") + ".",
         [...(ready ? [] : [
           "Check imports in configured environments first. Reuse a compatible venv or run " +
-            (platform === "win32" ? 'python -m venv "$HOME/.local/share/acode-voice/' + id + '" in PowerShell and use Scripts/python.exe.' :
-              "python3 -m venv ~/.local/share/acode-voice/" + id + " and use its bin/python."),
+            (platform === "win32" ? 'python -m venv "$HOME/.local/share/clanker-voice/' + id + '" in PowerShell and use Scripts/python.exe.' :
+              "python3 -m venv ~/.local/share/clanker-voice/" + id + " and use its bin/python."),
           "In that environment run python -m pip install " + packages + " for missing dependencies only. " + acceleration]),
         "Set voice.paths." + key + " to its absolute Python executable in Clanker-Code settings." +
-        (id === "kokoro" ? " Point ACODE_KOKORO_PYTHON at that same interpreter for Studio." : "")],
+        (id === "kokoro" ? " Point CLANKER_KOKORO_PYTHON at that same interpreter for Studio." : "")],
         "Run python -c \"import " + modules.join(", ") + "\" and python voice/clanker_voice.py probe in the chosen environment.",
         { kind: ready ? "setup" : "install", depends: id === "kokoro" ? ["python", "espeak"] : ["python"], recommended })
     }
@@ -116,14 +117,14 @@ export function scanVoice({ home, env, config, platform, hardware, linuxSystem, 
   // Match applio() in src/context/voice.js. A stale directory with the source
   // alone must not shadow a working fallback. Windows venv paths need an
   // explicit applioPython setting because the worker probes bin/python.
-  const apps = [paths.applio, join(home, "Applio"), join(base, "Applio")].filter(p =>
+  const apps = [paths.applio, join(home, "Applio"), ...voiceRoots.map(root => join(root, "Applio"))].filter(p =>
     typeof p === "string" && file(join(p, "rvc/infer/infer.py")))
   const runtime = dir => [paths.applioPython, join(dir, ".venv/bin/python"), join(dir, "env/bin/python")].find(executable)
   const app = apps.find(runtime) || apps[0]
   const py = app && runtime(app)
   if (!py || missing(py, ["torch", "numpy"]).length) {
     voiceItem("applio", "Applio voice conversion", "The Applio inference module or its environment is missing.",
-      ["Locate an existing Applio install first. Otherwise follow the official platform guide in ~/.local/share/acode-voice/Applio. Prepare the inference dependencies, RMVPE and content embeddings only. " + acceleration,
+      ["Locate an existing Applio install first. Otherwise follow the official platform guide in ~/.local/share/clanker-voice/Applio. Prepare the inference dependencies, RMVPE and content embeddings only. " + acceleration,
         "Set voice.paths.applio to the application folder and voice.paths.applioPython to its Python executable."],
       "From that directory check from rvc.infer.infer import VoiceConverter in the selected Python. Leave the web interface closed.",
       { kind: app ? "setup" : "install", recommended: conversion, depends: ["python", "ffmpeg"], source: "https://github.com/IAHispano/Applio" })
@@ -134,10 +135,10 @@ export function scanVoice({ home, env, config, platform, hardware, linuxSystem, 
       "Verify the predictor and embedding weights against the installed release without running a user voice.",
       { kind: "setup", recommended: conversion, source: "https://github.com/IAHispano/Applio" })
   }
-  if (!conversionModel(home, base, paths, app || join(base, "Applio"), voice.rvcModel)) {
+  if (!conversionModel(home, voiceRoots, paths, app || join(voiceRoots[0], "Applio"), voice.rvcModel)) {
     voiceItem("rvc-model", "Authorized RVC voice", "No usable selected RVC model was found.",
       ["Check /voice for existing Applio and w-okada entries and fix any stale selection. Otherwise request an authorized, trusted model from the user.",
-        "Store the inference .pth and its optional matching .index in ~/.local/share/acode-voice/rvc/NAME/. Keep training checkpoints separate."],
+        "Store the inference .pth and its optional matching .index in ~/.local/share/clanker-voice/rvc/NAME/. Keep training checkpoints separate."],
       "Reopen /voice and confirm the model is listed. Never load an untrusted checkpoint.",
       { kind: "setup", recommended: conversion, depends: ["applio", "applio-assets", "kokoro", "kokoro-model"], risk: "Voice rights and checkpoint trust require review." })
   }
@@ -155,15 +156,15 @@ export function scanVoice({ home, env, config, platform, hardware, linuxSystem, 
   }))) {
     voiceItem("singer", "OpenUtau classic singer", "No selected classic bank with oto.ini and WAV samples was found.",
       ["Reuse an authorized classic bank by adding its parent to voice.paths.singers and choosing it in /voice.",
-        "If none exists, set ACODE_SINGERS to ~/.local/share/OpenUtau/Singers and create an unused synthetic bank with node tools/voice/voice.mjs bank \"Local Vowels\". It supports only a e i o u."],
+        "If none exists, set CLANKER_SINGERS to ~/.local/share/OpenUtau/Singers and create an unused synthetic bank with node tools/voice/voice.mjs bank \"Local Vowels\". It supports only a e i o u."],
       "Check node tools/voice/voice.mjs banks and confirm the bank appears in /voice. Inspect aliases and samples.",
       { kind: "setup", recommended: !synth, depends: ["ffmpeg", "espeak", "utau-python", "rubberband"] })
   }
   if (linux) {
-    const core = env.ACODE_OPENUTAU || (linuxSystem && "/opt/openutau")
+    const core = clankerEnv("OPENUTAU", env) || (linuxSystem && "/opt/openutau")
     if (!core || !["OpenUtau.Core.dll", "OpenUtau.Plugin.Builtin.dll", "libworldline.so"].every(f => file(join(core, f)))) {
       add("openutau", "Singing", features, "OpenUtau score renderer", "Studio’s Linux headless bridge needs Core, built-in plugins and WORLDLINE.",
-        ["Use the official matching Linux build. Point ACODE_OPENUTAU at the extracted directory containing OpenUtau.Core.dll, OpenUtau.Plugin.Builtin.dll and libworldline.so."],
+        ["Use the official matching Linux build. Point CLANKER_OPENUTAU at the extracted directory containing OpenUtau.Core.dll, OpenUtau.Plugin.Builtin.dll and libworldline.so."],
         "Follow the temporary Local Vowels project and render example in tools/voice/README.md. Inspect the new WAV.",
         { recommended: false, depends: ["dotnet", "singer"], source: "https://github.com/stakira/OpenUtau/releases" })
     }

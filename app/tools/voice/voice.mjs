@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { clankerEnv } from "../env.mjs"
 import { spawnSync } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -10,8 +11,10 @@ import { espeakSettings } from '../../voice/espeak.js'
 const here = dirname(fileURLToPath(import.meta.url))
 const home = homedir()
 const data = join(process.env.XDG_DATA_HOME || join(home, '.local', 'share'), 'OpenUtau')
-const singers = resolve(process.env.ACODE_SINGERS || join(data, 'Singers'))
-const boxSingers = process.env.ACODE_BOX_DIR && !process.env.ACODE_SINGERS ? join(process.env.ACODE_BOX_DIR,'tools/inputs/Singers') : undefined
+const singersOverride = clankerEnv("SINGERS")
+const boxDir = clankerEnv("BOX_DIR")
+const singers = resolve(singersOverride || join(data, 'Singers'))
+const boxSingers = boxDir && !singersOverride ? join(boxDir, 'tools/inputs/Singers') : undefined
 function banks() {
   const sources = new Map()
   for (const dir of [singers,boxSingers]) {
@@ -23,8 +26,8 @@ function banks() {
   }
   return sources
 }
-const scratch = join(process.env.XDG_CACHE_HOME || join(home, '.cache'), 'acode-tests', 'voice')
-const openUtau = resolve(process.env.ACODE_OPENUTAU || '/opt/openutau')
+const scratch = join(process.env.XDG_CACHE_HOME || join(home, '.cache'), 'clanker-code', 'voice')
+const openUtau = resolve(clankerEnv("OPENUTAU") || '/opt/openutau')
 const commands = [
   'banks',
   'project SCORE.json OUT.ustx',
@@ -167,7 +170,7 @@ function speech(engine, voice, file, output) {
     if (engine === 'espeak') {
       speakFile(voice, file, wav)
     } else if (engine === 'kokoro') {
-      const python = process.env.ACODE_KOKORO_PYTHON || join(home, 'ai-tools', 'kokoro', 'bin', 'python')
+      const python = clankerEnv("KOKORO_PYTHON") || join(home, 'ai-tools', 'kokoro', 'bin', 'python')
       const request = join(directory, 'request.jsonl')
       const response = join(directory, 'response.jsonl')
       writeFileSync(request, JSON.stringify({ id: 1, text, voice, out: wav }) + '\n')
@@ -211,7 +214,7 @@ function bank(id, manifest) {
   if (!Array.isArray(entries) || !entries.length) throw new Error('Provide a nonempty sample list.')
   mkdirSync(parent, { recursive: true })
   // Stage in the singer directory so the final rename is on the same filesystem.
-  const stage = mkdtempSync(join(parent, '.acode-bank-'))
+  const stage = mkdtempSync(join(parent, '.clanker-bank-'))
   try {
     const used = new Set()
     const oto = entries.map((entry, index) => {

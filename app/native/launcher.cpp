@@ -63,7 +63,7 @@ int main(int argc, char **argv) {
             argv + 3);
       } else {
         const auto *display = getenv("WAYLAND_DISPLAY");
-        if (const auto *saved = getenv("ACODE_WAYLAND_DISPLAY");
+        if (const auto *saved = clanker::setting("WAYLAND_DISPLAY");
             saved && *saved && (!display || !*display))
           setenv("WAYLAND_DISPLAY", saved, 1);
         const int status = run(runtime,
@@ -77,7 +77,7 @@ int main(int argc, char **argv) {
     // Removed runtime, source checkout in progress, or an inaccessible file.
   }
   const auto fallback = root / "bin" / mode;
-  setenv("ACODE_RECOVER_LAUNCH", "1", 1);
+  setenv("CLANKER_RECOVER_LAUNCH", "1", 1);
   run(fallback, {fallback.string()}, argc - 3, argv + 3);
   return 126;
 }

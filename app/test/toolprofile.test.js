@@ -59,10 +59,10 @@ test("search covers long reports, user notes, multiple terms and stable selectio
 test("boxes can override the machine catalog, normal sessions stay within their configuration", t => {
   const {root, temp} = setup(t)
   const box = path.join(temp,"box")
-  const env = { ACODE_MAIN_CONFIG: path.join(temp,"config.json") }
+  const env = { CLANKER_MAIN_CONFIG: path.join(temp,"config.json") }
   const own = inventoryRoot(box, env)
   assert.notEqual(own, root)
-  env.ACODE_BOX_DIR = box
+  env.CLANKER_BOX_DIR = box
   assert.equal(inventoryRoot(box,env),root)
   mkdirSync(own,{recursive:true})
   assert.equal(inventoryRoot(box,env),own)

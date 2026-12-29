@@ -1,3 +1,4 @@
+import { clankerEnv } from "../context/environment.js"
 import path from "node:path"
 import { randomBytes } from "node:crypto"
 import { createSignal, onCleanup, onMount } from "solid-js"
@@ -11,8 +12,8 @@ import { insertPromptText } from "./prompt"
 
 const queue = new WeakMap()
 const size = n => n>=1048576 ? (n/1048576).toFixed(1)+" MiB" : n>=1024?Math.ceil(n/1024)+" KiB":n+" B"
-const scope = () => workRoot(dataDir,process.env.ACODE_BOX_DIR)
-const title = () => process.env.ACODE_BOX_DIR ? path.basename(process.env.ACODE_BOX_DIR) : "Clanker-Code"
+const scope = () => workRoot(dataDir,clankerEnv("BOX_DIR"))
+const title = () => clankerEnv("BOX_DIR") ? path.basename(clankerEnv("BOX_DIR")) : "Clanker-Code"
 const safe = tab=>tab===active() && !tab.disposed && !isRemoteLinkInput()
 const hint = row => row.type==="user"?row.text:row.parts?.filter(p=>p.type==="text").map(p=>p.text).join(" ")
 function workError(error) {toast.show({variant:"error",message:"Cleanup · "+error.message,duration:7400})}

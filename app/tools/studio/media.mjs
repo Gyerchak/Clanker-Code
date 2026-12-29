@@ -1,3 +1,4 @@
+import { clankerEnv } from "../env.mjs"
 import {spawnSync} from "node:child_process"
 import {existsSync,mkdirSync,writeFileSync} from "node:fs"
 import {homedir} from "node:os"
@@ -105,10 +106,10 @@ export function media(command,args){
       if(Boolean(v.rig)!==Boolean(v.map)||(v.rig&&v.render))throw Error(help.retarget)
       if(v.rig){job.rig=input(v.rig,[".blend"]);job.map=input(v.map,[".json"])}
       job.render=!!v.render
-      const home=process.env.ACODE_MEDIAPIPE_HOME||join(homedir(),"ai-tools/mediapipe")
-      job.model=resolve(process.env.ACODE_POSE_MODEL||join(home,"models/pose_landmarker_full.task"))
-      job.python=process.env.ACODE_MEDIAPIPE_PYTHON||join(home,"bin/python")
-      if(!existsSync(job.model))throw Error("Set ACODE_POSE_MODEL to your local Pose Landmarker .task")
+      const home=clankerEnv("MEDIAPIPE_HOME")||join(homedir(),"ai-tools/mediapipe")
+      job.model=resolve(clankerEnv("POSE_MODEL")||join(home,"models/pose_landmarker_full.task"))
+      job.python=clankerEnv("MEDIAPIPE_PYTHON")||join(home,"bin/python")
+      if(!existsSync(job.model))throw Error("Set CLANKER_POSE_MODEL to your local Pose Landmarker .task")
     }
   }
   mkdirSync(out,{mode:0o700})

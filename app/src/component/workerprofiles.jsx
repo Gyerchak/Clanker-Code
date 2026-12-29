@@ -1,3 +1,4 @@
+import { CLANKER_ENGINE } from "../context/identity.js"
 import { config, configRevision, saveConfig } from "../context/config"
 import { availableSetups } from "../context/setupchoices.js"
 import { configuredWorkerRoles, plannedWorkerTree, updateWorkerOption, updateWorkerParent, workerChoice, workerOptions, workerProfilesEnabled, updateWorkerPolicy } from "../context/workerprofiles.js"
@@ -139,7 +140,7 @@ export function openWorkerProfiles({ roles, engine, models = [], modes = [], lev
         ...(target ? [{ title:"Reset advanced fields for this role", value:"reset", description:"Use defaults; keep the setup choice" }] : []),
       ]}
       onSelect={o => edit(o.value)}
-      footer={<text wrapMode="none" truncate>{engine === "acode" ? "Clanker-Code has no native delegation" :
+      footer={<text wrapMode="none" truncate>{engine === CLANKER_ENGINE ? "Clanker-Code has no native delegation" :
         engine ? "Native launch choices and limits depend on the adapter" : "Claude launch choices apply within configured model permissions"}</text>}/>
   }
   function byRole() {
@@ -179,7 +180,7 @@ export function openWorkerProfiles({ roles, engine, models = [], modes = [], lev
       onSelect={o => o.value === "edit" ? dialog.push(byRole, undefined, "large") :
         o.value === "more" ? otherSetups() : o.value === "advanced" ? dialog.push(() => advanced(target), undefined, "large") : save(target, o.value)}
       footer={<text wrapMode="none" truncate>{config.subagents === false ? "Delegation is disabled" :
-        engine === "acode" ? "Clanker-Code has no native delegation" :
+        engine === CLANKER_ENGINE ? "Clanker-Code has no native delegation" :
         engine ? "Native workers need access to the worker_profile tool" : "Applies to new workers · shared instruction files still apply"}</text>}/>
   }
   function pick(target) {

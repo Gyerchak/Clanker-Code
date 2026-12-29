@@ -66,7 +66,7 @@ test("Studio ignores private and unrelated files, refreshes changed images and d
 test("unboxed local Studio can discover a legacy Desktop box only for empty default work",async t=>{
   const {temp,data,box,add}=await fixture(t)
   const saved={...process.env}
-  for(const key of ["HOME","USERPROFILE","ACODE_SHARED_STATE","XDG_STATE_HOME"]) {
+  for(const key of ["HOME","USERPROFILE","CLANKER_SHARED_STATE","XDG_STATE_HOME"]) {
     process.env[key]=temp
     t.after(()=>{if(saved[key]===undefined) delete process.env[key]; else process.env[key]=saved[key]})
   }

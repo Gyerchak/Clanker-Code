@@ -18,6 +18,26 @@ External agents receive the requirement on each ordinary prompt. Their tool call
 
 For video timelines and storyboards use [REA-Animation](rea-animation.md), the separate switch below REA.
 
+## Download fallback
+
+Open `/rea` or right-click **REA**. **Download fallback** starts on, independently of local file inspection. When both Web access and Download files are allowed, it adds one instruction to the active profile. It does not grant permissions, start background downloads or send local files to a service.
+
+For an authorized download, the agent should check for an existing verified file, respect excluded hosts, and look for the same item on the creator’s own site or official accounts when the initial source fails. It should verify the result and give one answer. A login, payment or unofficial mirror still requires approval. If there is no verified copy, the agent should explain the remaining obstacle without presenting a preview as the requested file.
+
+### Look up a public TikTok post
+
+Check the handle against a link the creator controls. Use the full title and the expected length in seconds. From the project root, run the following command with the actual values.
+
+```sh
+node tools/studio.mjs creator-post --creator HANDLE --title "Full title" --seconds 33
+```
+
+This searches public metadata with an installed `yt-dlp`. It stops on the first full title match within one second and confirms the post ID, account and public MP4 format. The title comparison ignores capitalization and normalizes punctuation and spaces. Use `--limit N` to search fewer than the default 5,000 posts. Results include the canonical source URL and number of listings checked.
+
+For an authorized download, include `--out NEW.mp4` in the same command. Use an existing destination directory and a fresh filename. Studio saves up to 1 GB, checks the duration and both streams with `ffprobe`, and refuses to replace an existing file. Both commands must be on PATH. The helper uses no browser cookies or third-party download sites. The switch controls the agent’s guidance. A manual command still requires permission to access the source and destination.
+
+Confirm the opening, a distinctive moment and the ending before reporting an exact match. The same title and duration can describe a different edit. Keep the source URL with the file. Downloading a copy does not change who supplied it or grant rights to reuse its contents.
+
 ## Install the optional runtime
 
 The adapter uses the [REA project](https://github.com/morluto/rea) and expects the [rea-agents 7.2.0 package](https://www.npmjs.com/package/rea-agents/v/7.2.0). Run the following in a Unix shell from the application directory. In the public checkout that directory is `app/`.

@@ -4,6 +4,19 @@ import path from "node:path"
 import { reaAnalysis } from "../../tools/rea/formats.js"
 export { reaAnalysis }
 
+// This is an instruction for authorized downloads. File inspection remains local.
+export const downloadFallback = settings => settings?.downloadFallback !== false
+
+export function downloadGuidance(settings, web = true) {
+  if (!web || !downloadFallback(settings)) return
+  return [
+    "# Download fallback",
+    "Only for a requested, authorized download. Respect excluded hosts, permissions and source limits. Reuse an existing verified file. If a link fails, check the creator’s official site and original public cross-posts before replying. Never pass a blocked URL to a proxy or bypass sign-in, DRM or access controls. Ask before unofficial mirrors, new access or charges.",
+    "For TikTok, confirm the official handle first. Use node tools/studio.mjs creator-post --creator HANDLE --title TEXT --seconds N to search public upload metadata. Add --out NEW.mp4 only for an authorized save. Verify the creator, title, duration, decoded streams and distinctive frames against the requested work. A different edit or a preview is not a match. Keep the source URL and original provenance.",
+    "Give one concise result with the verified path and source, or one specific blocker. Avoid duplicate answers, repeated attempts on a failed route and asking again for permission already granted.",
+  ].join("\n")
+}
+
 export function reaInstructions(settings, available = true) {
   if (settings?.enabled !== true) return
   if (!available) return "# REA\nREA is selected but unavailable in this session. For applicable work report this limitation and mention /rea. Do not claim inspection or bypass tool permissions."

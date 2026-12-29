@@ -1,6 +1,7 @@
+import { CLANKER_ENGINE } from "./identity.js"
 import { allowedProvider, eligibleEndpoint, excludedModel } from "./modelpolicy.js"
 const reserved = new Set([
-  "acode", "anthropic", "claude", "openai", "google", "gemini", "deepseek", "opencode-go", "opencode-zen",
+  CLANKER_ENGINE, "clanker", "anthropic", "claude", "openai", "google", "gemini", "deepseek", "opencode-go", "opencode-zen",
   "ollama", "ollama-local", "ollama-cloud", "codex", "dsh", "opencode", "prototype",
   ...Object.getOwnPropertyNames(Object.prototype),
 ])

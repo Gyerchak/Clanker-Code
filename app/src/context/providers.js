@@ -1,3 +1,5 @@
+import { CLANKER_ENGINE, CLANKER_MODEL_PREFIX } from "./identity.js"
+import { clankerEnv } from "./environment.js"
 import { allowedProvider, eligibleEndpoint, excludedModel, eligibleModels, discoveredModels, routeExcluded, checkDispatch } from "./modelpolicy.js"
 import { currentProviderModels, providerOrder, selectableModels, upgradeFavorites } from "./modelpicker"
 import { claudeAvailable } from "./claudesdk"
@@ -378,7 +380,7 @@ async function modelsDev(force = false) {
 
 /** The main Clanker-Code's provider cache, for a box (its launcher names the main state folder). */
 function sharedModels(key        )                       {
-  const dir = process.env.ACODE_SHARED_STATE
+  const dir = clankerEnv("SHARED_STATE")
   if (!dir) return undefined
   try {
     return JSON.parse(readFileSync(path.join(dir, "providers.json"), "utf8")).models?.[key]
@@ -623,7 +625,7 @@ export function harnessStatus() {
  * "opencode/<provider/model>", and OpenCode Zen's free models (served only to opencode itself).
  */
 export function harnessModel(value                    ) {
-  if (value?.startsWith("acode/")) return { harness: harnessById("acode"), model: value.slice(6) }
+  if (value?.startsWith(CLANKER_MODEL_PREFIX)) return { harness: harnessById(CLANKER_ENGINE), model: value.slice(CLANKER_MODEL_PREFIX.length) }
   const zen = opencodeModel(value)
   if (zen) return { harness: harnessById("opencode"), model: zen }
   const split = splitModel(value)
@@ -636,7 +638,7 @@ export function splitModel(value                    )                           
   if (!value) return undefined
   // Keep the underlying provider for prices, local capabilities and variants.
   // harnessModel() alone decides who runs a turn.
-  if (value.startsWith("acode/") && value !== "acode/@current") value = value.slice(6)
+  if (value.startsWith(CLANKER_MODEL_PREFIX) && value !== CLANKER_MODEL_PREFIX + "@current") value = value.slice(CLANKER_MODEL_PREFIX.length)
   const slash = value.indexOf("/")
   if (slash < 0) return undefined
   const id = value.slice(0, slash)
@@ -805,12 +807,12 @@ export function modelRoutes(scope = "all", hosted = claudeAvailable()) {
       const row = { label: model.label ?? model.id, maxContext: model.maxContext,
         status: provider.status, appOnly: model.appOnly }
       if (!external && scope !== "other" && (scope !== "local" || provider.local)) {
-        const value = "acode/" + key
+        const value = CLANKER_MODEL_PREFIX + key
         const update = newer.get(key)
         const version = update ? "Newer · " + update : current.has(key) ? "Latest installed" : undefined
         rows.push({ ...row, value, group: "Clanker-Code · " + provider.name, version, upgraded: latest.get(value) })
       }
-      if (scope === "local" || scope === "acode") continue
+      if (scope === "local" || scope === CLANKER_ENGINE) continue
       if (external || (hosted && (scope === "other" || saved.has(key)))) {
         const name = provider.id === "opencode" && model.id.startsWith("ollama/") ? "Ollama (via opencode)" : provider.name
         rows.push({ ...row, value: key, group: external ? name : "Claude Code · " + name, upgraded: latest.get(key) })

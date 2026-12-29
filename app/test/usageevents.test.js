@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url"
 import { buildSync } from "esbuild"
 
 test("usage snapshots retain inference identity across windows, forks and corrections", t => {
-  const root = mkdtempSync(path.join(tmpdir(), "acode-usage-"))
+  const root = mkdtempSync(path.join(tmpdir(), "clanker-usage-"))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   symlinkSync(fileURLToPath(new URL("../node_modules", import.meta.url)), path.join(root, "node_modules"), "junction")
   buildSync({ bundle: true, format: "esm", platform: "node", packages: "external",
@@ -38,7 +38,8 @@ test("usage snapshots retain inference identity across windows, forks and correc
     const usage = { provider: "ollama", model: "local", input: 5, cached: 3, write: 3, output: 2, extra: "private" }
     const turns = [{ type: "assistant", id: "turn", start: time-1, end: time,
       acodeUsage: [usage, { ...usage, time: time+1 }] }]
-    for (const id of ["first", "fork"]) writeConversation(id, cwd, "acode", turns)
+    writeConversation("first", cwd, "acode", turns)
+    writeConversation("fork", cwd, "acode", turns.map(({acodeUsage,...turn})=>({...turn,clankerUsage:acodeUsage})))
     const original = await read("first", "acode")
     assert.deepEqual(original.rows[0], { key: "acode/turn/0", time, provider: "ollama", model: "local",
       input: 5, output: 2, cached: 3, write: 2, tokens: 7, amount: 0, child: false, partial: false })

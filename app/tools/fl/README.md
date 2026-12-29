@@ -25,7 +25,7 @@ Use the same launcher and prefix that already run the DAW. If sound fails, check
 
 ## Native Linux render path
 
-Use a dedicated Python environment at `~/.local/share/clanker-code/tools/audio/venv` or set ACODE_AUDIO_HOME to the parent of venv and vst3. The tested Python environment has Pedalboard, Mido and NumPy. Keep approved Linux VST3 bundles in the adjacent vst3 directory. The renderer only addresses the names in render.py.
+Use a dedicated Python environment at `~/.local/share/clanker-code/tools/audio/venv` or set CLANKER_AUDIO_HOME to the parent of venv and vst3. The tested Python environment has Pedalboard, Mido and NumPy. Keep approved Linux VST3 bundles in the adjacent vst3 directory. The renderer only addresses the names in render.py.
 
 - [JS80P](https://github.com/attilammagyar/js80p/releases) uses JS80P.vst3/Contents/x86_64-linux/JS80P.so on this Linux host. The Windows build is a separate download.
 - [Dragonfly Reverb](https://github.com/michaelwillis/dragonfly-reverb/releases) provides room, hall, plate and early reflections.

@@ -10,7 +10,7 @@ import { importUsage, savedUsageSessions } from "../src/context/usageimport.js"
 const minute = 60000
 const now = Date.UTC(2025, 11, 12, 12)
 function fixture(t) {
-  const dir = mkdtempSync(path.join(tmpdir(), "acode-usage-"))
+  const dir = mkdtempSync(path.join(tmpdir(), "clanker-usage-"))
   const app = usageArchive(dir, "acode"), box = usageArchive(dir, "box")
   t.after(() => {
     app.close()

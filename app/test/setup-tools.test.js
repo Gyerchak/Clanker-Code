@@ -71,7 +71,7 @@ test("hardware reports recognize device-specific targeting, use stable prompt da
 })
 
 test("a new scan removes satisfied checks and does not include credentials, user text or unrelated configuration", async t=>{
-  const home=mkdtempSync(join(tmpdir(),"acode-setup-"))
+  const home=mkdtempSync(join(tmpdir(),"clanker-setup-"))
   t.after(()=>rmSync(home,{force:true,recursive:true}))
   const marker="never-include-this"
   const context={home,root:home,env:{PATH:join(home,"bin")},config:{promptHistory:[marker],providers:{custom:{apiKey:marker}},voice:{kokoroVoice:marker}},hardware,system:false}
@@ -90,7 +90,7 @@ test("a new scan removes satisfied checks and does not include credentials, user
 })
 
 test("the selected platform supplies package lookup and verification without cross-platform commands",async t=>{
-  const home=mkdtempSync(join(tmpdir(),"acode-pkg-"))
+  const home=mkdtempSync(join(tmpdir(),"clanker-pkg-"))
   t.after(()=>rmSync(home,{force:true,recursive:true}))
   const program=join(home,"apt")
   writeFileSync(program,"#!/bin/sh\nexit 99",{mode:0o755})

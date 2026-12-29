@@ -165,7 +165,7 @@ function makeEndpoint(scheme, host, port, trust) {
         else if (t.ca) ok = socket.authorized
         if (!ok) {
           const err = new Error(t.pin ? "the server's certificate changed" : "the server's certificate is not trusted")
-          err.code = t.pin ? "ACODE_PIN_MISMATCH" : "ACODE_NOT_TRUSTED"
+          err.code = t.pin ? "CLANKER_PIN_MISMATCH" : "CLANKER_NOT_TRUSTED"
           err.fingerprint = fp
           socket.destroy()
           return cb(err)
@@ -546,7 +546,7 @@ async function openServer(target, ui) {
     } catch (err) {
       destroyEndpoint(ep)
       lastErr = { err, ep }
-      if (err.code === "ACODE_PIN_MISMATCH") {
+      if (err.code === "CLANKER_PIN_MISMATCH") {
         ui.say("")
         ui.say("WARNING: THE SERVER'S CERTIFICATE HAS CHANGED")
         ui.say(`  Server:            ${bareName}`)
@@ -556,7 +556,7 @@ async function openServer(target, ui) {
         ui.say(`If you know it was regenerated, run: clanker-connect --forget ${bareName}   and connect again.`)
         throw new Abort("refusing to connect")
       }
-      if (err.code === "ACODE_NOT_TRUSTED") throw new Abort("the server's certificate is not trusted any more; forget it (--forget) and connect again")
+      if (err.code === "CLANKER_NOT_TRUSTED") throw new Abort("the server's certificate is not trusted any more; forget it (--forget) and connect again")
       if (scheme === "https" && schemes.length > 1 && looksLikeNoTls(err)) continue // TLS is off on that server
       if (scheme === "https" && entry?.scheme === "https" && looksLikeNoTls(err))
         throw new Abort("the server no longer answers with TLS; not falling back to plain http (use http://… explicitly if you really want that)")

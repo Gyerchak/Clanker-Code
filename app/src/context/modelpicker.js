@@ -1,3 +1,4 @@
+import { CLANKER_ENGINE, CLANKER_MODEL_PREFIX } from "./identity.js"
 import { allowedProvider, eligibleModels, excludedModel } from "./modelpolicy.js"
 
 // Picker and favorite policy. Session, billing and transcript layers still understand historical ids.
@@ -136,7 +137,7 @@ export function upgradeFavorites(favorites = [], favoriteVariants = {}, provider
   favoriteVariants = Object.fromEntries(Object.entries(favoriteVariants).filter(([id]) => !excludedModel(id)))
   if (!favorites.length) return { favorites, favoriteVariants, upgrades: [] }
   const newest = new Map()
-  const usesAcode = favorites.some(value => typeof value === "string" && value.startsWith("acode/"))
+  const usesClanker = favorites.some(value => typeof value === "string" && value.startsWith(CLANKER_MODEL_PREFIX))
   function offer(value) {
     const v = favoriteRelease(value)
     if (v && newer(v, newest.get(v.key))) newest.set(v.key, v)
@@ -147,7 +148,7 @@ export function upgradeFavorites(favorites = [], favoriteVariants = {}, provider
       if (model.deprecated || !model.id || excludedModel(model)) continue
       const value = provider.id + "/" + model.id
       offer(value)
-      if (usesAcode && provider.id !== "acode") offer("acode/" + value)
+      if (usesClanker && provider.id !== CLANKER_ENGINE) offer(CLANKER_MODEL_PREFIX + value)
     }
   }
   for (const model of claudeModels) {

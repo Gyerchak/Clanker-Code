@@ -10,9 +10,9 @@ import { cacheDir as appCache } from "../context/paths"
 export const cacheDir = path.join(appCache, "plugins")
 
 // Clanker-Code's install root (dist/ lives directly under it).
-const acodeRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
-const acodeRootUrl = pathToFileURL(acodeRoot + path.sep).href
-const HOST = Symbol.for("acode.host")
+const clankerRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+const clankerRootUrl = pathToFileURL(clankerRoot + path.sep).href
+const HOST = Symbol.for("clanker.host")
 
 /** Modules plugins must share with Clanker-Code (one Solid runtime, one renderer). */
 export function provideHostModules(modules                                         ) {
@@ -31,18 +31,18 @@ function installHooks() {
   hooks({
     resolve(specifier        , context     , next     ) {
       const parent                     = context.parentURL
-      const fromAcode = !!parent?.startsWith(acodeRootUrl)
-      if (SHARED.has(specifier) && !fromAcode) return { url: `acode-host:${specifier}`, shortCircuit: true }
+      const fromClanker = !!parent?.startsWith(clankerRootUrl)
+      if (SHARED.has(specifier) && !fromClanker) return { url: `clanker-host:${specifier}`, shortCircuit: true }
       return next(specifier, context)
     },
     load(url        , context     , next     ) {
-      if (url.startsWith("acode-host:")) {
-        const spec = url.slice("acode-host:".length)
+      if (url.startsWith("clanker-host:")) {
+        const spec = url.slice("clanker-host:".length)
         const host = (globalThis       )[HOST]?.[spec]
-        if (!host) throw new Error(`acode does not provide ${spec}`)
+        if (!host) throw new Error(`Clanker-Code does not provide ${spec}`)
         const names = Object.keys(host).filter((name) => name !== "default" && /^[A-Za-z_$][\w$]*$/.test(name))
         const source = [
-          `const m = globalThis[Symbol.for("acode.host")][${JSON.stringify(spec)}];`,
+          `const m = globalThis[Symbol.for("clanker.host")][${JSON.stringify(spec)}];`,
           ...names.map((name) => `export const ${name} = m[${JSON.stringify(name)}];`),
           `export default m.default ?? m;`,
         ].join("\n")
@@ -68,7 +68,7 @@ function compile(file        ) {
   if (cached && cached.mtime === mtime) return cached.code
   if (!babel) {
     // Babel and the Solid preset are dependencies of @opentui/solid; resolve them from there.
-    const solidRequire = createRequire(path.join(acodeRoot, "node_modules", "@opentui", "solid", "index.js"))
+    const solidRequire = createRequire(path.join(clankerRoot, "node_modules", "@opentui", "solid", "index.js"))
     babel = {
       transformSync: solidRequire("@babel/core").transformSync,
       solid: solidRequire("babel-preset-solid"),
@@ -98,7 +98,7 @@ function exportTarget(value         )                     {
   return undefined
 }
 
-/** Resolve an npm plugin installed under Clanker-Code's plugin cache: exports["./tui"], then "acode", then the main entry. */
+/** Resolve an npm plugin installed under Clanker-Code's plugin cache: Clanker manifest entry, TUI export or main entry. */
 function resolveNpm(spec        ) {
   const name = spec.startsWith("@") ? spec.split("@").slice(0, 2).join("@") : spec.split("@")[0]
   const dir = path.join(cacheDir, "node_modules", name)
@@ -111,7 +111,7 @@ function resolveNpm(spec        ) {
     entry = exportTarget(exportsField["./tui"]) ?? exportTarget(exportsField["."])
     if (!entry && !Object.keys(exportsField).some((key) => key.startsWith("."))) entry = exportTarget(exportsField)
   } else entry = exportTarget(exportsField)
-  entry = (typeof pkg.acode === "string" ? pkg.acode : typeof pkg.occ === "string" ? pkg.occ : undefined) ?? entry ?? pkg.module ?? pkg.main ?? "index.js"
+  entry = [pkg.clanker, pkg.acode, pkg.occ].find(value => typeof value === "string" && value) ?? entry ?? pkg.module ?? pkg.main ?? "index.js"
   return { file: path.resolve(dir, entry ), root: dir }
 }
 

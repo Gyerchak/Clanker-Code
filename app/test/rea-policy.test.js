@@ -45,7 +45,7 @@ test("Clanker-Code checks REA permission separately after a successful supported
   t.after(() => rm(cwd, {force:true, recursive:true}))
   await writeFile(join(cwd,"example.js"), "const value = 2")
   const bundle = await build({
-    entryPoints:[fileURLToPath(new URL("../src/context/acodeclient.js",import.meta.url))],
+    entryPoints:[fileURLToPath(new URL("../src/context/clankerclient.js",import.meta.url))],
     bundle:true, platform:"node", format:"esm", write:false,
     plugins:[{name:"offline",setup(builder) {
       builder.onLoad({filter:/[\\/]context[\\/](providers|proxy|version|conversations)\.js$/}, () => ({
@@ -53,10 +53,10 @@ test("Clanker-Code checks REA permission separately after a successful supported
       }))
     }}],
   })
-  const { AcodeClient } = await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].contents).toString("base64"))
+  const { ClankerClient } = await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].contents).toString("base64"))
   const permissions = []
   let enabled = true, allow = false, calls = 0
-  const client = new AcodeClient(cwd, { update() {} }, {
+  const client = new ClankerClient(cwd, { update() {} }, {
     mode:() => "build", enabled:() => enabled,
     permission(tool) {
       permissions.push(tool.name)
@@ -81,7 +81,7 @@ test("Clanker-Code checks REA permission separately after a successful supported
   assert.deepEqual(permissions, ["Read","Read","rea_inspect","Read","rea_inspect","Read"])
 
   await writeFile(join(cwd,"clip.mp4"),Buffer.from([0,1,2]))
-  const video = new AcodeClient(cwd, { update() {} }, {
+  const video = new ClankerClient(cwd, { update() {} }, {
     mode:() => "plan", enabled:() => enabled,
     permission(tool) {
       permissions.push(tool.name)

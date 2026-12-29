@@ -2,7 +2,7 @@ import { openAnti, reviewLast, toggleAnti } from "../component/anti-slop"
 import { antiGuidance, antiTools, reviewReply } from "../context/anti-slop"
 import { openToolSetup } from "../component/tool-setup"
 import { afterSetup } from "../context/setup-tools"
-// acode-tools: the behaviour parts of the access settings (per harness, see context/access.js).
+// clanker-tools: the behaviour parts of the access settings (per harness, see context/access.js).
 //   Prefer installed tools (on by default) — use the tools already on the machine instead of generating the same work.
 //   Install software (off by default) — allowed to set up new tools when that clearly pays off.
 //   Download files (follows Install software until set) — model weights, datasets, archives.
@@ -44,8 +44,8 @@ export const toolsPlugin         = (api) => {
   }
   api.lifecycle.onDispose(onSessionEvent(afterSetup))
   api.lifecycle.onDispose(onSessionEvent(reviewReply))
-  api.lifecycle.onDispose(registerPromptPart("acode-anti-slop",antiGuidance))
-  api.lifecycle.onDispose(registerToolPart("acode-anti-slop",antiTools))
+  api.lifecycle.onDispose(registerPromptPart("clanker-anti-slop",antiGuidance))
+  api.lifecycle.onDispose(registerToolPart("clanker-anti-slop",antiTools))
   api.keymap.registerLayer({commands:[
     {name:"antislop.toggle",title:"Toggle Anti-slop optimization",category:"Tools",run:toggleAnti},
     {name:"antislop.settings",title:"Anti-slop · review and filters",category:"Tools",slashName:"anti-slop",slashAliases:["antislop"],run:openAnti},
@@ -53,8 +53,8 @@ export const toolsPlugin         = (api) => {
   ]})
   api.keymap.registerLayer({commands:[{ name:"tools.setup", title:"Set up missing local tools", category:"Tools",
     slashName:"setup-tools", slashAliases:["tool-setup"], run:()=>openToolSetup() }]})
-  api.lifecycle.onDispose(registerPromptPart("acode-tools-prefer", (context) => (access(context).preferTools && (config.preferTools || guidance(context,"preferTools")) ? toolPrompt(localInventory(root)) : undefined)))
-  api.lifecycle.onDispose(registerPromptPart("acode-tools-install", (context) => (access(context).installTools ? INSTALL_TOOLS_ON : guidance(context,"installTools") ? INSTALL_TOOLS_OFF : undefined)))
-  api.lifecycle.onDispose(registerPromptPart("acode-tools-downloads", (context) => (access(context).downloads ? DOWNLOADS_ON : guidance(context,"downloads") ? DOWNLOADS_OFF : undefined)))
-  api.lifecycle.onDispose(registerPromptPart("acode-tools-web", (context) => (access(context).web ? undefined : WEB_OFF)))
+  api.lifecycle.onDispose(registerPromptPart("clanker-tools-prefer", (context) => (access(context).preferTools && (config.preferTools || guidance(context,"preferTools")) ? toolPrompt(localInventory(root)) : undefined)))
+  api.lifecycle.onDispose(registerPromptPart("clanker-tools-install", (context) => (access(context).installTools ? INSTALL_TOOLS_ON : guidance(context,"installTools") ? INSTALL_TOOLS_OFF : undefined)))
+  api.lifecycle.onDispose(registerPromptPart("clanker-tools-downloads", (context) => (access(context).downloads ? DOWNLOADS_ON : guidance(context,"downloads") ? DOWNLOADS_OFF : undefined)))
+  api.lifecycle.onDispose(registerPromptPart("clanker-tools-web", (context) => (access(context).web ? undefined : WEB_OFF)))
 }

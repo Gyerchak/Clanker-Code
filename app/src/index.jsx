@@ -1,3 +1,5 @@
+import { CLANKER_MODEL_PREFIX } from "./context/identity.js"
+import { clankerEnv, clearClankerEnv } from "./context/environment.js"
 import { help } from "./context/help"
 import { appVersion } from "./context/version"
 import * as opentuiCore from "@opentui/core"
@@ -48,7 +50,7 @@ function parseArgs(argv          ) {
         args.resume = next
         i++
       } else args.resume = true
-    } else if (arg === "-m" || arg === "--model") args.model = argv[++i]?.replace(/^(?:clanker|ccode)\//,"acode/")
+    } else if (arg === "-m" || arg === "--model") args.model = argv[++i]?.replace(/^(?:clanker|ccode)\//,CLANKER_MODEL_PREFIX)
     else if (arg === "-p" || arg === "--prompt") args.prompt = argv[++i]
     else if (arg === "--game" || arg === "--factory") args.game = arg
     else if (arg === "--background") args.background = true
@@ -61,7 +63,7 @@ function parseArgs(argv          ) {
   if (rest.length) {
     const first = rest[0]
     try {
-      // `acode <dir>` opens a project directory, like `opencode <dir>`.
+      // `clanker <dir>` opens a project directory, like `opencode <dir>`.
       const stat = statSync(first)
       if (stat.isDirectory()) {
         process.chdir(first)
@@ -74,8 +76,8 @@ function parseArgs(argv          ) {
 }
 
 const args = parseArgs(process.argv.slice(2))
-const recovering = process.env.ACODE_CRASH_RECOVERY === "1"
-delete process.env.ACODE_CRASH_RECOVERY
+const recovering = clankerEnv("CRASH_RECOVERY") === "1"
+clearClankerEnv(process.env, "CRASH_RECOVERY")
 const handoff = takeHandoff()
 // `clanker --pair`: the pairing codes of the Remote servers running now (a background one has no window to show it).
 if (args.pair) {
@@ -112,17 +114,17 @@ provideHostModules({ "solid-js": solid, "solid-js/store": solidStore, "@opentui/
 
 // The web app (clanker-web) runs this same program without a terminal: it draws into memory, and the browser gets
 // the chats through the web server (and, for everything else, this screen as a live "terminal view").
-// Background mode (clanker --background, or ACODE_BACKGROUND=1) runs headless too, but without the launcher: no browser,
-// no ACODE_WEB_* settings, and the Remote server is what reaches it.
-const background = !!args.background || process.env.ACODE_BACKGROUND === "1"
-delete process.env.ACODE_BACKGROUND
-const headless = background || process.env.ACODE_HEADLESS === "1"
+// Background mode (clanker --background, or CLANKER_BACKGROUND=1) runs headless too, but without the launcher: no browser,
+// no CLANKER_WEB_* settings, and the Remote server is what reaches it.
+const background = !!args.background || clankerEnv("BACKGROUND") === "1"
+clearClankerEnv(process.env, "BACKGROUND")
+const headless = background || clankerEnv("HEADLESS") === "1"
 // What clanker-web passed in, read once: then gone from the environment, so programs started from here (a new terminal
 // window, a harness) don't start headless on the same port too.
-const webEnv = {}
-for (const key of ["ACODE_HEADLESS", "ACODE_WEB_COLS", "ACODE_WEB_ROWS", "ACODE_WEB_PORT", "ACODE_WEB_TOKEN", "ACODE_WEB_CODE", "ACODE_WEB_CONTROL", "ACODE_WEB_USERS", "ACODE_WEB_USER"]) {
-  webEnv[key] = process.env[key]
-  delete process.env[key]
+const webEnv = { legacyReady: process.env.CLANKER_WEB_PORT == null && process.env.ACODE_WEB_PORT != null }
+for (const key of ["HEADLESS", "WEB_COLS", "WEB_ROWS", "WEB_PORT", "WEB_TOKEN", "WEB_CODE", "WEB_CONTROL", "WEB_USERS", "WEB_USER"]) {
+  webEnv["CLANKER_" + key] = clankerEnv(key)
+  clearClankerEnv(process.env, key)
 }
 // Discovery can close an adapter pipe. The ACP client handles EPIPE.
 // A SIGPIPE must not destroy the dialog host in web or terminal windows.
@@ -132,8 +134,8 @@ if (headless) {
   const { createTestRenderer } = await import("@opentui/core/testing")
   memory = await createTestRenderer({
     exitSignals,
-    width: Number(webEnv.ACODE_WEB_COLS) || 150,
-    height: Number(webEnv.ACODE_WEB_ROWS) || 46,
+    width: Number(webEnv.CLANKER_WEB_COLS) || 150,
+    height: Number(webEnv.CLANKER_WEB_ROWS) || 46,
     kittyKeyboard: true,
     nativeSceneVerify: false,
     exitOnCtrlC: false,
@@ -184,10 +186,10 @@ function updateBlocker() {
 function replaceRuntime(_bundle, saved) {
   // Keep the PID and the window registry entry so siblings never adopt these
   // tabs. Never replay argv, which may contain a prompt, --resume or --continue.
-  const env = { ...process.env, ACODE_LIVE_TABS: saved }
-  if (background) env.ACODE_BACKGROUND = "1"
+  const env = { ...process.env, CLANKER_LIVE_TABS: saved }
+  if (background) env.CLANKER_BACKGROUND = "1"
   for (const [name, value] of Object.entries(webEnv)) {
-    if (value !== undefined && name !== "ACODE_WEB_CODE") env[name] = value
+    if (value !== undefined && name.startsWith("CLANKER_") && name !== "CLANKER_WEB_CODE") env[name] = value
   }
   flushConfig()
   exiting = true
@@ -202,7 +204,7 @@ function replaceRuntime(_bundle, saved) {
   } catch (error) {
     log("live update failed", error.code)
     closeWindow()
-    process.stderr.write("Automatic update failed. Open acode again to restore your saved tabs.\n")
+    process.stderr.write("Automatic update failed. Open clanker again to restore your saved tabs.\n")
     process.exit(1)
   }
 }
@@ -379,7 +381,7 @@ createRoot(async () => {
     destination = await startFresh()
     await restoreTabs({ keepActive: true })
   } else {
-    // Plain `acode` reopens the tabs left open last time, or else the most recent session.
+    // Plain `clanker` reopens the tabs left open last time, or else the most recent session.
     const restored = await restoreTabs()
     if (!restored && args.resume !== true) await continueLast({ automatic: true })
     else if (!restored) await startFresh()

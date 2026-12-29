@@ -1,5 +1,5 @@
-// Broker IDs and old adapter titles still use the original server name.
-const clankerTool = /^(?:mcp__acode__|acode(?:\s*[:·]\s*|\.))([\w-]+)(?=\s|$|\()/
+// Saved calls and older adapters can still use the original server name.
+const clankerTool = /^(?:mcp__(?:clanker|acode)__|(?:clanker|acode)(?:\s*[:·]\s*|\.))([\w-]+)(?=\s|$|\()/
 
 export const isClankerToolLabel = (label) => typeof label === "string" && clankerTool.test(label)
 export const formatClankerTool = (id) => `Clanker-Code · ${id}`

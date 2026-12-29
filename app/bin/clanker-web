@@ -1,6 +1,4 @@
 #!/bin/sh
-if [ -n "${CLANKER_NODE:-${CCODE_NODE:-}}" ]; then export ACODE_NODE="${CLANKER_NODE:-$CCODE_NODE}"; fi
-if [ -n "${CLANKER_NATIVE:-${CCODE_NATIVE:-}}" ]; then export ACODE_NATIVE="${CLANKER_NATIVE:-$CCODE_NATIVE}"; fi
 # clanker-web — Clanker-Code as a desktop app in a browser window (Chromium-based or Firefox). See web/launch.mjs.
 # Follow relative links too, including on macOS without GNU readlink.
 self=$0
@@ -9,10 +7,13 @@ while [ -L "$self" ]; do
   case "$link" in /*) self=$link ;; *) self="$(dirname "$self")/$link" ;; esac
 done
 DIR="$(cd -P "$(dirname "$self")/.." && pwd)" || exit 1
-if [ "${1:-}" != --doctor ] && [ -z "${ACODE_RECOVER_LAUNCH:-}" ] && [ "${ACODE_NATIVE:-1}" != 0 ] && [ -x "$DIR/dist/clanker" ]; then
-  exec "$DIR/dist/clanker" "clanker-web" "${ACODE_NODE:-$(command -v node 2>/dev/null)}" "$@"
+native="${CLANKER_NATIVE:-${CCODE_NATIVE:-${ACODE_NATIVE:-1}}}"
+recovered_launcher="${CLANKER_RECOVER_LAUNCH:-${CCODE_RECOVER_LAUNCH:-${ACODE_RECOVER_LAUNCH:-}}}"
+runtime="${CLANKER_NODE:-${CCODE_NODE:-${ACODE_NODE:-$(command -v node 2>/dev/null)}}}"
+if [ "${1:-}" != --doctor ] && [ -z "$recovered_launcher" ] && [ "$native" != 0 ] && [ -x "$DIR/dist/clanker" ]; then
+  exec "$DIR/dist/clanker" "clanker-web" "$runtime" "$@"
 fi
-unset ACODE_RECOVER_LAUNCH
+unset CLANKER_RECOVER_LAUNCH CCODE_RECOVER_LAUNCH ACODE_RECOVER_LAUNCH
 . "$DIR/scripts/node.sh"
 if [ ! -f "$DIR/dist/index.js" ] || [ ! -f "$DIR/dist/web/app.js" ] || [ ! -f "$DIR/dist/live.json" ] ||
    [ -n "$(find "$DIR/src" "$DIR/web" "$DIR/phone" "$DIR/native" "$DIR/scripts" "$DIR/package.json" -type f -newer "$DIR/dist/index.js" 2>/dev/null | head -n 1)" ]; then

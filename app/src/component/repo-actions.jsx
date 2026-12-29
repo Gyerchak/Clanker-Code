@@ -1,3 +1,4 @@
+import { clankerEnv } from "../context/environment.js"
 import path from "node:path"
 import { createSignal } from "solid-js"
 import { active, tabs } from "../context/tabs"
@@ -84,7 +85,7 @@ const here=()=>repoWorkspace(active().store.cwd || process.cwd())
 const idle=cwd=>!tabs().some(t=>!t.disposed &&
   repoWorkspace(t.store.cwd||process.cwd())===cwd && (t.store.status==="running" || t.store.pause))
 export function restoreBoxAuto() {
-  watchBoxAuto(()=>idle(process.env.ACODE_BOX_DIR),notify)
+  watchBoxAuto(()=>idle(clankerEnv("BOX_DIR")),notify)
 }
 const local=cwd=>!isRemoteLinkInput() && cwd===here()
 const targetLabel=target=>target.label+" · "+target.name

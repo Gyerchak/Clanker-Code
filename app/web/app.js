@@ -1348,11 +1348,11 @@ function renderDialog() {
     }
     if (d.reorder && option.draggable !== false) {
       row.draggable = true
-      row.ondragstart = event => event.dataTransfer.setData("application/acode-row", option.value)
+      row.ondragstart = event => event.dataTransfer.setData("application/clanker-row", option.value)
       row.ondragover = event => event.preventDefault()
       row.ondrop = event => {
         event.preventDefault()
-        const value = event.dataTransfer.getData("application/acode-row")
+        const value = event.dataTransfer.getData("application/clanker-row")
         if (value && value !== option.value) void dialogAct("reorder",{value,target:option.value})
       }
     }

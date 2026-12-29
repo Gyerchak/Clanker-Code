@@ -51,7 +51,7 @@ test("blender rejects scripts, invalid render settings and existing destinations
 })
 
 test("blender saves editable copies, renders a GLB orbit and replays its authored timeline",
-  {skip:process.env.ACODE_BLENDER_RENDER_TEST!=="1"}, t=>{
+  {skip:(process.env.CLANKER_BLENDER_RENDER_TEST ?? process.env.ACODE_BLENDER_RENDER_TEST)!=="1"}, t=>{
     const {run,read,opts} = fixture(t)
     run("cut stone.obj","--out","model","--mode","model","--glb")
     assert.equal(read("cut stone.obj").toString(),stone)
@@ -80,7 +80,7 @@ test("blender saves editable copies, renders a GLB orbit and replays its authore
   })
 
 test("blender demo includes a moving orrery and previews one authored second",
-  {skip:process.env.ACODE_BLENDER_RENDER_TEST!=="1"}, t=>{
+  {skip:(process.env.CLANKER_BLENDER_RENDER_TEST ?? process.env.ACODE_BLENDER_RENDER_TEST)!=="1"}, t=>{
     const {run,read}=fixture(t)
     run("--demo","--mode","animation","--preview","--size","128x72","--samples","1","--glb","--out","demo")
     const {start,end,fps,scene}=JSON.parse(read("demo/render.json"))

@@ -36,7 +36,7 @@ test("all bundled cards are usable, each technical preference has a route",()=>{
 
 test("box and personal recipes are local, bounded and cannot replace a bundled ID",t=>{
  const dir=scratch(t), box=join(dir,"box"), main=join(dir,"config")
- const roots=workflowRoots(join(dir,"own"),{ACODE_BOX_DIR:box,ACODE_MAIN_CONFIG:join(main,"config.json")})
+ const roots=workflowRoots(join(dir,"own"),{CLANKER_BOX_DIR:box,CLANKER_MAIN_CONFIG:join(main,"config.json")})
  assert.equal(roots.length,4)
  const local=roots.at(-1)
  mkdirSync(local,{recursive:true})
@@ -53,7 +53,7 @@ test("box and personal recipes are local, bounded and cannot replace a bundled I
  const prompt=workflowPrompt(readWorkflows(roots,["mine"]))
  assert.match(prompt,/Private fixture/)
  assert.doesNotMatch(prompt,/score\.md|480 ticks/)
- assert.deepEqual(readiness({tools:["nonexistent-acode-tool-xyz"],optional:[]}).missing,["nonexistent-acode-tool-xyz"])
+ assert.deepEqual(readiness({tools:["nonexistent-clanker-tool-xyz"],optional:[]}).missing,["nonexistent-clanker-tool-xyz"])
 })
 
 test("every style reaches picture, sound, voice and a playable original arrangement",()=>{

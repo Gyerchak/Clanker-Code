@@ -1,3 +1,4 @@
+import { CLANKER_ENGINE } from "./identity.js"
 import { spawn } from "node:child_process"
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
@@ -556,7 +557,7 @@ function run(file, args, env, cwd, timeout = 60_000) {
 /** Delete a harness session from this window's store. */
 export async function deleteHarnessSession(id, engine = harnessSessionEngine(id)) {
   if (!id) return false
-  if (engine === "acode" || acpClient(engine)) {
+  if (engine === CLANKER_ENGINE || acpClient(engine)) {
     // The caller forgets Clanker-Code's index and transcript. Native deletion
     // isn't portable across these adapters and needs their own interface.
     forgetHarnessTitle(id)
@@ -675,7 +676,7 @@ export function codexStats(id, cwd) {
   }
 }
 
-// Older native threads may predate acode's portable record. Import visible
+// Older native threads may predate Clanker-Code's portable record. Import visible
 // messages only, excluding tool output, environment instructions and reasoning.
 // This is used on demand when opening a chat, never while listing sessions.
 export function nativeHistory(engine, id, cwd) {

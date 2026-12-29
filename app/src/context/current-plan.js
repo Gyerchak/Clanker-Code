@@ -105,7 +105,7 @@ export function latestPlan(messages) {
       }
       if (part.name === "update_plan" && Array.isArray(part.input?.plan) && part.status !== "error")
         return checklist(part.input.plan)
-      if (["TodoWrite", "todowrite", "mcp__acode__todowrite"].includes(part.name) && Array.isArray(part.input?.todos) && part.status !== "error")
+      if (["TodoWrite", "todowrite", "mcp__clanker__todowrite", "mcp__acode__todowrite"].includes(part.name) && Array.isArray(part.input?.todos) && part.status !== "error")
         return checklist(part.input.todos)
     }
     if (snapshot) return snapshot.entries ? checklist(snapshot.entries) : markdownPlan(snapshot.markdown, true)

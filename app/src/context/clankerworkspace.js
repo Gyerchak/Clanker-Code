@@ -62,7 +62,7 @@ async function textFile(file, signal) {
 async function save(file, content, signal, previous) {
   if (Buffer.byteLength(content) > maxFile || content.includes("\0")) throw new Error("Expected text up to 2 MiB.")
   signal?.throwIfAborted()
-  const destination = previous ? path.join(path.dirname(file), ".acode-" + randomUUID()) : file
+  const destination = previous ? path.join(path.dirname(file), ".clanker-" + randomUUID()) : file
   const handle = await open(destination, "wx", previous ? 0o600 : 0o666)
   try {
     try {

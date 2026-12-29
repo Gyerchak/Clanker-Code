@@ -15,11 +15,11 @@ function mock(t, terminal) {
   writeFileSync(join(cwd, terminal), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 })
   const env = {
     PATH: cwd + ":" + process.env.PATH, HOME: cwd, XDG_CONFIG_HOME: config,
-    ACODE_NODE: process.execPath, TERMINAL: terminal,
+    CLANKER_NODE: process.execPath, TERMINAL: terminal,
   }
   const args = ["--title", "Test box", "command path", "one argument"]
   const launch = (base = "") => execFileSync(launcher, args, {
-    cwd, env: { ...env, ACODE_WINDOW_BASE: base }, encoding: "utf8",
+    cwd, env: { ...env, CLANKER_WINDOW_BASE: base }, encoding: "utf8",
   }).trimEnd().split("\n")
   return { config, launch }
 }

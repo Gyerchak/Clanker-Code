@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { clankerEnv } from "./env.mjs"
 import {assets,input,images,mentioned,isAssetName} from "./studio/assets.mjs"
 import {media} from "./studio/media.mjs"
 import {exclusions} from "./studio/prompt-review.mjs"
@@ -13,6 +14,7 @@ import {toolRoot, readWorkflows, workflowRoots, readiness, previewWorkflow} from
 import {plan, styles, resolveDirection, selectedQuality} from "./studio/direction.mjs"
 
 const help = `Clanker-Code Studio · all file arguments are relative to your working directory
+  creator-post --creator HANDLE --title TEXT --seconds N [--limit N] [--out NEW.mp4]
   instructions [--root DIR] [TARGET …]   list relevant project guidance for TopQuality
   assets prepare --out NEW_FOLDER [--subject LABEL] FILE|own-NAME … [--needs LABEL]
   assets init | list | find own-NAME | add FAMILY NAME FILE …
@@ -58,11 +60,12 @@ function launch(cmd,file,args) {
   const env={...process.env,PYTHONDONTWRITEBYTECODE:"1"}
   const tessdata=join(homedir(),".local/share/clanker-code/tools/tessdata")
   if(file.endsWith("utility/run.mjs") && !env.TESSDATA_PREFIX && existsSync(join(tessdata,"pol.traineddata")))env.TESSDATA_PREFIX=tessdata
-  if(env.ACODE_BOX_SCRATCH) {
-    mkdirSync(env.ACODE_BOX_SCRATCH,{recursive:true})
-    env.TMPDIR=env.ACODE_BOX_SCRATCH
-    env.XDG_CACHE_HOME=join(env.ACODE_BOX_SCRATCH,"studio-cache")
-    env.DOTNET_CLI_HOME=join(env.ACODE_BOX_SCRATCH,"studio-dotnet")
+  const scratch = clankerEnv("BOX_SCRATCH", env)
+  if(scratch) {
+    mkdirSync(scratch,{recursive:true})
+    env.TMPDIR=scratch
+    env.XDG_CACHE_HOME=join(scratch,"studio-cache")
+    env.DOTNET_CLI_HOME=join(scratch,"studio-dotnet")
   }
   const proc=spawnSync(cmd,[file,...args],{stdio:"inherit",env})
   if(proc.error)throw proc.error
@@ -70,6 +73,12 @@ function launch(cmd,file,args) {
 }
 
 async function run([command,...args]) {
+  if(command==="creator-post"){
+    const {creatorPost}=await import("./studio/creator-post.mjs")
+    const match=await creatorPost(args)
+    console.log(JSON.stringify(match,null,2))
+    return
+  }
   if(command==="prompt-graph"){
     const {negativeGraph}=await import("./studio/negative.mjs")
     const str={type:"string"}
@@ -123,8 +132,8 @@ async function run([command,...args]) {
     return console.log(typeof result==="string"?result:JSON.stringify(result,null,2))
   }
   if(["edit","retarget","detail"].includes(command))return console.log(media(command,args))
-  const js=process.execPath, py=process.env.ACODE_PYTHON||"python3"
-  const local=process.env.ACODE_AUDIO_HOME||join(homedir(),".local/share/clanker-code/tools/audio")
+  const js=process.execPath, py=clankerEnv("PYTHON")||"python3"
+  const local=clankerEnv("AUDIO_HOME")||join(homedir(),".local/share/clanker-code/tools/audio")
   if(command==="setup-tools") {
     const {setupCommand}=await import("./setup/index.mjs")
     return setupCommand(args)

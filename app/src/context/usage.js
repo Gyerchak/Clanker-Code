@@ -1,3 +1,4 @@
+import { clankerEnv } from "./environment.js"
 import { readFileSync, unwatchFile, watchFile } from "node:fs"
 import { readFile } from "node:fs/promises"
 import os from "node:os"
@@ -158,10 +159,10 @@ function window(raw, observedAt) {
  */
 // Every Clanker-Code window polls; share one result (and one backoff) through a file so they don't trip the 429 limit together.
 // One file for every Clanker-Code process on the machine. A clanker-box has its own state folder (XDG_STATE_HOME), so it
-// gets the main one from its launcher (ACODE_SHARED_STATE); otherwise each box polled alone and got rate limited.
+// gets the main one from its launcher (CLANKER_SHARED_STATE); otherwise each box polled alone and got rate limited.
 const sharedDir =
-  process.env.ACODE_SHARED_STATE ||
-  (process.env.ACODE_BOX_DIR ? path.join(process.env.ACODE_MAIN_STATE || path.join(os.homedir(), ".local", "state"), "clanker-code") : stateDir)
+  clankerEnv("SHARED_STATE") ||
+  (clankerEnv("BOX_DIR") ? path.join(clankerEnv("MAIN_STATE") || path.join(os.homedir(), ".local", "state"), "clanker-code") : stateDir)
 // Alternate Claude roots may use different accounts on the same machine.
 // Keep their files separate even when they share the Clanker-Code state root.
 const defaultRoot = path.resolve(os.homedir(), ".claude")

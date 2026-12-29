@@ -1,8 +1,9 @@
+import { CLANKER_MCP } from "./identity.js"
 import { createHash } from "node:crypto"
 import { log } from "./log.js"
 import { appVersion } from "./version.js"
 
-// Built-in MCP client for Clanker-Code's native harness (acode), so models
+// Built-in MCP client for Clanker-Code's built-in harness, so models
 // connected via /connect (including Google Gemini) can use the same managed
 // stdio and HTTP MCP servers as external harnesses.
 
@@ -49,7 +50,7 @@ async function withTimeout(promise, ms, label) {
   } finally { clearTimeout(timer) }
 }
 
-export class AcodeMcp {
+export class ClankerMcp {
   revision = 0
   connections = []
   toolList = []
@@ -68,7 +69,7 @@ export class AcodeMcp {
     const revision = this.revision
     await closed
     if (revision !== this.revision) return []
-    const list = (servers ?? []).filter(server => server && server.name && server.name !== "acode")
+    const list = (servers ?? []).filter(server => server && server.name && server.name !== CLANKER_MCP)
     if (!list.length) return this.statuses()
     const [{ Client }, { StdioClientTransport }, { StreamableHTTPClientTransport }] = await Promise.all([
       import("@modelcontextprotocol/sdk/client/index.js"),
@@ -138,7 +139,7 @@ export class AcodeMcp {
       } catch (error) {
         if (revision === this.revision) {
           this.connections = this.connections.filter(entry => entry.client !== client)
-          log("acode mcp connect failed", server.name)
+          log("Clanker MCP connection failed", server.name)
           this.statusList.push({ name: server.name, status: "failed" })
         }
         await client.close().catch(() => {})

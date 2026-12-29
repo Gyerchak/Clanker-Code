@@ -51,7 +51,7 @@ test("checklist snapshots supersede proposals and removal never revives older pl
   assert.equal(read().items[0].status, "in_progress")
   removePlan(turn, "b")
   assert.equal(read(), undefined)
-  for (const name of ["TodoWrite", "mcp__acode__todowrite", "todowrite"]) {
+  for (const name of ["TodoWrite", "mcp__clanker__todowrite", "mcp__acode__todowrite", "todowrite"]) {
     turn.parts.push(todo(name, [{ content: "Fix", status: "completed" }]))
     assert.equal(read().done, 1)
     turn.parts.push(todo(name, []))

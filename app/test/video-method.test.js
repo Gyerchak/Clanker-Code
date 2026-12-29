@@ -115,7 +115,7 @@ test("Studio accepts only an explicit rehearsal source, validates before buildin
   }
 })
 
-test("real matched renders keep one timeline and review every side of a cut",{skip:process.env.ACODE_VULKAN_RENDER_TEST!=="1"},async t=>{
+test("real matched renders keep one timeline and review every side of a cut",{skip:(process.env.CLANKER_VULKAN_RENDER_TEST ?? process.env.ACODE_VULKAN_RENDER_TEST)!=="1"},async t=>{
   const dir=temp(t),out=join(dir,"demo")
   const result=await rehearse(["--demo","--frames","12","--out",out,"--camera","front","--tempo","0.75","--size","160x90","--at","4"])
   assert.equal(result.report.frames,12)

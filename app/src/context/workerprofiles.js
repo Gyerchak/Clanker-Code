@@ -1,3 +1,4 @@
+import { CLANKER_ENGINE } from "./identity.js"
 import { availableSetups, localChoice } from "./setupchoices.js"
 
 export function currentMix(settings, id) {
@@ -167,7 +168,7 @@ export function configuredRole(settings, requested, effective) {
 }
 
 export function nativeRoleGuidance(settings, engine, resolve, modeFor) {
-  if (settings.subagents === false || !engine || engine === "acode") return []
+  if (settings.subagents === false || !engine || engine === CLANKER_ENGINE) return []
   const parents = new Map(plannedWorkerTree(settings).map(row => [row.role, row.parent]))
   return ["", ...configuredWorkerRoles(settings)].flatMap(role => {
     const options = workerOptions(settings, role, engine)
@@ -187,7 +188,7 @@ export function nativeRoleGuidance(settings, engine, resolve, modeFor) {
 }
 
 export function idleWorkerSeats(settings, entries, engine) {
-  if (settings.subagents === false || engine === "acode") return []
+  if (settings.subagents === false || engine === CLANKER_ENGINE) return []
   const plan = plannedWorkerTree(settings, settings.workerProfiles?.defaults?.seat ? ["general-purpose"] : [])
   const running = new Map()
   for (const row of entries) {

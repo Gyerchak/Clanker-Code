@@ -1,5 +1,6 @@
 // A native PTY per window. clanker and the box launcher retain ownership of tabs,
 // environment, providers, permissions and shutdown. No web server is required.
+#include "environment.hpp"
 #include <algorithm>
 #include <array>
 #include <filesystem>
@@ -376,7 +377,7 @@ struct Window {
       initialWidth = baseWidth;
       const int cell = vte_terminal_get_char_width(terminal);
       const int columns = cell > 0 ? (baseWidth - 2 * number("padding", 0)) / cell : 0;
-      if (columns >= 80 && g_strcmp0(g_getenv("ACODE_WINDOW_BASE"), "off") != 0) {
+      if (columns >= 80 && g_strcmp0(clanker::setting("WINDOW_BASE"), "off") != 0) {
         // Match sidebarWidth in src/context/sidebar-layout.js.
         initialWidth += cell * std::min(42, 30 + (columns - 80) * 3 / 10);
         auto *display = gtk_widget_get_display(window);

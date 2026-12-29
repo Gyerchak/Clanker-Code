@@ -73,7 +73,7 @@ test("worker commands, independent tools and live events count once per owner", 
 })
 
 test("indexed calls outlive the 128 part view and deduplicate against live calls", async t => {
-  const cwd = await mkdtemp(path.join(os.tmpdir(), "acode-tool-index-"))
+  const cwd = await mkdtemp(path.join(os.tmpdir(), "clanker-tool-index-"))
   t.after(() => rm(cwd, { force: true, recursive: true }))
   const file = path.join(cwd, "worker.jsonl")
   const lines = []

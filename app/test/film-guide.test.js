@@ -7,7 +7,7 @@ import {join} from "node:path"
 import {fileURLToPath} from "node:url"
 
 const script=fileURLToPath(new URL("../tools/studio/film-guide.mjs",import.meta.url))
-const renderTest={skip:process.env.ACODE_GUIDE_RENDER_TEST!=="1"}
+const renderTest={skip:(process.env.CLANKER_GUIDE_RENDER_TEST ?? process.env.ACODE_GUIDE_RENDER_TEST)!=="1"}
 function fixture(t) {
   const cwd=mkdtempSync(join(tmpdir(),"studio guide "))
   t.after(()=>rmSync(cwd,{recursive:true,force:true}))

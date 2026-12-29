@@ -1,3 +1,4 @@
+import { clankerEnv } from "../env.mjs"
 import { packageStep } from "./packages.mjs"
 import { dirname, isAbsolute, join } from "node:path"
 import { file, names, json, read } from "./probes.mjs"
@@ -85,7 +86,7 @@ export function scanCreative({ home, env, manager, platform, arch, hardware, sys
   const linux = platform === "linux", windows = platform === "win32"
   const art = ["creator"], audio = ["audio"]
   const visual = "Images and video"
-  const py = env.ACODE_PYTHON || which("python3") || (windows && which("python"))
+  const py = clankerEnv("PYTHON", env) || which("python3") || (windows && which("python"))
   const absent = missing(py, ["numpy", "cv2", "PIL"])
   program("ffmpeg", visual, ["creator", "audio", "voice", "rea-animation"], "FFmpeg with ffprobe", ["ffmpeg", "ffprobe"],
     "Media import, editing, export and verification", "Run ffmpeg -version and ffprobe -version. Check ffmpeg -encoders for libx264 for video and ffmpeg -filters for rubberband for vocal pitch editing.", { source: "https://ffmpeg.org/download.html" })
@@ -93,29 +94,29 @@ export function scanCreative({ home, env, manager, platform, arch, hardware, sys
   if (absent.length) {
     const packages = absent.map(name => ({ PIL: "Pillow", cv2: "opencv-python-headless", numpy: "numpy" })[name])
     add("python-media", visual, ["creator", "analysis"], "Studio image and video analysis", "Studio's Python needs " + absent.join(", ") + ".",
-      ["Check imports in ACODE_PYTHON or python3. Use a dedicated Python 3.11+ venv and preserve working OpenCV installations.",
-        "Install only missing packages with python -m pip install " + packages.join(" ") + ". Set ACODE_PYTHON to the environment’s absolute Python executable."],
+      ["Check imports in CLANKER_PYTHON or python3. Use a dedicated Python 3.11+ venv and preserve working OpenCV installations.",
+        "Install only missing packages with python -m pip install " + packages.join(" ") + ". Set CLANKER_PYTHON to the environment’s absolute Python executable."],
       "Check import numpy, cv2, PIL in that environment. Run its Python with -B tools/replacement/test_replace.py.",
       { kind: "setup", depends: ["python", "ffmpeg"], recommended: false })
   }
-  if(!which("blood") && !executable(env.ACODE_BLOOD || join(home, ".local/bin/blood")) && !executable(join(home, ".blood/bin/blood")))
+  if(!which("blood") && !executable(clankerEnv("BLOOD", env) || join(home, ".local/bin/blood")) && !executable(join(home, ".blood/bin/blood")))
     add("blood","Development",["development","blood"],"Blood compiler","Optional development and test toolchain",
-      ["Check for a trusted existing compiler in ~/.blood/bin or set ACODE_BLOOD to the absolute binary. Use the official anomalyco/blood release for the correct OS and CPU. Verify its digest before installing. Keep the matching std-store and required native compiler."],
+      ["Check for a trusted existing compiler in ~/.blood/bin or set CLANKER_BLOOD to the absolute binary. Use the official anomalyco/blood release for the correct OS and CPU. Verify its digest before installing. Keep the matching std-store and required native compiler."],
       "Check blood --version and run blood test and blood check in a new copy of the Studio app starter.",
       {...optional,source:"https://github.com/anomalyco/blood/releases"})
-  if(!which("bloodshot") && !executable(env.ACODE_BLOODSHOT || join(home, ".local/bin/bloodshot")))
+  if(!which("bloodshot") && !executable(clankerEnv("BLOODSHOT", env) || join(home, ".local/bin/bloodshot")))
     add("bloodshot",visual,["creator","blood"],"Bloodshot","Optional local film and media tools",
       ["Use the official anomalyco/bloodshot release for a supported host. Check the release digest and signature and match its FFmpeg library versions. Reuse an existing installation when available. Linux project rendering may require the matching project_render host and BLOODSHOT_PROJECT_RENDER. Do not replace system libraries."],
       "Run bloodshot --version. Validate the Studio film starter, then check a rendered still if a renderer is available. Report missing capabilities.",
       {...optional,source:"https://github.com/anomalyco/bloodshot/releases"})
   scanRender({home, env, arch, platform, system, which, executable, manager, add, program}, visual)
-  const mp = env.ACODE_MEDIAPIPE_HOME || join(home, "ai-tools/mediapipe")
-  const mpPython = env.ACODE_MEDIAPIPE_PYTHON || join(mp, "bin/python")
-  const pose = env.ACODE_POSE_MODEL || join(mp, "models/pose_landmarker_full.task")
+  const mp = clankerEnv("MEDIAPIPE_HOME", env) || join(home, "ai-tools/mediapipe")
+  const mpPython = clankerEnv("MEDIAPIPE_PYTHON", env) || join(mp, "bin/python")
+  const pose = clankerEnv("POSE_MODEL", env) || join(mp, "models/pose_landmarker_full.task")
   if (missing(mpPython, ["mediapipe", "numpy"]).length || !file(pose)) {
     add("mediapipe", visual, art, "MediaPipe motion capture", "The pose environment or Pose Landmarker model is missing.",
-      ["Check ACODE_MEDIAPIPE_HOME or ~/ai-tools/mediapipe. Point ACODE_MEDIAPIPE_PYTHON to an existing compatible environment or install mediapipe and numpy in a dedicated venv.",
-        "Reuse a local model or get the full Pose Landmarker task from Google. Set ACODE_POSE_MODEL to its .task file."],
+      ["Check CLANKER_MEDIAPIPE_HOME or ~/ai-tools/mediapipe. Point CLANKER_MEDIAPIPE_PYTHON to an existing compatible environment or install mediapipe and numpy in a dedicated venv.",
+        "Reuse a local model or get the full Pose Landmarker task from Google. Set CLANKER_POSE_MODEL to its .task file."],
       "Check import mediapipe, numpy and create and close a PoseLandmarker using that model. Leave cameras off.",
       { ...optional, kind: executable(mpPython) ? "setup" : "install", depends: ["python", "blender", "ffmpeg"], source: "https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker" })
   }
@@ -165,7 +166,7 @@ export function scanCreative({ home, env, manager, platform, arch, hardware, sys
   if (geo.length || !which("gdalinfo") || !which("ogrinfo")) {
     add("gdal", "Maps", ["creator", "analysis"], "GDAL terrain tools", "Studio needs GDAL, OGR and matching Python bindings for map sheets.",
       ["Check gdalinfo and ogrinfo. Use distribution packages for the GDAL tools and matching Python bindings, plus NumPy, SciPy, Pillow and DejaVu fonts as needed.",
-        "Keep native GDAL and the osgeo bindings on matching releases. Set ACODE_PYTHON to the verified Studio interpreter."],
+        "Keep native GDAL and the osgeo bindings on matching releases. Set CLANKER_PYTHON to the verified Studio interpreter."],
       "Check gdalinfo --version, ogrinfo --version and node tools/studio.mjs map --help.",
       { ...optional, depends: ["python"], kind: which("gdalinfo") ? "setup" : "install", source: "https://gdal.org/" })
   }
@@ -191,10 +192,10 @@ export function scanCreative({ home, env, manager, platform, arch, hardware, sys
       "Run node tools/audio/audio.js inventory and confirm the application path without opening a project.",
       { ...optional, kind: "setup", risk: "Commercial application. Wine compatibility varies.", source: "https://www.image-line.com/fl-studio-download/" })
   }
-  const host = env.ACODE_AUDIO_HOME || join(home, ".local/share/clanker-code/tools/audio")
+  const host = clankerEnv("AUDIO_HOME", env) || join(home, ".local/share/clanker-code/tools/audio")
   if (missing(join(host, "venv/bin/python"), ["pedalboard", "mido", "numpy"]).length) {
     add("pedalboard", "Audio production", audio, "Offline VST3 renderer", "Studio's Linux audio environment is incomplete.",
-      ["Use ACODE_AUDIO_HOME or ~/.local/share/clanker-code/tools/audio. Create a venv named venv there if needed.",
+      ["Use CLANKER_AUDIO_HOME or ~/.local/share/clanker-code/tools/audio. Create a venv named venv there if needed.",
         "Install missing Python packages from pedalboard, mido and numpy in that environment. Use the adjacent vst3 folder for trusted native bundles."],
       "Check import pedalboard, mido, numpy with venv/bin/python. Use node tools/studio.mjs vst --check only after reviewing the plug-ins.",
       { ...optional, depends: ["python"] })
@@ -202,7 +203,7 @@ export function scanCreative({ home, env, manager, platform, arch, hardware, sys
   if (arch === "x64" && !["JS80P", "Surge XT"].some(name => file(join(host, "vst3", name + ".vst3", "Contents/x86_64-linux", name + ".so")))) {
     add("vst", "Audio production", audio, "Native VST3 instrument", "No supported Linux synth bundle detected.",
       ["Check tools/fl/README.md for supported bundles. Reuse Surge XT or JS80P, otherwise obtain the official Linux x86_64 JS80P release.",
-        "Place the complete JS80P.vst3 bundle under ACODE_AUDIO_HOME/vst3 or ~/.local/share/clanker-code/tools/audio/vst3."],
+        "Place the complete JS80P.vst3 bundle under CLANKER_AUDIO_HOME/vst3 or ~/.local/share/clanker-code/tools/audio/vst3."],
       "Inspect bundle architecture and trust before using node tools/studio.mjs vst --check.",
       { ...optional, kind: "setup", depends: ["pedalboard"], source: "https://github.com/attilammagyar/js80p/releases" })
   }

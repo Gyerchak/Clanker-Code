@@ -1,9 +1,10 @@
+import { builtInChoice } from "./identity.js"
 import { config, configRevision } from "./config"
 import { memoryEnabled } from "./conversations"
 import { preferenceMode, preferenceModes } from "../../tools/preference-modes.mjs"
 export { preferenceMode, preferenceModes }
 
-const available = (id) => (config.plugin_enabled?.["acode-" + id] ?? config.plugin_enabled?.["occ-" + id]) !== false
+const available = (id) => builtInChoice(config.plugin_enabled,"clanker-" + id) !== false
 
 export function preferenceControl(s) {
   configRevision()

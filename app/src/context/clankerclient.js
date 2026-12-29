@@ -5,8 +5,8 @@ import { realpath } from "node:fs/promises"
 import { z } from "zod"
 import { isReaVideo } from "../../tools/rea-animation/formats.js"
 import { reaAfterRead } from "./rea-policy.js"
-import { resolveFile, workspaceTools } from "./acodeworkspace.js"
-import { AcodeMcp } from "./acodemcp.js"
+import { resolveFile, workspaceTools } from "./clankerworkspace.js"
+import { ClankerMcp } from "./clankermcp.js"
 import { config } from "./config"
 import { geminiMaxOutputTokens } from "./geminidefaults.js"
 import { directProvider } from "./providers"
@@ -52,7 +52,7 @@ function localTool(tool) {
   }
 }
 
-export class AcodeClient {
+export class ClankerClient {
   constructor(cwd, handlers, options) {
     this.cwd = cwd
     this.handlers = handlers
@@ -60,7 +60,7 @@ export class AcodeClient {
     this.model = options.model
     this.workspace = workspaceTools(cwd)
     this.tools = options.tools.map(localTool)
-    this.mcp = new AcodeMcp()
+    this.mcp = new ClankerMcp()
     this.messages = []
   }
 

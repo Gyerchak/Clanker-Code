@@ -37,7 +37,7 @@ const running = new Map()
 function cleanEnv() {
   const env = {}
   for (const [key, value] of Object.entries(process.env)) {
-    if (/^(CLAUDECODE$|CLAUDE_CODE_|CLAUDE_AGENT_SDK_|CLAUDE_PID$|CLAUDE_EFFORT$|ACODE_|OTEL_)/.test(key)) continue
+    if (/^(CLAUDECODE$|CLAUDE_CODE_|CLAUDE_AGENT_SDK_|CLAUDE_PID$|CLAUDE_EFFORT$|CLANKER_|CCODE_|ACODE_|OTEL_)/.test(key)) continue
     env[key] = value
   }
   return { ...env, TERM: "xterm-256color", COLORTERM: "truecolor", CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: "1" }

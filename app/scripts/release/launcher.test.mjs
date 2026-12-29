@@ -11,7 +11,7 @@ const windows = process.platform === "win32"
 const suffix = windows ? ".exe" : ""
 
 test("portable launchers use bundled Node and preserve the invocation", () => {
-  const cache = path.join(homedir(), ".cache", "acode-tests")
+  const cache = path.join(homedir(), ".cache", "clanker-tests")
   mkdirSync(cache, { recursive: true })
   const scratch = mkdtempSync(path.join(cache, "portable-launcher-"))
   try {
@@ -31,7 +31,8 @@ test("portable launchers use bundled Node and preserve the invocation", () => {
         console.log(JSON.stringify({
           launcher: ${JSON.stringify(launcher)}, cwd: process.cwd(), runtime: process.execPath,
           args: process.argv.slice(2), flags: process.execArgv,
-          display: process.env.WAYLAND_DISPLAY, recover: process.env.ACODE_RECOVER_LAUNCH,
+          display: process.env.WAYLAND_DISPLAY, recover: process.env.CLANKER_RECOVER_LAUNCH,
+          legacyRecover: process.env.ACODE_RECOVER_LAUNCH,
         }))
         process.exitCode = 37
       `)
@@ -42,8 +43,8 @@ test("portable launchers use bundled Node and preserve the invocation", () => {
     renameSync(staged, root)
     const args = ["", "with spaces", 'double"quote', "line\nbreak", 'backslash\\"quote', "trailing\\", "雪", "%PATH% & |"]
     const env = {
-      ...process.env, PATH: cwd, ACODE_RECOVER_LAUNCH: "1",
-      WAYLAND_DISPLAY: "", ACODE_WAYLAND_DISPLAY: "stub-wayland",
+      ...process.env, PATH: cwd, CLANKER_RECOVER_LAUNCH: "1", ACODE_RECOVER_LAUNCH: "1",
+      WAYLAND_DISPLAY: "", CLANKER_WAYLAND_DISPLAY: "stub-wayland", ACODE_WAYLAND_DISPLAY: "old-wayland",
     }
     // Set just one PATH spelling when the host uses a case-insensitive environment.
     for (const key of Object.keys(env)) {
@@ -60,15 +61,20 @@ test("portable launchers use bundled Node and preserve the invocation", () => {
       assert.deepEqual(report.args, args)
       assert.deepEqual(report.flags, launcher === "clanker" ? ["--experimental-ffi", "--no-warnings"] : [])
       assert.equal(report.recover, launcher === "clanker-connect" ? "1" : undefined)
+      assert.equal(report.legacyRecover, launcher === "clanker-connect" ? "1" : undefined)
       if (launcher === "clanker" && !windows) assert.equal(report.display, "stub-wayland")
     }
     for (const launcher of ["clanker", "clanker-web", "clanker-connect"]) {
       run(path.join(root, "bin", launcher + suffix), launcher)
     }
     if (!windows) {
+      delete env.CLANKER_WAYLAND_DISPLAY
+      delete env.CCODE_WAYLAND_DISPLAY
+      env.ACODE_WAYLAND_DISPLAY = "stub-wayland"
+      run(path.join(root, "bin", "clanker"), "clanker")
       symlinkSync(path.relative(cwd, path.join(root, "bin", "clanker-web")), path.join(cwd, "first"))
-      symlinkSync("first", path.join(cwd, "acode-alias"))
-      run("acode-alias", "clanker-web")
+      symlinkSync("first", path.join(cwd, "clanker-alias"))
+      run("clanker-alias", "clanker-web")
     }
   } finally {
     // A just-exited launcher can keep its directory locked briefly on Windows.

@@ -1,3 +1,4 @@
+import { clankerEnv } from "../context/environment.js"
 import {execFile} from "node:child_process"
 import {randomUUID} from "node:crypto"
 import {mkdirSync} from "node:fs"
@@ -31,7 +32,7 @@ export function openReferences(show) {
     return [...items.values()]
   }
   const picked=()=>rows().filter(r=>state().selected.includes(r.id))
-  const root=process.env.ACODE_BOX_DIR?join(process.env.ACODE_BOX_DIR,"work","references"):join(dataDir,"references")
+  const root=clankerEnv("BOX_DIR")?join(clankerEnv("BOX_DIR"),"work","references"):join(dataDir,"references")
   function toggle(key) {
     const ids=state().selected
     update({selected:ids.includes(key)?ids.filter(k=>k!==key):[...ids,key]})

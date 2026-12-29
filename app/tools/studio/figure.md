@@ -19,4 +19,4 @@ node ~/clanker-code/tools/studio.mjs retarget performance.mp4 --rig signal-01/fi
 
 The demonstration uses fixed ankle targets, a two-link knee solve and a damped scarf swing driven by the knot's acceleration. The keyframes are baked. The generated `review.json` records measured sole heights, ankle drift and the hand and pelvis positions on each frame. The build stops for boot slip above 0.1 mm. Recheck foot contact and scarf motion after retargeting or editing the action. Captured bone directions alone do not preserve those contacts.
 
-For a small Blender smoke test, run `ACODE_FIGURE_RENDER_TEST=1 node --test test/studio-figure.test.js` from the repository.
+For a small Blender smoke test, run `CLANKER_FIGURE_RENDER_TEST=1 node --test test/studio-figure.test.js` from the repository.

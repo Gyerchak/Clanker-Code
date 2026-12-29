@@ -45,7 +45,7 @@ test("replay uses matching call ids and live time matches must be unambiguous", 
 })
 
 test("a worker shows only public summary text and labels commentary", async t => {
-  const dir = await mkdtemp(path.join(tmpdir(), "acode-worker-"))
+  const dir = await mkdtemp(path.join(tmpdir(), "clanker-worker-"))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const file = path.join(dir, "worker.jsonl")
   const rows = [

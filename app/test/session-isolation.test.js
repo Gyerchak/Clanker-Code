@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url"
 import { buildSync } from "esbuild"
 
 function fixture(t, contents) {
-  const root = mkdtempSync(path.join(tmpdir(), "acode isolated window "))
+  const root = mkdtempSync(path.join(tmpdir(), "clanker isolated window "))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   symlinkSync(fileURLToPath(new URL("../node_modules", import.meta.url)), path.join(root, "node_modules"), "junction")
   buildSync({ bundle: true, format: "esm", platform: "node", packages: "external",
@@ -335,19 +335,19 @@ test("optional instructions follow the active profile and change once on the nex
   check(`
     const {registerPromptPart, behaviourParts, optionalPart, saveMemory, sessionStore, setOpen} = await import("./window.mjs")
     const local = {preferenceIntensity:"possible", contextRules:{when:{
-      "acode-memory-tools":"exclude", planning:"exclude", talk:"best", "acode-tools-web":"exclude"
+      "clanker-memory-tools":"exclude", planning:"exclude", talk:"best", "clanker-tools-web":"exclude"
     }}}
     Object.assign(config, {memoryUse:true, planning:true, agentMix:{}, sessionAgentMix:{fresh:local}})
-    registerPromptPart("acode-memory-tools", () => "Memory instructions")
-    registerPromptPart("acode-testing", () => "# Testing\\nTESTING_BODY")
-    registerPromptPart("acode-anti-slop", () => undefined)
-    registerPromptPart("acode-tools-web", () => "Web disabled")
+    registerPromptPart("clanker-memory-tools", () => "Memory instructions")
+    registerPromptPart("clanker-testing", () => "# Testing\\nTESTING_BODY")
+    registerPromptPart("clanker-anti-slop", () => undefined)
+    registerPromptPart("clanker-tools-web", () => "Web disabled")
     registerPromptPart("talk", () => "Voice guidance")
     const ids = () => behaviourParts([], {sessionId:"fresh"}).map(p=>p.id)
-    assert.ok(!ids().includes("planning") && !ids().includes("acode-memory-tools"))
-    assert.ok(ids().includes("acode-tools-web") && !ids().includes("acode-anti-slop"))
+    assert.ok(!ids().includes("planning") && !ids().includes("clanker-memory-tools"))
+    assert.ok(ids().includes("clanker-tools-web") && !ids().includes("clanker-anti-slop"))
     config.agentMixFile = "claude"
-    assert.ok(ids().includes("planning") && ids().includes("acode-memory-tools"))
+    assert.ok(ids().includes("planning") && ids().includes("clanker-memory-tools"))
     config.agentMixFile = "prompt"
     config.planning = false
     const tab = make()
@@ -372,7 +372,7 @@ test("optional instructions follow the active profile and change once on the nex
       assert.match(first,/TESTING_BODY/)
       assert.match(first,/Web disabled/)
       assert.doesNotMatch(first,/PRIVATE_NOTE/)
-      config.sessionAgentMix.fresh = {preferenceIntensity:"possible", contextRules:{when:{"acode-testing":"exclude"}}}
+      config.sessionAgentMix.fresh = {preferenceIntensity:"possible", contextRules:{when:{"clanker-testing":"exclude"}}}
       tab.refreshProfile()
       assert.match(tab.costInventory().pending.join(" "),/PRIVATE_NOTE/)
       assert.ok(tab.previewContext().some(p=>p.id==="memory-manual"))
@@ -572,7 +572,7 @@ test("metadata refresh upgrades matching favorites without prompting, changing t
   `)
 })
 
-const acodeFixture = `
+const clankerFixture = `
   import { setTimeout as sleep } from "node:timers/promises"
   import { existsSync, writeFileSync } from "node:fs"
   const { config, createSession, listHarnessSessions, modelInstalled, startupModel, flushConfig } = await import("./window.mjs")
@@ -604,7 +604,7 @@ const acodeFixture = `
 
 test("Clanker-Code runs a connected model without a CLI, changes models, records usage and reopens locally", t => {
   const isolated = fixture(t, directWindow)
-  isolated.check(acodeFixture + `
+  isolated.check(clankerFixture + `
     try {
       assert.equal(modelInstalled(model),true)
       assert.equal(startupModel(),model)
@@ -620,7 +620,7 @@ test("Clanker-Code runs a connected model without a CLI, changes models, records
       assert.equal(calls[0].model,"test")
       assert.equal(calls[0].tools,undefined)
       assert.equal(replies()[0].parts[0].text,"first answer")
-      assert.equal(replies()[0].acodeUsage[0].input,12)
+      assert.equal(replies()[0].clankerUsage[0].input,12)
       const id=tab.store.sessionID
       assert.equal(listHarnessSessions(process.cwd()).find(row=>row.sessionId===id).engine,"acode")
       await tab.setModel("acode/studio/second")
@@ -644,16 +644,16 @@ test("Clanker-Code runs a connected model without a CLI, changes models, records
 
 test("the built-in client rebuilds optional instructions without leaving a copy in chat", t => {
   const isolated = fixture(t, directWindow + 'export {registerPromptPart} from "./session"')
-  isolated.check(acodeFixture + `
+  isolated.check(clankerFixture + `
     const {registerPromptPart} = await import("./window.mjs")
-    registerPromptPart("acode-anti-slop", () => "OPTIONAL_RULE")
+    registerPromptPart("clanker-anti-slop", () => "OPTIONAL_RULE")
     try {
       await tab.start({})
       tab.setAgent("chat")
       queue.push({content:"first answer"},{content:"second answer"})
       await send("first")
       assert.match(calls[0].messages.find(m=>m.role==="system").content,/OPTIONAL_RULE/)
-      config.sessionAgentMix = {[tab.store.sessionID]:{contextRules:{when:{"acode-anti-slop":"exclude"}}}}
+      config.sessionAgentMix = {[tab.store.sessionID]:{contextRules:{when:{"clanker-anti-slop":"exclude"}}}}
       tab.refreshProfile()
       assert.equal(calls.length,1)
       await send("second")
@@ -665,7 +665,7 @@ test("the built-in client rebuilds optional instructions without leaving a copy 
 
 test("Clanker-Code preserves tool results and enforces mode restrictions and shell approval", t => {
   const isolated = fixture(t, directWindow)
-  isolated.check(acodeFixture + `
+  isolated.check(clankerFixture + `
     try {
       await tab.start({})
       tab.setAgent("plan")
@@ -696,7 +696,7 @@ test("Clanker-Code preserves tool results and enforces mode restrictions and she
 
 test("Clanker-Code never prompts again on refresh, HTTP failure, cancellation or pause resume", t => {
   const isolated = fixture(t, directWindow)
-  isolated.check(acodeFixture + `
+  isolated.check(clankerFixture + `
     try {
       await tab.start({})
       tab.setAgent("chat")
@@ -764,7 +764,7 @@ test("anti-slop agent tool is opt-in, checks only supplied text and stops on dis
     export {registerPromptPart, registerToolPart, onSessionEvent} from "./session"
     export {antiTools, antiGuidance, antiControl, reviewReply} from "./anti-slop"
   `)
-  isolated.check(acodeFixture + `
+  isolated.check(clankerFixture + `
     const {registerPromptPart,registerToolPart,onSessionEvent,antiTools,antiGuidance,reviewReply,antiControl}=await import("./window.mjs")
     const restore=[registerPromptPart("qa-anti",antiGuidance),registerToolPart("qa-anti",antiTools),onSessionEvent(reviewReply)]
     try {
@@ -1202,12 +1202,12 @@ test("prompts entered before session/new survive loss of the starting process",t
     void tab.start()
     tab.send("early one",{manual:true})
     tab.send("early two",{manual:true})
-    assert.match(tab.store.sessionID,/^acode-pending-/)
+    assert.match(tab.store.sessionID,/^clanker-pending-/)
     assert.equal(tab.waitingItems().length,2)
   `)
   check(`
     const [key]=Object.keys(config.sessionUnsent)
-    assert.match(key,/^acode-pending-/)
+    assert.match(key,/^clanker-pending-/)
     const tab=make()
     await tab.load(key)
     await until(()=>existsSync("submitted") && readFileSync("submitted","utf8").includes("early two"))
@@ -1233,7 +1233,7 @@ test("restarting an unused native tab does not try to resume its provisional pro
 
 test("manual pause keeps prompts and attachments local until explicit resume, then drains once", t => {
   const isolated=fixture(t,directWindow)
-  isolated.check(acodeFixture+`
+  isolated.check(clankerFixture+`
     try {
       await tab.start({})
       tab.setAgent("chat")
@@ -1269,7 +1269,7 @@ test("manual pause keeps prompts and attachments local until explicit resume, th
 
 test("pausing before startup queues messages without starting a harness until Resume",t=>{
   const isolated=fixture(t,directWindow)
-  isolated.check(acodeFixture+`
+  isolated.check(clankerFixture+`
     try {
       tab.pause()
       tab.send("waiting before startup",{manual:true})
@@ -1289,7 +1289,7 @@ test("pausing before startup queues messages without starting a harness until Re
 
 test("a prompt during an interrupted turn waits for Resume without a synthetic continuation",t=>{
   const isolated=fixture(t,directWindow)
-  isolated.check(acodeFixture+`
+  isolated.check(clankerFixture+`
     try {
       await tab.start({})
       tab.setAgent("chat")
@@ -1367,7 +1367,7 @@ test("reopening a paused Codex tab holds old and new messages until the user res
 
 test("submitting a prompt leaves a timed break and its original deadline intact",t=>{
   const isolated=fixture(t,directWindow)
-  isolated.check(acodeFixture+`
+  isolated.check(clankerFixture+`
     try {
       await tab.start({})
       tab.setAgent("chat")

@@ -77,11 +77,11 @@ test("individual rules preserve order, follow the parent when restored, and rese
 })
 
 test("reference choices and optional guidance cannot switch tools on or suppress required restrictions",()=>{
-  const mix={contextRules:{when:{planning:"exclude",rea:"exclude","acode-tools-web":"exclude","native-plan":"exclude",
-    "acode-memory-tools":"exclude",talk:"best"}}}
+  const mix={contextRules:{when:{planning:"exclude",rea:"exclude","clanker-tools-web":"exclude","native-plan":"exclude",
+    "clanker-memory-tools":"exclude",talk:"best"}}}
   assert.equal(optionalPart(mix,"planning","plan"),undefined)
   assert.equal(optionalPart(mix,"memory-manual","private"),undefined)
-  for(const key of ["rea","acode-tools-web","native-plan"])assert.equal(optionalPart(mix,key,"constraint"),"constraint")
+  for(const key of ["rea","clanker-tools-web","native-plan"])assert.equal(optionalPart(mix,key,"constraint"),"constraint")
   assert.match(optionalPart(mix,"talk","# Talk\n\nExample"),/^# Talk\n\nWhen to apply · When best/)
   assert.equal(optionalPart(mix,"talk",undefined),undefined)
   const saved=cleanMix(mix)

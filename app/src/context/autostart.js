@@ -1,3 +1,4 @@
+import { clankerEnv } from "./environment.js"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
@@ -17,7 +18,7 @@ import { stateDir } from "./paths"
 // Only the one named service / agent / file is ever started, stopped or removed: never a pattern.
 // ---------------------------------------------------------------------------
 
-const boxDir = process.env.ACODE_BOX_DIR ? path.resolve(process.env.ACODE_BOX_DIR) : undefined
+const boxDir = clankerEnv("BOX_DIR") ? path.resolve(clankerEnv("BOX_DIR")) : undefined
 const suffix = boxDir ? createHash("sha1").update(boxDir).digest("hex").slice(0, 8) : ""
 
 export const serviceName = `clanker-code-remote${suffix ? "-" + suffix : ""}`
@@ -50,7 +51,7 @@ function command(folder) {
   if (boxScript && !existsSync(boxScript)) boxScript = path.join(boxDir, "box", "scripts", "ccode-box.sh")
   if (boxScript && !existsSync(boxScript)) boxScript = path.join(boxDir, "box", "scripts", "acode-box.sh")
   if (boxScript && existsSync(boxScript) && !isWindows) return { argv: [findBinary("bash") || "/bin/bash", boxScript, "run", "--", "--background"], env }
-  if (boxDir) env.ACODE_BOX_DIR = boxDir
+  if (boxDir) env.CLANKER_BOX_DIR = boxDir
   const bin = path.join(root, "bin", isWindows ? (existsSync(path.join(root, "bin", "clanker.exe")) ? "clanker.exe" : "clanker.cmd") : "clanker")
   return { argv: [bin, "--background", folder], env }
 }
@@ -67,7 +68,8 @@ const oneLine = (value) => String(value).replace(/[\r\n]+/g, " ")
 export function unitText(folder) {
   const { argv, env } = command(folder)
   const environment = { ...env }
-  for (const key of ["PATH", "ACODE_NODE"]) if (process.env[key]) environment[key] = process.env[key]
+  if (process.env.PATH) environment.PATH = process.env.PATH
+  if (clankerEnv("NODE")) environment.CLANKER_NODE = clankerEnv("NODE")
   const lines = [
     "[Unit]",
     `Description=Clanker-Code in the background (Remote server) - ${oneLine(folder)}`,
@@ -110,7 +112,8 @@ const xml = (value) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;"
 export function plistText(folder) {
   const { argv, env } = command(folder)
   const environment = { ...env }
-  for (const key of ["PATH", "ACODE_NODE"]) if (process.env[key]) environment[key] = process.env[key]
+  if (process.env.PATH) environment.PATH = process.env.PATH
+  if (clankerEnv("NODE")) environment.CLANKER_NODE = clankerEnv("NODE")
   const logFile = path.join(stateDir, `${serviceName}.log`)
   const entries = Object.entries(environment).map(([key, value]) => `    <key>${xml(key)}</key>\n    <string>${xml(value)}</string>`)
   return [

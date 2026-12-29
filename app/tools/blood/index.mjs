@@ -1,3 +1,4 @@
+import { clankerEnv } from "../env.mjs"
 import { execFile } from "node:child_process"
 import { constants } from "node:fs"
 import { access, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises"
@@ -29,8 +30,7 @@ const help = `Blood Studio
 Render accepts generator-only projects with built-in fonts and exports a silent render.mp4.`
 
 async function executable(name) {
-  const variable = name === "blood" ? "ACODE_BLOOD" : "ACODE_BLOODSHOT"
-  const override = process.env[variable]
+  const override = clankerEnv(name === "blood" ? "BLOOD" : "BLOODSHOT")
   const filename = process.platform === "win32" ? `${name}.exe` : name
   const candidates = override ? [path.resolve(override)] : [
     ...(process.env.PATH ?? "").split(path.delimiter).filter(Boolean).map((dir) => path.resolve(dir, filename)),
@@ -75,7 +75,7 @@ async function version(name) {
 
 async function tool(name) {
   const binary = await executable(name)
-  if (!binary) throw new Error(`${name} unavailable. Set ${name === "blood" ? "ACODE_BLOOD" : "ACODE_BLOODSHOT"} to its installed executable.`)
+  if (!binary) throw new Error(`${name} unavailable. Set ${name === "blood" ? "CLANKER_BLOOD" : "CLANKER_BLOODSHOT"} to its installed executable.`)
   return binary
 }
 
@@ -149,7 +149,7 @@ async function compiler(action, args) {
   }))
   if (!manifests.some(Boolean)) throw new Error("Expected package.blood or workspace.blood in --trusted-project")
   const binary = await tool("blood")
-  const scratch = await mkdtemp(path.join(os.tmpdir(), "acode-blood-compiler-"))
+  const scratch = await mkdtemp(path.join(os.tmpdir(), "clanker-blood-compiler-"))
   try {
     const result = await run(binary, ["--db", path.join(scratch, "store"), "--frozen", "--no-color", action], {
       cwd: project,
@@ -195,7 +195,7 @@ async function renderProject(args) {
   const out = await freshFolder(folder)
   const report = path.join(out, "report.json")
   const video = path.join(out, "render.mp4")
-  const scratch = await mkdtemp(path.join(os.tmpdir(), "acode-blood-render-"))
+  const scratch = await mkdtemp(path.join(os.tmpdir(), "clanker-blood-render-"))
   try {
     const input = path.join(scratch, "project.json")
     await writeFile(input, document, { flag: "wx" })

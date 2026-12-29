@@ -105,6 +105,8 @@ Use [`/openutau`](app/docs/voice.md#offline-openutau-studio) for a local speech 
 
 ## Upgrading from Agent Code
 
+Use `CLANKER_*` for new environment overrides. Existing `ACODE_*` and `CCODE_*` names still work. Model and MCP identifiers in saved sessions remain compatible. You can leave your existing profiles and voice libraries where they are.
+
 The main command is now `clanker`. The built-in model picker opens with `/clanker`. The source tree keeps the earlier `ccode` and `acode` launchers as redirects. Use `clanker-app`, `clanker-web`, `clanker-box` and `clanker-connect` for the other launchers. Close older windows before upgrading. Existing XDG data folders move to `clanker-code` when the destination is empty. The upgrade keeps compatibility links where supported. If both directories already exist, neither is merged into the other. Existing provider IDs, extension IDs, protocol tokens and `ACODE_` settings remain valid.
 
 Use `clanker-box --desktop "/path/to/box"` to refresh a desktop launcher. A legacy box may still use the old shell entry point. Keep the existing launchers available until you have verified your sessions.
@@ -151,7 +153,7 @@ Use **Ctrl+B** for chat history and **Ctrl+.** for session controls, tasks and u
 ## Performance and diagnostics
 
 Run `npm test` in the app source to exercise the reactive runtime used by the terminal.
-The desktop, terminal, box and web server use the same startup entry. For a renderer compatibility check, set `ACODE_EAGER_FFI=1` for one launch to prepare all OpenTUI bindings up front.
+The desktop, terminal, box and web server use the same startup entry. For a renderer compatibility check, set `CLANKER_EAGER_FFI=1` for one launch to prepare all OpenTUI bindings up front.
 In the phone app, open Settings to reach the current tab’s harness settings or session controls in a separate full-client tab. The mobile draft stays on the phone page.
 
 ## Find commands and shortcuts
@@ -256,8 +258,8 @@ manual memory edits send no prompt. Model inference and content sent with a futu
 - In the web client, **Sidebars** uses the same mouse buttons. **Ctrl+.** toggles the session panel and **Ctrl+B** toggles chats. Tap the chats button to open the right panel on touchscreens.
 - On Linux, `clanker-window` reads explicit Alacritty TOML dimensions with Python 3.11+ and adds the
   old sidebar width. A 100 × 30 default opens at 136 × 30, leaving 64 columns for chat between
-  two 36-column panels. `ACODE_WINDOW_BASE=100x30` supplies the original size for Alacritty, Kitty,
-  foot, WezTerm, GNOME Terminal, Xfce Terminal and xterm. Use `ACODE_WINDOW_BASE=off` to
+  two 36-column panels. `CLANKER_WINDOW_BASE=100x30` supplies the original size for Alacritty, Kitty,
+  foot, WezTerm, GNOME Terminal, Xfce Terminal and xterm. Use `CLANKER_WINDOW_BASE=off` to
   skip widening. Existing terminals keep their size. The native Linux desktop app also adds a panel
   to its initial size and respects saved window dimensions.
 - Left-click a switch to toggle it. Right-click for options or tap **⋯** on the web.
@@ -353,6 +355,7 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   interaction quality and reproducibility. **In-context knowledge** lists other preference names by default. Choose **None** to omit them or select keywords or full text separately for preferences, harness options and built-in profile choices. Reference entries never activate settings. See [Preference settings](app/docs/workspace.md#preference-settings).
 - Open **3D & animation** with `/animation`. Choose Blender for editable 3D models and keyframes or C++23 with Vulkan for procedural animation on Linux. Use `/render-check` for a small local test.
 - **Creative mode** starts off. Right-click it below Styles or open [Video Creator](app/docs/creator.md) with `/video-creator`. Choose sources separately in `/image-sources` and `/video-sources`. **Advanced** shows checked providers only.
+- **Download fallback** in [`/rea`](app/docs/rea.md#download-fallback) starts on. When a requested download fails, the agent checks official alternatives before replying. This preference requires web and download access. It works independently of the local inspector.
 - [REA](app/docs/rea.md) works independently. Below it, [REA-Animation](app/docs/rea-animation.md) inspects local videos. Right-click or use `/rea-animation` to change the analysis. **Follow brief** starts off with **Balanced** selected in `/brief`.
 - Open **Profiles** on the workflow map or use `/worker-profiles` to inherit the orchestrator's working instructions, match a task locally, or select a preset by role. Extra worker instructions start off.
 - Select **Session Token Costs .md** below Harness settings or open `/token-costs`. Review the local inventory, waiting prompts and active instructions first. Scroll to the end for usage and the model breakdown. The footer estimates when draft text will cross 90% or 100% of the context window or a configured warning level.

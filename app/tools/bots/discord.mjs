@@ -47,7 +47,7 @@ async function hear(receiver, user, transcribe, signal) {
     }
     signal.throwIfAborted()
     if (!chunks.length) return ""
-    const dir = mkdtempSync(join(tmpdir(), "acode-listen-"))
+    const dir = mkdtempSync(join(tmpdir(), "clanker-listen-"))
     try {
       const file = join(dir, "speech.wav")
       writeFileSync(file, wav(Buffer.concat(chunks)), { mode: 0o600 })

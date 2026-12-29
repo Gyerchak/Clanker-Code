@@ -1,6 +1,6 @@
 import { setupOption } from "../context/setup-tools"
 import { openToolSetup } from "../component/tool-setup"
-// acode-voice: speech input and output follow the focused session.
+// clanker-voice: speech input and output follow the focused session.
 // Optional (off by default). One engine at a time — Kokoro, Kokoro + RVC, or OpenUtau —
 // each with its own pool of voices. A Haiku agent (low effort) does the speaking.
 import { describeDelivery, voicePreset, withDelivery } from "../context/voicedelivery.js"
@@ -660,7 +660,7 @@ export const voicePlugin         = (api) => {
     ],
     bindings: { "voice.talk": "<leader>v" },
   })
-  api.slots.register({ id: "acode-voice", order: 50, slots: { session_prompt_right: () => <VoiceBadge />, home_prompt_right: () => <VoiceBadge /> } })
+  api.slots.register({ id: "clanker-voice", order: 50, slots: { session_prompt_right: () => <VoiceBadge />, home_prompt_right: () => <VoiceBadge /> } })
   const sweep = () => void runScheduledVoiceCleanup({ enabled: vc().autoCleanVoice !== false, day: cleanupDay() })
     .then(removeStalePlayers)
     .catch(error => log("voice retention", error))

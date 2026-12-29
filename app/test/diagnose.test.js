@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url"
 test("local diagnosis keeps takes separate, omits unsupported scores and refuses overwrite", t => {
   if (spawnSync("python3", ["-c", "import numpy, PIL"]).status !== 0)
     return t.skip("Requires Python, NumPy and Pillow")
-  const dir = mkdtempSync(path.join(tmpdir(), "acode-diagnose-"))
+  const dir = mkdtempSync(path.join(tmpdir(), "clanker-diagnose-"))
   t.after(() => rmSync(dir, {recursive:true, force:true}))
   const cli = fileURLToPath(new URL("../tools/studio/diagnose.py", import.meta.url))
   const images = ["workflow.png", "phone.png"].map(file =>

@@ -31,7 +31,7 @@ test("assistant clips survive replay without binding to duplicate prompts or cha
 })
 
 function isolated(t, code, configure = () => ({})) {
-  const tests = path.join(homedir(), ".cache", "acode-tests")
+  const tests = path.join(homedir(), ".cache", "clanker-tests")
   mkdirSync(tests, { recursive: true })
   const root = mkdtempSync(path.join(realpathSync(tests), "spoken-replies-"))
   t.after(() => rmSync(root, { force: true, recursive: true }))

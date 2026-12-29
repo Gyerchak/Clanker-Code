@@ -14,10 +14,9 @@ set -euo pipefail
 #   ~/.config/clanker-code/clanker-box/settings.json   → box/settings.json (the box's default settings)
 
 SELF="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "${BASH_SOURCE[0]}")"
-ACODE_DIR="$(cd "$(dirname "$SELF")/.." && pwd)"
-TEMPLATE="$ACODE_DIR/box-template"
+CLANKER_DIR="$(cd "$(dirname "$SELF")/.." && pwd)"
+TEMPLATE="$CLANKER_DIR/box-template"
 PERSONAL="${XDG_CONFIG_HOME:-$HOME/.config}/clanker-code/clanker-box"
-if [ -n "${CLANKER_NODE:-${CCODE_NODE:-}}" ]; then export ACODE_NODE="${CLANKER_NODE:-$CCODE_NODE}"; fi
 
 if [ ! -d "$PERSONAL" ]; then
   for previous in "${XDG_CONFIG_HOME:-$HOME/.config}/clanker-code/ccode-box" "${XDG_CONFIG_HOME:-$HOME/.config}/clanker-code/acode-box" "${XDG_CONFIG_HOME:-$HOME/.config}/agent-code/acode-box"; do
@@ -27,16 +26,16 @@ fi
 
 usage() { sed -n '3,12p' "$SELF" | sed 's/^# \{0,1\}//'; }
 
-IDENTITY="$ACODE_DIR/src/context/boxidentity.js"
-NODE_BIN="${ACODE_NODE:-node}"
-[ ! -x "$ACODE_DIR/runtime/node" ] || NODE_BIN="$ACODE_DIR/runtime/node"
+IDENTITY="$CLANKER_DIR/src/context/boxidentity.js"
+NODE_BIN="${CLANKER_NODE:-${CCODE_NODE:-${ACODE_NODE:-node}}}"
+[ ! -x "$CLANKER_DIR/runtime/node" ] || NODE_BIN="$CLANKER_DIR/runtime/node"
 
 write_desktop() {
   local file installed
   installed="$(command -v clanker-box 2>/dev/null || true)"
   [[ "$installed" = /* ]] || installed=""
   [ -n "$installed" ] && [ "$installed" -ef "$SELF" ] || installed="$SELF"
-  file="$("$NODE_BIN" "$ACODE_DIR/src/context/boxdesktop.js" "$1" "$installed")" || return
+  file="$("$NODE_BIN" "$CLANKER_DIR/src/context/boxdesktop.js" "$1" "$installed")" || return
   command -v gio >/dev/null 2>&1 && gio set "$file" metadata::trusted true 2>/dev/null || true
   printf '%s\n' "$file"
 }
@@ -52,7 +51,7 @@ launch() {
     desktop)
       for terminal in "${TERMINAL:-}" alacritty konsole kitty foot wezterm gnome-terminal xfce4-terminal xterm; do
         [ -n "$terminal" ] && command -v "$terminal" >/dev/null 2>&1 || continue
-        exec "$ACODE_DIR/bin/clanker-window" --terminal "$terminal" --title "$(basename "$box")" "$script" "$@"
+        exec "$CLANKER_DIR/bin/clanker-window" --terminal "$terminal" --title "$(basename "$box")" "$script" "$@"
       done
       echo "clanker-box: no terminal emulator found. Run: $script" >&2
       exit 1 ;;
@@ -112,11 +111,11 @@ mkdir -m 700 -- "$box" || { echo "clanker-box: cannot create $box. Choose anothe
 find "$box" -name .keep -delete
 mkdir -p "$box/sessions/state" "$box/cfg/clanker-code"
 mkdir -p -m 700 "$box/assets"/own-{characters,places,pictures,music,sound,photos,videos}
-if [ -f "$ACODE_DIR/tools/studio.mjs" ]; then
+if [ -f "$CLANKER_DIR/tools/studio.mjs" ]; then
   # Reference shortcuts are optional on filesystems without symbolic links.
-  ln -s "$ACODE_DIR/tools/workflows" "$box/tools/library" || true
-  ln -s "$ACODE_DIR/tools/replacement/picker.html" "$box/tools/Replace person.html" || true
-  ln -s "$ACODE_DIR/tools/README.md" "$box/tools/Studio guide.md" || true
+  ln -s "$CLANKER_DIR/tools/workflows" "$box/tools/library" || true
+  ln -s "$CLANKER_DIR/tools/replacement/picker.html" "$box/tools/Replace person.html" || true
+  ln -s "$CLANKER_DIR/tools/README.md" "$box/tools/Studio guide.md" || true
 fi
 fill "$box/AGENTS.md" "$name"
 fill "$box/README.md" "$name"

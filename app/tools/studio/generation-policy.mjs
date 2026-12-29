@@ -50,7 +50,7 @@ export function generationInstruction(state,web=true) {
 export function generationDenial(state,tool,input,web=true) {
   if (!state?.enabled) return
   const name = String(tool ?? "").toLowerCase()
-  if (/^(?:mcp__acode__)?creative_generate$/.test(name)) {
+  if (/^(?:mcp__(?:clanker|clankermcp|acode)__)?creative_generate$/.test(name)) {
     if (!input?.kind || !Object.hasOwn(sourceOrder,input.kind) ||
         !allowedSources(state,input.kind).includes(input.source) || (!web && input.source!=="local"))
       return "Generation source not allowed for this request."

@@ -1,3 +1,4 @@
+import { clankerEnv } from "../env.mjs"
 import { spawn } from "node:child_process"
 import { constants } from "node:fs"
 import { createHash } from "node:crypto"
@@ -22,9 +23,9 @@ export function reaCapabilities() {
 
 function settings(options) {
   const data = isAbsolute(process.env.XDG_DATA_HOME || "") ? process.env.XDG_DATA_HOME : join(homedir(), ".local/share")
-  const cliPath = options.cliPath || process.env.ACODE_REA_CLI ||
+  const cliPath = options.cliPath || clankerEnv("REA_CLI") ||
     join(data, "clanker-code/tools/rea/node_modules/rea-agents/scripts/rea.mjs")
-  const nodePath = options.nodePath || process.env.ACODE_REA_NODE
+  const nodePath = options.nodePath || clankerEnv("REA_NODE")
   return { cliPath, nodePath }
 }
 
@@ -33,7 +34,7 @@ async function isolated(options, action) {
   const timeout = AbortSignal.timeout(duration)
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout
   signal.throwIfAborted()
-  const dir = await mkdtemp(join(tmpdir(), "acode-rea-"))
+  const dir = await mkdtemp(join(tmpdir(), "clanker-rea-"))
   try {
     return await action(dir, signal)
   } catch (error) {
@@ -109,7 +110,7 @@ async function locate(options, dir, signal) {
     throw new Error("REA and Node settings require absolute paths.")
   }
   const cli = await realpath(cliPath).catch(() => null)
-  if (!cli) throw new Error("Install rea-agents@7.2.0 or set ACODE_REA_CLI to scripts/rea.mjs.")
+  if (!cli) throw new Error("Install rea-agents@7.2.0 or set CLANKER_REA_CLI to scripts/rea.mjs.")
   const root = resolve(cli, "../..")
   const pkg = await readFile(join(root, "package.json"), "utf8").then(JSON.parse).catch(() => null)
   if (pkg?.name !== "rea-agents" || pkg.version !== version || cli !== join(root, "scripts/rea.mjs")) {
@@ -122,7 +123,7 @@ async function locate(options, dir, signal) {
     signal.throwIfAborted()
     if (result === version) return { ...runtime, available: true, version }
   }
-  throw new Error("REA failed its version check. Set ACODE_REA_NODE to a compatible Node executable (^22.23.4, ^24.22.1 or >=26.12.1).")
+  throw new Error("REA failed its version check. Set CLANKER_REA_NODE to a compatible Node executable (^22.23.4, ^24.22.1 or >=26.12.1).")
 }
 
 export async function reaStatus(options = {}) {

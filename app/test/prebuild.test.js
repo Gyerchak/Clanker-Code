@@ -30,7 +30,7 @@ test("resets stay in the selected profile, app or private box, including from sh
       import assert from "node:assert/strict"
       import {existsSync,mkdirSync,readFileSync,symlinkSync,writeFileSync} from "node:fs"
       import {dirname,join} from "node:path"
-      const {HOME:home,ACODE_MAIN_CONFIG:main,MODE:mode}=process.env
+      const {HOME:home,CLANKER_MAIN_CONFIG:main,MODE:mode}=process.env
       const own = join(home,"box","cfg","clanker-code","config.json")
       const marker = join(home,"box","cfg","own-settings")
       const read = file=>JSON.parse(readFileSync(file,"utf8"))
@@ -48,7 +48,7 @@ test("resets stay in the selected profile, app or private box, including from sh
       if (mode==="broken") writeFileSync(own,"invalid")
       if (mode==="blocked") write(join(dirname(own),"saved-settings"),"blocked")
       const {config,resetCurrentSettings,restoreSettings,flushConfig}=await import("./reset.mjs")
-      const inBox = !!process.env.ACODE_BOX_DIR
+      const inBox = !!process.env.CLANKER_BOX_DIR
       const target = inBox ? own : main
       if (["linked","broken","blocked"].includes(mode)) {
         const before = readFileSync(target,"utf8")
@@ -94,8 +94,8 @@ test("resets stay in the selected profile, app or private box, including from sh
       else assert.deepEqual(read(own),privateSettings)
     `],{cwd:root,encoding:"utf8",timeout:10000,env:{
       MODE:mode,HOME:home,XDG_CONFIG_HOME:mode==="own"?join(box,"cfg"):cfg,XDG_STATE_HOME:join(home,"state"),
-      XDG_DATA_HOME:join(home,"data"),XDG_CACHE_HOME:join(home,"cache"),ACODE_MAIN_CONFIG:join(cfg,"clanker-code","config.json"),
-      ACODE_BOX_DIR:inBox?box:"",
+      XDG_DATA_HOME:join(home,"data"),XDG_CACHE_HOME:join(home,"cache"),CLANKER_MAIN_CONFIG:join(cfg,"clanker-code","config.json"),
+      CLANKER_BOX_DIR:inBox?box:"",
     }})
     assert.ifError(result.error)
     assert.equal(result.status,0,mode+" "+result.stderr)

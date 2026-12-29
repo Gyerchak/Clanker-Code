@@ -11,7 +11,7 @@ import { buildSync } from "esbuild"
 const context = fileURLToPath(new URL("../src/context/", import.meta.url))
 
 test("a moved box restores its own tabs, portable replay, voice links and isolated native sessions", async (t) => {
-  const tests = path.join(homedir(), ".cache", "acode-tests")
+  const tests = path.join(homedir(), ".cache", "clanker-tests")
   mkdirSync(tests, { recursive: true })
   const root = mkdtempSync(path.join(realpathSync(tests), "box-history-"))
   t.after(() => rmSync(root, { force: true, recursive: true }))
@@ -50,10 +50,10 @@ test("a moved box restores its own tabs, portable replay, voice links and isolat
         XDG_CACHE_HOME: path.join(root, "cache"),
         XDG_DATA_HOME: path.join(root, "data"),
         XDG_STATE_HOME: state(box),
-        ACODE_SHARED_STATE: registry,
-        ACODE_BOX_DIR: box,
-        ACODE_BOX_ID: "",
-        ACODE_MAIN_CONFIG: "",
+        CLANKER_SHARED_STATE: registry,
+        CLANKER_BOX_DIR: box,
+        CLANKER_BOX_ID: "",
+        CLANKER_MAIN_CONFIG: "",
         CLAUDE_CONFIG_DIR: path.join(root, "empty-claude"),
         CODEX_HOME: path.join(root, "empty-codex"),
         DSH_HOME: path.join(root, "empty-dsh"),
@@ -147,7 +147,7 @@ test("a moved box restores its own tabs, portable replay, voice links and isolat
   } finally { ordinaryDb.close() }
   run(ordinary, `
     assert.equal(w.nativeHistory("codex", "ordinary", cwd)[0].text, "Recorded before move")
-  `, { ACODE_BOX_DIR: "", XDG_STATE_HOME: path.join(root, "ordinary-state") })
+  `, { CLANKER_BOX_DIR: "", XDG_STATE_HOME: path.join(root, "ordinary-state") })
 
   await t.test("Studio keeps Codex workers under their parent even with portable copies", () => {
     const db = new DatabaseSync(path.join(mainHome, "state_5.sqlite"))
@@ -180,7 +180,7 @@ test("a moved box restores its own tabs, portable replay, voice links and isolat
       assert.equal(room.agents[0], "Codex")
       assert.equal(room.agentKeys[0], "0")
       assert.deepEqual(room.crew.map(w=>w.name.replace(/^↳ /, "")).sort(), ["Atlas", "Moss"])
-    `, { ACODE_BOX_DIR: "", XDG_STATE_HOME: path.join(root, "studio-state") })
+    `, { CLANKER_BOX_DIR: "", XDG_STATE_HOME: path.join(root, "studio-state") })
   })
 
   await t.test("Studio restores Claude launches separately from the portable chat", () => {
@@ -198,6 +198,6 @@ test("a moved box restores its own tabs, portable replay, voice links and isolat
       const room = await w.inspectRoom(id)
       assert.deepEqual(room.agents, ["Claude","Design"])
       assert.deepEqual(room.messages.map(m=>m.text), ["Portable answer"])
-    `, { ACODE_BOX_DIR: "", XDG_STATE_HOME: path.join(root, "studio-state") })
+    `, { CLANKER_BOX_DIR: "", XDG_STATE_HOME: path.join(root, "studio-state") })
   })
 })

@@ -14,6 +14,6 @@ Use `/openutau` for spoken previews and editable phrasing in English, Polish, Tu
 
 Use self-recorded or authorized samples. Define the language and coverage required for a short phrase. Keep mic distance, room tone and recording level consistent. Capture a steady pitch and a transition for each needed alias. Start with a five-vowel test. Without a manifest the bank tool creates a synthetic eSpeak vowel exercise. This is a sample bank and does not train a voice model.
 
-In a box, banks created with `voice bank` stay in `tools/inputs/Singers`. For a private sample bank elsewhere, set `ACODE_SINGERS` to an absolute project Singers folder. Create the JSON list using `tools/voice/README.md`. Each item names one file and unique alias. Check consonant, preutterance, overlap and cut points in the OpenUtau singer editor. Preserve enough attack for intelligibility.
+In a box, banks created with `voice bank` stay in `tools/inputs/Singers`. For a private sample bank elsewhere, set `CLANKER_SINGERS` to an absolute project Singers folder. Create the JSON list using `tools/voice/README.md`. Each item names one file and unique alias. Check consonant, preutterance, overlap and cut points in the OpenUtau singer editor. Preserve enough attack for intelligibility.
 
 Render an exposed single vowel followed by a fast sequence. Listen for hiss, pitch jumps, repeated silence and unnatural joins. Edit timing on a copy. Document permissions, missing combinations and useful pitch range before reusing the bank. Install into a shared singer directory only when explicitly intended.

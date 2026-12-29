@@ -1,6 +1,7 @@
 // Clanker-Code owns one portable conversation directory per installation or
 // box. Only its explicit headers identify the source of historical usage.
 // Never infer that from the working directory or a shared provider login.
+import { CLANKER_ENGINE } from "./identity.js"
 import { open, readdir } from "node:fs/promises"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
@@ -22,7 +23,7 @@ export async function savedUsageSessions(stateDir) {
       if (cut < 0) continue
       const { version, id, cwd, engine } = JSON.parse(prefix.slice(0, cut) + "}")
       if (version !== 1 || typeof id !== "string" || !/^[\w-]{1,160}$/.test(id) || file.name !== id + ".json" ||
-          typeof cwd !== "string" || !path.isAbsolute(cwd) || !["acode","claude","codex","opencode","dsh"].includes(engine)) continue
+          typeof cwd !== "string" || !path.isAbsolute(cwd) || ![CLANKER_ENGINE,"claude","codex","opencode","dsh"].includes(engine)) continue
       sessions.set(id, { id, cwd, engine, modified: (await fd.stat()).mtimeMs })
     } catch { /* Skip unreadable or older formats without source metadata. */ }
     finally { await fd?.close().catch(() => {}) }

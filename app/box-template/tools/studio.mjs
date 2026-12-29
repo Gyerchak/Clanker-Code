@@ -15,6 +15,7 @@ const candidates=[
 ]
 const tool=candidates.find(file=>file&&existsSync(file)&&realpathSync(file)!==fileURLToPath(import.meta.url))
 if(!tool)throw Error("Install Clanker-Code or set CLANKER_STUDIO to its tools/studio.mjs")
-process.env.ACODE_BOX_DIR=root
-process.env.ACODE_BOX_SCRATCH ||= join(root,"work",".studio")
+process.env.CLANKER_BOX_DIR=process.env.ACODE_BOX_DIR=root
+process.env.CLANKER_BOX_SCRATCH ||= process.env.ACODE_BOX_SCRATCH || join(root,"work",".studio")
+process.env.ACODE_BOX_SCRATCH=process.env.CLANKER_BOX_SCRATCH
 await import(pathToFileURL(resolve(tool)).href)

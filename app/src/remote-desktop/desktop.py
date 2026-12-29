@@ -15,7 +15,7 @@ Started on demand by Clanker-Code's phone server (src/context/remote.js) and sto
 
 Screen and input go through one xdg-desktop-portal RemoteDesktop session (with ScreenCast): approved once on the PC,
 remembered with a restore token (persist_mode 2) in the state folder. Sound is the default output's monitor.
-Test mode (ACODE_DESKTOP_TEST=1 or --test): test pattern + test tone, two fake 1920x1080 screens; input, window,
+Test mode (CLANKER_DESKTOP_TEST=1 or --test): test pattern + test tone, two fake 1920x1080 screens; input, window,
 desktop, app, file and screen-layout actions are only logged, never done.
 """
 import base64
@@ -34,7 +34,7 @@ gi.require_version("Gst", "1.0")
 gi.require_version("GstVideo", "1.0")
 from gi.repository import Gio, GLib, Gst, GstVideo  # noqa: E402
 
-TEST = os.environ.get("ACODE_DESKTOP_TEST") == "1" or "--test" in sys.argv
+TEST = os.environ.get("CLANKER_DESKTOP_TEST", os.environ.get("CCODE_DESKTOP_TEST", os.environ.get("ACODE_DESKTOP_TEST"))) == "1" or "--test" in sys.argv
 STATE = os.path.expanduser("~/.local/state/clanker-code")
 for i, arg in enumerate(sys.argv):
     if arg == "--state" and i + 1 < len(sys.argv):
@@ -108,7 +108,7 @@ class Portal:
 
     def _token(self):
         self.counter += 1
-        return f"acode{os.getpid()}_{self.counter}"
+        return f"clanker{os.getpid()}_{self.counter}"
 
     def _request(self, iface, method, build, done, fail, fds=False):
         token = self._token()
@@ -453,7 +453,7 @@ class Desktop:
         caps = "audio/x-opus,rate=48000,channels=1,channel-mapping-family=0" if fmt == "opus" else "audio/x-raw,format=S16LE,rate=48000,channels=1,layout=interleaved"
         decode = "opusdec plc=true ! " if fmt == "opus" else ""
         # A PipeWire source node that exists only while this runs: nothing to unload, gone if this process dies.
-        sink = "fakesink sync=false" if TEST else 'pipewiresink mode=provide client-name="Clanker-Code" stream-properties="props,media.class=(string)Audio/Source/Virtual,node.name=(string)acode_phone_mic,node.description=(string)\\"Phone microphone\\""'
+        sink = "fakesink sync=false" if TEST else 'pipewiresink mode=provide client-name="Clanker-Code" stream-properties="props,media.class=(string)Audio/Source/Virtual,node.name=(string)clanker_phone_mic,node.description=(string)\\"Phone microphone\\""'
         text = f"appsrc name=micsrc is-live=true format=time do-timestamp=true caps={caps} ! {decode}audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=1 ! queue max-size-time=200000000 leaky=downstream ! {sink}"
         try:
             self.mic = Gst.parse_launch(text)

@@ -1,3 +1,4 @@
+import { clankerEnv } from "./environment.js"
 import { storageDirectory } from "./storage.js"
 import { randomUUID } from "node:crypto"
 import {
@@ -18,7 +19,7 @@ const privateDirectory = (info) => info?.isDirectory() && (user === undefined ||
 const regular = (info) => info?.isFile() && info.nlink === 1 && (user === undefined || info.uid === user)
 
 export function boxRegistryDir() {
-  const state = process.env.ACODE_SHARED_STATE || storageDirectory(process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state"))
+  const state = clankerEnv("SHARED_STATE") || storageDirectory(process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state"))
   return path.resolve(state, "boxes")
 }
 
@@ -207,10 +208,10 @@ export function listBoxes() {
 }
 
 export function currentBox() {
-  const root = process.env.ACODE_BOX_DIR
+  const root = clankerEnv("BOX_DIR")
   if (!root) return undefined
   try { return registerBox(root) } catch (error) {
-    const relocated = process.env.ACODE_BOX_ID && getBox(process.env.ACODE_BOX_ID)
+    const relocated = clankerEnv("BOX_ID") && getBox(clankerEnv("BOX_ID"))
     if (error.code === "ENOENT" && relocated) return relocated
     throw error
   }
@@ -223,9 +224,9 @@ function relativeInside(root, target) {
 
 /** Read-only ownership check for history kept in the current box state. */
 export function boxHistoryScope(cwd) {
-  if (!cwd || !process.env.ACODE_BOX_DIR || !process.env.XDG_STATE_HOME) return undefined
+  if (!cwd || !clankerEnv("BOX_DIR") || !process.env.XDG_STATE_HOME) return undefined
   try {
-    const root = boxFolder(process.env.ACODE_BOX_DIR)
+    const root = boxFolder(clankerEnv("BOX_DIR"))
     if (path.resolve(process.env.XDG_STATE_HOME) !== path.join(root, "sessions", "state")) return undefined
     // Historical matches are only useful when this box owns its state files.
     for (const dir of ["sessions", "sessions/state", "sessions/state/clanker-code"]) {
@@ -233,7 +234,7 @@ export function boxHistoryScope(cwd) {
       if (info && !privateDirectory(info)) return undefined
     }
     const id = readId(root)
-    if (process.env.ACODE_BOX_ID && process.env.ACODE_BOX_ID !== id) return undefined
+    if (clankerEnv("BOX_ID") && clankerEnv("BOX_ID") !== id) return undefined
     const box = getBox(id)
     if (box?.dir !== root) return undefined
     const current = realpathSync(cwd)

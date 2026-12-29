@@ -9,6 +9,10 @@ Selections follow the same session scope, ordering, pause and strength rules as 
 
 See [Follow brief and visual prompt review](../docs/creator.md#follow-brief-and-visual-prompt-review) for the controls, negative conditioning, per-medium review and `prompt-graph`.
 
+## Find a creator’s public upload
+
+Use `node tools/studio.mjs creator-post --creator HANDLE --title "Full title" --seconds 33` from the project root. Add `--out NEW.mp4` only for an authorized save. See [Download fallback](../docs/rea.md#download-fallback) for prerequisites, checks and limits.
+
 ## Research and quality
 
 [Web Research and TopQuality](../docs/research.md) cover primary sources, project guidance and delivery checks. From the application directory, use `node tools/studio.mjs instructions --help` for the project guidance command or `node tools/studio.mjs assets prepare --help` for the reference collection command.
@@ -96,7 +100,7 @@ In the paired phone client open **Settings → Studio workflows** or **Creative 
 
 ## Reuse a private reference
 
-Run these commands from the tools directory. For the box library, run the box's own `tools/studio.mjs` wrapper or set `ACODE_BOX_DIR` to its root. The box uses `$ACODE_BOX_DIR/assets` exclusively. Outside a box the default is `$XDG_DATA_HOME/clanker-code/assets`, normally `~/.local/share/clanker-code/assets`. The workspace's `assets` shortcut points there.
+Run these commands from the tools directory. For the box library, run the box's own `tools/studio.mjs` wrapper or set `CLANKER_BOX_DIR` to its root. The box uses `$CLANKER_BOX_DIR/assets` exclusively. Outside a box the default is `$XDG_DATA_HOME/clanker-code/assets`, normally `~/.local/share/clanker-code/assets`. The workspace's `assets` shortcut points there. Studio accepts the corresponding legacy `ACODE_*` settings when the `CLANKER_*` variable is unset.
 
 ```sh
 node studio.mjs assets init
@@ -126,7 +130,7 @@ Installations with FFmpeg, FFprobe, libx264 and AAC can trim, crop, overlay and 
 
 ## Move a character from video
 
-Use one uncut performance with hands and feet visible. The capture helper uses [MediaPipe Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker/python) and NumPy through `~/ai-tools/mediapipe/bin/python` with `models/pose_landmarker_full.task` under the same environment. Set `ACODE_MEDIAPIPE_HOME` to change that root or set `ACODE_MEDIAPIPE_PYTHON` and `ACODE_POSE_MODEL` separately. No models are downloaded. The animation step uses Blender in background mode with script auto-execution disabled.
+Use one uncut performance with hands and feet visible. The capture helper uses [MediaPipe Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker/python) and NumPy through `~/ai-tools/mediapipe/bin/python` with `models/pose_landmarker_full.task` under the same environment. Set `CLANKER_MEDIAPIPE_HOME` to change that root or set `CLANKER_MEDIAPIPE_PYTHON` and `CLANKER_POSE_MODEL` separately. No models are downloaded. The animation step uses Blender in background mode with script auto-execution disabled.
 
 ```sh
 node studio.mjs retarget own-Vault --start 1 --seconds 2 --fps 24 --render --out Motion01
@@ -153,7 +157,7 @@ node studio.mjs map heights.tif --center 12.5 46.5 --km 40 --detail 12.52 46.55 
   --interval 50 --title "Foothills" --credit "Source and required attribution" --out Atlas01
 ```
 
-Use a trusted local GeoTIFF or VRT with one georeferenced band of surface or terrain heights in metres. Verify the source's coverage, scale, vertical datum and attribution. A VRT can reference other resources, so inspect its sources before use. The tool uses GDAL Python bindings, NumPy, SciPy, Pillow and DejaVu fonts. Set `ACODE_PYTHON` for a dedicated environment.
+Use a trusted local GeoTIFF or VRT with one georeferenced band of surface or terrain heights in metres. Verify the source's coverage, scale, vertical datum and attribution. A VRT can reference other resources, so inspect its sources before use. The tool uses GDAL Python bindings, NumPy, SciPy, Pillow and DejaVu fonts. Set `CLANKER_PYTHON` for a dedicated environment.
 
 Coordinates are WGS84 longitude then latitude. Width is the full side of a projected square in kilometres. Choose 0.5–400 km within one suitable UTM region. The detail panel covers one quarter of that width. Its default center matches the sheet. No-data in either crop stops the render. The contour interval defaults to 50 metres. The three relief scales use the projected grid spacing. Display colors adapt to each region.
 

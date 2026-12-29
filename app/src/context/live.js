@@ -1,5 +1,6 @@
 // Only accept the marker published after a successful local build. Never run
 // commands or use executable paths from a project, a tab or a release manifest.
+import { clankerEnv, clearClankerEnv } from "./environment.js"
 import { createHash } from "node:crypto"
 import { readFileSync, statSync } from "node:fs"
 import { fileURLToPath } from "node:url"
@@ -7,8 +8,8 @@ import { log } from "./log"
 
 const bundle = fileURLToPath(import.meta.url)
 const manifest = new URL("./live.json", import.meta.url)
-const runtime = typeof ACODE_RUNTIME_BUILD_ID === "string" ? ACODE_RUNTIME_BUILD_ID : undefined
-const supported = !!runtime && typeof process.execve === "function" && process.env.ACODE_LIVE_UPDATE !== "0"
+const runtime = typeof CLANKER_RUNTIME_BUILD_ID === "string" ? CLANKER_RUNTIME_BUILD_ID : undefined
+const supported = !!runtime && typeof process.execve === "function" && clankerEnv("LIVE_UPDATE") !== "0"
 let cached
 let stamp
 let status
@@ -38,8 +39,8 @@ export function replacingEngine(build) {
 }
 
 export function takeHandoff() {
-  const raw = process.env.ACODE_LIVE_TABS
-  delete process.env.ACODE_LIVE_TABS
+  const raw = clankerEnv("LIVE_TABS")
+  clearClankerEnv(process.env, "LIVE_TABS")
   if (!raw) return
   try {
     const saved = JSON.parse(raw)

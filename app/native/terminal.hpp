@@ -1,5 +1,6 @@
 #pragma once
 
+#include "environment.hpp"
 #include <cerrno>
 #include <cstdlib>
 #include <filesystem>
@@ -22,14 +23,12 @@ namespace fs = std::filesystem;
 // model selections or session requests to the replacement process.
 inline bool interactive(char **args, fs::path &directory) {
   // A live handoff authenticates its saved tabs against the current PID.
-  if (const char *saved = getenv("ACODE_LIVE_TABS"); saved && *saved) return false;
+  if (clanker::setting("LIVE_TABS")) return false;
   if (!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO) ||
       tcgetpgrp(STDIN_FILENO) != getpgrp()) return false;
-  for (auto prefix : {"ACODE_", "CLANKER_", "CCODE_"}) {
-    for (auto key : {"HEADLESS", "BACKGROUND", "CRASH_RECOVERY"}) {
-      const auto value = getenv((std::string(prefix) + key).c_str());
-      if (value && std::string_view(value) == "1") return false;
-    }
+  for (auto key : {"HEADLESS", "BACKGROUND", "CRASH_RECOVERY"}) {
+    const auto value = clanker::setting(key);
+    if (value && std::string_view(value) == "1") return false;
   }
 
   std::error_code error;
@@ -103,7 +102,8 @@ inline int launch(char **argv) {
       // A failed fork can still proceed via direct exec.
       sigprocmask(SIG_SETMASK, &previous, nullptr);
       if (attempt) {
-        if (chdir(directory.c_str()) || setenv("ACODE_CRASH_RECOVERY", "1", 1)) _exit(1);
+        if (chdir(directory.c_str()) || setenv("CLANKER_CRASH_RECOVERY", "1", 1) ||
+            setenv("ACODE_CRASH_RECOVERY", "1", 1)) _exit(1);
         argv[4] = nullptr;
         execv(argv[0], argv);
         // Never fall through to the source shell with the old arguments.

@@ -1,3 +1,5 @@
+import { CLANKER_ENGINE } from "./context/identity.js"
+import { clankerEnv } from "./context/environment.js"
 import { exportTranscript } from "./context/transcriptexport.js"
 import { HoverHelp, useHoverHelp } from "./component/hover-help"
 import { refreshTools } from "./context/setup-tools"
@@ -1426,7 +1428,7 @@ function DialogConnect() {
 }
 
 const modelTabs = [
-  { key: "all", title: "All" }, { key: "acode", title: "Clanker-Code" },
+  { key: "all", title: "All" }, { key: CLANKER_ENGINE, title: "Clanker-Code" },
   { key: "local", title: "Local" }, { key: "other", title: "Other harnesses" },
 ]
 const modelPickerPanels = new WeakMap()
@@ -1474,7 +1476,7 @@ function DialogModels(props) {
     configRevision()
     const recent = config.recentModels ?? []
     const favs = favorites()
-    const direct = scope() === "acode" || scope() === "local"
+    const direct = scope() === CLANKER_ENGINE || scope() === "local"
     // Description: context and the API price; footer: who pays and, on a plan, the estimated price there.
     const option = (model                                                                          , category        , variant) => {
       const price = priceFacts(model.value, model.resolvedModel, model.provider, [model.displayName])
@@ -2513,7 +2515,7 @@ function DialogMods() {
         value: `mod:${mod.name}`,
         description: mod.description ?? mod.path,
         category: "Installed mods",
-        footer: `${mod.source === "acode" ? "Clanker-Code" : mod.source === "env" ? "CLAUDE_CODE_PLUGIN_DIRS" : "Claude Code"}${mod.version ? ` · ${mod.version}` : ""}`,
+        footer: `${mod.source === "clanker" ? "Clanker-Code" : mod.source === "env" ? "CLAUDE_CODE_PLUGIN_DIRS" : "Claude Code"}${mod.version ? ` · ${mod.version}` : ""}`,
         gutter: box(modsEnabled() && modEnabled(mod.name)),
       })),
       { title: "Reload", value: "reload", description: "look for new or changed mods and reload them", category: "Actions" },
@@ -2556,7 +2558,7 @@ function DialogMods() {
 }
 
 /** Publish a new build after a fast-forward. Windows pick it up independently. */
-async function updateAcode() {
+async function updateClanker() {
   const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
   if (existsSync(path.join(dir, "runtime", isWindows ? "node.exe" : "node")))
     return toast.show({ variant: "info", message: "Install the next release from github.com/Gyerchak/Clanker-Code/releases or update your package." })
@@ -2576,7 +2578,7 @@ async function updateAcode() {
   if (!pulled.ok) return toast.show({ variant: "error", message: `Update failed: ${pulled.err.split("\n").at(-1)}`, duration: 8000 })
   const built = await new Promise((resolve) => execFile(process.execPath, ["scripts/build.mjs"], { cwd: dir, timeout: 120_000 }, (error) => resolve(!error)))
   if (!built) return toast.show({ variant: "error", message: "Build failed. The current version will keep running.", duration: 8000 })
-  const auto = config.liveUpdates !== false && process.env.ACODE_LIVE_UPDATE !== "0" && typeof process.execve === "function"
+  const auto = config.liveUpdates !== false && clankerEnv("LIVE_UPDATE") !== "0" && typeof process.execve === "function"
   toast.show({ variant: "success", title: "Clanker-Code updated", message: auto ? "This window will update when idle." : "Restart to use the new build.", duration: 6000 })
 }
 
@@ -3402,7 +3404,7 @@ function DialogSettings() {
     { key: "codexQueue", title: "Codex follow-ups…", description: "messages sent during a turn · /queue", get: () => true, set: () => {} },
     { key: "codexMcp", title: "Share MCP servers with Codex", description: "pass enabled server commands, environment and headers to Codex", get: flag("codexMcp", false), set: write("codexMcp"), restart: true },
     { key: "opencodeMcp", title: "Share MCP servers with opencode", description: "pass enabled server commands, environment and headers to opencode", get: flag("opencodeMcp", false), set: write("opencodeMcp"), restart: true },
-    { key: "acodeMcp", title: "Share MCP servers with Clanker-Code", description: "connect enabled MCP servers in Clanker-Code's built-in harness (including Google Gemini)", get: flag("acodeMcp", false), set: write("acodeMcp"), restart: true },
+    { key: "clankerMcp", title: "Share MCP servers with Clanker-Code", description: "connect enabled MCP servers in Clanker-Code's built-in harness (including Google Gemini)", get: () => config.clankerMcp ?? config.acodeMcp ?? false, set: write("clankerMcp"), restart: true },
     { key: "planning", title: "Planning checklist", description: "keep a plan with checkboxes", get: flag("planning", false), set: write("planning"), restart: true },
     { key: "subagents", title: "Subagents", description: "allow delegation · instructions on external harnesses", get: flag("subagents", true), set: write("subagents"), restart: true },
     { key: "subagentModels", title: "  Different models", description: "subagents may use another model", get: flag("subagentModels", true), set: write("subagentModels"), restart: true },
@@ -3499,7 +3501,7 @@ function DialogSettings() {
     if (key.startsWith("fable.")) return fableChat()
     if (key === "codexQueue" || key === "codexMcp") return nativeEngine() === "codex"
     if (key === "opencodeMcp") return nativeEngine() === "opencode"
-    if (key === "acodeMcp") return nativeEngine() === "acode"
+    if (key === "clankerMcp") return nativeEngine() === CLANKER_ENGINE
     return true
   }
   const options = createMemo(() => {
@@ -3580,7 +3582,7 @@ function DialogSettings() {
         }
         const setting = settings.find((item) => item.key === option.value)
         if (!setting) return
-        if (["codexMcp","opencodeMcp","acodeMcp"].includes(setting.key) && setting.get()) {
+        if (["codexMcp","opencodeMcp","clankerMcp"].includes(setting.key) && setting.get()) {
           // Turning off sharing also revokes individual grants for this adapter.
           const engine = setting.key.slice(0,-3)
           const denied = Object.entries(config.mcpAccess?.[engine] ?? {}).filter(([,on]) => !on)
@@ -3596,7 +3598,7 @@ function DialogSettings() {
         }
         if (setting.restart) {
           // Changing a connector should never reconnect another harness.
-          const target = setting.key === "codexMcp" ? "codex" : setting.key === "opencodeMcp" ? "opencode" : setting.key === "acodeMcp" ? "acode" : undefined
+          const target = setting.key === "codexMcp" ? "codex" : setting.key === "opencodeMcp" ? "opencode" : setting.key === "clankerMcp" ? CLANKER_ENGINE : undefined
           for (const tab of tabs()) {
             if (target) {
               if (tab.store.engine === target) void tab.reloadMcp()
@@ -3648,7 +3650,7 @@ function openAccess(engine, how = "replace") {
 }
 
 const ACCESS_NOTES = {
-  acode: "Built-in Clanker-Code · workspace permissions apply in Build. Shell commands always ask.",
+  [CLANKER_ENGINE]: "Built-in Clanker-Code · workspace permissions apply in Build. Shell commands always ask.",
   provider: "This provider's models run in Claude Code (through Clanker-Code's proxy): its own settings, Claude Code's until changed",
   claude: "Claude Code: instructions, plus permission checks and its web tools",
   opencode: "opencode: the instructions go with each conversation's first message (later, what changed)",
@@ -3869,7 +3871,7 @@ function workerProfiles(role) {
       ["low","medium","high","xhigh","max"],
     privateAllowed: () => !remoteState().running,
     refresh() {
-      for (const item of tabs()) if (item.live && item.store.engine && item.store.engine !== "acode") item.refreshProfile({ sharedFile:true })
+      for (const item of tabs()) if (item.live && item.store.engine && item.store.engine !== CLANKER_ENGINE) item.refreshProfile({ sharedFile:true })
     },
   }, role)
 }
@@ -5025,7 +5027,7 @@ export function App() {
       }) },
     { id:"repo.push",title:"Build & push workspace repositories",category:"Git",slash:"push-all",run:()=>openRepos(false) },
     { id:"repo.release",title:"Build, push & release workspace repositories",category:"Git",slash:"release-all",run:()=>openRepos(true) },
-    { id: "app.update", title: "Update Clanker-Code", category: "System", slash: "update", run: () => void updateAcode() },
+    { id: "app.update", title: "Update Clanker-Code", category: "System", slash: "update", run: () => void updateClanker() },
     { id: "app.live", title: "Live update status", category: "System", slash: "live", run: () => toast.show({ variant: "info", message: liveStatus(), duration: 6000 }) },
     { id: "mods.list", title: "Mods", category: "System", slash: "mods", enabled: claudeHosted, run: () => dialog.replace(() => <DialogMods />, undefined, "large") },
     { id: "settings.show", title: "Settings", category: "System", slash: "settings", slashAliases: ["config", "options"], run: () => dialog.replace(() => <DialogSettings />, undefined, "large") },
@@ -5181,7 +5183,7 @@ export function App() {
     { id: "gemini.settings", title: "Configure Gemini options", category: "Agent", slash: "gemini", slashAliases: ["gemini-settings", "gemini-config"], run: () => dialog.replace(() => <DialogGeminiSettings />, undefined, "large") },
     { id: "harness.status", title: "Harness and session details", category: "Agent", slash: "harness", slashAliases: ["codex"], run: () => dialog.replace(() => <DialogHarness />, undefined, "large") },
     { id: "context.limit", title: "Context limit for session or model", category: "Agent", slash: "context-limit", run: () => openContextLimit() },
-    { id: "model.acode", title: "Clanker-Code · connected models", category: "Agent", slash: "clanker", slashAliases:["ccode","acode"], run: () => dialog.replace(() => <DialogModels scope="acode" />, undefined, "large") },
+    { id: "model.clanker", title: "Clanker-Code · connected models", category: "Agent", slash: "clanker", slashAliases:["ccode","acode"], run: () => dialog.replace(() => <DialogModels scope="acode" />, undefined, "large") },
     { id: "model.list", title: "Switch model", category: "Agent", slash: "models", slashAliases: ["model"], run: () => dialog.replace(() => <DialogModels />, undefined, "large") },
     {
       id: "model.cycle_recent",

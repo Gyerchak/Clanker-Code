@@ -18,7 +18,7 @@ if (!["linux", "darwin", "win32"].includes(platform) || !["x64", "arm64"].includ
 const windows = platform === "win32"
 const suffix = windows ? ".exe" : ""
 const source = fileURLToPath(new URL("../../native/portable.cpp", import.meta.url))
-const scratch = mkdtempSync(path.join(tmpdir(), "acode-launcher-"))
+const scratch = mkdtempSync(path.join(tmpdir(), "clanker-launcher-"))
 const launcher = path.join(scratch, "launcher" + suffix)
 
 try {

@@ -1,3 +1,4 @@
+import { clankerEnv } from "./environment.js"
 import { randomUUID } from "node:crypto"
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import path from "node:path"
@@ -232,7 +233,7 @@ export function restoreSettings(file) {
 export function resetSettings({factory = false, sessionId, privateBox} = {}) {
   const target = privateBox?.file ?? file
   const dir = path.dirname(target)
-  if (process.env.ACODE_BOX_DIR && path.resolve(target) !== path.resolve(process.env.ACODE_BOX_DIR,"cfg","clanker-code","config.json"))
+  if (clankerEnv("BOX_DIR") && path.resolve(target) !== path.resolve(clankerEnv("BOX_DIR"),"cfg","clanker-code","config.json"))
     throw Error("Reset must use the box's own settings.")
   const present = lstatSync(target,{throwIfNoEntry:false})
   if (present && !present.isFile()) throw Error("Reset needs a local configuration file.")

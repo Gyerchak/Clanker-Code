@@ -25,7 +25,7 @@ test("figure protects existing takes and validates before creating an output", t
 })
 
 test("figure exports planted feet, readable acting beats and a Studio bone map",
-  {skip:process.env.ACODE_FIGURE_RENDER_TEST!=="1"}, t=>{
+  {skip:(process.env.CLANKER_FIGURE_RENDER_TEST ?? process.env.ACODE_FIGURE_RENDER_TEST)!=="1"}, t=>{
     const {dir,run} = fixture(t)
     run("--out","take","--size","320","--samples","2")
     const read = name=>readFileSync(join(dir,"take",name))

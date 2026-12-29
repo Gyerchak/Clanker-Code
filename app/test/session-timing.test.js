@@ -8,7 +8,7 @@ import test from "node:test"
 import { buildSync } from "esbuild"
 
 test("durable Codex timing stays with its segment, and mixed active timing keeps its own provider", (t) => {
-  const tests = path.join(homedir(), ".cache", "acode-tests")
+  const tests = path.join(homedir(), ".cache", "clanker-tests")
   mkdirSync(tests, { recursive: true })
   const root = mkdtempSync(path.join(realpathSync(tests), "session-timing-"))
   t.after(() => rmSync(root, { force: true, recursive: true }))
@@ -115,7 +115,7 @@ test("durable Codex timing stays with its segment, and mixed active timing keeps
     assert.ok(timingOnly.every(row => !row[1].includes("tokens")))
   `], {
     cwd: root, encoding: "utf8", timeout: 15000,
-    env: { ...process.env, ACODE_BOX_DIR: "", ACODE_BOX_ID: "", ACODE_SHARED_STATE: "",
+    env: { ...process.env, CLANKER_BOX_DIR: "", CLANKER_BOX_ID: "", CLANKER_SHARED_STATE: "",
       XDG_DATA_HOME: path.join(root, "data"), XDG_CACHE_HOME: path.join(root, "cache"),
       XDG_CONFIG_HOME: path.join(root, "config"), XDG_STATE_HOME: path.join(root, "state") },
   })

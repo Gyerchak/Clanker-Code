@@ -10,7 +10,7 @@ node tools/rea/index.js run javascript ./main.js
 node tools/rea/index.js run api ./schema.graphql
 ```
 
-Set `ACODE_REA_CLI` to an absolute path to the trusted npm package's `scripts/rea.mjs` and `ACODE_REA_NODE` to a compatible Node executable to override detection. The command prints one JSON object. For an inspection, `output` holds a formatted JSON string and `truncated` flags a partial report.
+Set `CLANKER_REA_CLI` to an absolute path to the trusted npm package's `scripts/rea.mjs` and `CLANKER_REA_NODE` to a compatible Node executable to override detection. The command prints one JSON object. For an inspection, `output` holds a formatted JSON string and `truncated` flags a partial report.
 
 | Inspection | Single input | Size limit | Report |
 | --- | --- | ---: | --- |

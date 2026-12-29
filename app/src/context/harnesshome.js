@@ -1,3 +1,4 @@
+import { clankerEnv } from "./environment.js"
 import { spawn } from "node:child_process"
 import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import os from "node:os"
@@ -23,7 +24,7 @@ import { clientProfile } from "./acpclients"
 // a session that a tab reopens is copied on demand when the first pass missed it.
 // ---------------------------------------------------------------------------
 
-const boxDir = process.env.ACODE_BOX_DIR ? path.resolve(process.env.ACODE_BOX_DIR) : undefined
+const boxDir = clankerEnv("BOX_DIR") ? path.resolve(clankerEnv("BOX_DIR")) : undefined
 export const harnessRoot = boxDir ? path.join(boxDir, "sessions", "harnesses") : path.join(dataDir, "harnesses")
 export const harnessHome = (id) => path.join(harnessRoot, id)
 
@@ -75,7 +76,7 @@ export function prepareHarnessHome(id) {
       linkIn(path.join(global, "cordis.patch.yml"), path.join(dir, "cordis.patch.yml"))
       linkIn(path.join(global, ".env"), path.join(dir, ".env"))
       // dsh rewrites its credentials file by rename (a link would be replaced): point the plugin at the global file.
-      const patch = path.join(dir, "acode.patch.yml")
+      const patch = path.join(dir, "clanker.patch.yml")
       writeIfChanged(
         patch,
         `# Written by Clanker-Code: this isolated DSH_HOME keeps its own sessions, the credentials stay the global ones.\n- id: credentials\n  config:\n    path: ${JSON.stringify(path.join(global, ".credentials.yaml"))}\n`,
@@ -146,7 +147,7 @@ function knownIds() {
     } catch {}
   }
   scan(path.join(configDir, "config.json"))
-  if (process.env.ACODE_MAIN_CONFIG) scan(process.env.ACODE_MAIN_CONFIG)
+  if (clankerEnv("MAIN_CONFIG")) scan(clankerEnv("MAIN_CONFIG"))
   for (const sub of ["windows", "harness-chats"]) {
     try {
       for (const name of readdirSync(path.join(stateDir, sub))) {

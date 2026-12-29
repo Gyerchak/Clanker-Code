@@ -3,10 +3,10 @@ import assert from "node:assert/strict"
 import { chmod, link, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { workspaceTools } from "../src/context/acodeworkspace.js"
+import { workspaceTools } from "../src/context/clankerworkspace.js"
 
 async function fixture(t) {
-  const parent = await mkdtemp(path.join(os.tmpdir(), "acode-workspace-"))
+  const parent = await mkdtemp(path.join(os.tmpdir(), "clanker-workspace-"))
   t.after(() => rm(parent, { recursive: true, force: true }))
   const root = path.join(parent, "workspace")
   await mkdir(root)

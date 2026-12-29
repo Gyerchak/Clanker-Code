@@ -1,4 +1,4 @@
-// Several Clanker-Code windows on one folder work like one set of tabs, as browser windows do: a second `acode` opens
+// Several Clanker-Code windows on one folder work like one set of tabs, as browser windows do: a second `clanker` opens
 // with a new empty tab (its tab numbers go on from the first window's), a window that closes hands its tabs to the
 // one that stays (in order: the older window's tabs first), a tab can be moved to another window or into a new one.
 // Each window keeps a small file in <state>/windows/; a clanker-box has its own state folder, so boxes and the main

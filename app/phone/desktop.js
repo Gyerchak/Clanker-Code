@@ -664,10 +664,10 @@ function stopRecording(type = true) {
   rec.recorder.stop()
 }
 
-const MIC_WORKLET = `class AcodeMic extends AudioWorkletProcessor {
+const MIC_WORKLET = `class ClankerMic extends AudioWorkletProcessor {
   process(inputs) { const channel = inputs[0][0]; if (channel) this.port.postMessage(channel.slice(0)); return true }
 }
-registerProcessor("acode-mic", AcodeMic)`
+registerProcessor("clanker-mic", ClankerMic)`
 
 async function startMic() {
   if (s.mic) return
@@ -675,7 +675,7 @@ async function startMic() {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } })
     const ctx = new AudioContext({ sampleRate: 48000 })
     await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([MIC_WORKLET], { type: "text/javascript" })))
-    const node = new AudioWorkletNode(ctx, "acode-mic")
+    const node = new AudioWorkletNode(ctx, "clanker-mic")
     const mute = ctx.createGain()
     mute.gain.value = 0
     ctx.createMediaStreamSource(stream).connect(node)

@@ -33,7 +33,7 @@ Try the three-note example with a temporary synthetic singer. It uses eSpeak NG,
 ```sh
 (
   set -e
-  export ACODE_SINGERS="$work/Singers"
+  export CLANKER_SINGERS="$work/Singers"
   voice bank 'Local Vowels'
   voice project tools/voice/example.json "$work/song.ustx"
   voice render "$work/song.ustx" "$work/song.wav"
@@ -93,12 +93,12 @@ Clean applies a 75 Hz high-pass filter, light FFT denoising and loudness normali
 ## Local dependencies and configuration
 
 - Node.js runs the CLI. FFmpeg provides WAV conversion, denoising and editing. The pitch editor requires its Rubber Band filter.
-- The headless bridge builds offline with the .NET 11 SDK. It expects OpenUtau's Linux libraries in `/opt/openutau` by default. Set `ACODE_OPENUTAU` to an alternate installation directory.
-- `ACODE_SINGERS` overrides the bank directory. The default is `${XDG_DATA_HOME:-$HOME/.local/share}/OpenUtau/Singers`. For the GUI to see an alternate bank directory, configure it as an additional singer directory in OpenUtau.
-- eSpeak NG supplies baseline speech and the synthetic starter bank. For Kokoro, set `ACODE_KOKORO_PYTHON` if its Python environment is outside `~/ai-tools/kokoro`. The usual Hugging Face cache variables apply.
+- The headless bridge builds offline with the .NET 11 SDK. It expects OpenUtau's Linux libraries in `/opt/openutau` by default. Set `CLANKER_OPENUTAU` to an alternate installation directory.
+- `CLANKER_SINGERS` overrides the bank directory. The default is `${XDG_DATA_HOME:-$HOME/.local/share}/OpenUtau/Singers`. For the GUI to see an alternate bank directory, configure it as an additional singer directory in OpenUtau.
+- eSpeak NG supplies baseline speech and the synthetic starter bank. For Kokoro, set `CLANKER_KOKORO_PYTHON` if its Python environment is outside `~/ai-tools/kokoro`. The usual Hugging Face cache variables apply.
 
 ## Score to singer
 
 From the tools directory use `node studio.mjs vocal SONG/score.json --singer SINGER_ID --phonemizer PHONEMIZER --lyrics "a" --out Lead.ustx`. This converts the editable score's lead to a single vocal line, keeping its tempo, pitch, start ticks and lengths. Use one repeated alias to test a range or exactly one space-separated syllable per note. The companion Lead.ustx.json keeps the source available for revisions. Use `--transpose=-12` to lower a line an octave. Next use `node studio.mjs voice render Lead.ustx Lead.wav`. Keep the original accompaniment aligned at the same origin. Check actual consonant timing and balance by ear.
 
-In a box the default new bank destination is tools/inputs/Singers. The headless bridge includes these banks alongside installed singers. For an explicit isolated set, set ACODE_SINGERS to that directory for all commands.
+In a box the default new bank destination is tools/inputs/Singers. The headless bridge includes these banks alongside installed singers. For an explicit isolated set, set CLANKER_SINGERS to that directory for all commands.

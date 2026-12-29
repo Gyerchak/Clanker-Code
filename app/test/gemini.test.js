@@ -22,7 +22,7 @@ import {
 } from "../src/context/geminidefaults.js"
 import { providerEndpoint, validProviderId } from "../src/context/customprovider.js"
 import { providerOrder, selectableModels } from "../src/context/modelpicker.js"
-import { AcodeMcp, formatMcpResult, mcpToolName } from "../src/context/acodemcp.js"
+import { ClankerMcp, formatMcpResult, mcpToolName } from "../src/context/clankermcp.js"
 
 const bundle = await build({
   entryPoints: [fileURLToPath(new URL("../src/context/proxy.js", import.meta.url))],
@@ -368,7 +368,7 @@ test("modelpicker filters non-chat Google models and ranks Google alongside core
   assert.ok(providerOrder({ id: "google" }, { id: "ollama" }) < 0)
 })
 
-test("AcodeMcp formats MCP tool names within Gemini 64-char identifier limits and extracts content", () => {
+test("ClankerMcp formats MCP tool names within Gemini 64-char identifier limits and extracts content", () => {
   assert.equal(mcpToolName("youtube", "search_videos"), "mcp__youtube__search_videos")
   assert.equal(mcpToolName("google-drive", "files.list/v3"), "mcp__google-drive__files_list_v3")
   const longName = mcpToolName("google-workspace-enterprise-server", "very_long_spreadsheet_formula_evaluation_tool_name")
@@ -422,7 +422,7 @@ test("reused tool call IDs keep separate Gemini continuations, and Web off suppr
 })
 
 test("the built-in MCP client isolates server credentials and disconnects its tools",async t=>{
-  const client=new AcodeMcp()
+  const client=new ClankerMcp()
   t.after(()=>client.close())
   const name="CLANKER_TEST_PRIVATE_PARENT_VALUE"
   const before=process.env[name]

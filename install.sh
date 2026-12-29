@@ -140,7 +140,7 @@ DESKTOP
     APP="$HOME/Applications/Clanker-Code.app/Contents/MacOS"
     mkdir -p "$APP"
     # Finder starts apps with a bare PATH: the app knows where node (e.g. Homebrew's) and clanker-web are.
-    printf '#!/bin/sh\nexport ACODE_NODE="%s"\nexport PATH="%s:/opt/homebrew/bin:/usr/local/bin:$PATH"\nexec "%s/clanker-web" "$HOME"\n' "$NODE" "$(dirname "$NODE")" "$BIN_DIR" > "$APP/Clanker-Code"
+    printf '#!/bin/sh\nexport CLANKER_NODE="%s"\nexport PATH="%s:/opt/homebrew/bin:/usr/local/bin:$PATH"\nexec "%s/clanker-web" "$HOME"\n' "$NODE" "$(dirname "$NODE")" "$BIN_DIR" > "$APP/Clanker-Code"
     chmod +x "$APP/Clanker-Code"
     printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Clanker-Code</string><key>CFBundleName</key><string>Clanker-Code</string><key>CFBundleIdentifier</key><string>dev.clanker-code.web</string></dict></plist>\n' > "$HOME/Applications/Clanker-Code.app/Contents/Info.plist"
   fi

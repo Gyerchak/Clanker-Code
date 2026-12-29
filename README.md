@@ -34,7 +34,7 @@ Run different coding agents in separate tabs. Follow their work in the terminal,
 - [VideoCreator rehearsal](app/docs/creator.md#videocreator-rehearsal) · start without a style, compare C++ camera and timing choices, and inspect guide and final frames together.
 - [Follow brief and prompt review](docs/creator.md#follow-brief-and-visual-prompt-review) · preserve the requested subject with /brief. In Creative mode, set negative prompts and separate image and video checks.
 - [Creative mode](app/docs/creator.md) · open `/animation` for Blender models, stills, turntables and video or C++23 animation with Vulkan. Test your renderer with `/render-check`.
-- [REA](app/docs/rea.md) · optional local file inspection from `/rea`.
+- [REA](app/docs/rea.md) · local file inspection and [Download fallback](app/docs/rea.md#download-fallback) in `/rea`.
 - [REA-Animation](app/docs/rea-animation.md) · shot timing, storyboards and local video breakdowns from `/rea-animation`.
 - [Commands and shortcuts](GUIDE.md#find-commands-and-shortcuts) · browse `/features`, open `/shortcuts` or switch key labels with `/hints`.
 - [Worker teams](GUIDE.md#configure-a-worker-team) · plan roles and defaults with `/worker-profiles`.
@@ -132,7 +132,7 @@ The commands install to `/opt/clanker-code` and link the programs into `/usr/bin
 This installs into a new folder under your home directory. Keep the entire folder together. On Linux, install your distribution's `libatomic` and C++ runtime if missing. The macOS build has no Apple notarization.
 
 ```sh
-acode_portable() (
+clanker_portable() (
   set -eu
   case "$(uname -s)" in Darwin) os=macos ;; Linux) os=linux ;; *) exit 1 ;; esac
   case "$(uname -m)" in x86_64) arch=x64 ;; arm64|aarch64) arch=arm64 ;; *) exit 1 ;; esac
@@ -152,7 +152,7 @@ acode_portable() (
   tar -xzf "$file" --strip-components=1 -C "$dest"
   ln -sfn "$dest" "$HOME/.local/opt/clanker-code-current"
 )
-acode_portable && export PATH="$HOME/.local/opt/clanker-code-current/bin:$PATH"
+clanker_portable && export PATH="$HOME/.local/opt/clanker-code-current/bin:$PATH"
 ```
 
 Save the `export PATH` line in your shell profile for future terminals.

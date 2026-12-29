@@ -337,13 +337,13 @@ function linkOpenCodeBox() {
 }
 
 export const memoryPlugin         = (api) => {
-  // Only acode supplies the index and open notes, including on Claude SDK providers.
-  api.lifecycle.onDispose(registerSettingsPart("acode-memory", () => ({ autoMemoryEnabled: false })))
-  api.lifecycle.onDispose(registerPromptPart("acode-memory", (context) =>
+  // Only Clanker-Code supplies the index and open notes, including on Claude SDK providers.
+  api.lifecycle.onDispose(registerSettingsPart("clanker-memory", () => ({ autoMemoryEnabled: false })))
+  api.lifecycle.onDispose(registerPromptPart("clanker-memory", (context) =>
     memoryEnabled(context?.sessionId ?? context?.session?.store.sessionID) && sidebarChoice(config, context?.sessionId ?? context?.session?.store.sessionID, "memoryLearn") !== false ? LEARN_PROMPT_TOOLS : undefined))
-  api.lifecycle.onDispose(registerPromptPart("acode-memory-tools", memoryPrompt))
-  api.lifecycle.onDispose(registerToolPart("acode-memory", (session, sdk) => memoryTools(session, sdk)))
-  api.slots.register({ id: "acode-memory", order: 170, slots: { sidebar_workspace: () => <MemorySection /> } })
+  api.lifecycle.onDispose(registerPromptPart("clanker-memory-tools", memoryPrompt))
+  api.lifecycle.onDispose(registerToolPart("clanker-memory", (session, sdk) => memoryTools(session, sdk)))
+  api.slots.register({ id: "clanker-memory", order: 170, slots: { sidebar_workspace: () => <MemorySection /> } })
   api.keymap.registerLayer({
     commands: [
       { name: "memory.list", title: "Memory", category: "Agent", slashName: "memories", run: () => openMemory() },

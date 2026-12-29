@@ -1,12 +1,13 @@
 // The desktop and terminal share one C++23 reader. Portable builds keep the same
 // byte offsets and row schema, so caches survive changing machines or builds.
+import { clankerEnv } from "./environment.js"
 import { createRequire } from "node:module"
 import { open, readdir, stat } from "node:fs/promises"
 import path from "node:path"
 import { log } from "./log"
 
 let native
-if (process.env.ACODE_NATIVE !== "0") {
+if (clankerEnv("NATIVE") !== "0") {
   try {
     native = createRequire(import.meta.url)("./transcripts.node")
   } catch (error) {

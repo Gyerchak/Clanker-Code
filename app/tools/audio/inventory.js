@@ -1,3 +1,4 @@
+import { clankerEnv } from "../env.mjs"
 import { existsSync, readdirSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, basename } from 'node:path'
@@ -42,7 +43,8 @@ export function inventory() {
   const linux = ['/usr/lib', '/usr/local/lib'].flatMap(dir =>
     ['vst', 'vst3', 'clap', 'ladspa', 'lv2'].map(kind => join(dir, kind)))
   linux.push(join(home, '.local/share/clanker-code/tools/audio/vst3'))
-  if (process.env.ACODE_AUDIO_HOME) linux.push(join(process.env.ACODE_AUDIO_HOME, 'vst3'))
+  const audioHome = clankerEnv("AUDIO_HOME")
+  if (audioHome) linux.push(join(audioHome, 'vst3'))
   linux.push(...['.vst', '.vst3', '.clap', '.ladspa', '.lv2'].map(dir => join(home, dir)))
   const tools = {}
   for (const command of ['wine', 'ffmpeg', 'ffprobe', 'fluidsynth', 'jackd', 'wpctl', 'carla']) {

@@ -6,7 +6,8 @@ import mido
 from pedalboard import load_plugin
 from pedalboard.io import AudioFile
 
-root = Path(os.environ.get("ACODE_AUDIO_HOME", Path.home()/".local/share/clanker-code/tools/audio"))/"vst3"
+audio_home = os.environ.get("CLANKER_AUDIO_HOME", os.environ.get("ACODE_AUDIO_HOME"))
+root = Path(audio_home if audio_home is not None else Path.home()/".local/share/clanker-code/tools/audio")/"vst3"
 os.environ.setdefault("SURGE_DATA_HOME", str(root/"SurgeXTData"))
 synths = {"js80p":"JS80P", "surge":"Surge XT"}
 fxs = {"hall":"DragonflyHallReverb", "room":"DragonflyRoomReverb", "plate":"DragonflyPlateReverb",

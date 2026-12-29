@@ -1,3 +1,5 @@
+import { CLANKER_ENGINE, CLANKER_MODEL_PREFIX, CLANKER_MCP } from "./identity.js"
+import { clankerEnv } from "./environment.js"
 import { assignmentFile, projectInstructions } from "./workerfiles.js"
 import { videoInspection } from "./rea-animation-policy.js"
 import { inspectionReminders } from "./rea-policy.js"
@@ -17,7 +19,7 @@ import { eligibleModels, excludedClaudeRoute, excludedModel, routeBrand, routeEx
 import { currentClaudeModels } from "./modelpicker"
 import { pathToFileURL } from "node:url"
 import { acpTools } from "./acptools"
-import { AcodeClient } from "./acodeclient"
+import { ClankerClient } from "./clankerclient"
 import { mergeQuota, providerPercent, quotaChannel, quotaLogin, quotaWindows, watchQuotaExpiry } from "./quotasync"
 import { speakerSlots } from "./companion.js"
 import { createVoiceDraft } from "./voicedraft.js"
@@ -625,7 +627,7 @@ export function prettyModel(id        ) {
   }
   const match = id.match(/^claude-([a-z]+)-(\d+)(?:-(\d+))?/)
   // Clanker-Code's GPU-sized local variants ("qwen3:4b-clanker88k") read as the model itself.
-  if (!match) return id.replace(/-(?:acode|occ)\d+k$/, "")
+  if (!match) return id.replace(/-(?:clanker|ccode|acode|occ)\d+k$/, "")
   const family = match[1][0].toUpperCase() + match[1].slice(1)
   return `Claude ${family} ${match[2]}${match[3] && match[3].length < 3 ? "." + match[3] : ""}`
 }
@@ -1190,7 +1192,7 @@ async function returnToFable() {
 
 // Whether the Fable window was used up, shared by every window and kept across restarts (only the harness's own
 // readings: the usage API's Fable meter and Claude Code's refusals).
-const fableFile = () => path.join(process.env.ACODE_SHARED_STATE || stateDir, "fable-limit.json")
+const fableFile = () => path.join(clankerEnv("SHARED_STATE") || stateDir, "fable-limit.json")
 function readFableState() {
   try {
     return JSON.parse(readFileSync(fableFile(), "utf8")) ?? {}
@@ -1605,13 +1607,12 @@ const NO_TESTS_PROMPT =
 const NO_QUESTIONS_PROMPT =
   "The user has turned off clarifying questions. Do not ask the user questions; make reasonable assumptions, state them briefly, and proceed."
 
-const PLANNING_PROMPT =
-  "For any task with three or more steps, keep a checklist with the mcp__acode__todowrite tool: write the plan before starting, mark exactly one item in_progress while working on it, and mark items completed as soon as they are done. The user sees it as a checklist."
+export { CLANKER_MCP }
+export const TODO_TOOL = `mcp__${CLANKER_MCP}__todowrite`
+export const isTodoTool = name => name === "TodoWrite" || name === TODO_TOOL || name === "mcp__clanker__todowrite"
 
-/** Clanker-Code's own checklist tool (this Claude Code build ships no TodoWrite); lives in the in-process "acode" MCP server. */
-export const ACODE_MCP = "acode"
-export const TODO_TOOL = "mcp__acode__todowrite"
-export const isTodoTool = (name        ) => name === "TodoWrite" || name === TODO_TOOL
+const PLANNING_PROMPT =
+  `For any task with three or more steps, keep a checklist with the ${TODO_TOOL} tool. Write the plan before starting, mark exactly one item in_progress while working on it, and mark items completed as soon as they are done. The user sees it as a checklist.`
 
 function planningTools(make = tool) {
   return [
@@ -1637,7 +1638,7 @@ function planningTools(make = tool) {
   ]
 }
 
-// Built-in plugins add tools to Clanker-Code's own MCP server ("acode"). A part is called once per Claude Code start with
+// Built-in plugins add tools to Clanker-Code's own MCP server. A part is called once per Claude Code start with
 // that session and { tool, z }, and returns the tools to offer (or nothing); they are allowed without asking.
 const toolParts = new Map()
 export function registerToolPart(id, part) {
@@ -1658,15 +1659,15 @@ function sessionTools(session, make = tool) {
   return [...(config.planning ? planningTools(make) : []), ...own]
 }
 
-function acodeServer(session) {
+function clankerServer(session) {
   const all = sessionTools(session)
   if (!all.length) return undefined
-  return { server: createSdkMcpServer({ name: ACODE_MCP, tools: all }), allowed: all.map((item) => `mcp__${ACODE_MCP}__${item.name}`) }
+  return { server: createSdkMcpServer({ name: CLANKER_MCP, tools: all }), allowed: all.map((item) => `mcp__${CLANKER_MCP}__${item.name}`) }
 }
 
-// Built-in plugins (acode-agents, acode-memory) add to Claude's system prompt and pre-approve their own tool calls.
+// Built-in plugins (clanker-agents, clanker-memory) add to Claude's system prompt and pre-approve their own tool calls.
 const promptParts = new Map                                  ()
-const composeWorker = (workerMix,sessionId) => promptParts.get("acode-agents")?.({ workerMix, sessionId })
+const composeWorker = (workerMix,sessionId) => promptParts.get("clanker-agents")?.({ workerMix, sessionId })
 const workerMode = id => agentList().find(mode => mode.id === id && id !== "fullauto")
 const autoAllows = new Map                                                                   ()
 
@@ -1714,7 +1715,7 @@ export function behaviourParts(extra           = [], context = {}, skip = new Se
   const add = (id, text) => {
     const value = typeof text === "string" ? text.trim() : ""
     if (!value) return
-    const instruction = id === "acode-agents" ? text : optionalPart(mix, id, value)
+    const instruction = id === "clanker-agents" ? text : optionalPart(mix, id, value)
     if (instruction) parts.push({ id, text: instruction })
   }
   for (const [id, part] of promptParts) {
@@ -2270,7 +2271,7 @@ function promptChange(sessionId, parts, from, baseline) {
   const removed = Object.keys(before).filter((id) => !now[id])
   if (!changed.length && !removed.length) return undefined
   const lines = ["[Clanker-Code] The following updates replace the corresponding earlier Clanker-Code settings or context."]
-  if (changed.some((part) => part.id === "acode-agents")) lines.push("The working profile below replaces the entire previous profile. Omitted preferences no longer apply.")
+  if (changed.some((part) => part.id === "clanker-agents")) lines.push("The working profile below replaces the entire previous profile. Omitted preferences no longer apply.")
   if (changed.length) lines.push("", ...changed.map((part) => part.text))
   if (removed.length) lines.push("", `No longer applies (ignore these parts of your system prompt): ${removed.map((id) => `"${before[id].title || id}"`).join(", ")}.`)
   return lines.join("\n")
@@ -2467,7 +2468,7 @@ export function cleanUserText(text) {
 
 /** The sessions before this one in the tab's conversation, oldest first. */
 export { sessionChain }
-const pendingNativeID = id => id?.startsWith("acode-pending-")
+const pendingNativeID = id => id?.startsWith("clanker-pending-") || id?.startsWith("acode-pending-")
 function linkSessions(previous, next) {
   if (!previous || !next || previous === next) return
   if (!pendingNativeID(previous)) {
@@ -2596,8 +2597,8 @@ export function createSession(seed             ) {
   // Open notes travel separately from the memory instructions, including on
   // harnesses without a memory tool bridge. Previewing never marks notes sent.
   function pendingNotes(preview = false) {
-    if (!promptParts.has("acode-memory-tools")) return
-    if (!profilePartMode(currentMix(config, store.sessionID), "acode-memory-tools")) {
+    if (!promptParts.has("clanker-memory-tools")) return
+    if (!profilePartMode(currentMix(config, store.sessionID), "clanker-memory-tools")) {
       if (!preview) resetMemoryContext(api)
       return
     }
@@ -3078,7 +3079,7 @@ export function createSession(seed             ) {
       ...(accessFor(store).web ? [] : ["WebFetch", "WebSearch"]),
       ...(policy.enabled ? [] : ["Agent", "Task"]),
     ]
-    const own = acodeServer(api)
+    const own = clankerServer(api)
     const requestedScopes = [...normalizeScopes(options.mcpScopes ?? options.github)]
     const mcp = sessionMcpPlan("claude", requestedScopes)
     showMcp(mcp.rows)
@@ -3106,7 +3107,7 @@ export function createSession(seed             ) {
           ...(policy.enabled ? agentLimitHooks(orch ? agentLimits : undefined, roleLimits) : {}),
         },
         // Clanker-Code's own MCP servers (mcp.ts) win over same-named ones in ~/.claude.json.
-        mcpServers: { ...mcp.entries, ...(own ? { [ACODE_MCP]: own.server } : {}) },
+        mcpServers: { ...mcp.entries, ...(own ? { [CLANKER_MCP]: own.server } : {}) },
         plugins: modPlugins(),
         allowedTools: own?.allowed.length ? own.allowed : undefined,
         resume: options.resume,
@@ -3132,7 +3133,7 @@ export function createSession(seed             ) {
           ...withoutKey(process.env, "CLAUDE_CODE_PLUGIN_DIRS"),
           CLAUDE_AGENT_SDK_CLIENT_APP: "clanker-code",
           // Claude Code 2.1.323: its "resume this session" hints name Clanker-Code's own command.
-          CLAUDE_CODE_RESUME_HINT_COMMAND: "acode -r",
+          CLAUDE_CODE_RESUME_HINT_COMMAND: "clanker -r",
           ...providerVars,
           // Claude Code assumes 200K for models it doesn't know: give it the real window so it compacts in time.
           ...(external && !routed ? contextEnv(store.model, providerVars?.ANTHROPIC_MODEL) : {}),
@@ -3409,9 +3410,9 @@ export function createSession(seed             ) {
       if (gen !== generation) return
     }
     if (harness.builtin && model === "@current") {
-      setStore("engine", "acode")
+      setStore("engine", CLANKER_ENGINE)
       setStore("booting", false)
-      setStore("fatal", "Choose /acode or /connect")
+      setStore("fatal", "Choose /clanker or /connect")
       return
     }
     const makeTool = (name, description, schema, run) => ({
@@ -3542,7 +3543,7 @@ export function createSession(seed             ) {
       },
     }
     if (harness.builtin) {
-      client = new AcodeClient(store.cwd, handlers, {
+      client = new ClankerClient(store.cwd, handlers, {
         model, tools,
         mode: () => store.mode === "plan" ? "plan" : currentAgent().id,
         effort: () => store.effort,
@@ -3565,7 +3566,7 @@ export function createSession(seed             ) {
           const output = usage.output_tokens ?? 0
           const slash = value.indexOf("/")
           const row = { time: Date.now(), provider: value.slice(0, slash), model: value.slice(slash + 1), input, output, cached, write }
-          updateTurn(turn => { (turn.acodeUsage ??= []).push(row) })
+          updateTurn(turn => { (turn.clankerUsage ??= []).push(row) })
           const size = modelMeta(store.model).context
           if (size) handleAcp({ sessionUpdate: "usage_update", used: input + output, size })
           else setStore("context", { tokens: input + output, estimated: false })
@@ -4034,7 +4035,7 @@ export function createSession(seed             ) {
   /** The reasoning level, where the harness has an option for it. */
   async function acpSetEffort(value                         ) {
     const session = oc
-    if (session?.harness === "acode") return true // read directly from this tab on the next turn
+    if (session?.harness === CLANKER_ENGINE) return true // read directly from this tab on the next turn
     const effort = session?.caps.effort ?? (session?.harness === "opencode" ? { configId: "effort" } : undefined)
     if (!session || !effort) return !value
     const model = harnessModel(store.model)?.model
@@ -4062,7 +4063,7 @@ export function createSession(seed             ) {
   async function acpSetMode(mode                ) {
     const session = oc
     if (!session) return
-    if (session.harness === "acode") {
+    if (session.harness === CLANKER_ENGINE) {
       setStore("localTools", session.client.availableTools().map(t => t.name))
       return
     }
@@ -4714,7 +4715,7 @@ export function createSession(seed             ) {
    * with their text and attachments, and go out again in front of the next message (or after /login).
    */
   function holdRefused(items, auth) {
-    const hold = oc?.harness === "acode" ? "hold" : undefined
+    const hold = oc?.harness === CLANKER_ENGINE ? "hold" : undefined
     const ids = new Set(items.map((item) => item.id))
     const solo = new Set(items.filter(item => item.solo).map(item => item.id))
     batch(() => {
@@ -4766,8 +4767,8 @@ export function createSession(seed             ) {
   function harnessParts(id, tools, bridge) {
     const skip = new Set()
     if (!bridge || !tools.some((t) => t.name === "memory_list")) {
-      skip.add("acode-memory")
-      skip.add("acode-memory-tools")
+      skip.add("clanker-memory")
+      skip.add("clanker-memory-tools")
     }
     if (!bridge || !tools.some((t) => t.name === "todowrite")) skip.add("planning")
     const context = {
@@ -4775,7 +4776,7 @@ export function createSession(seed             ) {
       reaAvailable: !!bridge && tools.some(t => t.name === "rea_inspect"),
       reaAnimationAvailable: !!bridge && tools.some(t => t.name === "rea_animation_inspect"),
     }
-    if (store.engine === "acode") {
+    if (store.engine === CLANKER_ENGINE) {
       if (!bridge) { // Chat has no tools.
         skip.add("rea")
         skip.add("rea-animation")
@@ -4843,7 +4844,7 @@ export function createSession(seed             ) {
     if (store.ready && store.mode === "plan" && !oc?.caps.modes?.values.some((v) => /plan|read.?only/i.test(v))) {
       extra.push({ id: "native-plan", text: "# Plan mode\nRead and plan only. Do not edit files or run commands that change anything. Present the plan for approval." })
     }
-    if (skip.has("acode-memory-tools") && promptParts.has("acode-memory-tools") && memoryEnabled(id)) {
+    if (skip.has("clanker-memory-tools") && promptParts.has("clanker-memory-tools") && memoryEnabled(id)) {
       extra.push({ id: "memory-manual", text: "Open notes from this conversation are provided as reference material. The user can manage them in /memories." })
     }
     const parts = behaviourParts(extra, context, skip)
@@ -4964,7 +4965,7 @@ export function createSession(seed             ) {
     // A native slash command must be the first text block. Keep deferred context for the next chat turn.
     if (!native) prepareAutomatic(items.map(i=>i.text).join(" "))
     const profileRevision = session.profileRevision
-    const { parts, note } = native || session.harness === "acode" ? {} : harnessInstructions(session)
+    const { parts, note } = native || session.harness === CLANKER_ENGINE ? {} : harnessInstructions(session)
     const queued = native ? 0 : session.contextQueue.length
     const instructions = [note, ...inspectionReminders(config, parts, note, store.sessionID), ...session.contextQueue.slice(0, queued)].filter(Boolean).join("\n\n")
     if (instructions) prompt.push({ type: "text", text: HARNESS_INSTRUCTIONS_START + "\n\n" + instructions + "\n\n" + HARNESS_INSTRUCTIONS_END })
@@ -4972,7 +4973,7 @@ export function createSession(seed             ) {
     if (memory) prompt.push({ type: "text", text: memory.text })
     const carry = native ? undefined : pendingCarry(items.length)
     if (carry) prompt.push({ type: "text", text: carry })
-    const pendingMode = native || (session.harness === "acode" && !modeNote?.startsWith("[Automatic mode")) ? undefined : modeNote
+    const pendingMode = native || (session.harness === CLANKER_ENGINE && !modeNote?.startsWith("[Automatic mode")) ? undefined : modeNote
     prompt.push({ type: "text", text: [pendingMode, queuedText(items, queuePolicy(store))].filter(Boolean).join("\n\n") })
     if (!native) {
       carryNote = undefined
@@ -5003,7 +5004,7 @@ export function createSession(seed             ) {
     } catch (failure) {
       error = errorMessage(failure)
       // Refused before the harness took it (JSON-RPC invalid request/params, unknown method) or for want of a login.
-      if (session.harness === "acode") {
+      if (session.harness === CLANKER_ENGINE) {
         if (/HTTP (401|403)/.test(error)) error += ". Check this provider in /connect."
       } else if (!session.progress && (failure?.code === -32000 || HARNESS_AUTH_ERROR.test(error))) refused = "auth"
       else if (!dispatch.submitted || failure?.notSent || (!session.progress && [-32600, -32601, -32602].includes(failure?.code))) refused = "params"
@@ -5028,13 +5029,13 @@ export function createSession(seed             ) {
     if (compact || interrupted || error) setStore("compacting", false)
     // A disconnected or rate-limited harness would immediately reject every
     // waiting turn. Only keep requests that have not yet been submitted.
-    const backoff = session.harness === "acode" ? interrupted || error :
+    const backoff = session.harness === CLANKER_ENGINE ? interrupted || error :
       error && !interrupted && (isLimitError(error) || isNetworkError(error))
     if (changes.pending() && !(await settleChanges(session))) return
     if ((store.pause || backoff) && ocQueue.length) holdRefused(ocQueue.splice(0), false)
     finishTurn({ error: error && !interrupted ? error : undefined })
     // A retry prompt such as "continue" cannot reproduce a native command.
-    const resumable = !native && !interrupted && session.harness !== "acode"
+    const resumable = !native && !interrupted && session.harness !== CLANKER_ENGINE
     if (resumable && isLimitError(error)) armAutoResume(api, limitResetTime(error))
     else if (resumable && error && isNetworkError(error)) armNetworkRetry(api)
     // A turn that went through: the limit and network try counts start again (as for Claude's result).
@@ -5354,7 +5355,7 @@ export function createSession(seed             ) {
       all[id] = pending.map(item => {
         const { pastes, attachments = [], images, voiceNotes } = item.extra ?? item
         let followup = item.followup === "steering" ? "unknown" : item.followup
-        if (!followup && !item.extra && store.engine === "acode") followup = "hold"
+        if (!followup && !item.extra && store.engine === CLANKER_ENGINE) followup = "hold"
         // Never submit a partial request if clipboard bytes cannot be restored.
         if (followup !== "unknown" && (images?.length || attachments.some(file => !file.path))) followup = "incomplete"
         return {
@@ -5423,7 +5424,7 @@ export function createSession(seed             ) {
     // The composer accepts prompts before session/new returns an ID. Bind
     // them to this tab until we can commit the provider ID after startup.
     if (!store.sessionID && store.engine) {
-      const local = "acode-pending-" + randomUUID()
+      const local = "clanker-pending-" + randomUUID()
       setStore("sessionID", local)
       rememberSessionEngine(local, store.engine)
       rememberSessionModel(local, store.model)
@@ -5588,7 +5589,7 @@ export function createSession(seed             ) {
         else void revive()
       } else flushUnsent()
     } else if (was.interrupted && oc && !ocQueue.length) {
-      if (oc.harness === "acode") pushNotice("Clanker-Code is ready. Send a message to continue the interrupted task.", "info")
+      if (oc.harness === CLANKER_ENGINE) pushNotice("Clanker-Code is ready. Send a message to continue the interrupted task.", "info")
       else send("Continue where you stopped.")
     }
   }
@@ -6158,7 +6159,7 @@ export function createSession(seed             ) {
   }
 
   function modelLabel(value = store.model) {
-    if (value === "acode/@current") return "Select model"
+    if (value === CLANKER_MODEL_PREFIX + "@current") return "Select model"
     const external = splitModel(value)
     // Clanker-Code's own providers read as their model id; a harness as the name it lists for that id.
     if (external) return harnessModelName(external.model, external.provider.id) ?? external.model
@@ -6260,7 +6261,7 @@ export function createSession(seed             ) {
   // Mods: Clanker-Code is a remote surface of the engine (as Claude Code Desktop is)
   // -------------------------------------------------------------------------
 
-  const SURFACE = { surface: "desktop", client_id: "acode" }
+  const SURFACE = { surface: "desktop", client_id: CLANKER_ENGINE }
   const viewport = () => ({ columns: process.stdout.columns || 100, rows: process.stdout.rows || 40, isFullscreen: true })
 
   async function modRequest(request                         )               {
@@ -6999,12 +7000,12 @@ export function createSession(seed             ) {
 
   function finishTurn(info                     = {}) {
     setStore("codexStream", undefined)
-    if (oc?.harness !== "acode") void readSessionSpend()
+    if (oc?.harness !== CLANKER_ENGINE) void readSessionSpend()
     const atEnd = generation
     setTimeout(() => {
       if (atEnd === generation && !disposed && (current || oc)) {
         saveHistory()
-        if (oc?.harness === "acode") void readSessionSpend()
+        if (oc?.harness === CLANKER_ENGINE) void readSessionSpend()
       }
     }, 0)
     thinkingEnds()
@@ -8315,7 +8316,7 @@ export function createSession(seed             ) {
       ].filter(Boolean).join("\n\n") || "No instructions or file information recorded."
     },
     costInventory() {
-      const tools = oc?.harness === "acode" ? oc.client.availableTools() :
+      const tools = oc?.harness === CLANKER_ENGINE ? oc.client.availableTools() :
         oc ? (oc.bridge ? oc.tools : []) : sessionTools(api, (name, description, schema) => ({name,description,schema}))
       const schemas = tools.map(({ name, description, input_schema, schema }) => {
         let input = input_schema
@@ -8331,7 +8332,7 @@ export function createSession(seed             ) {
         }) }
     },
     previewContext() {
-      if (oc?.id) return harnessParts(oc.id,oc.tools,oc.harness === "acode" ? currentAgent().id !== "chat" : oc.bridge)
+      if (oc?.id) return harnessParts(oc.id,oc.tools,oc.harness === CLANKER_ENGINE ? currentAgent().id !== "chat" : oc.bridge)
       return behaviourParts(launchExtras, { sessionId: store.sessionID, session: api })
     },
     refreshContextLimit,

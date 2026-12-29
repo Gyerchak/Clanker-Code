@@ -1,3 +1,4 @@
+import { clankerEnv } from "./environment.js"
 import { sharedStateDir } from "./usage"
 import { stateDir } from "./paths"
 import { config } from "./config"
@@ -10,7 +11,7 @@ import { currentBox, listBoxes } from "./boxidentity.js"
 
 let activeBox
 try { activeBox = currentBox() } catch (error) { log("Cannot identify this box",error.code) }
-const source = activeBox ? "box/" + activeBox.id : process.env.ACODE_BOX_DIR ? "box" : "acode"
+const source = activeBox ? "box/" + activeBox.id : clankerEnv("BOX_DIR") ? "box" : "acode"
 export const usageSessionId = id => sessionKey(source, id)
 let database, lastError
 function history() {

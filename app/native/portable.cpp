@@ -68,7 +68,7 @@ std::vector<Arg> node_arguments() {
     args.push_back((root / "scripts" / "start.mjs").native());
 #ifndef _WIN32
     const char* display = std::getenv("WAYLAND_DISPLAY");
-    const char* saved_display = std::getenv("ACODE_WAYLAND_DISPLAY");
+    const char* saved_display = clanker::setting("WAYLAND_DISPLAY");
     if ((!display || !*display) && saved_display && *saved_display) {
       setenv("WAYLAND_DISPLAY", saved_display, 1);
     }
@@ -82,8 +82,12 @@ std::vector<Arg> node_arguments() {
   }
   if (name != "clanker-connect") {
 #ifdef _WIN32
+    SetEnvironmentVariableW(L"CLANKER_RECOVER_LAUNCH", nullptr);
+    SetEnvironmentVariableW(L"CCODE_RECOVER_LAUNCH", nullptr);
     SetEnvironmentVariableW(L"ACODE_RECOVER_LAUNCH", nullptr);
 #else
+    unsetenv("CLANKER_RECOVER_LAUNCH");
+    unsetenv("CCODE_RECOVER_LAUNCH");
     unsetenv("ACODE_RECOVER_LAUNCH");
 #endif
   }

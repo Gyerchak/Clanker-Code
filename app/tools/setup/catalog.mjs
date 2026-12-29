@@ -1,3 +1,4 @@
+import { clankerEnv } from "../env.mjs"
 import { packageStep } from "./packages.mjs"
 import { homedir } from "node:os"
 import { realpathSync } from "node:fs"
@@ -161,28 +162,28 @@ export async function scanCatalog({ home = homedir(), env = process.env, hardwar
 
   const rea = config?.rea || {}
   const defaultCli = join(data, "tools/rea/node_modules/rea-agents/scripts/rea.mjs")
-  const cli = rea.cliPath || env.ACODE_REA_CLI || defaultCli
-  const node = rea.nodePath || env.ACODE_REA_NODE
+  const cli = rea.cliPath || clankerEnv("REA_CLI", env) || defaultCli
+  const node = rea.nodePath || clankerEnv("REA_NODE", env)
   const installed = reaPackage(cli)
   if (!installed || (node && !executable(node))) {
-    const reuse = installed || reaPackage(env.ACODE_REA_CLI) || reaPackage(defaultCli)
+    const reuse = installed || reaPackage(clankerEnv("REA_CLI", env)) || reaPackage(defaultCli)
     add("rea", "Analysis", ["rea", "analysis"], "REA 7.2.0 runtime", "The expected REA package, entry point or configured Node executable is missing or incompatible.",
       ["Use docs/rea.md to locate the dedicated data folder. Reuse an existing rea-agents@7.2.0 if present.",
         ...(reuse ? [] : ["Only if missing, run npm install --prefix TOOL_DIR --ignore-scripts --omit=optional --no-audit --no-fund rea-agents@7.2.0 with TOOL_DIR set to the clanker-code/tools/rea data folder."]),
         "Point /rea at the absolute node_modules/rea-agents/scripts/rea.mjs path and compatible Node (^22.23.4, ^24.22.1 or >=26.12.1). Leave the activation choice to the user."],
-      "Use node tools/studio.mjs rea status with ACODE_REA_CLI and ACODE_REA_NODE set to the chosen paths. Expect 7.2.0.",
+      "Use node tools/studio.mjs rea status with CLANKER_REA_CLI and CLANKER_REA_NODE set to the chosen paths. Expect 7.2.0.",
       { recommended: false, kind: reuse || file(cli) ? "setup" : "install", depends: reuse ? ["node"] : ["node", "npm"], source: "https://www.npmjs.com/package/rea-agents/v/7.2.0" })
   }
   const defaultPython = local.interpreter(join(data, "tools/rea-animation/.venv"))
-  const animationPython = config?.reaAnimation?.pythonPath || env.ACODE_REA_ANIMATION_PYTHON || defaultPython
+  const animationPython = config?.reaAnimation?.pythonPath || clankerEnv("REA_ANIMATION_PYTHON", env) || defaultPython
   if (!reaAnimationPackage(animationPython, local)) {
-    const reuse = [env.ACODE_REA_ANIMATION_PYTHON, defaultPython].some(path => path !== animationPython && reaAnimationPackage(path, local))
+    const reuse = [clankerEnv("REA_ANIMATION_PYTHON", env), defaultPython].some(path => path !== animationPython && reaAnimationPackage(path, local))
     add("rea-animation", "Analysis", ["rea-animation", "analysis"], "REA-Animation 0.1.0 runtime",
       "The selected Python environment lacks the expected JuneYaooo/rea-video package or its dependencies.",
       ["Follow docs/rea-animation.md. Check for an existing compatible isolated environment first.",
         ...(reuse ? [] : ["If missing, create the dedicated clanker-code/tools/rea-animation/.venv and install the official source at commit ca688a72c921df6c8f0a9bcf2b6016641b468df3 there. The PyPI project named rea-video is unrelated. Skip optional models."]),
-        "Use the absolute interpreter path in reaAnimation.pythonPath or ACODE_REA_ANIMATION_PYTHON. Leave activation to the user."],
-      "Run node tools/studio.mjs rea-animation status with ACODE_REA_ANIMATION_PYTHON set to the chosen path. Check FFmpeg and ffprobe.",
+        "Use the absolute interpreter path in reaAnimation.pythonPath or CLANKER_REA_ANIMATION_PYTHON. Leave activation to the user."],
+      "Run node tools/studio.mjs rea-animation status with CLANKER_REA_ANIMATION_PYTHON set to the chosen path. Check FFmpeg and ffprobe.",
       { recommended: false, kind: reuse || file(animationPython) ? "setup" : "install", depends: reuse ? ["node", "ffmpeg"] : ["node", "python", "ffmpeg"], source: "https://github.com/JuneYaooo/rea-video" })
   }
   for (const [id, title, dir] of [["discord", "Discord bot and voice libraries", "tools/bots"], ["minecraft", "Minecraft companion", "tools/bots/minecraft"]]) {
