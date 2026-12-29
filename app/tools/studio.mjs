@@ -16,7 +16,7 @@ import {plan, styles, resolveDirection, selectedQuality} from "./studio/directio
 const help = `Clanker-Code Studio · all file arguments are relative to your working directory
   creator-post --creator HANDLE --title TEXT --seconds N [--limit N] [--out NEW.mp4]
   instructions [--root DIR] [TARGET …]   list relevant project guidance for TopQuality
-  assets prepare --out NEW_FOLDER [--reuse MANIFEST] [--subject LABEL] FILE|own-NAME … [--needs LABEL]
+  assets prepare --out NEW_FOLDER [--reuse MANIFEST [--reuse-only]] [--subject LABEL] FILE|own-NAME … [--needs LABEL]
   assets init | list | find own-NAME | add FAMILY NAME FILE …
   map DEM.tif --center LON LAT --km WIDTH --title NAME --out NEW_FOLDER
   edit VIDEO [--layer FILE … --audio FILE …] --out NEW_FOLDER

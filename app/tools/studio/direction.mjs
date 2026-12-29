@@ -46,7 +46,7 @@ export function selectedQuality(file, {localImage=false}={}) {
   if (!file) return
   const p=JSON.parse(readFileSync(file,"utf8"))
   if (p.version!==1) return
-  if (p.paused) return qualityOptions({reuseLocalMedia:"off",negativePrompts:"off",imageMatch:"off",videoMatch:"off"})
+  if (p.paused) return qualityOptions({reuseLocalMedia:"off",continueAfterUpload:"off",negativePrompts:"off",imageMatch:"off",videoMatch:"off"})
   if (localImage && Object.hasOwn(p,"generation") &&
       !(Array.isArray(p.generation?.image?.allowed) && p.generation.image.allowed.includes("local")))
     throw Error("Local picture generation is disabled in this direction.")

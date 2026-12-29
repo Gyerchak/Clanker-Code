@@ -31,6 +31,7 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { readAttachment } from "./attachments"
+import { transferKey } from "./reference-inputs.js"
 import { config, configRevision, saveConfig } from "./config"
 import { log } from "./log"
 import { liveBuild, replacingEngine } from "./live"
@@ -741,7 +742,10 @@ async function saveUploads(list) {
       mkdirSync(sub,{mode:0o700})
       const file=path.join(sub,name)
       writeFileSync(file,bytes,{flag:"wx",mode:0o600})
-      out.push(await readAttachment(file))
+      const attachment=await readAttachment(file)
+      // Correlate duplicate local checks only for bytes received in this session.
+      if(bytes.length)attachment[transferKey]=randomBytes(16).toString("hex")
+      out.push(attachment)
     }
     return out
   } catch(error) {

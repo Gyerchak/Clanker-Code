@@ -56,7 +56,7 @@ import { briefFor } from "../context/brief"
 import { patchHistoryCommand, patchHistoryInstructions } from "../context/patch-history"
 import { briefInstructions } from "../../tools/studio/brief.mjs"
 import { CreativeRows, CreatorDialog } from "../component/creative"
-import { creativeBrief, creatorState, productionMix, toggleVideo } from "../../tools/studio/creative.mjs"
+import { continueAfterUpload, creativeBrief, creatorState, productionMix, toggleVideo } from "../../tools/studio/creative.mjs"
 import { projectActionGuidance } from "../context/rea-policy.js"
 import { presetReaSettings } from "../context/setupchoices.js"
 import { openRea, registerRea, toggleRea } from "../component/rea"
@@ -1306,8 +1306,9 @@ export const agentsPlugin         = (api) => {
       { name:"creative.references", title:"Prepare references", category:"Tools", slashName:"references", run:()=>openReferences(showProduction,()=>{
         const mix=perSession()?sessionMix(sessionId()):config.agentMix ?? {}
         const c=creatorState(mix)
-        return c.enabled && c.reuseLocalMedia==="on" && !mix.preferencesPaused &&
+        const reuse=c.enabled && c.reuseLocalMedia==="on" && !mix.preferencesPaused &&
           typeof mix.handwritten!=="string" && !!profilePartMode(mix,"creative")
+        return {reuse,continueUpload:reuse && continueAfterUpload(c)}
       }) },
       { name:"creative.production", title:"3D models and animation", category:"Tools", slashName:"animation", slashAliases:["3d"],
         run:()=>{ sidebarScope(); openProduction(scopeMix,editCreator,showProduction) } },

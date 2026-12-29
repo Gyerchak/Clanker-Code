@@ -150,3 +150,24 @@ test("local media guidance follows the creative switch and never grants upload s
     assert.doesNotMatch(directionPreview(filmProfile({...mix,preferencesPaused:true},[],mode)),/reuse-local-media/)
   }
 })
+
+test("continuation guides only requested work and exports no attachment metadata",()=>{
+  for(const output of ["animation","still","model"]){
+    const mix={creative:{enabled:true,output,attachment:"private-path",generation:{video:{allowed:[]}}}}
+    const profile=filmProfile(mix,[],mode)
+    const preview=directionPreview(profile)
+    assert.equal(profile.quality.continueAfterUpload,"on")
+    assert.equal(preview.match(/Continue after upload/g).length,1)
+    assert.match(preview,/creation or revision/)
+    assert.match(preview,/An attachment alone.*question.*never starts a render/)
+    assert.match(preview,/all required approvals/)
+    assert.match(preview,/export to the chosen destination/)
+    assert.doesNotMatch(JSON.stringify(profile),/private-path/)
+    assert.deepEqual(profile.generation.video.allowed,[])
+    for(const patch of [{enabled:false},{continueAfterUpload:"off"},{reuseLocalMedia:"off"}]){
+      const quiet=filmProfile({creative:{...mix.creative,...patch}},[],mode)
+      assert.doesNotMatch(directionPreview(quiet),/Continue after upload/)
+    }
+    assert.doesNotMatch(directionPreview(filmProfile({...mix,preferencesPaused:true},[],mode)),/Continue after upload/)
+  }
+})

@@ -4,7 +4,7 @@ import {closeSync,constants,fstatSync,lstatSync,mkdirSync,openSync,readSync,real
 import {audio,images,isAssetName,library,lookup,videos} from "./assets.mjs"
 import {inspectPicture,writePicture} from "./reference.mjs"
 
-const usage=`assets prepare --out NEW_FOLDER [--reuse PREVIOUS/manifest.json] [--subject LABEL] FILE|own-NAME … [--needs LABEL] …
+const usage=`assets prepare --out NEW_FOLDER [--reuse PREVIOUS/manifest.json [--reuse-only]] [--subject LABEL] FILE|own-NAME … [--needs LABEL] …
 Repeat --subject for separate groups. Use --needs alone with --out for a missing list.
 Choose trusted local files only, up to 128 inputs including expanded names and needs,
 1 GiB total. Private snapshots and picture studies stay outside the asset library.
@@ -78,6 +78,7 @@ function pictureHeader(file) {
 
 function parse(args) {
   let out,current,reuse
+  let reuseOnly=false
   const subjects=[]
   const group=label=>{
     const g={label,inputs:[],missing:[]}
@@ -86,7 +87,10 @@ function parse(args) {
   }
   for(let i=0;i<args.length;i++){
     const arg=args[i]
-    if(["--subject","--needs","--out","--reuse"].includes(arg)){
+    if(arg==="--reuse-only"){
+      if(reuseOnly)throw Error("Choose --reuse-only once")
+      reuseOnly=true
+    } else if(["--subject","--needs","--out","--reuse"].includes(arg)){
       const value=args[++i]
       if(!value?.trim()||value.startsWith("--")||value.length>4096)throw Error("Missing or invalid value for "+arg)
       if(arg==="--out"){
@@ -104,12 +108,13 @@ function parse(args) {
       subject.inputs.push(arg)
     }
   }
+  if(reuseOnly&&!reuse)throw Error("--reuse-only requires --reuse")
   if(!out||!subjects.length||subjects.some(s=>!s.inputs.length&&!s.missing.length))throw Error(usage)
   noLinks(dirname(out))
   const root=library()
   const rel=relative(lstatSync(root,{throwIfNoEntry:false})?realpathSync(root):root,out)
   if(!isAbsolute(rel)&&rel!==".."&&!rel.startsWith(".."+sep))throw Error("Prepare outside the private asset library")
-  return {out,subjects,reuse}
+  return {out,subjects,reuse,reuseOnly}
 }
 
 // A reference sheet is part of the reviewed set. Verify its image and both reports.
@@ -153,7 +158,7 @@ function reusePrepared(manifest,subjects) {
 
 export function prepareReferences(args) {
   if(!args.length || (args.length===1 && args[0]==="--help"))return usage
-  const {out,subjects,reuse}=parse(args)
+  const {out,subjects,reuse,reuseOnly}=parse(args)
   if(reuse && !lstatSync(out,{throwIfNoEntry:false})){
     try {
       const hit=reusePrepared(reuse,subjects)
@@ -162,6 +167,7 @@ export function prepareReferences(args) {
       // An unusable cache is a miss. Fresh preparation enforces all input guards.
     }
   }
+  if(reuseOnly)return {reused:false}
   const sources=join(out,"sources"), manifest=join(out,"manifest.json")
   const known=new Map()
   let count=0,total=0,sheets=0,warnings=0,missing=0

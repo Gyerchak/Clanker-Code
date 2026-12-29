@@ -10,7 +10,7 @@ import {toolRoot} from "../../tools/catalog.mjs"
 import {active} from "../context/tabs"
 import {dataDir} from "../context/paths"
 import {originalPath} from "../context/originalimage"
-import {chatReferences,referenceArgs,referenceInput} from "../context/reference-inputs"
+import {chatReferences,referenceArgs,referenceInput,repeatSelection} from "../context/reference-inputs"
 import {copyText} from "../context/clipboard"
 import {dialog,DialogConfirm,DialogPrompt,DialogSelect} from "../ui/dialog"
 import {toast} from "../ui/toast"
@@ -19,7 +19,7 @@ const sessions=new WeakMap()
 const clean=value=>stripVTControlCharacters(value).replace(/[\x00-\x1f\x7f]/g," ")
 
 // Dialog pushes temporarily unmount the previous picker. Keep its selection here.
-export function openReferences(show, reuseEnabled=()=>false) {
+export function openReferences(show, preferences=()=>({})) {
   const tab=active(), id=tab.store.sessionID
   const current=()=>active()===tab && !tab.disposed && tab.store.sessionID===id
   if(!sessions.has(tab) || sessions.get(tab).id!==id)
@@ -50,25 +50,39 @@ export function openReferences(show, reuseEnabled=()=>false) {
         }catch(error){toast.error(error)}
       }}/>,undefined,"large")
   }
-  function prepare(selected) {
+  function confirm(selected) {
+    dialog.push(()=><DialogConfirm title="Prepare references locally?"
+      message={selected.length+" selected · "+selected.slice(0,4).map(r=>clean(r.label)).join(", ")+(selected.length>4?"…":"")+"\n"+(preferences().reuse?"Check for an unchanged set first. ":"")+"Store new private copies and a manifest in "+root+". No upload or model request."}
+      onConfirm={()=>{dialog.pop();prepare(selected)}}/>,undefined,"xlarge")
+  }
+  function prepare(selected,probe=false) {
     if(!current()||state().busy)return
     const out=join(root,"set-"+randomUUID().slice(0,12))
     try {
-      const args=referenceArgs(selected,out,originalPath)
-      // Only a matching, explicitly selected set from this tab can be considered.
-      // Keep local paths out of the profile. Studio rechecks files before reusing them.
-      const key=reuseEnabled() ? JSON.stringify(selected.map(row=>[row.id,row.label,!!row.item,!!row.isDraft])) : undefined
+      const {reuse,continueUpload}=preferences()
+      const key=reuse ? JSON.stringify(selected.map(row=>[row.id,row.label,!!row.item,!!row.isDraft])) : undefined
+      const approved=reuse && continueUpload ? repeatSelection(selected,tab.store.messages) : undefined
       const prior=state()
-      if(key && key===prior.lastKey && prior.result?.manifest && !prior.result.missing && !prior.result.warnings)
-        args.push("--reuse",prior.result.manifest)
-      mkdirSync(root,{recursive:true,mode:0o700})
+      const previous=key && key===prior.lastKey && !prior.result?.missing && !prior.result?.warnings && prior.result?.manifest
+      if(probe && (!previous || !approved || approved!==prior.approved))return confirm(selected)
+      // The first pass is read-only. Only a separate confirmed call can create files.
+      const args=referenceArgs(selected,out,originalPath)
+      if(previous)args.push("--reuse",previous)
+      if(probe)args.push("--reuse-only")
+      else mkdirSync(root,{recursive:true,mode:0o700})
       update({busy:true,error:""})
       // Image and video decoding runs outside the terminal process.
       execFile(process.execPath,[join(toolRoot,"studio.mjs"),...args],{cwd:tab.store.cwd,windowsHide:true},(error,stdout,stderr)=>{
         try {
           if(error)throw Error(clean(stderr.trim()||error.message).slice(-400))
           const result=JSON.parse(stdout)
-          update({busy:false,result,lastKey:key,selected:[],manual:[]})
+          if(probe) {
+            update({busy:false})
+            if(!current() || !preferences().continueUpload ||
+                repeatSelection(picked(),tab.store.messages)!==approved)return
+            if(!result.reused || result.manifest!==previous)return confirm(selected)
+          }
+          update({busy:false,result,lastKey:key,approved,selected:[],manual:[]})
           if(current())toast.show({variant:result.missing||result.warnings?"warning":"success",message:(result.reused?"Reused verified references · ":"References · ")+result.ready+" ready · "+result.missing+" missing"})
         } catch(e) {
           update({busy:false,error:e.message})
@@ -83,7 +97,7 @@ export function openReferences(show, reuseEnabled=()=>false) {
     const menu=()=>{
       const {selected,result,error,busy}=state()
       return [
-        {title:busy?"Preparing locally…":"Prepare selected…",value:"prepare",footer:String(picked().length),description:reuseEnabled()?"Reuse the last verified set if files and labels still match":"Copy files and create visual sheets"},
+        {title:busy?"Preparing locally…":"Prepare selected…",value:"prepare",footer:String(picked().length),description:preferences().reuse?"Reuse the last verified set if files and labels still match":"Copy files and create visual sheets"},
         {title:"Add file or own-NAME…",value:"file"},
         {title:"List missing reference…",value:"need",description:"Record a request without a file"},
         ...(candidates.length>1?[{title:candidates.every(c=>selected.includes(c.id))?"Clear attachments":"Select all attachments",value:"all",footer:String(candidates.length)}]:[]),
@@ -123,9 +137,7 @@ export function openReferences(show, reuseEnabled=()=>false) {
       if(value!=="prepare")return toggle(value)
       const selected=picked()
       if(!selected.length)return toast.error("Select an attachment, file or missing reference.")
-      dialog.push(()=><DialogConfirm title="Prepare references locally?"
-        message={selected.length+" selected · "+selected.slice(0,4).map(r=>clean(r.label)).join(", ")+(selected.length>4?"…":"")+"\n"+(reuseEnabled()?"Check for an unchanged set first. ":"")+"Store new private copies and a manifest in "+root+". No upload or model request."}
-        onConfirm={()=>{dialog.pop();prepare(selected)}}/>,undefined,"xlarge")
+      prepare(selected,true)
     }
     return <DialogSelect title="Prepare references" options={menu()} onSelect={select}
       footer={<text>Choose inputs · local only · originals stay in place</text>}/>

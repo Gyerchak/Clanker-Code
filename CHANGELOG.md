@@ -1,5 +1,10 @@
 # Changelog
 
+## v6.24.0 — 2026-12-29
+
+- Added **Continue after upload** to Creative mode and Video Creator. It starts on with local media reuse. Once you supply the needed material for an existing request, the agent can continue without repeating settled questions. Required approvals remain in place.
+- References rechecks an unchanged, previously approved chat selection before skipping a duplicate local copy prompt. Changed files, drafts and manual paths still use the normal confirmation.
+
 ## v6.23.0 — 2026-12-29
 
 - Added project check preferences, report detail, JavaScript analysis mode and resource controls to `/rea`. The current access settings still apply. Invalid UTF-8 now remains visible in large reports and does not trigger a retry.

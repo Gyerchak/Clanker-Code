@@ -39,6 +39,10 @@ This reports candidate `AGENTS.md` and `AGENTS.override.md` files on those paths
 
 Open **Prepare references** in Creative mode or Video Creator, or type `/references`. Select supplied chat attachments, add a local file or a named `own-NAME` group, and list items still needed. To use unsent draft attachments, open the panel through Creative mode while the draft is visible. Confirm to make a local copy. No files are sent to a provider. You can copy the missing list in one action.
 
+With **Continue after upload** on, `/references` may skip a duplicate local preparation confirmation only after verifying that the cached set matches the same unchanged, previously approved material in the same chat. New or changed data and manually selected local paths still require the usual confirmation.
+
+To check a previously prepared set without writing a new one, add `--reuse-only` to `assets prepare --reuse OLD/manifest.json --out NEW` with the original input arguments. Studio returns `reused: true` and the verified manifest on a hit, or `reused: false` on a miss. This check creates no output folder and grants no permission to use a file.
+
 The set lives in the Clanker-Code data directory under `references/`, or in the box under `work/references/`. **Last reference set** shows its location. The files remain after the tab closes. Keep the whole directory together, including the checksum. Remove a set by deleting its folder once nothing needs it. A manifest contains local source paths, so keep it private.
 
 Use local inputs you trust. Preparing an input separately preserves the original permissions and intended use. Keep the source, license and allowed use in an accompanying note when relevant. The local tool accepts files and named groups. It does not retrieve URLs. For permitted public data or documentation, the research skill can obtain the requested material from its official source before preparation. If production requires user-supplied artwork, add the files you have supplied and collect missing items together.
