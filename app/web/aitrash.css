@@ -81,10 +81,11 @@ footer { position: sticky; bottom: 0; border-top: 1px solid var(--border); box-s
   :root { scroll-padding-bottom: 145px }
   ol { width: 100%; justify-content: space-between; gap: 0 }
   .bar { padding-block: 9px; gap: 6px }
+  textarea { min-height: calc(3lh + 18px) }
   footer .grow { flex-basis: 100% }
   footer button:last-child { flex: 1 }
   .files > *, .card:not(.files) { padding: 10px }
-  .files .size { flex-basis: 100%; padding-left: 25px }
+  .files > .row > .size { flex-basis: 100%; padding-left: 25px }
   .choices { grid-template-columns: repeat(auto-fit, minmax(min(126px,100%),1fr)) }
 }
 @media (max-height: 430px) { footer { position: static } }

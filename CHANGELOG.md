@@ -1,5 +1,10 @@
 # Changelog
 
+## v6.21.1 — 2026-12-29
+
+- Fixed the narrow-window layout in AiTrash. Category names and totals stay together while each file’s size and age wrap below its path.
+- Open `/memoryclean` or the bin beside Usage history. Choose locations, file types and an age range, then use model suggestions or offline rules. Confirm the scan, review each saved path and confirm the exact selection before the local tool moves it to system Trash.
+
 ## v6.21.0 — 2026-12-29
 
 - Open AiTrash with `/memoryclean [criteria]`, `/aitrash` or the bin next to Usage history. Choose local Clanker-Code data, boxes and drives, select file types and set an inclusive age range or Any time.
