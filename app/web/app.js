@@ -636,8 +636,39 @@ $("usage").onclick = event => {
   if (meter) openUsageHistory(get, meter.dataset.meter)
 }
 
+$("mcp").oncontextmenu = event => {
+  event.preventDefault()
+  void runCommandId("mcp.settings")
+}
+
+function renderMcp(view) {
+  const panel = $("mcp")
+  panel.hidden = !view
+  if (sameSnapshot(panel.snapshot, view)) return
+  panel.snapshot = view
+  const list = $("mcp-servers")
+  const count = $("mcp-count")
+  list.replaceChildren()
+  count.textContent = ""
+  if (!view) return
+  count.textContent = view.active + "/" + view.total + " active" + (view.failed ? " · " + view.failed + " !" : "")
+  count.dataset.tone = view.failed ? "error" : view.active ? "success" : "muted"
+  if (!view.rows.length) list.textContent = "No MCP servers"
+  for (const server of view.rows) {
+    const row = document.createElement("div")
+    const name = document.createElement("span")
+    name.textContent = server.name
+    const status = document.createElement("small")
+    status.textContent = server.status
+    status.dataset.tone = server.tone
+    row.append(name, status)
+    list.append(row)
+  }
+}
+
 function renderContext() {
   const tab = state.tab
+  renderMcp(tab?.mcp)
   const context = []
   const codex = tab?.modelValue?.startsWith("codex/")
   renderSpend($("spending"), tab)
@@ -901,6 +932,7 @@ async function refreshLimits() {
     if (tab && tab === state.tab && state.tab.key === key && limits.model === state.tab.modelValue) {
       state.tab.quota = limits.quota
       state.tab.context = limits.context
+      state.tab.mcp = limits.mcp
       state.tab.spend = limits.spend
       state.tab.counts = limits.counts
       state.tab.tasks = limits.tasks
@@ -936,7 +968,7 @@ function renderControls() {
     spot.querySelector("small").textContent=actor.speaking?"Speaking…":"Talk · Settings"
   }
   const box = $("controls")
-  const rows = [...(state.tab?.controls ?? [])]
+  const rows = (state.tab?.controls ?? []).filter(row => row.id !== "mcp" || !state.tab?.mcp)
   if (localVoice()) rows.push({id:"speaker",icon:"◈",on:!!actor,label:"Talk",click:"speaker.toggle",right:"speaker.settings",hint:"Open a small character window that moves with spoken replies. Right-click for voice and agent settings."})
   const git=localVoice() ? state.tab?.git : undefined
   const snapshot={rows,git}
@@ -2332,6 +2364,7 @@ function activate(key, carryDraft = false) {
   drafts.delete(key)
   state.active = key
   state.tab = undefined
+  renderMcp(undefined)
   state.commands = undefined
   state.loadingCommands = undefined
   state.files = next?.files ?? []

@@ -19,7 +19,7 @@ const sections = [
     ["provider-login", "Connect a provider", "Use /login to sign into an agent or /connect to save a provider API key. The Home prompt suggests /login when no connection is available."],
     ["gemini", "Google Gemini", "Use /gemini to select thinking summaries, Google Search grounding, media resolution, max output tokens, temperature and safety filters."],
     ["codex-delivery", "Codex follow-ups", "Pause an individual prompt above the composer until Resume. Use /queue to choose Queue in order, Steer mid-turn, or Hold for later. Together and Organized control whether compatible queued prompts are combined."],
-    ["mcp", "MCP server routing", "Use /mcp-settings to configure which servers each harness may access. GitHub, Google and YouTube support Allow on request. The built-in client accepts explicitly shared servers. Connection credentials are available in the provider and login pickers."],
+    ["mcp", "MCP server routing", "Saved MCP servers connect by default. Open /mcp-settings to choose a default per harness, set exceptions, import servers or add services. GitHub, Google and YouTube also support Allow on request. Expand MCP servers below Context to see status."],
     ["models", "Models and effort", "Use /models to choose a supported model and /effort or /variants to choose supported reasoning. The model picker supports favorites, groups and search. /fast changes speed where supported."],
     ["fable", "Fable fallback and return", "Configure the fallback model and reasoning increase at the Fable limit, and the return to Fable and reasoning adjustment after the limit resets."],
   ]],

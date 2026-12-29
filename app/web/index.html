@@ -31,18 +31,23 @@
           <div class="row-buttons"><button data-command="tasks">Tasks</button><button data-command="agents">Agents</button><button data-command="memories">Memory</button><button data-command="settings">All settings</button></div>
         </div>
         <div class="panel">
+          <div class="panel-title">Session usage</div>
+          <div id="spending" class="wf-spending"></div>
+          <div id="context" class="facts"></div>
+          <details id="mcp" hidden>
+            <summary title="Expand or collapse servers. Right-click for MCP settings.">MCP servers <span id="mcp-count"></span></summary>
+            <div id="mcp-servers" class="facts"></div>
+            <div class="row-buttons"><button data-command="mcps">Status</button><button data-command="mcp-settings">MCP settings</button></div>
+          </details>
+          <div class="row-buttons"><button data-command="spend">Breakdown</button><button data-command="context-limit">Context limit</button></div>
+        </div>
+        <div class="panel">
           <button id="speaker-card" type="button" class="speaker-card" hidden>
             <span class="speaker-droid" aria-hidden="true"><i></i><i></i><b></b></span>
             <span><strong></strong><small></small></span>
           </button>
           <div class="panel-title">Session controls</div>
           <div id="controls" class="controls"></div>
-        </div>
-        <div class="panel">
-          <div class="panel-title">Session usage</div>
-          <div id="spending" class="wf-spending"></div>
-          <div id="context" class="facts"></div>
-          <div class="row-buttons"><button data-command="spend">Breakdown</button><button data-command="context-limit">Context limit</button></div>
         </div>
         <div class="panel">
           <div class="panel-title">Usage</div>

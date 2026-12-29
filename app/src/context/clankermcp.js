@@ -5,7 +5,7 @@ import { appVersion } from "./version.js"
 
 // Built-in MCP client for Clanker-Code's built-in harness, so models
 // connected via /connect (including Google Gemini) can use the same managed
-// stdio and HTTP MCP servers as external harnesses.
+// stdio, HTTP and SSE MCP servers as external harnesses.
 
 const safe = value => String(value ?? "").replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_+|_+$/g, "") || "tool"
 
@@ -71,25 +71,39 @@ export class ClankerMcp {
     if (revision !== this.revision) return []
     const list = (servers ?? []).filter(server => server && server.name && server.name !== CLANKER_MCP)
     if (!list.length) return this.statuses()
-    const [{ Client }, { StdioClientTransport }, { StreamableHTTPClientTransport }] = await Promise.all([
+    const [{ Client }, { StdioClientTransport }, { StreamableHTTPClientTransport }, { SSEClientTransport }] = await Promise.all([
       import("@modelcontextprotocol/sdk/client/index.js"),
       import("@modelcontextprotocol/sdk/client/stdio.js"),
       import("@modelcontextprotocol/sdk/client/streamableHttp.js"),
+      import("@modelcontextprotocol/sdk/client/sse.js"),
     ])
     if (revision !== this.revision) return []
     const version = appVersion()
     await Promise.all(list.map(async server => {
       const client = new Client({ name: "clanker-code", version }, { capabilities: {} })
       let transport
+      let needsAuth = false
       try {
-        if (server.type === "http" && typeof server.url === "string") {
+        if ((server.type === "http" || server.type === "sse") && typeof server.url === "string") {
           const headers = pairsToObject(server.headers)
           const url = new URL(server.url)
           const local = ["localhost","127.0.0.1","[::1]"].includes(url.hostname)
           if (url.username || url.password || !(url.protocol==="https:" || local && url.protocol==="http:"))
             throw new Error("Remote MCP servers need HTTPS.")
-          transport = new StreamableHTTPClientTransport(url, {
-            requestInit: { headers, redirect:"error" },
+          // The SDK can supply its own redirect mode and SSE POST endpoint.
+          // Enforce origin and redirect policy for each GET and POST at fetch.
+          const origin = url.origin
+          const Transport = server.type === "sse" ? SSEClientTransport : StreamableHTTPClientTransport
+          transport = new Transport(url, {
+            requestInit: { headers },
+            async fetch(input, init) {
+              const target = new URL(input instanceof Request ? input.url : input)
+              if (target.origin !== origin || target.protocol !== url.protocol || target.username || target.password)
+                throw new Error("Invalid MCP endpoint.")
+              const response = await globalThis.fetch(input, { ...init, redirect:"error" })
+              if (response.status === 401 || response.status === 403) needsAuth = true
+              return response
+            },
           })
         } else if (typeof server.command === "string" && server.command) {
           // Use the SDK’s basic environment and only the server’s own secrets.
@@ -140,7 +154,7 @@ export class ClankerMcp {
         if (revision === this.revision) {
           this.connections = this.connections.filter(entry => entry.client !== client)
           log("Clanker MCP connection failed", server.name)
-          this.statusList.push({ name: server.name, status: "failed" })
+          this.statusList.push({ name: server.name, status: needsAuth ? "needs-auth" : "failed" })
         }
         await client.close().catch(() => {})
         await transport?.close?.().catch(() => {})

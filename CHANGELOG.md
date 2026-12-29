@@ -1,5 +1,11 @@
 # Changelog
 
+## v6.22.0 — 2026-12-29
+
+- Saved, enabled MCP servers now connect when the harness starts. Existing Off and Allow on request choices stay in effect. Use `/mcp-settings` to change the default per harness or override an individual server.
+- Expand MCP servers below Context in the left sidebar for the full list and connection status. Shared means an adapter accepted the list. Connected means the harness reported a connection.
+- Search settings for Gmail, Google Drive, Calendar, Docs, fal, Replicate, Canva, Figma, X, Facebook integrations and more. Each service needs its own setup. Clanker-Code now supports SSE as well as local commands and HTTP, and reports authentication problems separately.
+
 ## v6.21.1 — 2026-12-29
 
 - Fixed the narrow-window layout in AiTrash. Category names and totals stay together while each file’s size and age wrap below its path.

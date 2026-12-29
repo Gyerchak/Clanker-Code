@@ -14,7 +14,6 @@ import { dockedSidebarWidth, sidebarLayout } from "../context/app"
 import {
   ContextSection,
   FilesSection,
-  McpSection,
   PlanSection,
   PluginsSection,
   TasksSection,
@@ -132,7 +131,6 @@ function HomeTips(props) {
 export const builtins            = [
   section("sidebar.context", 100, () => <ContextSection />),
   section("sidebar.usage", 150, () => <UsageSection />),
-  section("sidebar.mcp", 200, () => <McpSection />),
   section("sidebar.tasks", 300, () => <TasksSection />),
   section("sidebar.plan", 350, () => <PlanSection />),
   section("sidebar.files", 500, () => <FilesSection />),

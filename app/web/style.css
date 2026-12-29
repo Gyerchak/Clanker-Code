@@ -147,6 +147,17 @@ textarea#input { width: 100%; resize: none; border: 0; outline: none; background
 .left { width: var(--left); flex: none; background: var(--panel); border-right: 1px solid var(--border); padding: 14px; overflow: auto; display: flex; flex-direction: column; gap: 16px; transition: margin-left .18s ease; }
 .app.left-hidden .left { margin-left: calc(-1 * var(--left)); }
 .panel-title { font-weight: 600; margin-bottom: 6px; font-size: 13px; }
+#mcp { margin: 8px 0; font-size: 13px; }
+#mcp summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+#mcp summary:hover { color: var(--primary); }
+#mcp-count { float: right; color: var(--muted); font-weight: 400; }
+#mcp-servers { margin: 4px 0 8px; }
+#mcp-servers div { display: flex; justify-content: space-between; gap: 6px; }
+#mcp-servers span { color: var(--text); overflow-wrap: anywhere; }
+#mcp-servers small { flex: none; font-size: inherit; }
+#mcp [data-tone="success"] { color: var(--success); }
+#mcp [data-tone="error"] { color: var(--error); }
+#mcp button:focus-visible { outline: 2px solid var(--primary); }
 #tasks .task { border: 0; background: none; text-align: left; padding: 5px 0; overflow-wrap: anywhere; color: var(--text); }
 #tasks button.task:hover { color: var(--primary); }
 #tasks .task small, #worker-status { display: block; color: var(--muted); font: 12px/1.5 var(--mono); }

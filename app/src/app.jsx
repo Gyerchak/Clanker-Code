@@ -64,8 +64,10 @@ import { dropsBlocked, selectionWithPaths, textWithPaths } from "./context/attac
 import { modelVariants } from "./context/variants"
 import { boxDir, ownSettings, restartBox, setOwnSettings } from "./context/box"
 import { confirmReset, resetRows } from "./component/prebuild"
-import { ensureMcpFile, importMcp, mcpFile, saveMcpServer, validMcpName } from "./context/mcp"
-import { activeMcp, isGithub, isGoogleMcp, isOnRequestMcp, isYoutubeMcp, mcpLabel, mcpMention, mcpScopeLabel, mcpStatus } from "./context/mcp-routing.js"
+import { ensureMcpFile, importMcp, mcpFile } from "./context/mcp"
+import { activeMcp, isMediaServer, isOnRequestMcp, mcpByDefault, mcpLabel, mcpMention, mcpStatus } from "./context/mcp-routing.js"
+import { mcpCatalog, mcpPreset } from "./context/mcp-catalog.js"
+import { openManagedMcpSetup } from "./component/mcp-setup.jsx"
 import { discoverMods, ensureModsDir, modEnabled, modsDir, modsEnabled, modsShows, setModEnabled, setModsSetting } from "./context/mods"
 import { batch, createEffect, createMemo, createResource, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js"
 import { spawn, spawnSync } from "node:child_process"
@@ -1250,7 +1252,7 @@ function DialogGeminiSettings() {
       {
         value: ":mcp",
         title: "Google & YouTube MCP servers",
-        description: "set up, import or manage Google and YouTube MCP servers (/mcp-settings)",
+        description: "choose Gmail, Drive, image, social and other MCP servers (/mcp-settings)",
         category: "Provider",
       },
       ...(Object.keys(config.geminiDefaults ?? {}).length ? [{
@@ -1369,6 +1371,7 @@ function DialogConnect() {
           category: "Providers",
         })),
         { title: "Add API endpoint", value: ":add", category: "Providers", description: "Local or hosted · OpenAI Chat, Responses, Anthropic or Gemini" },
+        { title: "MCP servers", value: ":mcps", category:"Keys", description:"Add a service or manage startup connections" },
         { title: "Edit keys file", value: ":keys", description: authFile.replace(os.homedir(), "~"), category: "Keys" },
         { title: "Import from opencode", value: ":import", description: "copy providers, keys and MCP servers Clanker-Code doesn't have yet", category: "Keys" },
         { title: "Import Gemini / Antigravity MCP servers", value: ":gemini-mcp", description: "copy missing servers from ~/.gemini/settings.json and Antigravity", category: "Keys" },
@@ -1376,24 +1379,27 @@ function DialogConnect() {
       ]}
       onSelect={(option) => {
         if (option.value === ":add") return openProviderSetup()
+        if (option.value === ":mcps") {
+          if (!isRemoteLinkInput()) dialog.replace(() => <DialogMcp settings />)
+          return
+        }
         if (config.providers?.[option.value]?.custom) return openProviderSetup(option.value)
         if (option.value === ":keys") {
           if (!existsSync(authFile)) saveKey("", undefined)
           return openURL(authFile)
         }
+        if ([":gemini-mcp",":claude-mcp",":import"].includes(option.value) && isRemoteLinkInput()) return
         if (option.value === ":gemini-mcp") {
-          if (isRemoteLinkInput()) return
-          const servers = importMcp("gemini")
-          void refreshMcp()
+          const servers = importAndConnectMcp("gemini")
           return toast.show({ variant: "success", message: `Imported ${servers} Gemini / Antigravity MCP servers` })
         }
         if (option.value === ":claude-mcp") {
-          const servers = importMcp("claude")
+          const servers = importAndConnectMcp("claude")
           return toast.show({ variant: "success", message: `Imported ${servers} Claude Code MCP servers` })
         }
         if (option.value === ":import") {
           const done = importFromOpencode(true)
-          const servers = importMcp("opencode")
+          const servers = importAndConnectMcp("opencode")
           void refreshProviders()
           return toast.show({ variant: "success", message: `Imported ${done.providers} providers, ${done.keys} keys and ${servers} MCP servers` })
         }
@@ -2003,95 +2009,10 @@ function DialogThemes() {
   void confirmed
 }
 
-const GOOGLE_MCP_PRESETS = [
-  { title: "Google Workspace", value: "google-workspace", description: "Drive, Gmail, Calendar, Docs, Sheets (@google)" },
-  { title: "Google Drive", value: "gdrive", description: "Search and read files in Google Drive (@gdrive)" },
-  { title: "Gmail", value: "gmail", description: "Read and draft Gmail messages (@gmail)" },
-  { title: "Google Calendar", value: "gcal", description: "Events and scheduling (@gcal)" },
-  { title: "Google Docs", value: "gdocs", description: "Documents (@gdocs)" },
-  { title: "Google Sheets", value: "gsheets", description: "Spreadsheets (@gsheets)" },
-  { title: "Google Maps", value: "gmaps", description: "Places and routing (@gmaps)" },
-  { title: "Google Cloud", value: "gcloud", description: "Cloud resources (@gcloud)" },
-  { title: "Firebase", value: "firebase", description: "Firebase projects (@firebase)" },
-  { title: "BigQuery", value: "bigquery", description: "BigQuery datasets and queries (@bigquery)" },
-  { title: "NotebookLM", value: "notebooklm", description: "NotebookLM notebooks (@notebooklm)" },
-]
-
-function openManagedMcpSetup(preset, { edit, onImported, onSaved, local }) {
-  const configureServer = (name, defaultEnvKey) => {
-    if (!validMcpName(name)) return toast.error("Invalid MCP server name.")
-    dialog.push(() => <DialogSelect localOnly title={"Configure " + mcpLabel(name) + " MCP"}
-      options={[
-        { title: "Local stdio command", value: "stdio", description: "Run a local MCP server binary, npx or uvx command" },
-        { title: "Remote HTTP MCP URL", value: "http", description: "Connect to a streamable HTTP MCP endpoint" },
-        { title: "Import from Gemini / Antigravity", value: "import", description: "~/.gemini/settings.json and Antigravity mcp_config.json" },
-        { title: "Edit local MCP file", value: "edit", description: "Open auth.json directly" },
-      ]}
-      onSelect={({ value }) => {
-        if (value === "edit") { dialog.pop(); return edit() }
-        if (value === "import") { dialog.pop(); return onImported() }
-        if (value === "http") {
-          return dialog.replace(() => <DialogPrompt localOnly title={mcpLabel(name) + " MCP URL"}
-            placeholder="https://example.com/mcp"
-            onConfirm={raw => {
-              if (!local()) return
-              const url = raw.trim()
-              if (!/^https?:\/\/[^/\s]+/i.test(url) || !URL.canParse(url)) return toast.error("Enter a valid HTTP or HTTPS MCP URL.")
-              const parsed = new URL(url)
-              if (parsed.username || parsed.password) return toast.error("Enter an MCP URL without embedded credentials.")
-              const allowSecret = parsed.protocol === "https:" || ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname)
-              if (!allowSecret) return toast.error("Remote MCP servers need HTTPS. Local servers can use HTTP.")
-              dialog.replace(() => <DialogPrompt localOnly secret title={mcpLabel(name) + " Bearer token / API key (optional)"}
-                placeholder="Leave blank if the server handles auth itself"
-                onConfirm={token => {
-                  if (!local()) return
-                  const key = token.trim()
-                  if (key && /[^!-~]/.test(key)) return toast.error("Paste a single token without spaces.")
-                  const server = { type: "http", url, ...(key ? { headers: { Authorization: "Bearer " + key } } : {}) }
-                  try { saveMcpServer(name, server) } catch (error) { return toast.error(error) }
-                  dialog.pop()
-                  onSaved(name)
-                }} />)
-            }} />)
-        }
-        dialog.replace(() => <DialogPrompt localOnly title={mcpLabel(name) + " command"}
-          placeholder="Installed server command and arguments"
-          onConfirm={raw => {
-            if (!local()) return
-            const parts = raw.trim().split(/\s+/).filter(Boolean)
-            if (!parts.length) return toast.error("Enter the MCP server command.")
-            const [command, ...args] = parts
-            dialog.replace(() => <DialogPrompt localOnly secret title={(defaultEnvKey || "API key") + " (optional)"}
-              placeholder="Leave blank if configured separately or via OAuth"
-              onConfirm={secret => {
-                if (!local()) return
-                const key = secret.trim()
-                if (key && /[^!-~]/.test(key)) return toast.error("Paste a single key without spaces.")
-                const server = {
-                  command,
-                  ...(args.length ? { args } : {}),
-                  ...(key && defaultEnvKey ? { env: { [defaultEnvKey]: key } } : {}),
-                }
-                try { saveMcpServer(name, server) } catch (error) { return toast.error(error) }
-                dialog.pop()
-                onSaved(name)
-              }} />)
-          }} />)
-      }} />)
-  }
-  if (preset === "youtube") return configureServer("youtube", "YOUTUBE_API_KEY")
-  dialog.push(() => <DialogSelect localOnly title="Set up Google MCP"
-    options={[
-      ...GOOGLE_MCP_PRESETS.map(item => ({ ...item, category: "Google services" })),
-      { title: "Import from Gemini / Antigravity", value: ":import", category: "Other", description: "~/.gemini/settings.json and Antigravity mcp_config.json" },
-      { title: "Edit local MCP file", value: ":edit", category: "Other", description: "Add mcp:google-* entries to auth.json" },
-    ]}
-    onSelect={({ value }) => {
-      dialog.pop()
-      if (value === ":edit") return edit()
-      if (value === ":import") return onImported()
-      configureServer(value, value === "gmaps" ? "GOOGLE_MAPS_API_KEY" : "GOOGLE_API_KEY")
-    }} />)
+function importAndConnectMcp(source) {
+  const count = importMcp(source)
+  if (count) void active().reloadMcp()
+  return count
 }
 
 function DialogMcp(props) {
@@ -2102,70 +2023,115 @@ function DialogMcp(props) {
   const notify = message => toast.show({variant:"info",message,duration:4500})
   const settings = () => { if (local()) dialog.push(() => <DialogMcp settings />) }
   const edit = () => { if (local()) { ensureMcpFile(); openURL(mcpFile) } }
-  const importSource = source => {
-    const count = importMcp(source)
-    void refreshMcp()
-    return notify("Imported " + count + " servers. Reconnect or allow sharing to load newly added tools.")
+  const info = () => {
+    if (store.status==="running") notify("This turn keeps its tools. Changes apply when it finishes.")
   }
   onMount(() => void refreshMcp())
+
+  function defaultAccess() {
+    const enabled = mcpByDefault(config,engine)
+    dialog.push(() => <DialogSelect localOnly title={"MCP defaults · " + title}
+      current={enabled ? "on" : "off"}
+      options={[
+        {title:"Connect at startup",value:"on",description:"Share saved server settings and credentials"},
+        {title:"Off by default",value:"off",description:"Share only individually allowed servers"},
+      ]}
+      onSelect={({value})=>{
+        if (!local()) return
+        dialog.pop()
+        if (enabled===(value==="on")) return
+        const key = engine===CLANKER_ENGINE ? "clankerMcp" : engine+"Mcp"
+        config[key] = value==="on"
+        saveConfig()
+        for (const tab of tabs()) if ((tab.store.engine || "claude")===engine) void tab.reloadMcp()
+        info()
+      }}
+      footer={<text fg={theme.textMuted}>Individual choices for this harness take priority.</text>}/>)
+  }
+
+  function serverAccess(server) {
+    const name=server.name
+    if (server.locked) return notify("Disabled in the MCP file. Use Ctrl+E to edit it locally.")
+    if (!server.managed) {
+      void toggleMcp(name,server.status==="disabled" || server.status==="unshared")
+      return
+    }
+    const media = isMediaServer(name)
+    const enabled = mcpByDefault(config,engine,media)
+    const override = config.mcpAccess?.[engine]?.[name]
+    const current = override == null ? "default" : server.access!=="enabled" ? "off" : server.onRequest ? "request" : "startup"
+    const on = media ? "Creative mode only" : "Connect at startup"
+    const guide = mcpPreset(name)?.guide
+    const choices = [
+      {title:"Use harness default",value:"default",description:enabled ? on : "Off"},
+      {title:on,value:"startup",description:media ? "Only for explicit generation" : "Offer the server when this harness starts"},
+      ...(isOnRequestMcp(name) ? [{title:"Allow on request",value:"request",description:"For one turn with "+mcpMention(name)}] : []),
+      {title:"Off",value:"off",description:"Keep this server out of "+title},
+      ...(guide ? [{title:"Open setup instructions",value:"guide",category:"Help"}] : []),
+    ]
+    dialog.push(() => <DialogSelect localOnly title={mcpLabel(name)+" · "+title}
+      options={choices} current={current}
+      onSelect={({value})=>{
+        if (!local()) return
+        if (value==="guide") return openURL(guide)
+        dialog.pop()
+        if (value===current) return
+        void toggleMcp(name,value==="default" ? null : value==="off" ? false : value)
+        info()
+      }}
+      footer={<text fg={theme.textMuted}>Sharing gives this harness the server command, environment and headers.</text>}/>)
+  }
+
   function choose({value}) {
     if (!local()) return
     if (value === ":manage") return settings()
-    if (value === ":edit" || value === ":github") return edit()
-    if (value === ":google" || value === ":youtube") {
-      return openManagedMcpSetup(value.slice(1), {
-        edit,
-        local,
-        onImported: () => { if (local()) importSource("gemini") },
-        onSaved: name => {
-          void refreshMcp()
-          notify("Saved " + mcpLabel(name) + " in auth.json. Select it here to allow on request (" + (mcpMention(name) ?? "@google") + ").")
+    if (value === ":edit") return edit()
+    if (value === ":default") return defaultAccess()
+    if (value === ":custom" || value.startsWith(":add/")) {
+      return openManagedMcpSetup(mcpPreset(value.slice(5)), {
+        engine, edit, local, openGuide:openURL,
+        onSaved:name=>{
+          if (!local()) return
+          void owner.reloadMcp()
+          notify("Saved "+mcpLabel(name)+". "+(store.status==="running" ? "This turn keeps its tools." : "Check its status in /mcps."))
         },
       })
     }
-    if (value === ":claude" || value === ":opencode" || value === ":gemini") return importSource(value.slice(1))
-    const server = store.mcp.find(item => item.name === value)
-    if (!server) return
-    if (server.locked) return notify("Disabled in the MCP file. Use Ctrl+E to edit it locally.")
-    if (server.status === "unsupported") return notify("This harness cannot use this server or transport.")
-    if (server.status === "missing") return notify("Server command unavailable. Check the command in the MCP file.")
-    const enable = server.status === "disabled" || server.status === "unshared"
-    const change = () => {
-      if (!local()) return
-      void toggleMcp(server.name,enable)
-      if (store.status==="running") notify("This turn keeps its tools. Changes apply when it finishes.")
+    if (value === ":claude" || value === ":opencode" || value === ":gemini") {
+      const count = importAndConnectMcp(value.slice(1))
+      return notify("Imported "+count+" MCP servers. Existing entries are unchanged.")
     }
-    if (!enable || !server.managed) return change()
-    // Never hand credentials to a new adapter just because its list was opened.
-    const onRequest = isOnRequestMcp(value)
-    dialog.push(() => <DialogSelect localOnly title={"Share " + mcpLabel(value) + " with " + title + "?"}
-      options={[
-        {title:"Cancel",value:"no"},
-        {title:onRequest ? "Allow on request" : "Share this server",value:"yes"},
-      ]} onSelect={option => { dialog.pop(); if (option.value === "yes") change() }}
-      footer={<text fg={theme.textMuted}>This harness can receive the server command, environment and headers{onRequest ? " for an explicit " + mcpScopeLabel(value) + " request." : "."}</text>}/>)
+    const server = store.mcp.find(item => item.name === value)
+    if (server) return serverAccess(server)
   }
+
   const options = createMemo(() => {
+    configRevision()
     const rows = store.mcp.map(server => ({
       title:mcpLabel(server.name), value:server.name,
       category:activeMcp(server) ? "Active" : "Servers",
-      description:server.media ? "Creative mode only" : server.status === "request" ? "Start a prompt with " + (mcpMention(server.name) ?? "@github") : server.locked ? "Off in MCP file" : server.scope,
+      description:server.locked ? "Off in MCP file" : server.media ? "Creative mode only" :
+        server.onRequest && server.access==="enabled" ? "On request · "+mcpMention(server.name) :
+        server.managed && server.access==="enabled" ? "At startup" : server.scope,
       footer:mcpStatus[server.status] ?? server.status,
-      gutter:<text fg={activeMcp(server) ? theme.success : server.status==="failed" ? theme.error : theme.textMuted}>⊙</text>,
+      gutter:<text fg={activeMcp(server) ? theme.success : ["failed","needs-auth","missing"].includes(server.status) ? theme.error : theme.textMuted}>⊙</text>,
     }))
     if (props.settings) {
-      const setupRows = []
-      if (!store.mcp.some(row => isGithub(row.name))) setupRows.push({title:"Set up GitHub",value:":github",category:"Servers",description:"Add mcp:github to the MCP file"})
-      if (!store.mcp.some(row => isGoogleMcp(row.name))) setupRows.push({title:"Set up Google MCP",value:":google",category:"Servers",description:"Google Workspace, Drive, Gmail, Calendar, Cloud, Firebase…"})
-      if (!store.mcp.some(row => isYoutubeMcp(row.name))) setupRows.push({title:"Set up YouTube",value:":youtube",category:"Servers",description:"Connect a YouTube MCP server (stdio or HTTP)"})
-      if (setupRows.length) rows.splice(store.mcp.filter(activeMcp).length,0,...setupRows)
       rows.push(
-        {title:"Import from Gemini / Antigravity",value:":gemini",category:"Manage",description:"~/.gemini/settings.json and Antigravity mcp_config.json"},
+        {title:"Connect by default",value:":default",category:"Manage",description:title+" · individual choices take priority",footer:mcpByDefault(config,engine) ? "On" : "Off"},
+        {title:"Add custom server",value:":custom",category:"Manage",description:"Local command, HTTP or SSE"},
+        {title:"Import from Gemini / Antigravity",value:":gemini",category:"Manage",description:"Add missing servers from Gemini and Antigravity"},
         {title:"Import from Claude Code",value:":claude",category:"Manage"},
         {title:"Import from opencode",value:":opencode",category:"Manage"},
         {title:"Edit local MCP file",value:":edit",category:"Manage",description:"Contains credentials"},
       )
-    } else rows.push({title:"MCP settings",value:":manage",category:"Manage",description:"Share, import or configure servers"})
+      const present = new Set(store.mcp.map(server=>mcpLabel(server.name).toLowerCase()))
+      for (const service of mcpCatalog) {
+        if (present.has(service.title.toLowerCase())) continue
+        rows.push({title:"Set up "+service.title, value:":add/"+service.value, category:service.category,
+          description:service.description,footer:service.url ? (service.type==="sse" ? "SSE" : "HTTP") : "Custom"})
+      }
+    } else rows.push({title:"MCP settings",value:":manage",category:"Manage",description:"Connect at startup, choose services or import servers"})
     return rows
   })
   return <DialogSelect localOnly={!!props.settings} title={(props.settings ? "MCP settings" : "MCP servers") + " · " + title}
@@ -2176,7 +2142,7 @@ function DialogMcp(props) {
       }},
       {keybind:"ctrl+e",label:"edit file",run:edit},
     ]}
-    footer={<text fg={theme.textMuted}>Enter toggles sharing · GitHub, Google and YouTube run only on request</text>}/>
+    footer={<text fg={theme.textMuted}>{props.settings ? "Enter to configure" : "Right-click for settings"}</text>}/>
 }
 
 function DialogStatus() {
@@ -3414,9 +3380,9 @@ function DialogSettings() {
     { key: "access", title: "Access (per harness)…", description: "permission prompts, installing, downloads, web, tests, questions — for each harness on its own", get: () => true, set: () => {} },
     { key: "chatByDefault", title: "New chats start in Chat mode", description: "a plain conversation, no tools unless asked (tab switches to Build or Plan)", get: flag("chatByDefault", true), set: write("chatByDefault") },
     { key: "codexQueue", title: "Codex follow-ups…", description: "messages sent during a turn · /queue", get: () => true, set: () => {} },
-    { key: "codexMcp", title: "Share MCP servers with Codex", description: "pass enabled server commands, environment and headers to Codex", get: flag("codexMcp", false), set: write("codexMcp"), restart: true },
-    { key: "opencodeMcp", title: "Share MCP servers with opencode", description: "pass enabled server commands, environment and headers to opencode", get: flag("opencodeMcp", false), set: write("opencodeMcp"), restart: true },
-    { key: "clankerMcp", title: "Share MCP servers with Clanker-Code", description: "connect enabled MCP servers in Clanker-Code's built-in harness (including Google Gemini)", get: () => config.clankerMcp ?? config.acodeMcp ?? false, set: write("clankerMcp"), restart: true },
+    { key: "codexMcp", title: "Connect MCP by default in Codex", description: "start saved servers without an individual override", get: () => mcpByDefault(config,"codex"), set: write("codexMcp"), restart: true },
+    { key: "opencodeMcp", title: "Connect MCP by default in opencode", description: "start saved servers without an individual override", get: () => mcpByDefault(config,"opencode"), set: write("opencodeMcp"), restart: true },
+    { key: "clankerMcp", title: "Connect MCP by default in Clanker-Code", description: "start saved servers without an individual override, including in Gemini", get: () => mcpByDefault(config,CLANKER_ENGINE), set: write("clankerMcp"), restart: true },
     { key: "planning", title: "Planning checklist", description: "keep a plan with checkboxes", get: flag("planning", false), set: write("planning"), restart: true },
     { key: "subagents", title: "Subagents", description: "allow delegation · instructions on external harnesses", get: flag("subagents", true), set: write("subagents"), restart: true },
     { key: "subagentModels", title: "  Different models", description: "subagents may use another model", get: flag("subagentModels", true), set: write("subagentModels"), restart: true },
@@ -3594,12 +3560,6 @@ function DialogSettings() {
         }
         const setting = settings.find((item) => item.key === option.value)
         if (!setting) return
-        if (["codexMcp","opencodeMcp","clankerMcp"].includes(setting.key) && setting.get()) {
-          // Turning off sharing also revokes individual grants for this adapter.
-          const engine = setting.key.slice(0,-3)
-          const denied = Object.entries(config.mcpAccess?.[engine] ?? {}).filter(([,on]) => !on)
-          config.mcpAccess = { ...config.mcpAccess, [engine]: Object.fromEntries(denied) }
-        }
         setting.set(!setting.get())
         setTick((value) => value + 1)
         // Orchestrator mode turned on for the first time: open its setup right away.

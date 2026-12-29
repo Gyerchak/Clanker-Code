@@ -1,3 +1,4 @@
+import { mcpSidebar } from "./mcp-sidebar.js"
 import { CLANKER_ENGINE } from "./identity.js"
 import { clankerEnv } from "./environment.js"
 import { attachmentLimits, safeAttachmentName } from "../../phone/attachments.js"
@@ -2032,6 +2033,7 @@ function webTab(session, full, local = false) {
     sessionId: s.sessionID,
     modelValue: s.model,
     companion: local ? speakerState(s.sessionID) : undefined,
+    mcp: mcpSidebar(s.mcp, local && full),
     git: local && full ? repoControl(s.cwd||process.cwd()) : undefined,
     quota,
     effort: s.effort,
@@ -2143,7 +2145,7 @@ async function webApi(request, response, url, parts, who) {
     // The plan meters alone (the page asks every few seconds while it is open): readings plus the live estimate.
     if (what === "limits") {
       const tab = findSession(url.searchParams.get("tab") ?? "")?.store
-      return json(response, 200, { release: webRelease(), ...webActivity(tab), quota: webQuota(tab), context: tab?.context, model: tab?.model, ...planHistoryWindows() })
+      return json(response, 200, { release: webRelease(), ...webActivity(tab), mcp: mcpSidebar(tab?.mcp, who.local), quota: webQuota(tab), context: tab?.context, model: tab?.model, ...planHistoryWindows() })
     }
     if (what === "boot") {
       const { agentList } = await import("./session")

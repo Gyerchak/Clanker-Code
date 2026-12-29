@@ -72,7 +72,7 @@ export class ClankerClient {
     switch (method) {
       case "initialize":
         return { agentInfo: { name: "Clanker-Code", version: appVersion() },
-          agentCapabilities: { sessionCapabilities: { resume: {} }, promptCapabilities: { image: true }, mcpCapabilities: { http: true } } }
+          agentCapabilities: { sessionCapabilities: { resume: {} }, promptCapabilities: { image: true }, mcpCapabilities: { http: true, sse: true } } }
       case "session/new":
       case "session/resume":
         this.id = params.sessionId ?? randomUUID()

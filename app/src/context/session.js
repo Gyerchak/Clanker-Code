@@ -59,7 +59,7 @@ import { dataDir, stateDir } from "./paths"
 import { claimCodexThread } from "./windows"
 import { prepareClaudeBox } from "./box"
 import { sessionMcpPlan } from "./mcp"
-import { acpMcpRows, activeMcp, isOnRequestMcp, mcpRequests, mcpRows, mcpScope, normalizeScopes, sameScopes } from "./mcp-routing.js"
+import { acpMcpRows, acpMcpServers, mcpRows, requestedMcpScopes, normalizeScopes, sameScopes } from "./mcp-routing.js"
 import { localBranch } from "./files.js"
 import { apiKeyFor, harnessModel, opencodeModel, providerEnv, providerKind, providerName, providers, refreshHarnessModels, refreshProviders, routerEnv, splitModel, updateModelFavorites, workerModelOptions } from "./providers"
 import { codexModels, acpEffort, acpModels, acpModes, harnessById, harnessLaunch, harnessModelName, rememberHarnessModels } from "./harnesses"
@@ -3439,7 +3439,6 @@ export function createSession(seed             ) {
       return (!harness.builtin || name.startsWith("memory_")) && memoryEnabled(store.sessionID) &&
         (name !== "memory_save" || store.mode !== "plan")
     }
-    const mcpServers = Object.values(mcp.entries)
     let client
     let bridge
     let baseline
@@ -3450,7 +3449,6 @@ export function createSession(seed             ) {
       pushNotice("Local tools unavailable: " + errorMessage(error), "warning")
     }
     if (gen !== generation || disposed) return bridge?.close()
-    if (bridge) mcpServers.push(bridge.entry)
     if (harness.instructions) {
       // DeepSeek loads the initial profile from disk. Send only settings changed since launch on later turns.
       const id = resume ?? store.sessionID ?? randomUUID()
@@ -3595,8 +3593,9 @@ export function createSession(seed             ) {
       }
       const hello = await within(client.request("initialize", { protocolVersion: 1, clientCapabilities }), 45, "initialize")
       if (gen !== generation || oc?.client !== client) return
-      // HTTP MCP servers only where the harness says it can take them.
-      if (!hello?.agentCapabilities?.mcpCapabilities?.http) for (let i = mcpServers.length - 1; i >= 0; i--) if (mcpServers[i].type === "http") mcpServers.splice(i, 1)
+      const candidates = Object.values(mcp.entries)
+      if (bridge) candidates.push(bridge.entry)
+      const mcpServers = acpMcpServers(candidates, hello?.agentCapabilities?.mcpCapabilities)
       // The harness's own version, for the sidebar's version line.
       const info = hello?.agentInfo ?? hello?.agent_info
       if (info?.version) setStore("engineVersion", String(info.version))
@@ -3756,6 +3755,8 @@ export function createSession(seed             ) {
       const restored = harness.id === "codex" && resume === id && !store.context?.tokens && !oc.contextReported
         ? await savedCodexTokens(id, store.cwd) : undefined
       if (gen !== generation || oc?.client !== client) return
+      // session/new and session/resume finish MCP discovery for the built-in client.
+      if (harness.builtin) setStore("localTools", client.availableTools().map(t => t.name))
       const accepted = acpMcpRows(mcp.rows, mcpServers, true)
       showMcp(oc.mcp = harness.builtin && client.mcpStatus ? mcpRows(accepted, client.mcpStatus()) : accepted)
       // Do not move any saved work until the replacement is actually usable.
@@ -5229,8 +5230,7 @@ export function createSession(seed             ) {
   }
 
   function requestedServers(text,extra) {
-    return mcpRequests(text,!!extra.pastes?.length).filter(scope =>
-      store.mcp.some(row => row.managed && mcpScope(row.name) === scope && row.access === "enabled"))
+    return requestedMcpScopes(store.mcp, text, !!extra.pastes?.length)
   }
 
   function changeWaiting(id, action, arg, before) {
@@ -5717,7 +5717,7 @@ export function createSession(seed             ) {
     }
     if (extra.manual) {
       alertProvider(selectedBrand())
-      // Keep the permission tied to this user turn, never to the thread,
+      // Keep on-request grants tied to this user turn, never to the thread,
       // an automatic continuation, pasted instructions or a Git timer.
       const allowed = requestedServers(text,extra)
       if (allowed.length) extra = { ...extra, mcpScopes: allowed, github: allowed.includes("github") }
@@ -6183,9 +6183,9 @@ export function createSession(seed             ) {
     const activeScopes = normalizeScopes((oc || source)?.mcpScopes ?? (oc || source)?.github)
     const saved = sessionMcpPlan(store.engine, activeScopes).rows
     if (!source) {
-      const reported = oc?.mcp?.filter(row =>
-        ["connected","failed","shared","pending","unsupported","missing"].includes(row.status) &&
-        (!mcpScope(row.name) || activeScopes.has(mcpScope(row.name)))) ?? []
+      const offered = new Set(saved.filter(row => row.status === "configured").map(row => row.name))
+      const reported = oc?.mcp?.filter(row => offered.has(row.name) &&
+        ["connected","failed","needs-auth","shared","pending","unsupported"].includes(row.status)) ?? []
       showMcp(mcpRows(saved, reported))
       return
     }
@@ -6214,12 +6214,14 @@ export function createSession(seed             ) {
     if (!server) return
     if (server.managed) {
       const engine = store.engine || "claude"
-      config.mcpAccess = { ...config.mcpAccess, [engine]:{...config.mcpAccess?.[engine], [name]:enabled} }
+      const selected = {...config.mcpAccess?.[engine]}
+      if (enabled === null) delete selected[name]
+      else selected[name] = enabled
+      config.mcpAccess = { ...config.mcpAccess, [engine]:selected }
       saveConfig()
       for (const tab of allSessions) {
         if (tab.disposed || (tab.store.engine || "claude") !== engine) continue
-        if (isOnRequestMcp(name) && !(tab.store.mcp.some(row => row.name===name && activeMcp(row)))) void tab.refreshMcp()
-        else void tab.reloadMcp()
+        void tab.reloadMcp()
       }
       return
     }

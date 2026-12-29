@@ -1,3 +1,5 @@
+import { acpClient } from "./acpclients.js"
+import { serviceName } from "./mcp-catalog.js"
 import { CLANKER_ENGINE, CLANKER_MCP } from "./identity.js"
 // Runtime reports are distinct from configured servers. In particular ACP's
 // session/new accepts a list, but doesn't confirm individual connections.
@@ -41,7 +43,7 @@ const LABELS = [
 
 export function mcpLabel(name) {
   for (const [pattern, label] of LABELS) if (pattern.test(name)) return label
-  return name
+  return serviceName(name) ?? name
 }
 
 export function mcpScopeLabel(scopeOrName) {
@@ -128,6 +130,12 @@ export function mcpRequests(text, hasPastes = false) {
   return scopes
 }
 
+// Only deferred grants require a temporary adapter and a restart after the turn.
+export function requestedMcpScopes(rows, text, hasPastes) {
+  return mcpRequests(text, hasPastes).filter(scope =>
+    rows.some(row => row.managed && row.onRequest && row.access === "enabled" && mcpScope(row.name) === scope))
+}
+
 export function normalizeScopes(requested) {
   if (requested === true) return new Set(["github"])
   if (requested instanceof Set) return new Set([...requested].filter(Boolean))
@@ -141,12 +149,22 @@ export function sameScopes(a, b) {
   return left.length === right.length && left.every((value, index) => value === right[index])
 }
 
+const defaultHarnesses = new Set([CLANKER_ENGINE, "claude", "dsh", "codex", "opencode"])
+
+export function mcpByDefault(config, engine, media = false) {
+  const saved = engine === CLANKER_ENGINE ? config.clankerMcp ?? config.acodeMcp : config[engine+"Mcp"]
+  const initial = media ? engine === "claude" || engine === "dsh" : defaultHarnesses.has(engine) || !!acpClient(engine)
+  return (saved ?? initial) === true
+}
+
 export function mcpAccess(config, engine, name, disabled) {
   if (disabled) return "disabled"
   const overrides = config.mcpAccess?.[engine]
-  if (overrides && Object.hasOwn(overrides, name)) return overrides[name] ? "enabled" : "disabled"
-  const shared = engine === CLANKER_ENGINE ? config.clankerMcp ?? config.acodeMcp : config[engine+"Mcp"]
-  return engine === "claude" || engine === "dsh" || shared === true ? "enabled" : "unshared"
+  if (overrides && Object.hasOwn(overrides, name)) {
+    const choice = overrides[name]
+    return choice === true || choice === "startup" || (choice === "request" && isOnRequestMcp(name)) ? "enabled" : "disabled"
+  }
+  return mcpByDefault(config,engine,isMediaServer(name)) ? "enabled" : "unshared"
 }
 
 const SCOPE_ORDER = { github: 3, google: 2, youtube: 1 }
@@ -173,36 +191,49 @@ export function mcpSummary(servers = []) {
 }
 
 // Nothing about the current Git checkout determines which servers are
-// available. Only the authenticated, explicitly shared route reaches ACP.
+// available. Native CLI settings stay with their respective harnesses.
 export function mcpPlan(servers, config, engine, requested, resolveCommand, media) {
   const activeScopes = normalizeScopes(requested)
   const rows = [], entries = Object.create(null)
-  for (const [name,{disabled,...server}] of Object.entries(servers)) {
-    if (!name || name === CLANKER_MCP) continue
-    const access = mcpAccess(config,engine,name,disabled)
-    const row = {name, managed:true, scope:"Clanker-Code", locked:!!disabled, access, status:access}
+  for (const [name,entry] of Object.entries(servers)) {
+    if (!name || RESERVED_MCP_NAMES.has(name)) continue
+    const {disabled = false, enabled, ...server} = entry ?? {}
+    const locked = !!disabled || enabled === false
+    const access = mcpAccess(config,engine,name,locked)
+    // The old "Allow on request" control saved true for scoped servers.
+    // Preserve those grants. An explicit "startup" opts into persistent use.
+    const choice = config.mcpAccess?.[engine]?.[name]
+    const onRequest = isOnRequestMcp(name) && (choice === true || choice === "request")
+    const row = {name, managed:true, scope:"Clanker-Code", locked, access, onRequest, status:access}
     rows.push(row)
     if (access !== "enabled") continue
     if (isMediaServer(name) && name !== media) { row.status="request"; row.media=true; continue }
-    const onRequest = mcpScope(name)
-    if (onRequest && !activeScopes.has(onRequest)) { row.status="request"; continue }
+    if (onRequest && !activeScopes.has(mcpScope(name))) { row.status="request"; continue }
+    const stdio = (server.type ?? "stdio") === "stdio"
+    if (stdio ? typeof server.command !== "string" || !server.command.trim() :
+      typeof server.url !== "string" || !server.url.trim()) {
+      row.status = "unsupported"
+      continue
+    }
     row.status = "configured"
     if (engine === "claude" && !media) {
       entries[name] = server
       continue
     }
     const pairs = obj => Object.entries(obj ?? {}).map(([name,value])=>({name,value:String(value)}))
-    let entry
-    if ((server.type ?? "stdio") === "stdio" && typeof server.command === "string" && server.command) {
+    if (stdio) {
       const command = resolveCommand(server.command)
       if (!command) {row.status="missing";continue}
-      entry = {name,command,args:server.args ?? [],env:pairs(server.env)}
-    } else if (server.type === "http" && typeof server.url === "string" && server.url) {
-      entry = {type:"http",name,url:server.url,headers:pairs(server.headers)}
-    } else {row.status="unsupported";continue}
-    entries[name] = entry
+      entries[name] = {name,command,args:server.args ?? [],env:pairs(server.env)}
+    } else if (server.type === "http" || (server.type === "sse" && !media)) {
+      entries[name] = {type:server.type,name,url:server.url,headers:pairs(server.headers)}
+    } else row.status = "unsupported"
   }
   return {rows:mcpRows(rows),entries}
+}
+
+export function acpMcpServers(servers, capabilities) {
+  return servers.filter(({type}) => (type !== "http" && type !== "sse") || capabilities?.[type] === true)
 }
 
 export function acpMcpRows(rows, offered, accepted = false) {

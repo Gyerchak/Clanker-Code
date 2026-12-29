@@ -7,7 +7,7 @@ import { quotaNote, quotaReset } from "../../phone/quota.js"
 import { thinkingText } from "../context/usagebreakdown.js"
 import { recentWork, workCounts } from "../context/tasklist"
 import { PlanRow } from "../component/control-row"
-import { activeMcp, mcpLabel, mcpStatus, mcpSummary } from "../context/mcp-routing.js"
+import { mcpSidebar } from "../context/mcp-sidebar.js"
 import { repoControl } from "../context/repo-control.js"
 import { commandHelp, helpRef } from "../component/hover-help"
 import { RGBA, TextAttributes } from "@opentui/core"
@@ -236,25 +236,39 @@ export function UsageSection() {
   )
 }
 
-export function McpSection() {
-  const summary = createMemo(() => mcpSummary(store.mcp))
-  return <box>
-    <box flexDirection="row" height={1} gap={1}
-      ref={commandHelp("mcp.list","MCP servers","Left-click for status. Right-click to manage servers for this harness.")}
-      onMouseUp={e => { if (e.button===0 || e.button===2) runCommand(e.button===2 ? "mcp.settings" : "mcp.list") }}>
-      <text selectable={false} fg={summary().failed ? theme.error : summary().active ? theme.success : theme.textMuted}>⊙</text>
-      <text selectable={false} fg={theme.text} flexShrink={0}><b>MCP servers</b></text>
-      <text selectable={false} flexGrow={1} textAlign="right" fg={theme.textMuted} wrapMode="none" truncate>{summary().label}  ›</text>
-    </box>
-    <For each={store.mcp.slice(0,3)}>{server =>
-      <box flexDirection="row" height={1} gap={1} paddingLeft={2}
-        onMouseUp={e => { if (e.button===0 || e.button===2) runCommand(e.button===2 ? "mcp.settings" : "mcp.list") }}>
-        <text selectable={false} flexGrow={1} wrapMode="none" truncate fg={theme.text}>{mcpLabel(server.name)}</text>
-        <text selectable={false} flexShrink={0} fg={activeMcp(server) ? theme.success : server.status==="failed" ? theme.error : theme.textMuted}>
-          {mcpStatus[server.status] ?? server.status}
-        </text>
+function McpSection() {
+  const [open, setOpen] = createSignal(false)
+  const view = createMemo(() => mcpSidebar(store.mcp, true))
+  const status = event => {
+    if (event.button === 0 || event.button === 2) runCommand(event.button === 2 ? "mcp.settings" : "mcp.list")
+  }
+  return <box flexShrink={0}>
+    <box flexDirection="row" height={1} gap={1}>
+      <box flexGrow={1} minWidth={0}
+        ref={helpRef(() => open() ? "Collapse MCP servers" : "Expand MCP servers", "Right-click to manage servers for this harness.")}
+        onMouseUp={event => {
+          if (event.button === 0) setOpen(value => !value)
+          if (event.button === 2) runCommand("mcp.settings")
+        }}>
+        <text selectable={false} fg={theme.text} wrapMode="none" truncate><b>{open() ? "▾" : "▸"} MCP servers</b></text>
       </box>
-    }</For>
+      <text selectable={false} flexShrink={0} wrapMode="none"
+        fg={view().failed ? theme.error : view().active ? theme.success : theme.textMuted}
+        ref={commandHelp("mcp.list", "Active MCP servers", "Click for status. Right-click for settings.")}
+        onMouseUp={status}>{view().active}/{view().total}{view().failed ? " !" : ""} ›</text>
+    </box>
+    <Show when={open()}>
+      <For each={view().rows} fallback={<text fg={theme.textMuted}>  No MCP servers</text>}>{server =>
+        <box flexDirection="row" height={1} gap={1} paddingLeft={2} onMouseUp={status}
+          ref={helpRef(server.name, server.status + " · Click for status. Right-click for settings.")}>
+          <text selectable={false} flexGrow={1} wrapMode="none" truncate fg={theme.text}>{server.name}</text>
+          <text selectable={false} flexShrink={0} fg={server.tone === "muted" ? theme.textMuted : theme[server.tone]}>{server.status}</text>
+        </box>
+      }</For>
+      <text selectable={false} fg={theme.primary} onMouseUp={event => {
+        if (event.button === 0 || event.button === 2) runCommand("mcp.settings")
+      }}>  MCP settings ›</text>
+    </Show>
   </box>
 }
 
@@ -820,7 +834,7 @@ function SessionDetails() {
     )
   }
   return (
-    <box flexShrink={0} paddingBottom={1}>
+    <box flexShrink={0}>
       <Detail label="Model" command="model.list" value={active().modelLabel()} />
       <Detail label="Variant" command="variant.list" color={theme.warning}
         value={isSolInstant(store.model) ? "Instant" : store.effort || store.nativeEffort || "default"} />
@@ -878,10 +892,13 @@ function Sidebar(props) {
               </Show>
             </Match>
             <Match when={true}>
+              <box flexShrink={0}>
+                <Show when={separate()}><SessionDetails /></Show>
+                <McpSection />
+              </box>
               <Show when={!separate()}>
                 <Slot name="sidebar_workspace" session_id={store.sessionID ?? ""} />
               </Show>
-              <Show when={separate()}><SessionDetails /></Show>
               <Slot name="sidebar_content" session_id={store.sessionID ?? ""} />
             </Match>
           </Switch>

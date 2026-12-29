@@ -215,7 +215,7 @@ Click the destination above **Push** and **Release** or use `/git-remote` to cho
 
 With Auto off, Clanker-Code skips background remote discovery and waits until you open Files to fetch changed paths. If no reviewed checkouts remain, Auto stops. A temporarily conflicted checkout keeps its local approval while it recovers.
 
-GitHub MCP access works independently of Auto. Right-click **MCP servers** to allow GitHub on request for the current harness. Start a prompt with `@github` to ask about a repository even when the current folder has no Git checkout.
+GitHub MCP access works independently of Auto. Saved servers connect at startup by default. To limit GitHub access to individual turns, open [MCP settings](mcp.md), choose GitHub and select **Allow on request**. Start a prompt with `@github` to ask about a repository even when the current folder has no Git checkout.
 
 Right-click **Auto** beside **Break** or open `/git-settings`. Select **Commit locally**, **Build, commit & push** or **Build, push & release**. Click **Auto** or enter `/git-auto` even during a running turn. Review the repositories and select **Enable Auto**. A lit dot indicates Auto is on. Click again to stop it. A Git command in progress may finish.
 

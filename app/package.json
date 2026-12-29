@@ -1,6 +1,6 @@
 {
   "name": "clanker-code",
-  "version": "6.21.1",
+  "version": "6.22.0",
   "description": "Clanker-Code terminal for coding agents, Studio workflows and optional Discord companions",
   "scripts": {
     "setup": "npm ci --include=dev --include=optional --no-audit --no-fund && npm run build && node scripts/start.mjs --version",
