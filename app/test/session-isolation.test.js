@@ -1448,3 +1448,47 @@ test("Box memory follows a chat across providers and scopes its notes to real pr
     assert.throws(()=>m.selectBoxMemory(fork,"../private"))
   `)
 })
+
+test("the built-in audio route sends the reviewed WAV once and never reinjects a local voice note", t => {
+  const isolated=fixture(t,directWindow+'\nexport {storeVoicePCM,voiceNoteWav} from "./voicenote.js"')
+  isolated.check(`
+    import {setTimeout as wait} from "node:timers/promises"
+    const {createSession,storeVoicePCM,voiceNoteWav,config,saveKey}=await import("./window.mjs")
+    const model="acode/openai/gpt-audio-1.5"
+    Object.assign(config,{model,providersImported:true,memoryUse:false,planning:false})
+    saveKey("openai","fixture")
+    const requests=[]
+    globalThis.fetch=async (url,options)=>{
+      if(!options?.body)return Response.json({})
+      requests.push({url,body:JSON.parse(options.body)})
+      return Response.json({choices:[{message:{content:"Received"},finish_reason:"stop"}],usage:{prompt_tokens:12,completion_tokens:3}})
+    }
+    const tab=createSession({model,cwd:process.cwd()})
+    const wav=storeVoicePCM(Buffer.alloc(3200,5))
+    const bytes=voiceNoteWav(wav.file).toString("base64")
+    async function send(text,note) {
+      tab.send(text,{manual:true,voiceNotes:note?[note]:undefined})
+      for(let i=0;i<200 && tab.store.status!=="idle";i++)await wait(12)
+      assert.equal(tab.store.status,"idle")
+    }
+    try {
+      await tab.start({})
+      tab.setAgent("chat")
+      assert.equal(tab.audioTransport(),"audio")
+      await send("Transcribed only",wav)
+      assert.equal(requests.length,1,tab.store.fatal)
+      assert.ok(!JSON.stringify(requests).includes(bytes))
+      await send("Listen",{...wav,mode:"audio",model,transport:"audio"})
+      assert.equal(requests.length,2,tab.store.fatal)
+      assert.ok(requests[1].url.endsWith("/chat/completions"))
+      const audio=requests[1].body.messages.at(-1).content.find(part=>part.type==="input_audio")
+      assert.deepEqual(audio.input_audio,{format:"wav",data:bytes})
+      assert.ok(!JSON.stringify(requests[1].body).includes(wav.file))
+      await send("Next")
+      assert.equal(requests.length,3)
+      assert.ok(!JSON.stringify(requests[2]).includes(bytes))
+      assert.ok(!JSON.stringify(tab.store.messages).includes(bytes))
+      assert.equal(tab.store.messages.filter(m=>m.voiceNotes?.length).length,2)
+    }finally{tab.dispose()}
+  `)
+})

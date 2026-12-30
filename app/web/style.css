@@ -148,8 +148,10 @@ textarea#input { width: 100%; resize: none; border: 0; outline: none; background
 .app.left-hidden .left { margin-left: calc(-1 * var(--left)); }
 .panel-title { font-weight: 600; margin-bottom: 6px; font-size: 13px; }
 .login-panel { position: relative; }
-#provider-manage { position: absolute; top: 0; right: 0; color: var(--primary); padding: 3px 4px; font-size: 13px; }
-#provider-connections > summary:first-child { padding-right: 68px; }
+#provider-manage { position: absolute; top: 0; right: 0; color: var(--muted); background: transparent; padding: 4px 0; font-size: 13px; }
+#provider-manage[data-tone="success"] { color: var(--success); }
+#provider-manage:hover { text-decoration: underline; }
+#provider-connections > summary:first-child { padding-right: 90px; }
 #provider-rows button { display: flex; align-items: baseline; gap: 6px; padding: 2px; text-align: left; background: transparent; color: var(--text); overflow-wrap: anywhere; }
 #provider-rows button:hover { color: var(--primary); }
 #provider-rows small { margin-left: auto; color: var(--muted); }
@@ -440,11 +442,36 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .9; }
   gap: 6px; height: 34px; padding: 0 9px;
   border-radius: 999px; font-size: 12px; white-space: nowrap;
 }
+#record-voice { border-radius: 17px 0 0 17px; }
+#record-settings { border-radius: 0 17px 17px 0; width: 31px; font-size: 17px; margin-left: -7px; padding-bottom: 5px; }
+#record-dialog { color: var(--text); width: min(460px, 94vw); margin: auto; max-height: 92dvh; padding: 20px; }
+#record-dialog::backdrop { background: #0007; }
+#record-dialog form { display: grid; gap: 7px; grid-template-columns: minmax(0, 1fr); font-size: 14px; }
+#record-dialog strong { font-size: 18px; }
+#record-dialog label { margin-top: 6px; font-weight: 550; }
+#record-dialog select, #record-dialog button {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 9px; font-weight: 400; padding: 8px 10px;
+}
+#record-dialog select { width: 100%; text-overflow: ellipsis; }
+#record-dialog small { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+#record-dialog small:empty, #record-dialog div:has(#record-list[hidden]) { display: none; }
+#record-dialog footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+#record-dialog button[type=submit] { background: var(--blue); color: white; padding-inline: 20px; }
+#record-dialog button:hover { border-color: var(--secondary); }
+#record-stt:not([hidden]) { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit,minmax(110px,1fr)); }
+#record-stt label { min-width: 0; }
+@media (max-width: 410px) {
+  #record-dialog { padding: 14px; }
+  #record-stt:not([hidden]) { grid-template-columns: minmax(0,1fr); }
+  #record-stt label { display: grid; grid-template-columns: 42% 58%; align-items: center; margin: 0; }
+}
+#record-stt select { margin-top: 5px; }
+#record-stt small { grid-column: 1 / -1; }
 .voice-record span { width: 7px; height: 7px; border-radius: 50%; background: var(--error); }
 .voice-record[data-phase="recording"] { border-color: var(--error); }
 .voice-record[data-phase="recording"] span { border-radius: 1px; }
 .voice-record:disabled { opacity: .48; cursor: default; }
-.voice-status { color: var(--muted); font-size: 12px; margin: 3px 2px 6px; }
+.voice-status { overflow-wrap: anywhere; color: var(--muted); font-size: 12px; margin: 3px 2px 6px; }
 .voice-note {
   display: flex; align-items: center; gap: 8px; width: min(100%, 350px);
   min-width: 0; min-height: 34px; padding: 3px 6px; margin: 4px 0;
@@ -532,6 +559,7 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .9; }
   .composer { padding: 12px; }
   .chip, .chip.wide { max-width: 40vw; padding: 5px 7px; }
   .actions { gap: 1px; }
+  #record-settings { margin-left: -2px; }
   #sidebars .caption { display: none; }
   .top-right { gap: 2px; }
   .engine { max-width: 28vw; }

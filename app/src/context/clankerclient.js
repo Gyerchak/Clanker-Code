@@ -12,6 +12,7 @@ import { geminiMaxOutputTokens } from "./geminidefaults.js"
 import { directProvider } from "./providers"
 import { streamProvider } from "./proxy"
 import { appVersion } from "./version"
+import { openAIRecordedInput } from "./voiceprompt.js"
 import { readConversation } from "./conversations"
 
 function previousTurns(rows) {
@@ -33,6 +34,8 @@ function promptBlocks(prompt) {
   return prompt.flatMap(block => {
     if (block.type === "text") return [{ type: "text", text: block.text }]
     if (block.type === "image") return [{ type: "image", source: { type: "base64", media_type: block.mimeType, data: block.data } }]
+    if (block.type === "audio" && block.mimeType === "audio/wav")
+      return [{ type:"audio", source:{type:"base64",media_type:"audio/wav",data:block.data} }]
     if (block.type === "resource_link") return [{ type: "text", text: "[" + block.name + "] " + block.uri }]
     return []
   })
@@ -163,6 +166,9 @@ export class ClankerClient {
       const { model, upstream } = await directProvider(this.model, this.id, this.options.effort(), signal)
       signal.throwIfAborted()
       const current = promptBlocks(prompt)
+      if (upstream.protocol === "responses" && openAIRecordedInput(model)) upstream.protocol = "chat"
+      if (current.some(block=>block.type==="audio") && !["chat","gemini"].includes(upstream.protocol))
+        throw Error("The selected provider does not accept WAV prompts.")
       const messages = [...this.messages, { role: "user", content: current }]
       const answers = []
       const usage = { inputTokens: 0, outputTokens: 0 }
@@ -191,7 +197,8 @@ export class ClankerClient {
           const answer = answers.join("\n\n")
           if (result.stop_reason === "end_turn") {
             if (!answer.trim()) throw new Error("The provider returned no reply.")
-            this.messages.push({ role: "user", content: current }, { role: "assistant", content: answer })
+            // A reviewed recording belongs to this turn. Never bill it again on a later prompt.
+            this.messages.push({ role: "user", content: current.filter(block=>block.type!=="audio") }, { role: "assistant", content: answer })
           }
           return { stopReason: result.stop_reason, usage }
         }

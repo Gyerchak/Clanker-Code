@@ -39,7 +39,7 @@
               <summary title="Show provider connections. Right-click to log in.">Connections</summary>
               <div id="provider-rows" class="facts" aria-live="polite"></div>
             </details>
-            <button type="button" id="provider-manage" aria-haspopup="dialog" title="Log in or manage providers">/login ›</button>
+            <button type="button" id="provider-manage" aria-haspopup="dialog" title="Active connections / total · Log in or manage providers">…</button>
           </div>
           <details id="mcp" hidden>
             <summary title="Expand or collapse servers. Right-click for MCP settings.">MCP servers <span id="mcp-count"></span></summary>
@@ -142,6 +142,7 @@
                 <button id="send" class="send" title="Send (Enter; Shift+Enter: new line)">↑</button>
                 <select id="effort" class="chip" title="Variant (reasoning)"></select>
                 <button class="voice-record" id="record-voice" type="button" hidden><span aria-hidden="true"></span><b>Record</b></button>
+                <button class="voice-record" id="record-settings" type="button" aria-label="Recording settings" aria-haspopup="dialog" aria-controls="record-dialog" hidden>⌄</button>
               </div>
             </div>
           </div>
@@ -329,6 +330,44 @@
       </form>
     </div>
 
+    <dialog class="sheet" id="record-dialog" aria-labelledby="record-title">
+      <form method="dialog">
+        <strong id="record-title">Recording settings</strong>
+        <label for="record-device">Microphone</label>
+        <select id="record-device"><option value="">Browser default</option></select>
+        <div><button id="record-list" type="button">Allow microphone access</button></div>
+        <small id="record-devices" role="status"></small>
+        <label for="record-mode">Next recording</label>
+        <select id="record-mode">
+          <option value="transcript">Local transcript</option>
+          <option value="audio">Attach WAV · may cost tokens</option>
+        </select>
+        <small id="record-route"></small>
+        <div id="record-stt">
+          <label>Language
+            <select id="record-language">
+              <option value="">/voice</option><option value="auto">Detect</option><option value="en">English</option><option value="pl">Polish</option>
+            </select>
+          </label>
+          <label>Whisper model
+            <select id="record-sttModel">
+              <option value="">/voice</option><option>tiny</option><option>base</option><option>small</option>
+              <option>medium</option><option>large-v3-turbo</option><option>large-v3</option>
+            </select>
+          </label>
+          <label>Compute
+            <select id="record-sttDevice">
+              <option value="">/voice</option><option value="auto">Auto</option><option value="cpu">CPU</option><option value="cuda">CUDA</option>
+            </select>
+          </label>
+          <small>Use a local faster-whisper model or keep /voice defaults. The agent gets text and other attachments. Audio stays local for replay.</small>
+        </div>
+        <footer>
+          <button type="button" id="record-cancel">Cancel</button>
+          <button type="submit">Save</button>
+        </footer>
+      </form>
+    </dialog>
     <dialog id="plan-view" aria-labelledby="plan-title">
       <header><strong id="plan-title">Plan</strong><button id="plan-close" aria-label="Close plan" autofocus>×</button></header>
       <div id="plan-body" class="md"></div>

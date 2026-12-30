@@ -5,10 +5,12 @@ import { attachmentLimits, safeAttachmentName } from "../../phone/attachments.js
 import { clankerToolId, formatClankerTool, formatToolName, isClankerToolLabel } from "../../phone/tool-names.js"
 import { lanInterfaces } from "./lan.js"
 import { discardVoiceNote, storeVoicePCM } from "./voicenote.js"
+import { audioMessage } from "./voiceprompt.js"
+import { transcriptionSettings } from "./recording.js"
 import { decodeVoicePCM, messageWav, voicePreview } from "./voiceweb.js"
 import { setupMissing } from "./setup-tools"
 import { providerAlert } from "./provideralerts.js"
-import { providerConnections, providerLoginNeeded } from "./provider-login"
+import { connectionRevision, providerConnections, providerLoginNeeded } from "./provider-login"
 import { localRecordCommand, privateExhibit, remoteNotice } from "./localrecord.js"
 import { latestPlan } from "./current-plan.js"
 import { serverSnapshot, serverAction } from "./server-web.js"
@@ -840,15 +842,22 @@ async function handleApi(request, response, url, who) {
       case "send": {
         if (body.voicePCM !== undefined) {
           if (!who.local || !request.headers.authorization) return json(response,403,{error:"Local desktop access required"})
-          const text = typeof body.text === "string" && body.text.trim()
+          const direct = body.voiceMode === "audio"
+          const text = typeof body.text === "string" ? body.text.trim() : ""
           const pcm = decodeVoicePCM(body.voicePCM)
-          if (!text || text.startsWith("/") || !pcm)
-            return json(response,400,{error:"Check the recording and enter a chat message."})
+          if (!pcm || !direct && !text || text.startsWith("/") ||
+              body.voiceMode !== undefined && !["audio","transcript"].includes(body.voiceMode))
+            return json(response,400,{error:"Check the recording and prompt."})
+          const matches = () => body.voiceModel && body.voiceModel === session.store.model &&
+            ["audio","file"].includes(body.voiceTransport) && body.voiceTransport === session.audioTransport?.()
+          if (direct && !matches()) return json(response,409,{error:"The audio target changed. Review the recording and model."})
           const attachments = await saveUploads(body.attachments)
           if (findSession(parts[2]) !== session || conversation !== session.store.sessionID || session.disposed)
             return json(response,409,{error:"Chat changed. Review the voice message before sending."})
+          if (direct && !matches()) return json(response,409,{error:"The audio target changed during upload. Review the recording and model."})
           const note = storeVoicePCM(pcm)
-          try { session.send(text, {manual:true, attachments, voiceNotes:[note]}) }
+          if (direct) Object.assign(note,{mode:"audio",model:body.voiceModel,transport:body.voiceTransport})
+          try { session.send(text || audioMessage, {manual:true, attachments, voiceNotes:[note]}) }
           catch (error) { discardVoiceNote(note.file); throw error }
           return json(response,200,{ok:true})
         }
@@ -2048,11 +2057,13 @@ function webTranscript(session, local, known) {
 
 function webTab(session, full, local = false, known, localServerAccess = false) {
   const s = session.store
+  const audioTransport = local ? session.audioTransport?.() : undefined
   const quota = webQuota(s)
   return {
     ...tabSummary(session),
     sessionId: s.sessionID,
     modelValue: s.model,
+    ...(local ? {audioPrompt:!!audioTransport,audioTransport} : {}),
     companion: local ? speakerState(s.sessionID) : undefined,
     servers: full && local && localServerAccess ? serverSnapshot() : undefined,
     mcp: mcpSidebar(s.mcp, local && full),
@@ -2193,6 +2204,7 @@ async function webApi(request, response, url, parts, who) {
         agents: agentList().map((agent) => ({ id: agent.id, name: agent.name })),
         models,
         loginNeeded,
+        connectionRevision: who.local && request.headers.authorization ? connectionRevision() : undefined,
         // Access settings are per harness: the page's tab's.
         settings: WEB_SETTINGS.map((item) =>
           item.access
@@ -2301,7 +2313,7 @@ async function webApi(request, response, url, parts, who) {
     const body = await readBody(request, 5 * MB)
     const samples = decodeVoicePCM(body.pcm)
     if (!samples) return json(response,400,{error:"Check the voice recording."})
-    try { return json(response,200,{text:await voicePreview(samples)}) }
+    try { return json(response,200,{text:await voicePreview(samples,undefined,transcriptionSettings(body.settings))}) }
     catch (error) {
       log("voice transcription", error)
       return json(response,503,{error:"Local transcription unavailable. Type the message or check /voice."})

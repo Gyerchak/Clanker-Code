@@ -4,8 +4,8 @@ import { mkdtempSync, rmSync, symlinkSync, writeFileSync, renameSync } from "nod
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { z } from "zod"
-import { reviewAllowed, setTestingChoice, testingChoices, testingKinds, testingPrompt, testingStrategies } from "../src/context/testing.js"
-import { startReview, reviewTools } from "../src/context/humanreview.js"
+import { activeTestingPreferences, testingControl, reviewAllowed, setTestingChoice, testingChoices, testingKinds, testingPrompt, testingStrategies } from "../src/context/testing.js"
+import { cancelReview, startReview, reviewTools } from "../src/context/humanreview.js"
 
 function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(),"clanker-review-"))
@@ -151,4 +151,58 @@ test("registered tool rechecks live permissions and cancels with its session",as
   assert.match((await tool.run(input)).content[0].text,/pass/)
   assert.match((await tool.run(input)).content[0].text,/cancelled/)
   assert.equal(launches,2)
+})
+
+test("Testing pauses the active setup while keeping its choices editable and other tabs live", async () => {
+  const { saveSidebarChoice, sidebarChoice, captureMix } = await import("../src/context/setupchoices.js")
+  const access = { runTests:true }
+  const saved = { text:"human", video:"compare", debug:"risk" }
+  const settings = { testingPreferences:saved, sessionAgentMix:{ one:{setupId:"build"}, two:{setupId:"debug"} } }
+  const current = id => activeTestingPreferences(settings,id)
+  const row = () => testingControl(settings,"one")
+  assert.equal(row().on,true)
+  assert.equal(row().click,"testing.toggle")
+  assert.match(testingPrompt(current("one"),access),/Compare frames/)
+  saveSidebarChoice(settings,"one","testingEnabled",false)
+  assert.equal(row().on,false)
+  assert.equal(row().right,"testing.open")
+  assert.match(row().extra,/Off · Mixed/)
+  assert.equal(testingPrompt(current("one"),access),undefined)
+  assert.equal(reviewAllowed("text",current("one"),access),false)
+  assert.equal(reviewAllowed("text",current("two"),access),true)
+  assert.equal(sidebarChoice(settings,"one","testingPreferences"),saved)
+  const edited = setTestingChoice(saved,"debug","always")
+  saveSidebarChoice(settings,"one","testingPreferences",edited)
+  const captured = captureMix(settings,settings.sessionAgentMix.one)
+  assert.equal(captured.sidebar.testingEnabled,false)
+  assert.deepEqual(captured.sidebar.testingPreferences,edited)
+  assert.equal(testingPrompt(current("one"),access),undefined)
+  saveSidebarChoice(settings,"one","testingEnabled",true)
+  assert.equal(reviewAllowed("text",current("one"),access),true)
+  assert.equal(reviewAllowed("text",current("one"),{runTests:false}),false)
+  assert.match(testingPrompt(current("one"),access),/Replay after each edit/)
+  assert.equal(current("two").debug,"risk")
+})
+
+test("pausing Testing cancels pending feedback and blocks an already registered reviewer",async t=>{
+  const session={store:{cwd:fixture(t)}}
+  const config={testingPreferences:{text:"human"}}
+  const sdk={tool:(name,description,schema,run)=>({run}),z}
+  let launches=0
+  const get=()=>reviewTools(session,sdk,()=>({
+    preferences:activeTestingPreferences(config),
+    access:{runTests:true},
+  }),undefined,async()=>{
+    launches++
+    config.testingEnabled=false
+    cancelReview(session)
+  })
+  const [tool]=get()
+  const input={parts:[{kind:"text",question:"Clear?"}]}
+  assert.match((await tool.run(input)).content[0].text,/cancelled/)
+  assert.deepEqual(get(),[])
+  assert.equal((await tool.run(input)).isError,true)
+  assert.equal(launches,1)
+  config.testingEnabled=true
+  assert.equal(get().length,1)
 })

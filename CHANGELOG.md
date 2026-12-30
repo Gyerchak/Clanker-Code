@@ -1,5 +1,15 @@
 # Changelog
 
+## v6.32.0 — 2026-12-30
+
+- Right-click **Record** to choose a microphone and recording tool. Local transcription stays the default. Choose a faster-whisper model, language and compute device, or inherit your Voice settings. In the local web app, use the arrow beside Record to choose a browser microphone.
+- Choose **Audio file** to skip transcription and review a WAV before sending. Audio-capable connections receive the recording. File-based harnesses get a labelled local WAV link when file tools are available. Sending can share the recording with the provider and uses tokens. A changed destination blocks the send.
+- Left-click **Testing** to pause or resume the saved checks. Right-click it or use `/testing` to edit the choices even while off. Choices survive a restart and remain independent of each model’s Run tests permission.
+
+## v6.31.1 — 2026-12-30
+
+- Connections now shows the active count out of all listed connections, even when collapsed. Click the count or right-click the heading to manage sign-ins.
+
 ## v6.31.0 — 2026-12-30
 
 - Type `/devupdate` to check Clanker-Code, integrated harnesses, REA, REA-Media, dependencies and local tools. Manual is the default. Choose checks after successful prompts or Auto every six hours. Auto-adjust is a separate opt-in for the current tab and model. Sending an update prompt uses model tokens.

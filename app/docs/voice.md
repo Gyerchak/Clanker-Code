@@ -31,12 +31,16 @@ The game follows the same setup. Its guide uses a fixed local list of navigation
 
 ## Voice messages
 
-1. Choose **Record** at the right of the model and variant line in the terminal or local desktop web app. Recording starts on that click. A clip can be up to two minutes long.
-2. Select **Stop**. In the terminal Enter also stops recording. A player appears in the draft while the local speech worker prepares the text. Play or pause the recording and click the waveform to seek.
-3. Edit the text before sending. If local transcription is unavailable, type what the agent should receive. Choose **×** to discard the clip.
-4. Send the prompt as usual. A paused session waits for **Resume**. The player stays on your message and can be used after you reopen the session.
+Right-click **Record** beside the model picker. In the local web app, you can also tap the arrow beside **Record**. Choose a microphone or leave the system default. In the terminal you can choose a recorder as well. If a selected device is unavailable, choose another in settings.
 
-The model receives the submitted text and any ordinary attachments. Clanker-Code keeps the recording in its local data directory under `voice-notes/`. The local browser sends samples to the desktop process for transcription and discards the temporary copy afterward. Clanker-Code does not offer these recordings through the paired web or phone API. The text follows ordinary chat history and sharing settings. Deleting a session in Clanker-Code removes its linked recordings. Treat local recordings and backups as private.
+- **Transcript** is the default. Choose a language, a faster-whisper model and a compute device, or inherit the defaults from `/voice`. The browser uses its own microphone and sends samples to the local desktop process for transcription. The provider receives the edited text and ordinary attachments. The WAV stays on the desktop.
+- **Audio file** skips transcription. The terminal remembers the choice, while the browser applies it to the next recording only. The draft identifies whether the connection accepts audio or receives a local WAV file link. Sending this prompt **uses tokens** and may share the audio with your provider. Native ACP audio requires the adapter to advertise audio input. The built-in client supports compatible Gemini Flash and Pro models and OpenAI audio chat models. With a file link, the agent needs file tools and access to the recording. Some harnesses cannot interpret audio. Switch to a transcript for text-only conversations.
+
+1. Click **Record** to start a clip of up to two minutes. Choose **Stop** or press Enter in the terminal.
+2. Listen and seek using the waveform. Edit the transcript or add an optional message to an audio file. In the terminal, **Transcribe** converts an audio draft to text without recording again.
+3. Choose **Send** or press Enter. **×** discards the clip. Changing models or delivery methods prevents a pending audio prompt from going to a different target. A paused session waits for **Resume**.
+
+Recordings remain available for local replay in the app’s private `voice-notes/` directory. Deleting a session removes its linked recordings. Paired clients cannot submit or download voice recordings through the web or phone API. The text follows ordinary chat history and sharing settings. Keep local recordings and backups private.
 
 Terminal recording uses PipeWire, PulseAudio or ALSA on Linux and FFmpeg on macOS. Terminal playback can also use FFplay. On Windows, use the local web app to record. Allow microphone access in that browser. Switching away during capture cancels the recording. Use **Speak** or `/speak` for dictation. Use `/talk` to show the companion.
 

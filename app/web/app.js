@@ -9,7 +9,7 @@ import { queueActions, mergeChoice, queueMergeToolbar, patchChat, sameSnapshot, 
 import { quotaReset } from "./phone/quota.js"
 import { agentIdentity } from "./phone/tree.js"
 import { activityNote, createWorkflow, identityLine, quotaNote, quotaValue, renderSpend, sinceHitLabel, workerTitleParts } from "./phone/workflow.js"
-import { captureVoice, voicePlayer } from "./voicenote.js"
+import { audioPromptTarget, captureVoice, recordingPreferences, recordingSettings, voiceFields, voicePlayer } from "./voicenote.js"
 import { attachmentBytes, attachmentLimit, createAttachmentQueue, MiB, transferFiles, wireAttachmentDrop } from "./phone/attachments.js"
 // Clanker-Code web app: the browser side. It talks to an Clanker-Code window: the one on this computer (clanker-web's
 // server on 127.0.0.1, with the launcher's one-time code in the address, #c=…), or any window's Remote server from
@@ -647,15 +647,22 @@ providerPanel.oncontextmenu = event => {
   manageProviders()
 }
 let connectionRequest = 0
+let connectionStamp
 async function renderConnections() {
   const request = ++connectionRequest
   const list = $("provider-rows")
   list.replaceChildren()
-  if (!localBoxes() || !providerPanel.open) return
-  list.textContent = "Checking connections…"
+  if (!localBoxes()) return
+  const count = $("provider-manage")
+  if (providerPanel.open) list.textContent = "Checking connections…"
   try {
     const rows = await get("web/provider-connections")
-    if (request !== connectionRequest || !providerPanel.open) return
+    if (request !== connectionRequest || !localBoxes()) return
+    const active = rows.filter(row => row.active).length
+    count.textContent = active + "/" + rows.length + " active"
+    count.dataset.tone = active ? "success" : "muted"
+    count.setAttribute("aria-label", count.textContent + " connections. Log in or manage providers")
+    if (!providerPanel.open) return
     list.textContent = rows.length ? "" : "No connections"
     for (const { name, active, status } of rows) {
       const row = document.createElement("button")
@@ -670,10 +677,17 @@ async function renderConnections() {
       list.append(row)
     }
   } catch {
-    if (request === connectionRequest) list.textContent = "Status unavailable"
+    if (request !== connectionRequest) return
+    count.textContent = "—"
+    count.dataset.tone = "muted"
+    count.setAttribute("aria-label", "Status unavailable. Log in or manage providers")
+    if (providerPanel.open) list.textContent = "Status unavailable"
   }
 }
-providerPanel.ontoggle = renderConnections
+providerPanel.ontoggle = () => {
+  if (providerPanel.open) void renderConnections()
+  else $("provider-rows").replaceChildren()
+}
 
 $("mcp").oncontextmenu = event => {
   event.preventDefault()
@@ -1113,7 +1127,7 @@ async function refreshLimits() {
 }
 setInterval(refreshLimits, 500)
 
-const workspaceToggles = new Set(["studio", "styles", "dictionary", "expressions", "creative", "video", "brief"])
+const workspaceToggles = new Set(["studio", "styles", "dictionary", "expressions", "creative", "video", "brief", "testing"])
 
 /** The terminal sidebar's control rows: a click, a right click and ctrl+click run the same commands as there. */
 function renderControls() {
@@ -1663,7 +1677,7 @@ function renderSend() {
     : delivery === "steer" && tab.canSteer && !state.files.length && !voiceDraft ? "Steer the current turn" : "Queue for the next turn" : ""
   const running = tab?.status === "running" && !$("input").value.trim() && !state.files.length && !voiceDraft && !recording
   const send = $("send")
-  send.disabled = Boolean(recording || transcribing)
+  send.disabled = Boolean(recording || transcribing || voiceDraft?.target && !matchesAudioTarget(voiceDraft.target))
   if (send.running === running && send.followup === followup) return
   send.running = running
   send.followup = followup
@@ -1884,7 +1898,15 @@ function finishBoot() {
   document.querySelector(".start-recommended").hidden = !localBoxes()
   $("start-box").hidden = !localBoxes()
   $("ai-trash").hidden = !localBoxes()
-  $("provider-panel").hidden = !localBoxes()
+  const local = localBoxes()
+  const panel = $("provider-panel")
+  // The boot snapshot changes frequently. Reuse the count until the
+  // provider list or sign-in state changes, or the user opens the list.
+  if (local && (panel.hidden || !sameSnapshot(connectionStamp, state.boot.connectionRevision))) {
+    connectionStamp = state.boot.connectionRevision
+    void renderConnections()
+  }
+  panel.hidden = !local
   $("hint").hidden = state.boot.promptHints === false
   $("user-name").textContent = state.boot.users.current
   $("avatar").textContent = state.boot.users.current.slice(0, 1).toUpperCase()
@@ -2007,7 +2029,8 @@ async function sendMessage() {
   const input = $("input")
   const text = input.value.trim()
   const voice = voiceDraft
-  if (voice && !text) return toast("Add a transcript or message before sending the recording.")
+  if (voice?.target && !matchesAudioTarget(voice.target)) return toast(audioTargetChanged)
+  if (voice && !voice.target && !text) return toast("Add a transcript or message before sending the recording.")
   if (voice && text.startsWith("/")) return toast("Send the voice message as text, or remove it to run a command.")
   const cleanup = /^\/(?:memoryclean|aitrash)(?:\s+([\s\S]*))?$/i.exec(text)
   if (cleanup) {
@@ -2039,8 +2062,8 @@ async function sendMessage() {
     else workflow.open("map")
     return
   }
-  if (state.tab?.status === "running" && !text && !state.files.length) return void post(`tabs/${state.active}/interrupt`)
-  if (!text && !state.files.length) return
+  if (state.tab?.status === "running" && !text && !state.files.length && !voice) return void post(`tabs/${state.active}/interrupt`)
+  if (!text && !state.files.length && !voice) return
   const fileLimit = attachmentLimit(state.files)
   if (fileLimit) return toast(fileLimit)
   state.sending = true
@@ -2048,7 +2071,7 @@ async function sendMessage() {
   const options = { model: $("model").value, agent: state.newAgent }
   const original = input.value
   const attachments = state.files.map((file) => ({ name: file.name, data: file.data }))
-  const body = voice ? {text, attachments, voicePCM: voice.pcm} : {text, attachments}
+  const body = {text, attachments, ...voiceFields(voice)}
   input.value = ""
   state.files = []
   voiceDraft = undefined
@@ -2103,6 +2126,34 @@ async function sendMessage() {
 
 let voiceDraft, voiceDraftPlayer, recording, transcribing
 const sentVoicePlayers = new Set()
+let micPreferences, nextAudioTarget
+const audioTargetChanged = "Audio destination changed. Return to the original model or remove the recording."
+
+function audioTarget() {
+  if (localVoice()) return audioPromptTarget(state.tab, state.active)
+}
+
+function matchesAudioTarget(target) {
+  const current = audioTarget()
+  return current && current.key === target.key && current.model === target.model && current.transport === target.transport
+}
+
+function audioNotice(target) {
+  return target.transport === "file" ? `Local WAV attachment for ${target.model} · agent needs file tools · may cost tokens.`
+    : `Send WAV audio to ${target.model} · uses model tokens.`
+}
+
+function openRecordingSettings() {
+  if ($("record-settings").hidden || $("record-settings").disabled) return
+  const target = audioTarget()
+  micPreferences ??= recordingPreferences()
+  const attach = nextAudioTarget && matchesAudioTarget(nextAudioTarget)
+  recordingSettings(micPreferences, target && audioNotice(target), attach, (preferences, audio) => {
+    micPreferences = preferences
+    nextAudioTarget = audio ? target : undefined
+    renderSend()
+  })
+}
 
 function pruneVoicePlayers(all = false) {
   for (const player of sentVoicePlayers) {
@@ -2113,6 +2164,8 @@ function pruneVoicePlayers(all = false) {
 }
 
 function cancelVoiceWork() {
+  $("record-dialog").close()
+  nextAudioTarget = undefined
   if (recording) {
     recording.capture?.cancel()
     clearInterval(recording.timer)
@@ -2128,7 +2181,11 @@ function renderVoice() {
   const status = $("voice-status")
   const draftBox = $("voice-draft")
   record.hidden = !localVoice() || !navigator.mediaDevices?.getUserMedia || !globalThis.AudioContext
+  const settings = $("record-settings")
+  settings.hidden = record.hidden
+  settings.disabled = state.sending || Boolean(recording || voiceDraft)
   record.disabled = state.sending || Boolean(voiceDraft) || recording?.phase === "finishing"
+  const target = voiceDraft?.target ?? recording?.target ?? nextAudioTarget
   const phase = recording?.phase ?? ""
   record.dataset.phase = phase
   const label = phase === "recording" ? "Stop recording" : phase === "opening" ? "Cancel microphone" : "Record voice message"
@@ -2138,6 +2195,8 @@ function renderVoice() {
   status.textContent = phase === "recording" ? `Recording · ${Math.floor((Date.now() - recording.started) / 1000)} / 120 s`
     : phase === "opening" ? "Waiting for microphone permission…"
     : phase === "finishing" ? "Preparing recording…"
+    : target && !matchesAudioTarget(target) ? (voiceDraft ? audioTargetChanged : "Audio destination changed. Review recording settings.")
+    : target ? (voiceDraft ? "" : "Next recording · ") + audioNotice(target)
     : transcribing ? "Transcribing recording…"
     : voiceDraft?.transcriptionFailed ? "Transcript unavailable. Type a message to send this recording." : ""
   status.hidden = !status.textContent
@@ -2167,11 +2226,17 @@ async function finishRecording(job) {
     if (recording !== job) return
     recording = undefined
     voiceDraft = note
+    if (job.target) {
+      note.target = job.target
+      nextAudioTarget = undefined
+      renderSend()
+      return
+    }
     const request = new AbortController()
     transcribing = request
     renderSend()
     try {
-      const {text} = await post("web/voice-transcript", {pcm: note.pcm}, request.signal)
+      const {text} = await post("web/voice-transcript", {pcm: note.pcm, settings: micPreferences.settings}, request.signal)
       if (transcribing !== request || voiceDraft !== note) return
       if (typeof text !== "string" || !text.trim()) throw Error("No speech detected")
       const input = $("input")
@@ -2204,11 +2269,13 @@ async function toggleRecording() {
   if (recording) return
   voiceDraftPlayer?.suspend()
   for (const player of sentVoicePlayers) player.suspend()
-  const job = {phase: "opening"}
+  if (nextAudioTarget && !matchesAudioTarget(nextAudioTarget)) return openRecordingSettings()
+  micPreferences ??= recordingPreferences()
+  const job = {phase: "opening", target: nextAudioTarget}
   recording = job
   renderSend()
   try {
-    job.capture = captureVoice(() => void finishRecording(job))
+    job.capture = captureVoice(() => void finishRecording(job), micPreferences.device)
     if (!await job.capture.ready || recording !== job) return
     job.phase = "recording"
     job.started = Date.now()
@@ -2218,7 +2285,8 @@ async function toggleRecording() {
     if (recording !== job) return
     recording = undefined
     renderSend()
-    toast(error.name === "NotAllowedError" ? "Microphone permission was denied." : "Could not start the microphone.")
+    toast(error.name === "NotAllowedError" ? "Microphone permission was denied."
+      : "Could not start the microphone. Check recording settings.")
   }
 }
 
@@ -2775,6 +2843,11 @@ function wire() {
   }
   $("send").onclick = () => void sendMessage()
   $("record-voice").onclick = () => void toggleRecording()
+  $("record-voice").oncontextmenu = event => {
+    event.preventDefault()
+    openRecordingSettings()
+  }
+  $("record-settings").onclick = openRecordingSettings
   window.addEventListener("pagehide", clearVoiceDrafts)
   const input = $("input")
   // "/" at the start: the terminal's slash commands, as suggestions (a click, or Tab, puts one in).

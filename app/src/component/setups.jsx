@@ -96,7 +96,7 @@ export function SetupPicker(props) {
         (controls.thinkingExpanded == null ? "" : controls.thinkingExpanded ? " expanded" : " collapsed"))
       list.push("Auto-learn · " + (controls.memoryLearn ? "on" : "off") + " · delivery " + controls.queueBatch)
       const tests = Object.entries(controls.testingPreferences ?? {}).filter(([,v])=>v!=="auto")
-      list.push("Testing · " + (tests.map(([k,v])=>k+" "+v).join(", ") || "automatic"))
+      list.push("Testing · " + (controls.testingEnabled === false ? "Off · " : "") + (tests.map(([k,v])=>k+" "+v).join(", ") || "automatic"))
     }
     const header = list.length ? "## Selections\n\n" + list.join("\n\n") + "\n\n" : ""
     props.preview(row.name, header + promptReport(props.compose(body) ?? ""))

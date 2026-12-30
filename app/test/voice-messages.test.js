@@ -119,3 +119,59 @@ test("browser PCM requires a canonical, bounded, even number of bytes",()=>{
   assert.deepEqual(decodeVoicePCM(input.toString("base64")),input)
   for(const value of [undefined,{},"","Zg==","//?/","file.wav","x".repeat(5120004)]) assert.equal(decodeVoicePCM(value),undefined)
 })
+
+test("audio mode freezes the recipient and bypasses transcription until explicitly requested",async()=>{
+  const options={mode:"audio",backend:"auto",language:"pl"}
+  let words="",calls=0
+  const draft=createVoiceDraft({settings:()=>options,destination:()=>({model:"codex/demo",transport:"file"}),
+    start:settings=>{
+      assert.equal(settings.language,"pl")
+      return {finished:Promise.resolve(note)}
+    },
+    read:()=>words,write:t=>{words=t},discard:assert.fail,warn:assert.fail,
+    transcribe:async(file,settings)=>{calls++;assert.equal(settings.language,"pl");return "Transcript"},
+  })
+  draft.begin()
+  options.mode="transcript"
+  options.language="en"
+  await tick()
+  assert.equal(draft.state().phase,"review")
+  assert.equal(draft.state().note.transport,"file")
+  assert.equal(draft.state().note.model,"codex/demo")
+  assert.equal(words,"")
+  assert.equal(calls,0)
+  await draft.toTranscript()
+  assert.equal(words,"Transcript")
+  assert.equal(calls,1)
+  assert.deepEqual(draft.take(),[note])
+})
+
+test("unsupported input does not start capture and a stale target cannot read the recording",async()=>{
+  const {recordingBlocks, audioTransportFor}=await import("../src/context/voiceprompt.js")
+  const warnings=[]
+  const draft=createVoiceDraft({settings:()=>({mode:"audio"}),destination:()=>({}),start:assert.fail,
+    warn:value=>warnings.push(value)})
+  draft.begin()
+  assert.match(warnings[0],/No audio input/)
+  assert.equal(draft.state(),undefined)
+  assert.equal(audioTransportFor("codex/test","codex",{audio:true},false),"audio")
+  assert.equal(audioTransportFor("codex/test","codex",{},true),"file")
+  assert.equal(audioTransportFor("codex/test","codex",{},false),undefined)
+  assert.equal(audioTransportFor("acode/openai/gpt-audio-1.5","acode",{},false),"audio")
+  assert.equal(audioTransportFor("acode/google/gemini-2.5-flash","acode",{},false),"audio")
+  for(const name of ["openai/gpt-5","google/gemini-2.5-flash-image","google/gemini-3.1-pro-tts","other/test"])
+    assert.equal(audioTransportFor("acode/"+name,"acode",{},true),undefined)
+  const model="codex/test"
+  const input={...note,mode:"audio",model,transport:"audio"}
+  assert.deepEqual(recordingBlocks([note],model,"audio",assert.fail),[])
+  assert.throws(()=>recordingBlocks([input],"codex/new","audio",assert.fail),/another model/)
+  assert.throws(()=>recordingBlocks([input],model,"file",assert.fail),/another model/)
+  assert.throws(()=>recordingBlocks([input],model,"audio",()=>{throw Error("Invalid recording")}),/Invalid recording/)
+  const read=()=>Buffer.from("RIFF")
+  assert.deepEqual(recordingBlocks([input],model,"audio",read),[{type:"audio",mimeType:"audio/wav",data:"UklGRg=="}])
+  const [file]=recordingBlocks([{...input,transport:"file"}],model,"file",read)
+  assert.equal(file.type,"resource_link")
+  assert.equal(file.mimeType,"audio/wav")
+  assert.ok(file.uri.startsWith("file:"))
+  assert.equal(file.data,undefined)
+})

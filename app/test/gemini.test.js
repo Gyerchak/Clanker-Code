@@ -191,6 +191,7 @@ test("native Gemini stream parses thoughts, signatures, cache usage and replays 
       content: [
         { type: "text", text: "Inspect this PDF" },
         { type: "document", source: { type: "base64", media_type: "application/pdf", data: "JVBERi0=" } },
+        { type: "audio", source: { type: "base64", media_type: "audio/wav", data: "UklGRg==" } },
       ],
     }],
     tools: [{
@@ -235,6 +236,7 @@ test("native Gemini stream parses thoughts, signatures, cache usage and replays 
   assert.deepEqual(req1.tools[1], { googleSearch: {} })
   assert.equal(req1.safetySettings.length, 4)
   assert.deepEqual(req1.contents[0].parts[1], { inlineData: { mimeType: "application/pdf", data: "JVBERi0=" } })
+  assert.deepEqual(req1.contents[0].parts[2], { inlineData: { mimeType: "audio/wav", data: "UklGRg==" } })
 
   // Replay assistant turn with thought signatures and matching functionResponse.name
   mock.mock.mockImplementation(async () => Response.json({

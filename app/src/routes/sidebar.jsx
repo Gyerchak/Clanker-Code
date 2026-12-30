@@ -244,9 +244,13 @@ function LoginSection() {
   const [open, setOpen] = createSignal(false)
   const privateScreen = createMemo(() => !headlessWindow() && !!process.stdin.isTTY && !remoteState().running)
   const [connections] = createResource(
-    () => open() && { revision: connectionRevision(), localProfile: privateScreen() },
+    () => ({ revision: connectionRevision(), localProfile: open() && privateScreen() }),
     options => providerConnections(options).catch(() => undefined),
   )
+  const count = createMemo(() => {
+    const rows = connections()
+    return rows && { active: rows.filter(row => row.active).length, total: rows.length }
+  })
   const login = event => {
     if (event.button === 0 || event.button === 2) runCommand("auth.login")
   }
@@ -260,8 +264,9 @@ function LoginSection() {
         }}>
         <text selectable={false} fg={theme.text} wrapMode="none" truncate><b>{open() ? "▾" : "▸"} Connections</b></text>
       </box>
-      <text selectable={false} flexShrink={0} fg={theme.primary} ref={commandHelp("auth.login", "Log in or switch accounts")}
-        onMouseUp={login}>/login ›</text>
+      <text selectable={false} flexShrink={0} wrapMode="none" fg={count()?.active ? theme.success : theme.textMuted}
+        ref={commandHelp("auth.login", "Active connections", "Active / total · Click to log in or switch accounts.")}
+        onMouseUp={login}>{count() ? `${count().active}/${count().total}` : connections.loading ? "…" : "—"} ›</text>
     </box>
     <Show when={open()}>
       <Switch>

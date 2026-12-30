@@ -1,4 +1,5 @@
 import { antiControl } from "./anti-slop"
+import { testingControl } from "./testing.js"
 import { briefFor } from "./brief"
 import { briefLevels, matchLevels, negativeModes } from "../../tools/studio/brief.mjs"
 import { videoInspection } from "./rea-animation-policy.js"
@@ -189,6 +190,7 @@ export function controlRows(s, phone) {
     { id:"rea",icon:inspectFiles?"◉":"○",on:inspectFiles,label:"REA",click:"rea.toggle",right:"rea.settings",hint:"File reports, project checks, Patch history and Download fallback" },
     { id:"rea-animation",icon:inspection.enabled?"◉":"○",on:!!inspection.enabled,label:"REA-Media",extra:inspection.automatic?" · VideoCreator":"",click:"rea-animation.toggle",right:"rea-animation.settings" },
     briefControl(s),
+    testingControl(config, s.sessionID),
     groupControl(mix, "dictionary"),
     groupControl(mix, "expressions"),
     groupControl(mix, "answers"),

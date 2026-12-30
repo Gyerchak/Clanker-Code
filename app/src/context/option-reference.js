@@ -10,7 +10,7 @@ const sections = [
     ["modes", "Working modes", "Use /agents for Build, Plan, Chat, Review, Teach, Diagnose, Design, or a custom mode. Include modes in the rotation and use Tab to cycle. FULLAUTO can choose a mode locally when enabled."],
     ["servers", "Keep servers running", "In /preferences right-click Keep servers running for Background (default), Persistent terminal or Off. Use /servers or right-click a managed preview in Subagents to stop it. Restart is a user action."],
     ["workers", "Worker profiles", "/worker-profiles supports inherited, task-matched, or role-specific profiles and a planned worker tree. Model, effort, concurrent limit and parent preferences depend on the adapter."],
-    ["testing", "Testing preferences", "Use /testing to choose checks for all or selected work categories. Default adds no test guidance."],
+    ["testing", "Testing preferences", "Click Testing to pause or resume saved checks. Right-click or use /testing to edit them even while off. Run tests permissions are separate."],
     ["context", "Session token costs", "Open /context-cost or /token-costs to estimate the local tools, instructions, draft, pending queue, and attachments. Usage so far and recorded models are shown separately."],
   ]],
   ["Harness", [
@@ -41,7 +41,7 @@ const sections = [
     ["patch-history", "Patch history", "Open Patch history inside /rea or use /patch-history to compare earlier fixes and check for regressions. Works independently of file inspection."],
     ["memory", "Memory and auto-learn", "Right-click Memory or use /memories for relevance, recency, summaries, budgets, conflicts, archive and Box project selection. Auto-forget closes inactive notes in this chat. Auto-learn controls lesson saving separately."],
     ["quality", "Anti-slop", "Use /anti-slop to select quality checks, guidance, and review settings."],
-    ["voice", "Voice and communication", "/voice covers dictation, reading replies, and recording retention. /talk-settings configures a speaking companion. Use /dictionary, /expressions, and /answers for communication preferences."],
+    ["voice", "Voice and communication", "Right-click Record for your microphone, capture tool and local transcription. Audio file mode may share your recording and costs tokens. /voice covers dictation, reading replies, and retention. /talk-settings configures a speaking companion. Use /dictionary, /expressions, and /answers for communication preferences."],
     ["game", "Session Studio and Factory", "On Linux, open /game for a session or /factory for a project’s recorded workers. H switches views. Click the lead or project PC to browse local media and linked messages. G opens the Factory gallery. Enter zooms and Space stops or replays. Use /game-compact for the browser or terminal map."],
     ["studio", "Studio workflows and creative styles", "Use /studio for workflows, /styles for creative styles, /video-creator and /animation for specialized production, and /render-check to check renderers."],
     ["brief", "Follow my request", "Use /brief to keep your subject and scope, and answer questions without edits. Choose Explicit details, Key details, Match reference or Ask first."],

@@ -24,7 +24,8 @@ import { ClankerClient } from "./clankerclient"
 import { mergeQuota, providerPercent, quotaChannel, quotaLogin, quotaWindows, watchQuotaExpiry } from "./quotasync"
 import { speakerSlots } from "./companion.js"
 import { createVoiceDraft } from "./voicedraft.js"
-import { discardVoiceNote, startVoiceRecording, transcribeVoiceNote } from "./voicenote.js"
+import { discardVoiceNote, startVoiceRecording, transcribeVoiceNote, voiceNoteWav } from "./voicenote.js"
+import { acceptsRecording, audioTransportFor, directRecording, recordingBlocks } from "./voiceprompt.js"
 import { spokenAnswer, restoreVoiceLinks, saveVoiceLinks, atomicText, linkConversation, memoryEnabled, hasMemoryPreferences, migrateSelection, openMemories, readConversation, sessionChain, writeConversation } from "./conversations"
 import { compactMemories, pendingMemory, prepareBoxMemory, resetMemoryContext, sessionStore } from "../feature-plugins/memorytools"
 import os from "node:os"
@@ -2719,6 +2720,8 @@ export function createSession(seed             ) {
   /** Prompt draft that survives switching tabs. */
   const draft = {
     voice: createVoiceDraft({
+      settings:()=>config.recording,
+      destination:()=>({model:store.model,transport:audioTransport()}),
       start:startVoiceRecording, transcribe:transcribeVoiceNote, discard:discardVoiceNote,
       read:() => draft.text,
       write(text) {
@@ -2749,6 +2752,7 @@ export function createSession(seed             ) {
     store,
     setStore,
     usage: usageView.read,
+    audioTransport,
     refreshIndexedChild,
     async refreshModels() {
       const owner = current
@@ -2873,6 +2877,11 @@ export function createSession(seed             ) {
     modeNote = agent?.prompt?.trim() ? `[Mode "${agent.name}": ${agent.prompt.trim()}]` : undefined
     instructed = !!modeNote
   }
+  function audioTransport() {
+    if (disposed || !store.ready || store.fatal || store.authRequired || store.child || store.booting || (!current && !oc)) return
+    return audioTransportFor(store.model,oc?.harness,oc?.caps,currentAgent().id !== "chat")
+  }
+
   function currentAgent()        {
     const id = store.agentMode ?? (store.sessionID ? config.sessionAgentMode?.[store.sessionID] : undefined)
     const own = id ? agentList().find((agent) => agent.id === id) : undefined
@@ -3637,6 +3646,7 @@ export function createSession(seed             ) {
         }
       }
       oc.caps.image = caps.promptCapabilities?.image === true
+      oc.caps.audio = caps.promptCapabilities?.audio === true
       // Embedded files only where the harness says so (ACP's default is no): else they go as links (attachmentAcp).
       oc.caps.embedded = caps.promptCapabilities?.embeddedContext === true
       oc.caps.close = !!caps.sessionCapabilities?.close
@@ -4650,7 +4660,7 @@ export function createSession(seed             ) {
     // native command. Files and unsupported messages follow normal FIFO.
     const steer = mode === "steer" && oc.steering && ocPrompting && !changes.pending() && !oc.command && !store.compacting &&
       !store.pause && !store.revert && !lastTurn()?.interrupted && !ocQueue.length && !unsent.some(item=>item.followup !== "paused") &&
-      !extra.images?.length && !extra.attachments?.length && !!text.trim() && !text.trimStart().startsWith("/")
+      !extra.images?.length && !extra.attachments?.length && !directRecording(extra.voiceNotes) && !!text.trim() && !text.trimStart().startsWith("/")
     if (mode === "steer" && !steer) return false
     const id = holdUnsent(text, extra, true, steer ? "steering" : "hold")
     if (steer) requestSteer(id, text)
@@ -4984,6 +4994,8 @@ export function createSession(seed             ) {
     for (const item of items) {
       if (session.caps?.image === false && item.images.length) pushNotice(`${harnessName} can't take images with this model: they were left out.`, "warning")
       else for (const image of item.images) prompt.push({ type: "image", mimeType: image.mime, data: image.data })
+      if (directRecording(item.voiceNotes))
+        prompt.push(...recordingBlocks(item.voiceNotes,store.model,audioTransport(),voiceNoteWav))
       const { blocks, left } = attachmentAcp(item.attachments, session.caps)
       prompt.push(...blocks)
       if (left.length) pushNotice(`${harnessName} can't take ${left.join(", ")} (no file to point it to): left out.`, "warning")
@@ -5181,8 +5193,8 @@ export function createSession(seed             ) {
     else if (disposed || store.child || store.authRequired || store.fatal ||
         store.resumeAt !== undefined || store.routing || store.booting || !store.ready || (!oc && !current))
       blocked = "Wait for the session to reconnect and become ready."
-    const {images, attachments} = item.extra ?? item
-    const reason = blocked ?? waitingSteerReason({engine: oc?.harness, supported: oc?.steering,
+    const {images, attachments, voiceNotes} = item.extra ?? item
+    const reason = blocked ?? (directRecording(voiceNotes) ? "Audio prompts must wait for their own turn." : undefined) ?? waitingSteerReason({engine: oc?.harness, supported: oc?.steering,
       active: ocPrompting, admitting: !!oc?.busyWait, pending: unsent.some(entry => entry.followup === "steering"),
       busy: changes.pending() || oc?.command || store.compacting || lastTurn()?.interrupted,
       text: item.text, images, attachments})
@@ -5737,6 +5749,13 @@ export function createSession(seed             ) {
 
   const selectedBrand = () => activeBrand(store,config.providers,oc?.caps?.models)
   function send(text        , extra            = {}) {
+    if (directRecording(extra.voiceNotes)) {
+      if (text.trimStart().startsWith("/") || extra.voiceNotes.some(note => note.mode === "audio" &&
+          !acceptsRecording(note, store.model, audioTransport()))) {
+        pushNotice("The recording target changed. Return to the recorded model before sending the queued audio prompt.", "warning")
+        return holdUnsent(text,extra,true,"hold")
+      }
+    }
     // This local command precedes queues, model selection, permissions and
     // startup. Only a display notice is created, never a user turn.
     if (localRecordCommand(text)) {
@@ -5828,6 +5847,18 @@ export function createSession(seed             ) {
     // The process is down (a failed login, a crash) or the login has to be renewed: the prompt stays in the chat,
     // marked unsent, and goes out once Claude Code runs again — it used to be dropped without a trace.
     if (!current || store.fatal || store.authRequired) return holdUnsent(text, extra)
+    const voiceFiles = []
+    if (directRecording(extra.voiceNotes)) {
+      try {
+        for (const note of extra.voiceNotes) if (note.mode === "audio") {
+          const wav = voiceNoteWav(note.file)
+          voiceFiles.push({kind:"audio",name:"recording.wav",path:note.file,mime:"audio/wav",size:wav.length})
+        }
+      } catch {
+        pushNotice("Recording unavailable. The audio prompt was held.", "warning")
+        return holdUnsent(text,extra,false,"incomplete")
+      }
+    }
     if (store.resumeAt !== undefined) cancelAutoResume(api)
     const id = randomUUID()
     const running = store.status === "running" && !extra.dequeued
@@ -5861,7 +5892,7 @@ export function createSession(seed             ) {
     const content        = []
     for (const image of extra.images ?? [])
       content.push({ type: "image", source: { type: "base64", media_type: image.mime, data: image.data } })
-    content.push(...attachmentBlocks(extra.attachments ?? []))
+    content.push(...attachmentBlocks([...(extra.attachments ?? []), ...voiceFiles]))
     // A mode's instruction goes to the model once, with the first prompt after switching to it.
     if (compact) compactRequested = true
     lastWork = Date.now()

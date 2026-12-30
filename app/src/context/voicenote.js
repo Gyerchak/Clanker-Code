@@ -1,3 +1,4 @@
+import { recordingCommand } from "./recording.js"
 import { beginSpeech, speechLevels, needsSpeechLevels } from "./speechmotion.js"
 import { execFile, spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
@@ -234,17 +235,8 @@ function diagnostic(proc) {
 }
 
 /** Capture bounded mono PCM. Only a completed recording creates a file. */
-export function startVoiceRecording() {
-  const linux = process.platform === "linux"
-  const mac = process.platform === "darwin"
-  const candidates = linux ? [
-    ["pw-record", ["--media-role", "Communication", "--raw", "--rate", "16000", "--channels", "1", "--format", "s16", "-"]],
-    ["parec", ["--raw", "--rate=16000", "--channels=1", "--format=s16le"]],
-    ["arecord", ["-q", "-t", "raw", "-r", "16000", "-c", "1", "-f", "S16_LE", "-"]],
-  ] : mac ? [
-    ["ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "avfoundation", "-i", ":default", "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1"]],
-  ] : []
-  const [bin, args] = command(candidates, "No microphone backend is available (PipeWire, PulseAudio, ALSA, or FFmpeg on macOS)")
+export function startVoiceRecording(settings) {
+  const [bin, args] = recordingCommand(settings)
   inspectFolder(true)
   const release = reserveVoiceCapture()
   let proc
@@ -315,10 +307,10 @@ export function startVoiceRecording() {
   }
 }
 
-export async function transcribeVoiceNote(file) {
+export async function transcribeVoiceNote(file, settings) {
   const note = readNote(file)
   const { transcribeVoiceFile } = await import("./voice.js")
-  return transcribeVoiceFile(note.file)
+  return transcribeVoiceFile(note.file, settings)
 }
 
 export function playVoiceNote(file, fromSecs = 0, onEnd, isReply=false) {

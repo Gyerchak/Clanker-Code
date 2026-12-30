@@ -48,7 +48,7 @@ Run different coding agents in separate tabs. Follow their work in the terminal,
 - [LAN sync](GUIDE.md#sync-usage-on-a-local-network) · use `/sync` to compare usage across trusted computers, then `/usage` to change graph views.
 - Open `/map` → **Timeline** to scrub main-agent and subagent history by time.
 - **Session Token Costs .md** under Harness opens `/context-cost`. The inventory and instructions come first. **Usage so far** and **Recorded models** close the report.
-- [Voice messages](app/docs/voice.md#voice-messages) · click **Record** beside the model variant, stop to listen and edit, then send. Reopen the session to replay the clip.
+- [Voice messages](app/docs/voice.md#voice-messages) · right-click **Record** to choose a microphone and transcription settings, or attach a WAV as your prompt. Listen before sending. Audio prompts use tokens.
 - **Ctrl+X H** searches submitted text in the active terminal chat and adds the selection to your draft.
 
 - [Usage history](GUIDE.md#working-across-harnesses) · click a usage bar or open `/usage` to compare Clanker-Code and Clanker-Box activity by time and session.

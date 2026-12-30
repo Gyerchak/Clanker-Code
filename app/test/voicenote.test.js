@@ -1,3 +1,4 @@
+import { microphoneList, recordingArgs, transcriptionSettings } from "../src/context/recording.js"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
@@ -27,6 +28,12 @@ function fixture(t) {
     writeFileSync(file, `#!${process.execPath}\n${js}\n`, { mode: 0o700 })
     chmodSync(file, 0o700)
   }
+  tool("pw-dump", `
+    console.log(JSON.stringify(["Source", "Sink"].map(kind => ({
+      type: "PipeWire:Interface:Node",
+      info: { props: { "media.class": "Audio/" + kind, "node.name": "USB." + kind, "node.description": "USB " + kind } }
+    }))))
+  `)
   tool("pw-record", `
     const { writeFileSync } = require("node:fs");
     if (process.env.VOICE_FAIL) {
@@ -37,7 +44,7 @@ function fixture(t) {
     const pcm = Buffer.alloc(count * 2);
     for (let i = 0; i < count; i++) pcm.writeInt16LE(i % 800, i * 2);
     process.stdout.write(pcm, () => {
-      writeFileSync(process.env.VOICE_FIXTURE + "/ready", "");
+      writeFileSync(process.env.VOICE_FIXTURE + "/ready", JSON.stringify(process.argv.slice(2)));
     });
     setInterval(() => {}, 1000);
   `)
@@ -187,4 +194,45 @@ test("playback stop is idempotent and callbacks for rejected paths are asynchron
     sync = false
     assert.match((await invalid).message, /Invalid local voice note file/)
   `, { VOICE_PLAY_WAIT: "1" })
+})
+
+test("Record discovers sources without recording and targets the selected PipeWire microphone", { skip: !linux }, t => {
+  fixture(t).run(`
+    import { listMicrophones } from ${JSON.stringify(new URL("../src/context/recording.js", import.meta.url).href)}
+    const inputs = await listMicrophones("pw-record")
+    assert.deepEqual(inputs, [{ title: "USB Source", value: "USB.Source" }])
+    assert.equal(fs.existsSync(path.join(root, "ready")), false)
+    assert.throws(() => note.startVoiceRecording({ backend: "/unlisted" }), /recorder unavailable/)
+    assert.throws(() => note.startVoiceRecording({ backend: "auto", device: "USB.Source" }), /Select the recorder/)
+    const recording = note.startVoiceRecording({ backend: "pw-record", device: inputs[0].value })
+    await waitFor("ready")
+    const result = await recording.stop()
+    assert.equal(result.duration, 1)
+    const args = JSON.parse(fs.readFileSync(path.join(root, "ready")))
+    assert.equal(args[args.indexOf("--target") + 1], "USB.Source")
+  `)
+})
+
+test("Record maps PulseAudio, ALSA and AVFoundation capture inputs to recorder arguments", () => {
+  const pulse = microphoneList("parec", JSON.stringify([
+    { name: "USB.input", description: "Desk" }, { name: "speakers.monitor" }, { name: "bad\nname" },
+  ]))
+  assert.deepEqual(pulse, [{ value: "USB.input", title: "Desk" }])
+  assert.ok(recordingArgs("parec", pulse[0].value).includes("--device=USB.input"))
+  const alsa = microphoneList("arecord", "card 2: Mic [USB Mic], device 0: USB Audio [USB Audio]\n  Subdevices: 1/1")
+  assert.equal(alsa[0].value, "plughw:CARD=Mic,DEV=0")
+  assert.deepEqual(recordingArgs("arecord", alsa[0].value).slice(0, 2), ["-D", "plughw:CARD=Mic,DEV=0"])
+  assert.throws(() => recordingArgs("arecord", "file:/tmp/mic"), /Invalid microphone/)
+  const av = microphoneList("ffmpeg", "[0] Camera\nAVFoundation audio devices:\n[AVFoundation indev @ 0x123] [0] USB Microphone")
+  assert.deepEqual(av, [{ value: "USB Microphone", title: "USB Microphone" }])
+  assert.ok(recordingArgs("ffmpeg", av[0].value).includes(":USB Microphone"))
+  assert.ok(recordingArgs("ffmpeg").includes(":default"))
+})
+
+test("Record accepts only supported local recognition options", () => {
+  assert.deepEqual(transcriptionSettings(), {})
+  assert.deepEqual(transcriptionSettings({ sttModel: "../model", sttDevice: ["cpu"], language: "--help", audio: "x" }), {})
+  const settings = { language: "pl", sttModel: "large-v3-turbo", sttDevice: "cuda" }
+  assert.deepEqual(transcriptionSettings({ ...settings, backend: "parec" }), settings)
+  assert.deepEqual(transcriptionSettings({ language: "auto" }), { language: "auto" })
 })

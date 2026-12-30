@@ -14,7 +14,7 @@ import { SetupPicker, setupName, nextSetup, switchSetup, promptReport } from "..
 import { availableSetups, followBriefFor, isOnboardingSetup, isPrebuildSetup, preferenceOverride, presetChanges, restoreBuiltInRecords, restoreSetups } from "../context/setupchoices.js"
 import { legacyPreferenceHeader, legacyPreferenceRecovery } from "../context/builtinpreference-recovery.js"
 import { toolChoices, skillText } from "../context/toolskills.js"
-import { openTesting, testingSummary } from "./testing"
+import { openTesting, testingRow, testingSummary } from "./testing"
 import { vc, voice } from "../context/voice"
 import { onTabEvent } from "../context/tabs"
 // clanker-agents: a layered "working profile" for Claude, after OpenCodeBox's AgentMixer.
@@ -1102,7 +1102,7 @@ export function AgentsSection() {
           onMouseUp={e=>runCommand(e.button===2?"speaker.settings":"speaker.toggle")}>Talk</text>
       </box>
       <SpeakerPanel />
-      <PlanRow icon="◈" label="Testing" extra={" · "+testingSummary()} click="testing.open" right="testing.open"/>
+      <PlanRow {...testingRow()} color={theme.success} />
       <Show when={rows().length} fallback={<text fg={theme.textMuted} onMouseUp={openAgents}>No entries · click to mix</text>}>
         <For each={rows()}>
           {(row) => (

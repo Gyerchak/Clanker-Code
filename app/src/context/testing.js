@@ -1,3 +1,30 @@
+import { sidebarChoice } from "./setupchoices.js"
+
+// Keep the stored choices visible in settings, but check the switch again
+// whenever a session builds its prompt or invokes a previously registered tool.
+export function activeTestingPreferences(config, id) {
+  if (sidebarChoice(config, id, "testingEnabled") !== false) return sidebarChoice(config, id, "testingPreferences")
+}
+
+export function testingStatus(config, id) {
+  const on = sidebarChoice(config, id, "testingEnabled") !== false
+  const values = Object.values(testingChoices(sidebarChoice(config, id, "testingPreferences")))
+  const summary = values.every(v => v === values[0])
+    ? testingStrategies.find(s => s.key === values[0]).title
+    : "Mixed · " + values.filter(v => v !== "auto").length + " of " + values.length + " custom"
+  return (on ? "On" : "Off") + " · " + summary
+}
+
+export function testingControl(config, id) {
+  const on = sidebarChoice(config, id, "testingEnabled") !== false
+  return {
+    id: "testing", label: "Testing", on, icon: on ? "◉" : "○",
+    extra: " · " + testingStatus(config, id), shortLabel: on ? "Testing · On" : "Testing · Off",
+    click: "testing.toggle", right: "testing.open", action: "Left toggle · Right settings",
+    hint: "Keep category choices ready while testing is off.",
+  }
+}
+
 // Stable IDs double as config keys and human_review tool input.
 export const testingKinds = [
   { key: "debug", title: "Debug" },

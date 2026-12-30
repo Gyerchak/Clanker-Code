@@ -1,3 +1,4 @@
+import { transcriptionSettings } from "./recording.js"
 import { clankerEnv } from "./environment.js"
 import { beginSpeech, needsSpeechLevels, speechLevels, wavLevels } from "./speechmotion.js"
 import { outputParameters } from "./voicedelivery.js"
@@ -52,7 +53,7 @@ export const ENGINES                                                            
   { id: "espeak", title: "eSpeak NG", description: "Offline speech · native Polish or English pronunciation" },
 ]
 
-export const STT_MODELS = ["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"]
+export { STT_MODELS } from "./recording.js"
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const SCRIPT = [path.join(HERE, "..", "voice", "clanker_voice.py"), path.join(HERE, "..", "..", "voice", "clanker_voice.py")].find(existsSync)
@@ -427,13 +428,22 @@ const rvcWorker = () => {
   return worker("rvc", () => new Worker("rvc", ap.python, ["rvc", "--applio", ap.dir], ap.dir))
 }
 const utauWorker = () => worker("utau", () => new Worker("utau", "python3", ["utau", "--styles", STYLES_FILE ]))
-async function whisperWorker() {
+async function whisperWorker(settings = {}) {
   const gen = workerGeneration
-  const model = vc().sttModel ?? "small"
-  const device = vc().sttDevice ?? ((await machine()).gpu ? "cuda" : "cpu")
+  const model = settings.sttModel ?? vc().sttModel ?? "small"
+  const preferred = settings.sttDevice ?? vc().sttDevice
+  const device = !preferred || preferred === "auto" ? ((await machine()).gpu ? "cuda" : "cpu") : preferred
   const python = await whisperPython()
   if (gen !== workerGeneration) throw Error("Voice worker stopped")
-  return worker(`whisper:${model}:${device}`, () => new Worker(`whisper:${model}:${device}`, need(python, "faster-whisper"), ["whisper", "--model", model, "--device", device]))
+  const key = `whisper:${model}:${device}`
+  // Switching Record models should not accumulate idle GPU workers or interrupt Speak.
+  for (const [id, item] of workers) {
+    if (id.startsWith("whisper:") && id !== key && !item.pending.size) {
+      item.kill()
+      workers.delete(id)
+    }
+  }
+  return worker(key, () => new Worker(key, need(python, "faster-whisper"), ["whisper", "--model", model, "--device", device]))
 }
 
 /** Start the workers the current setup needs so the first reply is fast. */
@@ -684,8 +694,10 @@ export async function stopRecording()                  {
   } finally { rmSync(current.file, { force: true }) }
 }
 
-export async function transcribeVoiceFile(file) {
-  const result = await (await whisperWorker()).request({ audio: file, language: vc().language === "pl" ? "pl" : undefined })
+export async function transcribeVoiceFile(file, options) {
+  const settings = transcriptionSettings(options)
+  const language = settings.language ?? (vc().language === "pl" ? "pl" : "auto")
+  const result = await (await whisperWorker(settings)).request({ audio: file, language: language === "auto" ? undefined : language })
   return String(result.text ?? "").trim()
 }
 

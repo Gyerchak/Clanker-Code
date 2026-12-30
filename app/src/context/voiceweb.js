@@ -9,10 +9,10 @@ export function decodeVoicePCM(value) {
   return samples
 }
 
-export async function voicePreview(samples, transcribe = transcribeVoiceNote) {
+export async function voicePreview(samples, transcribe = transcribeVoiceNote, settings) {
   const note = storeVoicePCM(samples)
   try {
-    return await transcribe(note.file)
+    return await transcribe(note.file,settings)
   } finally {
     discardVoiceNote(note.file)
   }

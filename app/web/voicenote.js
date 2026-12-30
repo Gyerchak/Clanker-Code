@@ -51,8 +51,103 @@ async function encodeVoice(chunks, count, sourceRate) {
     blob: new Blob([bytes], {type: "audio/wav"})}
 }
 
+// Only explicitly supported destinations can receive the actual audio.
+export function audioPromptTarget(tab, key) {
+  if (!key || tab?.key !== key || tab.audioPrompt !== true || !tab.modelValue) return
+  if (tab.audioTransport !== "audio" && tab.audioTransport !== "file") return
+  return {key, model: tab.modelValue, transport: tab.audioTransport}
+}
+
+export function voiceFields(note) {
+  if (!note) return {}
+  if (!note.target) return {voicePCM: note.pcm}
+  return {voicePCM: note.pcm, voiceMode: "audio", voiceTransport: note.target.transport, voiceModel: note.target.model}
+}
+
+const preferenceKey = "acode.web.record"
+const sttKeys = ["language", "sttModel", "sttDevice"]
+
+// Never persist audio, a destination or permission to send a recording.
+export function recordingPreferences() {
+  let saved
+  try { saved = JSON.parse(localStorage.getItem(preferenceKey)) } catch {}
+  const device = typeof saved?.device === "string" ? saved.device : ""
+  const settings = {}
+  for (const key of sttKeys) {
+    const value = saved?.settings?.[key]
+    if (value && [...document.getElementById("record-" + key).options].some(o => o.value === value)) settings[key] = value
+  }
+  return {device, settings}
+}
+
+export function recordingSettings(preferences, route, attach, save) {
+  const field = name => document.getElementById("record-" + name)
+  const dialog = field("dialog")
+  const device = field("device")
+  const list = field("list")
+  const hint = field("devices")
+  const mode = field("mode")
+  const media = navigator.mediaDevices
+  const canList = !!media.enumerateDevices && media.getSupportedConstraints?.().deviceId !== false
+  let active = true
+  const showDevices = (devices, selected) => {
+    device.replaceChildren(new Option("Browser default", ""))
+    for (const item of devices) {
+      if (item.kind === "audioinput" && item.deviceId)
+        device.add(new Option(item.label || "Microphone " + device.length, item.deviceId))
+    }
+    const missing = selected && ![...device.options].some(o => o.value === selected)
+    if (missing) device.add(new Option("Saved microphone unavailable", selected))
+    device.value = selected
+    list.hidden = !canList || devices.some(d => d.kind === "audioinput" && d.label && d.deviceId)
+    hint.textContent = !canList ? "Choose your default microphone in the browser."
+      : missing ? "Check microphone access or choose another input."
+      : list.hidden ? "" : "Briefly open the microphone to show device names. No audio is saved."
+  }
+  async function refresh(grant) {
+    list.disabled = true
+    try {
+      if (grant) {
+        const stream = await media.getUserMedia({audio: true, video: false})
+        stream.getTracks().forEach(track => track.stop())
+        if (!active) return
+      }
+      const devices = await media.enumerateDevices()
+      if (active) showDevices(devices, device.value)
+    } catch (error) {
+      if (active) hint.textContent = error.name === "NotAllowedError" ? "Microphone permission denied. Check site permissions." : "Could not list microphones."
+    } finally {
+      if (active) list.disabled = false
+    }
+  }
+  showDevices([], preferences.device)
+  list.onclick = () => void refresh(true)
+  if (canList) void refresh(false)
+  for (const key of sttKeys) field(key).value = preferences.settings[key] ?? ""
+  mode.options[1].disabled = !route
+  mode.value = attach && route ? "audio" : "transcript"
+  mode.onchange = () => {
+    const audio = mode.value === "audio"
+    field("stt").hidden = audio
+    field("route").textContent = audio ? route + " Review before sending. Applies to one clip only."
+      : route ? "" : "Audio attachments require an open chat with a compatible model."
+  }
+  mode.onchange()
+  dialog.onkeydown = event => event.stopPropagation()
+  field("cancel").onclick = () => dialog.close()
+  dialog.onclose = () => { active = false }
+  dialog.onsubmit = () => {
+    const settings = {}
+    for (const key of sttKeys) if (field(key).value) settings[key] = field(key).value
+    const next = {device: device.value, settings}
+    try { localStorage.setItem(preferenceKey, JSON.stringify(next)) } catch {}
+    save(next, mode.value === "audio")
+  }
+  dialog.showModal()
+}
+
 /** Call from the Record click. A stream granted after cancellation is immediately closed. */
-export function captureVoice(onLimit) {
+export function captureVoice(onLimit, device) {
   if (!navigator.mediaDevices?.getUserMedia || !globalThis.AudioContext) throw Error("Microphone recording is unavailable.")
   const context = new AudioContext()
   let stream, source, recorder, silent, timer
@@ -76,7 +171,12 @@ export function captureVoice(onLimit) {
   const ready = (async () => {
     try {
       // Start both immediately, before the browser permission prompt resolves.
-      stream = await navigator.mediaDevices.getUserMedia({video: false, audio: {channelCount: 1}})
+      const audio = {channelCount: 1}
+      if (device) {
+        if (navigator.mediaDevices.getSupportedConstraints?.().deviceId === false) throw Error("Cannot select a microphone.")
+        audio.deviceId = {exact: device}
+      }
+      stream = await navigator.mediaDevices.getUserMedia({video: false, audio})
       if (!open) {
         stream.getTracks().forEach(track => track.stop())
         return false

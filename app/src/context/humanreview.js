@@ -165,7 +165,10 @@ export function openReview(url) {
   })
 }
 
-const active = new WeakSet()
+const active = new WeakMap()
+export function cancelReview(session) {
+  active.get(session)?.abort()
+}
 export function reviewTools(session,{tool,z},settings,signal,launch=openReview) {
   const allowed=kind=>{
     const {preferences,access}=settings()
@@ -180,10 +183,11 @@ export function reviewTools(session,{tool,z},settings,signal,launch=openReview) 
     })).min(1).max(8),
   },async ({parts},extra)=>{
     if (active.has(session)) return respond("Review already pending.",true)
-    active.add(session)
+    const pending = new AbortController()
+    active.set(session,pending)
     let review
     try {
-      const signals=[signal,extra?.signal].filter(s=>s instanceof AbortSignal)
+      const signals=[pending.signal,signal,extra?.signal].filter(s=>s instanceof AbortSignal)
       review=await startReview({cwd:session.store.cwd,parts,allowed,signal:AbortSignal.any(signals)})
       await launch(review.url)
       return respond(await review.result)

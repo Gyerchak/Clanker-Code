@@ -3,6 +3,8 @@ import { githubRequest, isGithub } from "../context/mcp-routing.js"
 import { commandHelp, helpRef } from "./hover-help"
 import { isRemoteLinkInput } from "../context/filelinks.js"
 import { VoiceNotePlayer } from "./voicenote"
+import { openRecordingSettings } from "./recording-settings"
+import { audioMessage } from "../context/voiceprompt.js"
 import { voiceTime } from "../context/voicenote-player.js"
 import { draftTokens, draftWarning } from "../context/draftbudget.js"
 import { localRecordCommand } from "../context/localrecord.js"
@@ -98,6 +100,8 @@ export function Prompt(props                                         ) {
   const capture = session.draft.voice
   const voice = capture.state
   const recording = () => voice()?.phase === "recording"
+  const audioFile = () => voice()?.note?.mode === "audio"
+  const fileMode = () => (configRevision(), config.recording?.mode === "audio")
   const [recordingTime, setRecordingTime] = createSignal("0:00")
   createEffect(() => {
     if (!recording()) return
@@ -107,7 +111,12 @@ export function Prompt(props                                         ) {
     onCleanup(() => clearInterval(timer))
   })
   function toggleRecording(event) {
-    if (event.button !== 0 || dialog.open || session.disposed || active() !== session || store.child || isRemoteLinkInput()) return
+    if (dialog.open || session.disposed || active() !== session || store.child || isRemoteLinkInput()) return
+    if (event.button === 2) {
+      event.stopPropagation()
+      return openRecordingSettings(session.audioTransport())
+    }
+    if (event.button !== 0) return
     event.stopPropagation()
     if (recording()) capture.stop()
     else if (voice()?.phase === "failed" && !input.plainText.trim()) void capture.retry()
@@ -260,11 +269,15 @@ export function Prompt(props                                         ) {
       if (recording()) return capture.stop()
       if (["saving","transcribing"].includes(voice().phase))
         return toast.show({variant:"info", message:"Review the transcript before sending."})
-      if (!trimmed) return toast.show({variant:"info", message:"Type the message to send with this recording."})
+      if (audioFile()) {
+        const note=voice().note
+        if (note.model!==store.model || note.transport!==session.audioTransport())
+          return toast.show({variant:"warning",message:"Recording target changed. Return to the recorded model or transcribe locally."})
+      } else if (!trimmed) return toast.show({variant:"info", message:"Type the message to send with this recording."})
       if (promptMode() !== "normal" || trimmed.startsWith("/"))
         return toast.show({variant:"warning", message:"Send voice messages as chat text. Remove the recording to run a command."})
     }
-    if (!trimmed) return
+    if (!trimmed && !audioFile()) return
     if (promptMode() === "shell") {
       void runShell(trimmed)
       setPromptMode("normal")
@@ -324,7 +337,8 @@ export function Prompt(props                                         ) {
     // Not ready (still starting, or its process died): the message is taken anyway. The tab holds it (shown as
     // "not sent yet"), brings its engine back and sends it. Refusing here left a dead tab dead for good.
     if (!store.ready) toast.show({ variant: "info", message: store.fatal ? `${engineName()} stopped: starting it again…` : `${engineName()} is starting: your message goes out when it is up`, duration: 3500 })
-    const expanded = expandPastes(raw)
+    const directAudio = audioFile()
+    const expanded = expandPastes(directAudio && !trimmed ? audioMessage : raw)
     const voiceNotes = capture.take()
     const attachments = [...draft.attachments.entries()].filter(([token]) => raw.includes(token)).map(([token, item]) => ({ ...item, token }))
     setText("")
@@ -335,7 +349,7 @@ export function Prompt(props                                         ) {
     clearAttachments()
     setRoute("session")
     const first = !session.store.messages.some((m) => m.type === "user")
-    if (autoModelEligible(session) && first && !expanded.text.startsWith("/")) {
+    if (!directAudio && autoModelEligible(session) && first && !expanded.text.startsWith("/")) {
       // Auto model: Haiku judges the task first, then the prompt goes to the chosen model.
       setStore("routing", true)
       void pickModel(expanded.text, session).then(async (choice) => {
@@ -1124,6 +1138,15 @@ export function Prompt(props                                         ) {
                 </For>
               </box>
             </Show>
+            <Show when={audioFile()}>
+              <box flexDirection="row" gap={1} flexShrink={0} height={1}>
+                <text fg={theme.warning} wrapMode="none" truncate flexGrow={1}>{voice()?.note?.transport === "audio"
+                  ? "WAV to model · uses tokens" : "WAV file link · uses tokens"}</text>
+                <text selectable={false} fg={theme.primary} onMouseUp={e => {
+                  if (e.button===0 && !isRemoteLinkInput()) void capture.toTranscript()
+                }}>Transcribe</text>
+              </box>
+            </Show>
             <Show when={voice()}>
               <box flexDirection="row" gap={1} width="100%" flexShrink={0} height={1}>
                 <Show when={voice()?.note} fallback={
@@ -1282,8 +1305,8 @@ export function Prompt(props                                         ) {
               </box>
               <Show when={process.stdin.isTTY && !isWindows && promptMode() === "normal" && !["saving","transcribing"].includes(voice()?.phase)}>
                 <text fg={recording() ? theme.error : theme.primary} flexShrink={0} wrapMode="none"
-                  attributes={TextAttributes.BOLD} ref={helpRef("Voice message", "Record locally, then stop to review the transcript before sending. The audio stays on this device.")} onMouseUp={toggleRecording}>
-                  {recording() ? "■ Stop" : !voice() ? "● Record" : voice().phase === "failed" && !store_.text.trim() ? "Retry" : "↑ Send"}
+                  selectable={false} attributes={TextAttributes.BOLD} ref={helpRef("Voice message", "Right-click for microphone, recorder and transcription. Review before sending. Audio file mode can share audio and uses tokens.")} onMouseUp={toggleRecording}>
+                  {recording() ? "■ Stop" : !voice() ? fileMode() ? "● Record WAV" : "● Record" : voice().phase === "failed" && !store_.text.trim() ? "Retry" : "↑ Send"}
                 </text>
               </Show>
             </box>

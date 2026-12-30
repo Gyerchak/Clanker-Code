@@ -1,6 +1,8 @@
 # Testing preferences
 
-Open **/testing** or choose **Testing** in the sidebar. The **All** tab sets one approach for all six categories. Use **Tab** or **Shift+Tab** to move between All, Debug, Text, Photo, Video, Sound and Other. Each category shows examples for that kind of work. Choose a row with **↑/↓** and press **Enter** to save, or click a tab and then a row. **Esc** closes the dialog.
+Click **Testing** in the sidebar to turn it on or off. Turning it off pauses category instructions and cancels pending human reviews. Your choices stay saved. Right-click **Testing**, use its **…** button on the web or enter **/testing** to change them while it is off. Click **Testing** again to use the saved choices.
+
+The **All** tab sets one approach for all six categories. Use **Tab** or **Shift+Tab** to move between All, Debug, Text, Photo, Video, Sound and Other. Each category shows examples for that kind of work. Choose a row with **↑/↓** and press **Enter** to save, or click a tab and then a row. **Esc** closes the dialog.
 
 A filled circle marks the saved choice. When categories differ, **All** shows **Mixed** and lists the categories beside their choices. Saving a row on All replaces every category choice. To keep exceptions, choose the common approach first and then set individual categories.
 
@@ -19,7 +21,7 @@ A filled circle marks the saved choice. When categories differ, **All** shows **
 
 For a video with a revised soundtrack, choose **Compare versions** on Video to check matching frames and audio cues. Choose **Manual human reviewer** on Sound to ask someone to listen to the mix.
 
-Choices are saved under `testingPreferences` in the active configuration or setup. Open a fresh session to pick up newly enabled tools. The selections guide the agent through its instructions. They do not grant permissions, sandbox shell commands or prove a check ran. Turning **Run tests** off in the active model's access settings suppresses these instructions and disables the reviewer tool while preserving saved choices.
+The switch is saved under `testingEnabled` and choices under `testingPreferences` in the active configuration or setup. Open a fresh session to pick up newly enabled tools. The selections guide the agent through its instructions. They do not grant permissions, sandbox shell commands or prove a check ran. Turning **Run tests** off in the active model's access settings suppresses these instructions and disables the reviewer tool while preserving saved choices.
 
 ## Review a result
 

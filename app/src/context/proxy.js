@@ -326,6 +326,8 @@ function chatRequest(model        , body     , upstream) {
       .flatMap((block)        =>
         block.type === "text"
           ? [{ type: "text", text: block.text }]
+          : block.type === "audio" && block.source?.media_type === "audio/wav" && block.source?.type === "base64"
+            ? [{type:"input_audio",input_audio:{data:block.source.data,format:"wav"}}]
           : block.type === "image"
             ? [{ type: "image_url", image_url: { url: dataURL(block) } }]
             : block.type === "document" && block.source?.type === "text"
@@ -411,6 +413,8 @@ function geminiRequest(model, body, upstream) {
         })
       } else if (block.type === "text" && block.text) {
         parts.push({ text: block.text })
+      } else if (block.type === "audio" && block.source?.type === "base64" && block.source.media_type === "audio/wav") {
+        parts.push({inlineData:{mimeType:"audio/wav",data:block.source.data}})
       } else if (block.type === "image") {
         if (block.source?.type === "base64") parts.push({ inlineData: { mimeType: block.source.media_type, data: block.source.data } })
         else if (block.source?.url) parts.push({ fileData: { fileUri: block.source.url, ...(block.source.media_type ? { mimeType: block.source.media_type } : {}) } })

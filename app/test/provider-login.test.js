@@ -131,6 +131,30 @@ test("saved credentials and configured endpoints do not light up as signed in", 
   assert.equal(await login.providerLoginNeeded(), false)
 })
 
+test("the collapsed connection count follows confirmed rows and refreshes after login changes", async () => {
+  const login = setup({env: { OPENAI_API_KEY: "synthetic" }})
+  const counts = async () => {
+    const rows = await login.providerConnections()
+    return [rows.filter(row => row.active).length, rows.length]
+  }
+  const initial = login.connectionRevision()
+  login.setNativeStatus({codex: "Logged in using ChatGPT"})
+  assert.deepEqual(await counts(), [1, 2])
+  assert.deepEqual(login.connectionRevision(), initial)
+  login.setNativeStatus({codex: "Not logged in"})
+  login.refreshProviderLogin()
+  assert.notDeepEqual(login.connectionRevision(), initial)
+  assert.deepEqual(await counts(), [0, 1])
+
+  // Confirming a saved provider changes its status without duplicating it.
+  const before = login.connectionRevision()
+  login.providers.list = [{id:"openai", status:"connected", models:[{id:"fixture"}]}]
+  login.providers.lastRefresh++
+  assert.notDeepEqual(login.connectionRevision(), before)
+  assert.deepEqual(await counts(), [1, 1])
+  assert.deepEqual(await setup().providerConnections(), [])
+})
+
 test("the sidebar reuses the login hint's check until a login change", async () => {
   const login = setup()
   assert.equal(await login.providerLoginNeeded(), true)
