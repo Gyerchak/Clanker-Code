@@ -12,7 +12,8 @@ import { readConversation } from "./conversations"
 import { nativeHistory, listHarnessSessions, recordedWorkers } from "./harnesssessions"
 import { dataDir } from "./paths"
 import { projectFiles } from "./workscope.js"
-import { matchProjects, projectFolders, studioInventory } from "./studio-projects.js"
+import { projectFolders, studioInventory } from "./studio-projects.js"
+import { identifyProject, timelineRows, studioTimeline } from "./studio-timeline.js"
 import { factoryCatalog, projectCrew } from "./studio-factory.js"
 import { speakerState, speakerSlots } from "./companion.js"
 
@@ -35,26 +36,7 @@ const nameOf = item => clean(item.customTitle || item.summary || item.firstPromp
 const keyOf = tab => tab.store.sessionID || "tab:"+tab.key
 // Retain only verified directory names, never the tool inputs used to find them.
 const assignments=new Map()
-function identify(messages,title,cwd,available) {
-  const hints=[title,cwd]
-  for(const msg of messages.slice(-500)) {
-    if(msg.type==="user") hints.push(msg.text)
-    for(const part of msg.parts??[]) {
-      if(part.type!=="tool")continue
-      const input=part.input
-      for(const field of [input?.path,input?.file_path,input?.cwd,input?.command,input?.cmd])
-        if(typeof field==="string" && /(?:work|projekt|projects?)[/\\]/i.test(field))hints.push(field)
-    }
-  }
-  const paths=hints.slice(-160).filter(s=>typeof s==="string").map(s=>s.slice(0,4096).replaceAll("\\","/")).join("\n")
-  const folders=projectFolders(available)
-  const named=folders.map(name=>({name,at:paths.lastIndexOf("Projekt/"+name+"/")}))
-    .filter(row=>row.at>=0).sort((a,b)=>b.at-a.at)[0]?.name
-  const referenced=available.filter(row=>paths.includes("work/"+row.name+"/") || row.path===cwd)
-  const project=named ?? referenced.find(row=>row.project)?.project ?? (!folders.length && referenced[0]?.label)
-  return {project:project || undefined, paths:referenced.filter(r=>!r.project || r.project===project).map(r=>r.name)}
-}
-const savedCrews=new Map()
+let roomHalls=new Map()
 let inventory=[], halls=new Map(), inventoryTime=0, scanning
 async function getInventory() {
   if (Date.now()-inventoryTime>10000) {
@@ -86,8 +68,8 @@ function taskRows(store, live) {
 }
 const savedSeats=new Map()
 const recentSeats=new WeakMap()
-let directory, refreshed=0, loading, savedRoom
-let codexWorkers=new Set()
+let directory, refreshed=0, loading
+let codexWorkers=new Set(), factoryWorkers=new Map()
 const childTab = s => s.child || (s.engine==="codex" && codexWorkers.has(s.sessionID))
 const seats=(engine,status,crew)=>studioSeats(agentName(engine),status,crew,orchestrator(engine).maxAtOnce)
 const companion=()=>{
@@ -115,7 +97,7 @@ export function localRooms(withHistory=true) {
   }
   if (withHistory) for (const item of directory?.values() ?? []) {
     const id=item.sessionId
-    if (!id || rows.has(id)) continue
+    if (!id || rows.has(id) || item.factoryOnly) continue
     const known=savedSeats.get(id)
     rows.set(id,{id,agents:[agentName(item.engine)],project:projectOf(nameOf(item)),title:nameOf(item),time:stamp(item.lastModified),
       status:"Saved", ...(known?.modified===item.lastModified ? known?.summary : undefined)})
@@ -127,9 +109,11 @@ export async function officeCatalog(refresh=true) {
     loading ??= (async()=>{
       const names=new Map(app.sessions.map(item=>[item.sessionId,item]))
       const claude=await listSessions({dir:app.cwd,localOnly:true}).catch(()=>[])
-      const workers=new Set()
-      const items=[...claude,...listHarnessSessions(app.cwd,undefined,{codexWorkers:workers})].sort((a,b)=>b.lastModified-a.lastModified)
+      const workers=new Set(), history=new Map()
+      const items=[...claude,...listHarnessSessions(app.cwd,undefined,{codexWorkers:workers,factoryWorkers:history})].sort((a,b)=>b.lastModified-a.lastModified)
       codexWorkers=workers
+      factoryWorkers=history
+      selected=undefined
       directory=new Map(items.map(item=>[item.sessionId,{...item,...names.get(item.sessionId),lastModified:item.lastModified}]))
       refreshed=Date.now()
     })().finally(()=>{loading=undefined})
@@ -137,52 +121,73 @@ export async function officeCatalog(refresh=true) {
   }
   const catalog=localRooms()
   const available=await getInventory()
-  const generation=available.map(r=>r.id+"="+r.name).join("\0")
-  if(available.length || projectFolders(available).length) {
-    // Limit discovery to the recent local replay index. Older rooms resolve
-    // on inspection. Never request a session load from an adapter.
-    for(const room of catalog.sessions.slice(0,64)) {
-      const prior=assignments.get(room.id)
-      if(prior && prior.time===room.time && prior.title===room.title && prior.generation===generation)continue
-      const s=findTab(room.id)?.store
-      const messages=s?.messages ?? readConversation(room.id,app.cwd) ?? []
-      const links=identify(messages,room.title,s?.cwd??app.cwd,available)
-      assignments.set(room.id,{...links,generation,time:room.time,title:room.title})
-      if(!s && messages.length)await new Promise(resolve=>setImmediate(resolve))
-    }
+  const generation=[...projectFolders(available),...available.map(r=>r.id+"="+r.name)].join("\0")
+  const rooms=[...catalog.sessions]
+  const present=new Set(rooms.map(room=>room.id))
+  // Archived parents contribute workers only. Do not list these threads
+  // as Studio rooms or display their conversation on the project PC.
+  for(const item of directory.values()) {
+    if(!item.factoryOnly || present.has(item.sessionId))continue
+    present.add(item.sessionId)
+    rooms.push({id:item.sessionId,agents:[agentName(item.engine)],title:nameOf(item),time:item.lastModified,status:"Saved"})
   }
-  const grouped=factoryCatalog(available,catalog.sessions,catalog.folder,assignments)
+  for(const id of assignments.keys()) if(!present.has(id))assignments.delete(id)
+  for(const room of rooms) {
+    const prior=assignments.get(room.id)
+    const s=findTab(room.id)?.store
+    if(!s && prior && prior.time===room.time && prior.title===room.title && prior.generation===generation)continue
+    const info=directory.get(room.id)
+    const messages=generation && !info?.factoryOnly ? (s?.messages.length ? s.messages : await replay(room.id,info)) : []
+    const links=identifyProject(messages,room.title,s?.cwd,available)
+    assignments.set(room.id,{...links,generation,time:room.time,title:room.title})
+    if(!s && messages.length)await new Promise(resolve=>setImmediate(resolve))
+  }
+  const grouped=factoryCatalog(available,rooms,catalog.folder,assignments)
   halls=grouped.index
+  roomHalls=new Map(catalog.sessions.map(room=>[room.id,halls.get(room.factoryId)]))
   return {...catalog,projects:grouped.projects}
 }
 
-// Remember only the most recently viewed saved room. Refreshing its test
-// images must not keep parsing a large transcript or opening the index.
-async function records(id,s,info) {
-  if (!s && savedRoom?.id===id && savedRoom.modified===info.lastModified) return savedRoom.record
+// Use only workspace-local records. Native histories predate portable
+// conversations and may be the only source of project references.
+async function replay(id,info) {
+  const local=readConversation(id,app.cwd)
+  if(local?.length || !info)return local ?? []
+  if(!info.engine || info.engine==="claude")
+    return getSessionMessages(id,{dir:app.cwd,localOnly:true}).catch(()=>[])
+  return nativeHistory(info.engine,id,app.cwd) ?? []
+}
+
+// Cache the selected hall only, so a gallery refresh does not reread every
+// transcript and spawn tree. Live records are always projected afresh.
+let selected
+function selection(id) {
+  if(selected?.id!==id)selected={id,saved:new Map()}
+  return selected.saved
+}
+async function records(id,s,info,cache,history,factory=false) {
+  const known=cache.get(id)
+  if (!s && known && known.modified===info.lastModified) return known.record
   const live=!!s?.messages.length
   const engine=s?.engine ?? info?.engine
-  // Claude's portable replay may contain just the answer text. Read the local
-  // launch records for the roster while keeping the replay for the project PC.
-  const claude=!live && info && (!engine || engine==="claude")
-    ? await getSessionMessages(id,{dir:app.cwd,localOnly:true}).catch(()=>[]) : undefined
-  const messages=live ? s.messages : !info ? [] : readConversation(id,app.cwd) ?? claude ?? nativeHistory(engine,id,app.cwd) ?? []
-  const clipped=messages.slice(-500)
-  const rows=clipped.map(line).filter(Boolean).slice(-180)
+  const local=history && info ? readConversation(id,app.cwd) : undefined
+  const workerHistory=factory ? [] : undefined
+  const claude=history && info && (!engine || engine==="claude")
+    ? await getSessionMessages(id,{dir:app.cwd,localOnly:true,workerHistory}).catch(()=>[]) : []
+  const messages=live ? s.messages : local?.length ? local : claude.length ? claude :
+    info ? nativeHistory(engine,id,app.cwd) ?? [] : []
+  const rows=timelineRows(messages,line)
   const store=live ? s : {messages,engine,sessionID:id}
-  const children=live ? indexedChildren(s) : engine==="codex" ? recordedWorkers(id,app.cwd) : []
-  const crew=studioWorkers(claude?.length ? {...store,messages:claude} : store,children,live)
-  const tasks=taskRows(live ? s : {...store,messages:clipped.filter(m=>m.type!=="assistant"||Array.isArray(m.parts))},live)
-  const hints=[s?.title,info?.summary,...rows.slice(-32).map(r=>r.text),...tasks.slice(0,24).map(t=>t.title)]
-  // File references from local tool records are matching hints only. They
-  // cannot authorize a path or leave the application.
-  for (const msg of clipped) for (const part of msg.parts ?? []) {
-    if (part.type!=="tool") continue
-    for (const v of [part.input?.cwd,part.input?.path,part.input?.file_path,part.input?.command,part.input?.cmd])
-      if (typeof v==="string" && /(?:work|projekt|projects?)[/\\]/i.test(v)) hints.push(v.slice(0,4096))
-  }
-  const record={rows,tasks,crew,hints,project:projectOf(s?.title??info?.customTitle??info?.summary,clipped,s?.cwd)}
-  if (!s) savedRoom={id,modified:info.lastModified,record}
+  const children=history && engine==="codex" ? [...(info ? factoryWorkers.get(id) ?? [] : recordedWorkers(id,app.cwd))] : []
+  if(live) children.push(...indexedChildren(s))
+  // Archived launches may be missing in a restored tab. Prefer live details
+  // for repeated tool IDs and keep historic launches out of the active set.
+  const archived=claude===messages ? workerHistory ?? [] : (workerHistory ?? []).concat(claude)
+  const prior=live && local?.length ? archived.concat(local) : archived
+  const crew=studioWorkers(store,children,live,prior)
+  const tasks=taskRows(live ? s : {...store,messages:messages.slice(-500).filter(m=>m.type!=="assistant"||Array.isArray(m.parts))},live)
+  const record={rows,tasks,crew,project:projectOf(s?.title??info?.customTitle??info?.summary,messages,s?.cwd)}
+  if (!s) cache.set(id,{modified:info.lastModified,record})
   return record
 }
 
@@ -190,16 +195,26 @@ function findTab(id) {
   return tabs().find(t=>!t.disposed && !childTab(t.store) && keyOf(t)===id)
 }
 
-async function exhibition(matches,includeScreens,signal) {
+async function exhibition(group,chats,includeScreens,signal) {
   signal?.throwIfAborted()
+  const matches=group?.runs ?? []
   const files=(await Promise.all(matches.slice(0,6).map(row=>projectFiles(row,16)))).flat()
-  const screens=includeScreens ? await screenCandidates(matches,matches[0]?.root,signal) : []
-  return { [screenSources]:screens, screens:screens.map(({key,name})=>({key,name})), companion:companion(),
+  const screens=[]
+  if(includeScreens) {
+    for(const batch of [matches,group?.directory?[group.directory]:[]]) {
+      if(!batch.length) continue
+      for(const source of await screenCandidates(batch,batch[0].root,signal))screens.push(source)
+    }
+    screens.sort((a,b)=>b.mtime-a.mtime || a.entry.name.localeCompare(b.entry.name))
+  }
+  const timeline=studioTimeline(chats,screens)
+  for(const [i,source] of screens.entries())source.messageId=timeline.screens[i].messageId
+  return { [screenSources]:screens,...timeline,companion:companion(),
     work:[...matches.slice(0,24).map(({name,mtime})=>({name:name+"/",mtime})),...files] }
 }
 
 async function inspectProject(group, includeScreens, signal) {
-  const members=[]
+  const members=[], cache=selection(group.id)
   let primary
   for (const room of group.sessions) {
     signal?.throwIfAborted()
@@ -207,47 +222,34 @@ async function inspectProject(group, includeScreens, signal) {
     const s=findTab(id)?.store
     const info=directory?.get(id)
     if(!s && !info)continue
-    const known=!s && savedCrews.get(id)
-    if(primary && known && known.modified===info.lastModified) {
-      members.push({id,crew:known.crew})
+    if(!s && info.factoryOnly) {
+      const crew=studioWorkers({engine:info.engine,sessionID:id,messages:[]},factoryWorkers.get(id),false)
+      members.push({id,crew,rows:[]})
       continue
     }
-    const record=await records(id,s,info)
+    const record=await records(id,s,info,cache,true,true)
     if(!primary) primary={record,room,engine:s?.engine ?? info?.engine}
-    if(!s) {
-      savedCrews.set(id,{crew:record.crew,modified:info.lastModified})
-      if(savedCrews.size>500)savedCrews.delete(savedCrews.keys().next().value)
-    }
-    members.push({id,crew:record.crew})
+    members.push({id,crew:record.crew,rows:record.rows})
     if(members.length%8===0)await new Promise(resolve=>setImmediate(resolve))
   }
   const crew=projectCrew(members)
   const status=primary?.room.status || "Saved"
   const summary=studioSeats(primary?.room.agents[0] || "Orchestrator",status,crew,orchestrator(primary?.engine).maxAtOnce)
-  return {project:group.name,crew,...summary,messages:primary?.record.rows??[],tasks:primary?.record.tasks??[],
-    ...await exhibition(group.runs,includeScreens,signal)}
+  const assigned=group.type==="project"
+  return {project:group.name,crew,...summary,tasks:assigned ? primary?.record.tasks??[] : [],
+    ...await exhibition(group,assigned?members:[],includeScreens,signal)}
 }
 
 export async function inspectRoom(id, withHistory=true, includeScreens=false, signal) {
   if(withHistory && halls.has(id))return inspectProject(halls.get(id),includeScreens,signal)
   const tab=findTab(id)
   const info=withHistory && directory?.get(id)
-  if ((!tab && !info) || (!withHistory && tab!==active())) return
+  if ((!tab && (!info || info.factoryOnly)) || (!withHistory && tab!==active())) return
   const s=tab?.store
-  const {rows,tasks,crew,hints,project}=await records(id,s,info)
+  const {rows,tasks,crew,project}=await records(id,s,info,selection(id),withHistory)
   signal?.throwIfAborted()
-  const available=withHistory ? await getInventory() : []
-  const matches=matchProjects(available,hints,s?.cwd ?? app.cwd)
-  const known=projectFolders(available)
-  const named=known.find(name=>name===project) ?? known.find(name=>hints.some(text=>
-    typeof text==="string" && text.replaceAll("\\","/").includes("Projekt/"+name+"/")))
-  const actual=named ?? matches[0]?.project ?? (known.length?undefined:matches[0]?.label)
-  if(withHistory && actual) {
-    const title=s ? clean(s.title) || "New session" : nameOf(info)
-    const time=s ? stamp(s.messages.at(-1)?.time || s.messages.at(-1)?.end) : stamp(info.lastModified)
-    const prior=assignments.get(id)
-    assignments.set(id,{...prior,project:actual,paths:prior?.paths??[],time,title})
-  }
+  const group=withHistory && roomHalls.get(id)
+  const actual=group?.type==="project" ? group.name : undefined
   const status=!s?"Saved":s.pause?"Paused":s.status==="running"?"Running":"Idle"
   const summary=seats(s?.engine ?? info?.engine,status,crew)
   if (!s) {
@@ -256,6 +258,6 @@ export async function inspectRoom(id, withHistory=true, includeScreens=false, si
   }
   const occupied=new Set(summary.agentKeys)
   const visibleTasks=tasks.filter(task=>!task.worker || occupied.has(studioWorkerKey(task.key)))
-  return {tasks:visibleTasks,messages:rows,project:actual || project,crew,...summary,
-    ...await exhibition(matches.filter(row=>!row.project || row.project===actual),includeScreens,signal)}
+  return {tasks:visibleTasks,project:actual || project,crew,...summary,
+    ...await exhibition(group,[{id,rows}],includeScreens,signal)}
 }

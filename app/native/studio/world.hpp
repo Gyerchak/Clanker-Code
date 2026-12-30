@@ -37,6 +37,8 @@ public:
   void walkToAgent(int room,int agent);
   int nearbyAgent() const;
   void click(float x,float y); // walk to a floor point or desk
+  void cancelTravel();
+  std::pair<int,int> takeArrival(); // consume a clicked interaction once, on arrival
   // (-2,-1) is the lobby computer; (-1,-1) is empty floor.
   std::pair<int,int> targetAt(float x,float y) const;
   int nearby() const; // nearest accessible room, -1 if none

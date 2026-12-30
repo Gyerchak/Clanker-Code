@@ -204,7 +204,7 @@ inline void hallFloor(Scene& s,const Floor& floor,unsigned style) {
 
 // A continuous worktop joins the three seats. Only the entrance carries
 // the project sign and terminal. Empty slots have no furniture or walls.
-inline void bench(Scene& s,Point p,bool lead) {
+inline void bench(Scene& s,Point p,bool lead,bool lounge) {
   const auto x=p.x,y=p.y;
   s.rect(x-66,y-10,134,21,ink,.42f);
   if(lead) {
@@ -216,6 +216,15 @@ inline void bench(Scene& s,Point p,bool lead) {
       s.rect(x+side*62-2,y-16,4,18,0xb38a62);
       s.rect(x+side*62-2,y-16,4,4,peach);
     }
+  } else if(lounge) {
+    // Oak tables in the break area have no power strip or monitors.
+    s.rect(x-65,y-10,130,17,ink);
+    s.rect(x-64,y-9,128,14,0x815b4b);
+    for(int row=0;row<3;++row){
+      s.rect(x-64,y-9+row*4,128,3,0xba8961);
+      s.rect(x-63,y-9+row*4,126,1,0xd4a379);
+    }
+    for(int side:{-1,1})s.rect(x+side*58-2,y+5,5,4,0x583f3b);
   } else {
     // Shared plinth, brushed top and a single power strip along the edge.
     s.rect(x-66,y-10,132,17,ink);
@@ -359,7 +368,7 @@ inline void lounge(Scene& s, Point p, int style) {
 
 inline void worker(Scene& s, Point p, bool working, float clock, Color shell, Color eye) {
   const auto x=p.x,y=p.y+13;
-  const auto tap = working ? static_cast<int>(clock*8.F)&1 : 0;
+  const auto tap = working ? (static_cast<int>(clock*6.F)&1 ? 2 : -1) : 0;
   s.rect(x-7,y,15,3,ink,.65F);
   s.rect(x-5,y-4,11,6,0x304355);
   s.rect(x-3,y-9,7,9,shell);
@@ -470,13 +479,15 @@ inline std::string badgeName(std::string_view name) {
 }
 
 inline void station(Scene& s, Point p, std::string_view name, std::string_view status,
-                    bool lead, Color mark, bool running, float clock, unsigned style, bool hall) {
+                    bool lead, Color mark, bool running, float clock, unsigned style, bool hall, bool lounge) {
   const float x=p.x,y=p.y;
+  const float phase=clock+static_cast<float>(style%11)*.37F;
+  const bool tap=running && (static_cast<int>(phase*6.F)&1);
   constexpr Color shells[] = {0x87b0bf,0xc995a4,0xa0b984,0xbe9ebc,0xa0accb};
   if(hall && !lead){
     s.rect(x-20,y-32,40,21,ink);
     s.rect(x-18,y-32,36,1,mark);
-    s.center({x,y-31},8.5f,36,badgeName(name),ivory);
+    s.center({x,y-31},8.5f,39,badgeName(name),ivory);
     s.center({x,y-21},8,36,status,mark);
   } else {
     s.rect(x-22,y-32,44,21,ink);
@@ -494,13 +505,21 @@ inline void station(Scene& s, Point p, std::string_view name, std::string_view s
       s.rect(x+leg-1,y+16,6,3,ink);
       s.rect(x+leg-1,y+16,5,1,ivory);
     }
-    worker(s,p,false,0,peach,ivory);
+    worker(s,p,running,phase,peach,ivory);
     s.rect(x-6,y+5,13,9,0x28586a);
     s.rect(x-5,y+5,11,2,0x44978e);
     s.rect(x,y+5,1,9,peach);
     s.rect(x+2,y+7,2,2,peach);
-    s.rect(x+8,y+1,2,6,peach);
-    s.rect(x+9,y,3,2,ivory);
+    if(running){
+      s.rect(x+5,y+5,8,10,ink);
+      s.rect(x+6,y+6,6,7,mint);
+      s.rect(x+7,y+7,4,1,0x315572);
+      s.rect(x+7,y+9,3,1,0x315572);
+      s.rect(x+3,y+(tap?10:7),5,3,peach);
+    }else{
+      s.rect(x+8,y+1,2,6,peach);
+      s.rect(x+9,y,3,2,ivory);
+    }
     return;
   }
 
@@ -508,7 +527,17 @@ inline void station(Scene& s, Point p, std::string_view name, std::string_view s
   s.rect(x-11,y-3,23,17,ink);
   s.rect(x-10,y-2,21,13,0x536279);
   s.rect(x-9,y,19,10,0x344256);
-  worker(s,p,running,clock+static_cast<float>(style%11)*.37F,shells[style%5],mark);
+  worker(s,{x,y-(tap?1.F:0.F)},running,phase,shells[style%5],mark);
+  if(lounge){
+    // A mug and a folded paper leave the seated worker unobstructed.
+    s.rect(x-13,y+13,7,5,ivory);
+    s.rect(x-12,y+14,4,1,0x8e8281);
+    s.rect(x-12,y+16,5,1,0x8e8281);
+    s.rect(x+8,y+13,7,4,peach);
+    s.rect(x+8,y+11,5,7,ivory);
+    s.rect(x+9,y+11,3,2,0x714937);
+    return;
+  }
   if(!hall){
     s.rect(x-19,y+18,39,5,ink,.6F);
     s.rect(x-17,y+14,4,7,0x25384a);
@@ -527,6 +556,15 @@ inline void station(Scene& s, Point p, std::string_view name, std::string_view s
   s.rect(x-6,y+15,13,2,0xb1bcb9);
   for (int n=0;n<5;++n) s.rect(x-5+n*2,y+15,1,1,0x465b68);
   s.rect(x+10,y+13,3,3,peach);
+  if(running){
+    for(int side:{-1,1}){
+      const float reach=(side>0)==tap?3:0;
+      s.rect(x+side*10-2,y+9,4,4+reach,shells[style%5]);
+      s.rect(x+side*8-2,y+11+reach,5,3,ivory);
+    }
+    s.rect(x-7,y+18,15,2,ink);
+    s.rect(x-7,y+18,3+tick%13,2,mint);
+  }
 }
 
 inline void chip(Scene& s, Point p, float clock, unsigned n, bool motion) {

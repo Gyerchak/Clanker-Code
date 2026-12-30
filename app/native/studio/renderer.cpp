@@ -27,7 +27,7 @@
 namespace studio {
 namespace {
 constexpr unsigned atlasSize = 2048;
-constexpr int pictureWidth = 544, pictureHeight = 306;
+constexpr int pictureWidth = 1632, pictureHeight = 918;
 constexpr float whiteUV = 0.5f / atlasSize;
 constexpr unsigned frameCount = 2;
 
@@ -270,7 +270,7 @@ struct Canvas::Impl {
     VkImage picture{};
     VkDeviceMemory pictureMemory{};
     VkImageView pictureView{};
-    std::vector<std::uint8_t> picturePixels = std::vector<std::uint8_t>(pictureWidth * pictureHeight * 4);
+    std::vector<std::uint8_t> picturePixels = std::vector<std::uint8_t>(4);
     std::uint64_t pictureRevision{}, pictureGeneration{};
     int pictureColumns{}, pictureRows{};
     bool pictureDirty{true}, pictureReady{};
@@ -938,7 +938,7 @@ bool Canvas::Impl::presentFrame(const std::string& capture) {
     checked(vkBeginCommandBuffer(frame.command, &begin), "Cannot begin Vulkan drawing commands");
     if (atlasDirty) uploadTexture(frame.command,frame.upload,atlas,pixels,{atlasSize,atlasSize,1},atlasReady);
     if (pictureDirty)
-        uploadTexture(frame.command,frame.pictureUpload,picture,picturePixels,{pictureWidth,pictureHeight,1},pictureReady);
+        uploadTexture(frame.command,frame.pictureUpload,picture,picturePixels,{std::uint32_t(std::max(1,pictureColumns)),std::uint32_t(std::max(1,pictureRows)),1},pictureReady);
 
     std::array<VkClearValue,2> clearValues{};
     auto& clear = clearValues[0];
@@ -1317,9 +1317,8 @@ void Canvas::image(float x,float y,float w,float h,int sourceWidth,int sourceHei
         ++state.pictureGeneration;
         if (sourceWidth<=0 || sourceHeight<=0 || sourceWidth>pictureWidth || sourceHeight>pictureHeight ||
             rgba.size()!=std::size_t(sourceWidth)*sourceHeight*4) return;
-        for (int row=0;row<sourceHeight;++row)
-            std::memcpy(state.picturePixels.data()+std::size_t(row)*pictureWidth*4,
-                        rgba.data()+std::size_t(row)*sourceWidth*4,std::size_t(sourceWidth)*4);
+        // Only upload the selected extent. Animated frames remain thumbnail-sized.
+        state.picturePixels.assign(rgba.begin(),rgba.end());
         state.pictureColumns=sourceWidth;
         state.pictureRows=sourceHeight;
         state.pictureDirty=true;

@@ -5,7 +5,7 @@ import { discardVoiceNote, validateVoiceNote } from "./voicenote.js"
 // keeps its own replay data, while all segments point at the same memory list.
 // The state directory belongs to the current installation or box.
 import { randomUUID, createHash } from "node:crypto"
-import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync, rmSync } from "node:fs"
 import path from "node:path"
 import { createSignal } from "solid-js"
 import { config, configRevision, saveConfig } from "./config"
@@ -48,6 +48,52 @@ export function sessionChain(id) {
 function identity(id) {
   const saved = record(id)
   return saved?.conversation ?? config.sessionChains?.[id]?.[0] ?? id
+}
+
+// Memory follows the logical conversation, including a change of harness.
+export { identity as conversationIdentity }
+
+function memoryPreferences(id) {
+  revision()
+  return id ? record(identity(id))?.memoryPreferences ?? {} : {}
+}
+export const hasMemoryPreferences = id => Object.keys(memoryPreferences(id)).length > 0
+export const chatMemoryBudget = id => memoryPreferences(id).tokens
+export const boxMemoryPreference = id => memoryPreferences(id).box ?? {}
+
+function setMemoryPreference(id, key, value) {
+  if (!id) throw Error("Start a conversation first.")
+  updateSelection(id, { open:openMemories(id), memoryPreferences:{...memoryPreferences(id), [key]:value} })
+}
+export function setChatMemoryBudget(id, tokens) {
+  if (tokens !== undefined && (!Number.isSafeInteger(tokens) || tokens<256 || tokens>64000))
+    throw Error("Choose a budget from 256 to 64,000 tokens.")
+  setMemoryPreference(id,"tokens",tokens)
+}
+export function setBoxMemoryPreference(id, box) {
+  setMemoryPreference(id,"box",box)
+}
+
+// A completed compaction is infrequent. Check other windows' persisted
+// selections here, without reading any transcripts or loading inactive tabs.
+export function otherMemorySelections(id) {
+  const own = identity(id)
+  const names = new Set()
+  const known = new Set()
+  if (existsSync(root)) for (const file of readdirSync(root,{withFileTypes:true})) {
+    if (!file.isFile() || !file.name.endsWith(".json")) continue
+    const saved = JSON.parse(readFileSync(path.join(root,file.name),"utf8"))
+    if (!Array.isArray(saved.open)) continue
+    known.add(saved.conversation ?? saved.id)
+    if (saved.conversation !== own && saved.id !== own)
+      for (const name of saved.open) names.add(name)
+  }
+  for (const [sid, entries] of Object.entries(config.sessionMemories ?? {})) {
+    const linked = config.sessionChains?.[sid]?.[0] ?? sid
+    if (linked !== own && !known.has(linked) && Array.isArray(entries))
+      for (const name of entries) names.add(name)
+  }
+  return names
 }
 
 // Old per-model names can collide when stores are merged. Resolve the saved
@@ -117,7 +163,7 @@ export function forkConversation(source, id) {
   if (!source || !id || source === id) return
   const previous = sessionChain(source)
   const memoryPaused = record(identity(source))?.memoryPaused
-  atomicText(manifest(id), JSON.stringify({ version: 1, id, conversation: id, previous, open: openMemories(source), memoryPaused }))
+  atomicText(manifest(id), JSON.stringify({ version: 1, id, conversation: id, previous, open: openMemories(source), memoryPaused, memoryPreferences:memoryPreferences(source) }))
   bump((n) => n + 1)
 }
 

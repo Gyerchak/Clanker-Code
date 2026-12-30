@@ -45,3 +45,9 @@ test("live and indexed entries for the same worker stay on one seat", () => {
   assert.equal(workers.length,1)
   assert.equal(workers[0].name,"Unit 0")
 })
+
+test("restored tabs merge saved launches without replaying archived workers as active",()=>{
+  const crew=studioWorkers({engine:"acode",messages:[entry(2,true)]},[],true,[entry(1,true),entry(2)])
+  assert.deepEqual(crew.map(w=>[w.name,w.status]),[["Unit 2","Running"],["Unit 1","Recorded"]])
+  assert.deepEqual(studioSeats("Lead","Running",crew,3).agents,["Lead","Unit 2"])
+})

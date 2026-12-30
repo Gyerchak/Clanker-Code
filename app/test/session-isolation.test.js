@@ -1384,3 +1384,60 @@ test("submitting a prompt leaves a timed break and its original deadline intact"
     }finally{tab.dispose()}
   `)
 })
+
+test("Box memory follows a chat across providers and scopes its notes to real projects", t => {
+  const isolated = fixture(t, `
+    export * from "../feature-plugins/memorytools.js"
+    export { config } from "./config.js"
+    export { linkConversation, forkConversation, setChatMemoryBudget, chatMemoryBudget,
+      hasMemoryPreferences, setMemoryPaused } from "./conversations.js"
+  `)
+  isolated.check(`
+    import {mkdirSync,symlinkSync} from "node:fs"
+    process.env.CLANKER_BOX_DIR = process.cwd()
+    for (const name of ["Cobalt","CobaltForge","Amber"]) mkdirSync("Projekt/"+name,{recursive:true})
+    if (process.platform !== "win32") symlinkSync(process.cwd(),"Projekt/Outside")
+    const m = await import("./window.mjs")
+    m.config.memoryUse = true
+    const store = {sessionID:"original",cwd:process.cwd(),model:"codex/example"}
+    assert.equal(m.boxMemoryChoices().includes("Outside"),false)
+    m.prepareBoxMemory(store,"Work on CobaltForge")
+    const library = m.sessionStore(store)
+    assert.equal(library.project,"CobaltForge")
+    m.saveMemory(library,{name:"where",content:"Local cobalt"})
+    m.saveMemory(library,{name:"where",scope:"shared",content:"Universal signal"})
+    m.setChatMemoryBudget("original",768)
+    assert.equal(m.hasMemoryPreferences("original"),true)
+    let id = store.sessionID
+    for (const [next,model] of [["sdk","claude"],["direct","acode/local"],["acp","opencode/demo"]]) {
+      m.linkConversation(id,next)
+      id = next
+      const session = {store:{...store,sessionID:id,model}}
+      assert.equal(m.chatMemoryBudget(id),768)
+      assert.equal(m.sessionStore(session.store).project,"CobaltForge")
+      const delivery = m.pendingMemory(session,false,"cobalt signal")
+      assert.match(delivery.text,/Universal signal/)
+      assert.match(delivery.text,/Local cobalt/)
+      delivery.accept()
+      assert.ok(!m.pendingMemory(session,false,"cobalt signal")?.text)
+      m.setMemoryPaused(id,true)
+      assert.equal(m.pendingMemory(session,false,"cobalt signal"),undefined)
+      m.setMemoryPaused(id,false)
+    }
+    m.forkConversation(id,"copy")
+    m.setChatMemoryBudget("copy",1024)
+    const fork = {...store,sessionID:"copy"}
+    assert.equal(m.sessionStore(fork).project,"CobaltForge")
+    m.prepareBoxMemory(fork,"Compare Cobalt and Amber")
+    assert.equal(m.sessionStore(fork).project,undefined)
+    m.selectBoxMemory(fork,"Amber")
+    m.prepareBoxMemory(fork,"CobaltForge")
+    assert.equal(m.sessionStore(fork).project,"Amber")
+    assert.deepEqual(m.listMemories(m.sessionStore(fork)).map(n=>n.id),["where"])
+    assert.equal(m.sessionStore(store).project,"CobaltForge")
+    assert.equal(m.chatMemoryBudget("original"),768)
+    m.selectBoxMemory(fork,"*")
+    assert.equal(m.sessionStore(fork).project,undefined)
+    assert.throws(()=>m.selectBoxMemory(fork,"../private"))
+  `)
+})

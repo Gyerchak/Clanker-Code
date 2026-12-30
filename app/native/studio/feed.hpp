@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <charconv>
 #include <cstdio>
 #include <fcntl.h>
 #include <iostream>
@@ -11,7 +12,8 @@
 #include <unistd.h>
 
 namespace studio {
-struct Card { std::string kind, title, detail; };
+struct Card { std::string kind, title, detail, key{}, screenKey{}; };
+struct Screen { std::string name, key, kind, messageKey; };
 struct Worker {
   std::string key, name, status, info, task, progress;
   bool operator==(const Worker&) const = default;
@@ -25,11 +27,18 @@ class Feed {
   std::string pending, nextLabel, loadingId;
   std::vector<Room> next;
   Cards nextCards;
-  std::vector<std::string> nextScreens, screenKeys, nextScreenKeys;
+  std::vector<Screen> nextScreens;
   std::vector<Worker> nextCrew;
   std::string nextProject, photoId;
-  int photoIndex=-1;
-  bool readingPhoto=false;
+  unsigned serial=0, photoSerial=0;
+  std::size_t readingPhoto=0;
+  int mode=-1, page=0, angle=0;
+  static unsigned number(std::string_view s) {
+    unsigned value=0;
+    auto [end,error]=std::from_chars(s.data(),s.data()+s.size(),value);
+    if(error!=std::errc{} || end!=s.data()+s.size())throw std::runtime_error("Invalid media response");
+    return value;
+  }
   static constexpr int practiceArchive=18;
   static constexpr std::size_t pixelBytes=544u*306u*4u;
   bool catalog=false, factoryCatalog=false;
@@ -47,11 +56,14 @@ public:
   std::string workspace="Practice floor", detailId, bubble;
   std::vector<Room> rooms;
   Cards cards;
-  std::vector<std::string> screens;
+  std::vector<Screen> screens;
   std::vector<unsigned char> photo;
   std::string project, photoOwner;
   std::uint64_t imageRevision=0;
-  int picture=-1, requestedImage=-1;
+  int picture=-1, requestedImage=-1, pages=1;
+  bool finished=false;
+  int photoWidth() const { return photo.size()==pixelBytes*9?1632:544; }
+  int photoHeight() const { return photoWidth()*9/16; }
   float level=0;
   Buddy buddy;
   bool enabled=false, polish=false;
@@ -63,12 +75,21 @@ public:
     std::cout << '\n' << std::flush;
     if (!std::cout) quit=true;
   }
-  // The rail and the computer share one local preview and one request.
-  // An unchanged detail snapshot must not reissue an in-flight IMAGE.
-  void requestImage(int index) {
-    if(index<0 || index>=int(screens.size()) || requestedImage==index)return;
-    command("IMAGE",detailId+"\t"+std::to_string(index));
-    requestedImage=index;
+  void stopMedia() {
+    if(requestedImage>=0 && !finished)command("STOP");
+    requestedImage=picture=-1;
+    photo.clear();photoOwner.clear();
+    finished=false;pages=1;
+  }
+  // 0 is a silent rail still, 1 active playback, 2 a higher-resolution still.
+  void requestImage(int index,int view=0,int sheet=0,int rotation=0,bool replay=false) {
+    if(index<0 || index>=int(screens.size()))return;
+    if(!replay && index==requestedImage && view==mode && sheet==page && rotation==angle)return;
+    if(index!=requestedImage){photo.clear();picture=-1;pages=1;}
+    requestedImage=index;mode=view;page=sheet;angle=rotation;finished=false;
+    if(++serial==0)++serial;
+    command("MEDIA",detailId+"\t"+screens[index].key+"\t"+std::to_string(serial)+"\t"+
+      std::to_string(view)+"\t"+std::to_string(page)+"\t"+std::to_string(angle));
   }
   void connect() {
     int flags=fcntl(STDIN_FILENO,F_GETFL);
@@ -89,9 +110,9 @@ public:
     if(op=="C" || op=="FC") {
       next.clear(); nextLabel=v[1]; catalog=true; factoryCatalog=op=="FC";
     }
-    else if(op==(factoryCatalog?"FR":"R")&&catalog&&handle(v[1])&&next.size()<25000) {
+    else if(op==(factoryCatalog?"FR":"R")&&catalog&&handle(v[1])) {
       int n=0;
-      for(char ch:v[4]) if(ch>='0'&&ch<='9')n=std::min(n*10+(ch-'0'),factoryCatalog?99999999:999);
+      for(char ch:v[4]) if(ch>='0'&&ch<='9')n=std::min(n*10+(ch-'0'),99999999);
       next.push_back({std::string(v[1]),std::string(v[2]),std::string(v[3]),n,std::string(v[5]),{}});
       if(!factoryCatalog && handle(v[6])) next.back().factoryId=v[6];
     } else if(op==(factoryCatalog?"FN":"N")&&catalog&&!next.empty()&&next.back().id==v[1]&&!v[2].empty()) {
@@ -114,40 +135,45 @@ public:
       for(char ch:v[1])if(ch>='0'&&ch<='9')n=std::min(n*10+(ch-'0'),100);
       level=float(n)*.01f;
     } else if(op=="PIX" && handle(v[1])) {
-      if(v[2].empty() || v[2].size()>3 || v[2].find_first_not_of("0123456789")!=v[2].npos)
-        throw std::runtime_error("Invalid screenshot index");
-      photoId=v[1]; photoIndex=0;
-      for(char digit:v[2])photoIndex=photoIndex*10+digit-'0';
-      if(photoIndex>=128)throw std::runtime_error("Invalid screenshot index");
-      if(v[3]=="0"){
-        if(photoId==detailId && photoIndex==requestedImage){photo.clear();picture=photoIndex;photoOwner=photoId;++imageRevision;}
-      }
-      else if(v[3]==std::to_string(pixelBytes))readingPhoto=true;
-      else throw std::runtime_error("Invalid screenshot frame");
+      photoId=v[1];photoSerial=number(v[2]);readingPhoto=number(v[3]);
+      if(readingPhoto!=pixelBytes && readingPhoto!=pixelBytes*9)throw std::runtime_error("Invalid media frame");
+    } else if(op=="MEDIAEND" && v[1]==detailId && number(v[2])==serial && requestedImage>=0) {
+      finished=true;
+      auto count=number(v[3]);
+      if(!count){photo.clear();picture=requestedImage;photoOwner=detailId;}
+      pages=int(std::clamp(count,1u,999999999u));
     } else if(op=="D"&&handle(v[1])) {
-      loadingId=v[1];nextProject=v[2];nextScreens.clear();nextScreenKeys.clear();nextCrew.clear();
+      loadingId=v[1];nextProject=v[2];nextScreens.clear();nextCrew.clear();
       for(auto& a:nextCards)a.clear();
-    } else if(op=="S"&&!loadingId.empty()&&nextScreens.size()<128) {
-      nextScreens.emplace_back(v[1]);nextScreenKeys.emplace_back(v[2]);
+    } else if(op=="S"&&!loadingId.empty()) {
+      nextScreens.push_back({std::string(v[1]),std::string(v[2]),std::string(v[3]),std::string(v[4])});
     } else if(op=="G"&&!loadingId.empty()&&!v[1].empty()) {
       nextCrew.push_back({std::string(v[1]),std::string(v[2]),std::string(v[3]),std::string(v[4]),std::string(v[5]),std::string(v[6])});
     } else if(op=="DONE"&&!loadingId.empty()) {
-      if(detailId!=loadingId||screens!=nextScreens||screenKeys!=nextScreenKeys){photo.clear();photoOwner.clear();picture=requestedImage=-1;}
+      if(requestedImage>=0) {
+        const auto& key=screens[requestedImage].key;
+        auto found=std::find_if(nextScreens.begin(),nextScreens.end(),[&](const Screen& item){return item.key==key;});
+        if(detailId!=loadingId || found==nextScreens.end())stopMedia();
+        else {
+          requestedImage=int(found-nextScreens.begin());
+          if(picture>=0)picture=requestedImage;
+        }
+      }
       if(detailId!=loadingId||crew!=nextCrew)++crewRevision;
-      crew.swap(nextCrew);screenKeys.swap(nextScreenKeys);
+      crew.swap(nextCrew);
       detailId=loadingId;loadingId.clear();cards.swap(nextCards);screens.swap(nextScreens);
       project.swap(nextProject);++cardRevision;
     } else if(op=="FOCUS") focus=true;
     else if(op=="QUIT") quit=true;
     else if((op=="T"||op=="M"||op=="W")&&!loadingId.empty()) {
       auto& list=nextCards[op=="T"?0:op=="M"?1:2];
-      if(list.size()<500)list.push_back({std::string(v[1]),std::string(v[2]),std::string(v[3])});
+      list.push_back({std::string(v[1]),std::string(v[2]),std::string(v[3]),std::string(v[4]),std::string(v[5])});
     }
   }
   void poll() {
     if(!linked)return;
     std::array<char,32768> buf;
-    for(int pass=0;pass<12;pass++) {
+    for(int pass=0;pass<128;pass++) {
       auto size=read(STDIN_FILENO,buf.data(),buf.size());
       if(size<0&&(errno==EAGAIN||errno==EWOULDBLOCK||errno==EINTR))break;
       if(size<=0){quit=true;break;}
@@ -155,12 +181,12 @@ public:
       std::size_t start=0,end;
       for(;;) {
         if(readingPhoto) {
-          if(pending.size()-start<pixelBytes)break;
-          if(photoId==detailId && photoIndex==requestedImage){
-            photo.assign(pending.data()+start,pending.data()+start+pixelBytes);
-            picture=photoIndex; photoOwner=photoId; ++imageRevision;
+          if(pending.size()-start<readingPhoto)break;
+          if(photoId==detailId && photoSerial==serial && requestedImage>=0){
+            photo.assign(pending.data()+start,pending.data()+start+readingPhoto);
+            picture=requestedImage; photoOwner=photoId; ++imageRevision;
           }
-          readingPhoto=false;start+=pixelBytes;
+          start+=readingPhoto;readingPhoto=0;
           continue;
         }
         end=pending.find('\n',start);

@@ -1,5 +1,18 @@
 # Changelog
 
+## v6.30.0 — 2026-12-30
+
+- In Studio and Factory, click a computer with either mouse button to walk there and open the project PC on arrival. Clear aisles use direct routes. E switches to the orchestrator or worker record.
+- Galleries now follow the selected project, newest first, with no fixed media count. Browse files with Left and Right, messages with Up and Down, and zoom with either mouse button. Exact references take priority over a nearby message within two minutes. Unlinked files are marked.
+- Play local video with sound, GIFs and audio. Scroll through PDF pages or rotate self-contained 3D meshes with the wheel. The workspace guide lists supported formats and optional local tools.
+- Factory includes recorded workers across a project’s sessions, including earlier Claude branches and archived Codex families. Past workers gather at separate tables. Active workers animate in both rooms unless reduced motion is on. Studio keeps its active or recent team.
+
+## v6.29.0 — 2026-12-30
+
+- Right-click Memory to configure automatic relevance, recent entries, extractive summaries, a 4,096-token default with a per-chat override and possible conflicts. These start on when memory is enabled. Index in context remains optional.
+- All providers and harnesses in Clanker-Code use the same project library. A Box can combine shared notes with the selected project, and linked conversations keep their choices when switching models. Long notes are searchable beyond the old preview cutoff.
+- Archivise starts on after nine unused compactions. Check archive starts on for historical or missing matches. Restore notes in the picker. Auto-forget below Auto-learn starts off and closes notes only in this chat after six unused compactions. Both thresholds are editable. No files are deleted.
+
 ## v6.28.0 — 2026-12-29
 
 - Left-click **Styles**, **Studio workflows**, **Dictionaries** or **Expressions** in the right sidebar to pause or resume that group without losing your choices. Empty groups open their picker. Right-click to edit selections and Ctrl+click **Dictionaries** to cycle the display language.

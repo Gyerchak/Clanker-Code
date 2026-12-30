@@ -6,20 +6,54 @@ Choose **Game** above **Workflow map**, type `/game`, or press **G** in the term
 
 **Studio** puts the standing orchestrator at the center of each session’s first room. Look for the gold **LEAD** badge. Selecting a session walks you to that orchestrator. Subagents sit at their own computers. If nobody is running, it shows the most recently active workers instead. The number of worker seats follows the harness’s configured concurrent limit. With no limit, Studio shows all running workers or the last three when idle. An enabled **Talk** companion follows you separately.
 
-Open **Factory** directly from the sidebar, the workflow map, `/factory` or `clanker --factory`. Each project has one open hall. Its lead stands at the entrance. Workers from related sessions share long workbenches, with recent assignments nearest the door. **F** opens project search. **[** and **]** switch projects. Click a name to walk to a worker or click their robot to inspect the assignment. **G** opens the gallery when a preview is available. **H** switches between Studio and Factory. From Studio, select a session first to visit its project.
+Open **Factory** from the sidebar, the workflow map, `/factory` or `clanker --factory`. Each project has one hall. Running and paused workers keep their computers. Past workers sit at separate tables, with the most recent assignments first in each group. Click a worker’s name to walk to them or click the robot to inspect their record.
 
-- **WASD** or **arrows** move your character. Right-click a floor tile to walk to it. Collect the gold energy cells around the office. **R** starts another round.
-- **Left-click** a project computer to browse screenshots alongside recent messages. Left-click a named robot to see its assignment, progress and details. The **E** prompt identifies the nearby role. Press **E** in the orchestrator’s panel for the project PC, or in a subagent’s panel for that worker’s own task and progress. Only the orchestrator can show the latest session reply. These answers come from the saved session. They leave the conversation unchanged.
-- **E** or **Space** inspects a nearby desk. **F** searches the session list. Select a result with Enter or click a desk to walk there. A lift takes you closer to distant rooms.
-- **Tab** cycles between Tasks, Messages and Work while inspecting a session. Click a row for details. Scroll with the wheel or Page Up and Page Down. **Esc** returns to the list.
-- **C** asks your companion for a local tip. The character chosen under `/talk-settings` can follow you and read the tip aloud. The game uses a fixed list of tips and makes no model requests.
+- **F** searches sessions in Studio and projects in Factory. **[** and **]** switch projects. **H** switches views. Select a Studio session first to visit its project.
+- **WASD** or **arrows** move your character. Right-click a floor tile to walk there. In Studio, collect gold energy cells and press **R** to start another round.
+- Click the lead or project computer to walk over and open the **Project PC** on arrival. **Esc** cancels the walk. **E** or **Space** inspects a nearby station.
+- **Tab** cycles between Tasks, Messages and Work in a selected Studio session. Click a row for details. Use the wheel or Page Up and Page Down to scroll. **Esc** returns to the list.
+- **C** asks your companion for a local tip. The character chosen under `/talk-settings` can follow you and read the tip aloud.
 - **P** pauses play and opens the menu. Use **M** there for reduced motion. **Ctrl+Q** closes only the game. Your agents continue working. **F5** requests a fresh session list.
 
-Run `clanker --game` from a project folder to open its saved session index without starting an agent. The separate `clanker-game` executable is a practice floor with fictional sessions. It can run independently. Use `clanker-game --self-test` to check the game logic without opening a display.
+Run `clanker --game` from a project folder to browse saved sessions without starting an agent. The separate `clanker-game` executable is a practice floor with fictional sessions. Use `clanker-game --self-test` to check the game logic without opening a display.
 
-The native client receives display text, metadata and local thumbnails through private pipes. It can request a numbered room, image or recorded answer, refresh the list or select a built-in tip. It cannot run session commands, open project files or submit chat messages. The session view shows up to 180 recent messages and 300 tasks from the last 500 transcript entries, prioritizing live work. Factory displays the newest matching screenshot automatically. The workstation checks for updates every five seconds and shows up to 128 recent images. Clanker-Code groups dated runs in `work/` by project name and recorded tool paths. If the main work directory is empty, the game can use the current or registered Clanker-Box, including the default Desktop box. Runs without a reliable match to a box project appear in **Work captures**. Check this gallery if a run has a generic folder name.
+### Project PC
 
-Local FFmpeg decodes PNG, JPEG and WebP files up to 12 MiB. The bounded scan looks for test and preview images in folders such as `checks/`, `verify/`, `tests/screenshots/` and `showcase/`. It skips links and protected names. The local browser receives thumbnails on demand. Paired clients cannot request the catalog or images. Browsing does not run tests, create new captures, resume conversations or contact a model.
+Studio shows the selected conversation. Factory combines messages from matching project sessions and previews the newest capture automatically. Click the preview or press **G** in Factory to open the gallery. The PC lists media newest first and checks for changes every five seconds while the game is unpaused. Refreshing keeps your selection if the file is unchanged.
+
+| Control inside the PC | Action |
+| --- | --- |
+| Left / Right | Browse media and follow the linked message. |
+| Up / Down | Browse messages and show a linked file when available. |
+| Enter or either mouse button on the preview | Toggle zoom. |
+| Space / R | Stop or replay a video, animation or audio track with Space. R restarts it. |
+| Mouse wheel | Turn PDF pages, rotate a model or scroll messages for other media. |
+| E outside zoom | Switch between the project PC and orchestrator, or between a worker’s record and their own workstation. |
+| Esc | Leave zoom first, then close the PC. |
+
+The PC matches recorded file references first. A short filename works only if it identifies one file. Otherwise the PC can use a message without a file reference within two minutes of the file’s modification time. This timing match is an estimate. **No matching link** means the displayed message and file have no established connection.
+
+Factory includes recorded worker launches beyond the recent task list, including nested Codex workers from archived parents and Claude launches from earlier branches. These extra records contribute workers only. The session picker and conversation history keep their normal scope. Workers without a clear project stay in a separate workspace hall. The roster depends on the records saved locally. Other engines may expose only the launches in the saved chat. The Tasks panel still shows up to 300 tasks from the last 500 transcript entries.
+
+### Local media
+
+Clanker-Code groups dated runs in `work/` with matching `Projekt/` folders using project names and recorded paths. When the main work directory is empty, the game can use a current or registered Clanker-Box, including the default Desktop box. Check **Work captures** for unmatched runs in a box. A session that references several conflicting projects stays unassigned.
+
+For still images, use capture names or folders such as `checks/`, `verify/`, `tests/screenshots/`, `media/` or `showcase/`. Other supported media can also appear directly in a project or run. The gallery skips links, protected names and common source, dependency and cache folders. The Work list can still show filenames and sizes. The gallery has no fixed item count.
+
+| Media | Recognized extensions | Local tools |
+| --- | --- | --- |
+| Still images | JPG, JPEG, PNG, BMP, WebP, AVIF, TIF, TIFF | FFmpeg |
+| Animation and video | GIF, APNG, MP4, M4V, MOV, MKV, WebM, AVI | FFmpeg and ffprobe for video sound |
+| Audio with waveform | WAV, OGA, OGG, Opus, MP3, M4A, AAC, FLAC | FFmpeg |
+| Documents | PDF | Poppler’s `pdfinfo` and `pdftoppm` |
+| 3D meshes | GLB, glTF, OBJ, STL, PLY, FBX, BLEND | Blender, Bubblewrap and `prlimit` |
+
+For sound, install `mpv` or PipeWire’s `pw-play` and choose a working system audio output. FFmpeg needs the `fd` protocol and the relevant codecs. A missing player can leave video silent. A recognized file can still fail to preview if a decoder is missing or the file exceeds rendering limits.
+
+The 3D preview uses neutral lighting and material. Use self-contained meshes with embedded geometry. External files, scene effects and animations are unavailable. The Linux helper expects `blender`, `bwrap` and `prlimit` in `/usr/bin`, with Bubblewrap support for `--ro-bind-fd`. Rendering has a 30-second timeout and a 6 GiB address-space limit.
+
+The game receives display text, metadata and rendered frames over private pipes. It requests only catalogued items. Browsing leaves chats unchanged and makes no model calls. The local browser can request thumbnails. Paired clients cannot request the local gallery.
 
 ### Graphics and other clients
 

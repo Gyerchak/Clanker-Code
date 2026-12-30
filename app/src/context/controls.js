@@ -16,6 +16,7 @@ import { accessEngineName } from "./access"
 import { catalog } from "./catalog"
 import { preferenceControl, studioControl, memoryControl } from "./preferences"
 import { config } from "./config"
+import { memoryOptions } from "./memory-options.js"
 import { currentFollowupMode, queueOrganized, queueTogether } from "./queueconfig"
 import { providerKind } from "./providers"
 import { applicableSchedule, describeEntry, fableFallback, fableUpgrade, orchestrator, scheduleOf, subagentRouting, untilText, whenText } from "./session"
@@ -172,6 +173,8 @@ export function controlRows(s, phone) {
   const delivery = followupControl(s)
   const schedules = scheduleControls(s)
   const mcp = mcpSummary(s.mcp)
+  const memory = memoryControl(s)
+  const autoForget = memoryOptions(config).autoForget
   return [
     { id:"thinking", icon:sidebarChoice(config, s.sessionID, "thinking") === "hide"?"○":"◉", on:sidebarChoice(config, s.sessionID, "thinking") !== "hide", label:"Thinking summaries", click:"session.toggle.thinking", right:"session.expand.thinking" },
     { id:"thinking-expanded", icon:"▾", on:sidebarChoice(config, s.sessionID, "thinkingExpanded") ?? sidebarChoice(config, s.sessionID, "transcriptDetail")==="high", label:"Expand summaries", click:"session.expand.thinking" },
@@ -188,8 +191,12 @@ export function controlRows(s, phone) {
     briefControl(s),
     groupControl(mix, "dictionary"),
     groupControl(mix, "expressions"),
-    ...[memoryControl(s)].filter((row) => row.available),
+    ...[memory].filter((row) => row.available),
     { id:"auto-learn", icon:"◉", on:sidebarChoice(config, s.sessionID, "memoryLearn")!==false, label:"Auto-learn", click:"memory.learn", right:"memory.list" },
+    ...(memory.available ? [
+      { id:"auto-forget", icon:autoForget ? "◉" : "○", on:autoForget && memory.on, color:"success", label:`Auto-forget · ${autoForget ? "on" : "off"}`,
+        click:"memory.auto-forget", right:"memory.auto-forget.settings", action:"Left toggle · Right settings" },
+    ] : []),
     { id:"mcp", icon:"⊙", on:!!mcp.active, color:mcp.failed?"warning":"success", label:"MCP servers", extra:" · "+mcp.label, click:"mcp.list", right:"mcp.settings" },
     { id:"promptqueue", icon:"≡", on:true, label:"Prompt queue", click:"prompts.queue", right:"prompts.schedule" },
     ...(delivery ? [

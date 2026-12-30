@@ -410,7 +410,7 @@ function spawnColumns(db) {
   if (columns.has("child_thread_id") && columns.has("parent_thread_id")) return columns
 }
 
-function listCodex(cwd, ids, workerIds) {
+function listCodex(cwd, ids, workerIds, factoryWorkers) {
   const out = []
   const file = path.join(harnessHome("codex"), "state_5.sqlite")
   const matches = historyMatcher(cwd, file)
@@ -428,6 +428,9 @@ function listCodex(cwd, ids, workerIds) {
       for (const edge of db.prepare("SELECT child_thread_id FROM thread_spawn_edges WHERE parent_thread_id IS NOT NULL").iterate())
         workerIds.add(edge.child_thread_id)
     }
+    // Factory reads the local spawn graph once for the whole catalog.
+    // Other session pickers continue to omit archives and pay no scan cost.
+    const tree=factoryWorkers && workerTree(db,matches)
     const fields = ["id", "cwd", "title", "name", "first_user_message", "preview", "archived", "source",
       "attached_thread_parent_id", "has_user_event", "updated_at_ms", "updated_at", "created_at"].filter(key => columns.has(key))
     const select = "SELECT " + fields.join(",") + " FROM threads"
@@ -438,15 +441,17 @@ function listCodex(cwd, ids, workerIds) {
         workerIds?.add(row.id)
         continue
       }
-      if (row.archived || workerIds?.has(row.id)) continue
-      if (!matches(row.cwd)) continue
-      if (!row.has_user_event && !row.name && !row.title && !row.first_user_message && !config.harnessTitles?.[row.id]) continue
+      if (workerIds?.has(row.id) || !matches(row.cwd)) continue
+      const children=tree?.(row.id)
+      if(children?.length) factoryWorkers.set(row.id,children)
+      const factoryOnly=row.archived || (!row.has_user_event && !row.name && !row.title && !row.first_user_message && !config.harnessTitles?.[row.id])
+      if(factoryOnly && !children?.length) continue
       const raw = row.name || row.title || row.first_user_message || row.preview || row.id
       const title = titleOf(raw) || row.id
       let lastModified = Number(row.updated_at_ms) || 0
       if (!lastModified && row.updated_at) lastModified = Number(row.updated_at) * (Number(row.updated_at) > 1e12 ? 1 : 1000)
       if (!lastModified && row.created_at) lastModified = Number(row.created_at) * (Number(row.created_at) > 1e12 ? 1 : 1000)
-      out.push({ sessionId: row.id, summary: title, firstPrompt: title, lastModified, engine: "codex", ...renamed(row.id) })
+      out.push({ sessionId: row.id, summary: title, firstPrompt: title, lastModified, engine: "codex", ...(factoryOnly && {factoryOnly:true}), ...renamed(row.id) })
     }
   } catch (error) {
     log("codex sessions list", String(error))
@@ -479,7 +484,7 @@ function codexHasSession(id) {
 // ---------------------------------------------------------------------------
 
 /** Every session the window's harness stores hold for this directory (main + clanker-box each their own store). */
-export function listHarnessSessions(cwd, ids, { codexWorkers } = {}) {
+export function listHarnessSessions(cwd, ids, { codexWorkers, factoryWorkers } = {}) {
   if (!cwd) return []
   const all = new Map()
   const engines = ids && new Set(ids.map(id => config.sessionEngines?.[id]))
@@ -492,7 +497,7 @@ export function listHarnessSessions(cwd, ids, { codexWorkers } = {}) {
   }
   for (const [engine, read] of [["dsh", listDsh], ["opencode", listOpencode], ["codex", listCodex]]) {
     if (engines && !engines.has(undefined) && !engines.has(engine)) continue
-    const list = read(cwd, ids, engine === "codex" ? codexWorkers : undefined)
+    const list = engine==="codex" ? read(cwd,ids,codexWorkers,factoryWorkers) : read(cwd,ids)
     for (const item of list) if (!all.has(item.sessionId)) all.set(item.sessionId, item)
   }
   // Native exclusions also apply to portable index entries merged earlier.
@@ -632,6 +637,25 @@ export function codexChildRows(db, parent, rollouts = false) {
   return parent ? query.all(parent) : query.all()
 }
 
+function workerTree(db,matches) {
+  const byParent=new Map()
+  for (const row of codexChildRows(db, undefined, true)) {
+    if(!matches(row.cwd)) continue
+    if (!byParent.has(row.parent)) byParent.set(row.parent,[])
+    byParent.get(row.parent).push(row)
+  }
+  return id=>{
+    if(!byParent.has(id))return []
+    const seen=new Set([id]), children=[]
+    for (const parent of seen) for (const row of byParent.get(parent) ?? []) {
+      if (seen.has(row.id)) continue
+      seen.add(row.id)
+      children.push({...row,start:row.created_at*1000})
+    }
+    return children
+  }
+}
+
 // Archived sessions are not in the live worker monitor. Read only their
 // local spawn tree, including nested workers, without opening child rollouts.
 export function recordedWorkers(id,cwd) {
@@ -641,18 +665,7 @@ export function recordedWorkers(id,cwd) {
     const matches=historyMatcher(cwd,file)
     db=new DatabaseSync(file,{readOnly:true})
     if (!matches(db.prepare("SELECT cwd FROM threads WHERE id=?").get(id)?.cwd)) return []
-    const byParent=new Map()
-    for (const row of codexChildRows(db, undefined, true)) {
-      if (!byParent.has(row.parent)) byParent.set(row.parent,[])
-      byParent.get(row.parent).push(row)
-    }
-    const seen=new Set([id]), children=[]
-    for (const parent of seen) for (const row of byParent.get(parent) ?? []) {
-      if (seen.has(row.id) || !matches(row.cwd)) continue
-      seen.add(row.id)
-      children.push({...row,start:row.created_at*1000})
-    }
-    return children
+    return workerTree(db,matches)(id)
   } catch { return [] }
   finally { db?.close() }
 }

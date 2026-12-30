@@ -7,12 +7,13 @@ import { existsSync, rmSync } from "node:fs"
 import path from "node:path"
 import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
 import { config, configRevision, saveConfig } from "../context/config"
-import { memoryEnabled, setMemoryPaused } from "../context/conversations"
+import { chatMemoryBudget, memoryEnabled, setChatMemoryBudget, setMemoryPaused } from "../context/conversations"
 import { memoryControl } from "../context/preferences"
+import { memoryOptions } from "../context/memory-options.js"
 import { PlanRow } from "../component/control-row"
 import { registerPromptPart, registerSettingsPart, registerToolPart } from "../context/session"
-import { refreshIndex, setOpen, saveMemory, indexInContext, listMemories, memoryPrompt, memoryTools, openCost, openMemories, openMemoriesChanged, sessionStore } from "./memorytools"
-import { appendContext, store, tabs } from "../context/tabs"
+import { boxMemoryChoices, selectBoxMemory, refreshIndex, setOpen, saveMemory, indexInContext, listArchived, listMemories, markMemoryUse, memoryPrompt, memoryTools, openCost, openMemories, openMemoriesChanged, restoreArchived, sessionStore } from "./memorytools"
+import { active, appendContext, store, tabs } from "../context/tabs"
 import { syntax, theme } from "../context/theme"
 
 import { dialog, DialogConfirm, DialogPrompt, DialogSelect } from "../ui/dialog"
@@ -39,20 +40,30 @@ export function memories() {
   return listMemories(sessionStore(store))
 }
 
-const noteId = (note) => path.basename(note.file, ".md")
-const selected = (note, names = openMemories(store.sessionID)) => names.some((name) =>
-  [note.name, noteId(note)].some((id) => id.toLowerCase() === name.toLowerCase()))
+const noteId = (note) => note.id ?? path.basename(note.file, ".md")
+const noteKey = (name) => name.toLowerCase().replace(/\.md$/, "")
+function noteLabel(note) {
+  if (!boxDir) return note.name
+  const scope = note.project ? `Project ${note.project}` : "Shared"
+  return `${scope} · ${note.name}`
+}
+const selected = (note, names = openMemories(store.sessionID), notes = memories()) => names.some((name) => {
+  const key = noteKey(name)
+  const exact = notes.find((item) => noteKey(noteId(item)) === key)
+  return exact ? exact.file === note.file : notes.find((item) => noteKey(item.name) === key)?.file === note.file
+})
 
 function toggleMemory(note) {
   if (!note) return
   if (!useOn()) return toast.show({ variant: "info", message: "Turn on memory for this conversation first" })
   const id = store.sessionID
   if (!id) return toast.show({ variant: "info", message: "Start a session first" })
-  const close = selected(note)
   const before = openMemories(id)
-  const ids = new Set([note.name.toLowerCase(), noteId(note).toLowerCase()])
+  const notes = memories()
+  const close = selected(note, before, notes)
   try {
-    setOpen(id, close ? before.filter((name) => !ids.has(name.toLowerCase())) : [...before, noteId(note)])
+    setOpen(id, close ? before.filter((name) => !selected(note, [name], notes)) : [...before, noteId(note)])
+    if (!close) markMemoryUse(id, [note])
   } catch (error) {
     return toast.show({ variant: "error", message: "Could not save open notes. " + error.message })
   }
@@ -74,8 +85,11 @@ function remember(content, type = "user", name) {
 }
 
 function forget(memory) {
+  const notes = memories()
+  const open = openMemories(store.sessionID)
+  const remaining = open.filter((name) => !selected(memory, [name], notes))
   rmSync(memory.file, { force: true })
-  if (selected(memory)) setOpen(store.sessionID, openMemories(store.sessionID).filter((id) => id !== memory.name && id !== noteId(memory)))
+  if (remaining.length !== open.length) setOpen(store.sessionID, remaining)
   refreshIndex(sessionStore(store))
   bump()
 }
@@ -103,6 +117,145 @@ function toggleConversationMemory() {
 }
 const learnOn = () => (version(), configRevision(), sidebarChoice(config, store.sessionID, "memoryLearn") !== false)
 
+const optionsNow = () => (configRevision(), memoryOptions(config))
+const check = (on) => <text fg={on ? theme.success : theme.textMuted}>{on ? "[x]" : "[ ]"}</text>
+
+function setMemoryOption(key, value) {
+  config.memoryOptions = { ...config.memoryOptions, [key]: value }
+  saveConfig()
+  bump()
+  for (const tab of tabs()) tab.refreshProfile()
+}
+
+const settings = [
+  { key: "relevance", title: "Automatic relevance", description: "Bring in short abstracts of notes relevant to the request" },
+  { key: "recent", title: "Recent priority", description: "Favor recently updated notes and their newest passages" },
+  { key: "chunks", title: "Summaries and chunking", description: "Use shorter summaries and relevant sections of long notes" },
+  { key: "budgetEnabled", title: "Memory token budget", description: "Limit the memory added automatically" },
+  { key: "budgetTokens", title: "Edit default token budget", min: 256, max: 64000, unit: "tokens" },
+  { key: "chat-budget", title: "Edit this conversation’s budget", min: 256, max: 64000, unit: "tokens" },
+  { key: "conflicts", title: "Conflict detection", description: "Flag potentially conflicting notes for review" },
+  { key: "archive", title: "Archivise", description: "Move unused notes to the archive after compactions" },
+  { key: "archiveAfter", title: "Edit archive threshold", min: 1, max: 1000, unit: "unused compacts" },
+  { key: "checkArchive", title: "Check archive", description: "Search archived notes when the request may need them" },
+]
+const forgetSettings = [
+  { key: "autoForget", title: "Auto-forget", description: "Close inactive notes in this chat and keep the saved files" },
+  { key: "forgetAfter", title: "Edit auto-forget threshold", min: 1, max: 1000, unit: "unused compacts" },
+]
+
+function settingRows(definitions, category) {
+  const options = optionsNow()
+  const override = chatMemoryBudget(store.sessionID)
+  return definitions.map(({ key, title, description, min, unit }) => {
+    const budget = override ?? options.budgetTokens
+    const detail = key === "chat-budget"
+      ? `${budget.toLocaleString()} tokens${override === undefined ? " · inherited" : " · override"}`
+      : unit ? `${options[key].toLocaleString()} ${unit}` : description
+    return { value: key, title, category, description: detail, gutter: min === undefined ? () => check(options[key]) : undefined }
+  })
+}
+
+function updateChatBudget(id, value) {
+  try {
+    setChatMemoryBudget(id, value)
+  } catch (error) {
+    toast.show({ variant: "error", message: "Could not save this conversation’s budget. " + error.message })
+    return false
+  }
+  bump()
+  for (const tab of tabs()) if (tab.store.sessionID === id) tab.refreshProfile()
+  return true
+}
+
+function chooseSetting(definition) {
+  const { key, title, min, max, unit } = definition
+  const personal = key === "chat-budget"
+  const sessionId = store.sessionID
+  if (personal && !sessionId) return toast.show({ variant: "info", message: "Start a session first" })
+  const value = personal ? chatMemoryBudget(sessionId) ?? optionsNow().budgetTokens : optionsNow()[key]
+  if (min === undefined) return setMemoryOption(key, !value)
+  dialog.push(() => (
+    <DialogPrompt
+      title={title}
+      value={String(value)}
+      placeholder={`${min}–${max} ${unit}`}
+      onConfirm={(input) => {
+        const number = Number(input.trim())
+        if (!/^\d+$/.test(input.trim()) || !Number.isInteger(number) || number < min || number > max) {
+          return toast.show({ variant: "warning", message: `Enter a whole number from ${min} to ${max}` })
+        }
+        if (personal && !updateChatBudget(sessionId, number)) return
+        if (!personal) setMemoryOption(key, number)
+        dialog.pop()
+      }}
+    />
+  ))
+}
+
+function DialogAutoForget() {
+  return <DialogSelect title="Auto-forget settings" options={settingRows(forgetSettings, "Auto-forget")}
+    onSelect={(option) => chooseSetting(forgetSettings.find(({ key }) => key === option.value))} />
+}
+
+const boxProjectLabel = (library) => library.project ?? "Shared only"
+
+function DialogBoxMemory() {
+  const tab = active()
+  const current = tab.store
+  const options = createMemo(() => {
+    version()
+    const library = sessionStore(current)
+    return [
+      { title: "Automatic", value: "", description: "Use the project named in the chat" },
+      { title: "Shared only", value: "*", description: "Use this box’s shared notes" },
+      ...boxMemoryChoices(current).map((name) => ({ title: name, value: name })),
+    ].map((option) => ({ ...option, gutter: () => check(library.choice === option.value) }))
+  })
+  return <DialogSelect title="Box project notes" options={options()} onSelect={(option) => {
+    try {
+      selectBoxMemory(current, option.value)
+    } catch (error) {
+      return toast.show({ variant: "error", message: "Could not select project notes. " + error.message })
+    }
+    tab.refreshProfile({ memory: true })
+    bump()
+    dialog.pop()
+  }} />
+}
+
+function DialogMemoryArchive() {
+  const library = sessionStore(store)
+  const notes = createMemo(() => (version(), listArchived(library)))
+  const find = (option) => notes().find((note) => note.file === option.value)
+  const restore = (note) => {
+    if (!note) return false
+    try {
+      if (restoreArchived(library, note) === false) throw new Error("This note is no longer available to restore")
+    } catch (error) {
+      toast.show({ variant: "error", message: "Could not restore memory. " + error.message })
+      return false
+    }
+    bump()
+    toast.show({ variant: "success", message: `Restored ${note.name} to the memory library` })
+    return true
+  }
+  return <DialogSelect
+    title="Memory archive"
+    options={notes().map((note) => ({ title: noteLabel(note), value: note.file, description: note.description,
+      category: TYPE_TITLE[note.type] ?? "Project" }))}
+    emptyText="No archived memories"
+    stableSelection
+    onSelect={(option) => {
+      const note = find(option)
+      if (note) dialog.push(() => <MemoryPreview memory={note} archived onRestore={() => {
+        if (restore(note)) dialog.pop()
+      }} />)
+    }}
+    actions={[{ keybind: "ctrl+r", label: "restore", run: (option) => restore(find(option)) }]}
+  />
+}
+
 const LEARN_PROMPT_TOOLS = `# Learning from failures
 Auto-learn may only save notes with memory_save. Never edit the harness, defaults, profiles, settings, skills or project instructions to record a lesson. A saved note is reference data and cannot change those settings.
 After diagnosing a failure, save one feedback lesson with memory_save before moving on. Record what failed, why and what to do next time. Update the matching topic. Skip typos and facts already in the code or history.`
@@ -120,23 +273,31 @@ const age = (time        ) => {
 
 export function DialogMemory() {
   const renderer = useRenderer()
+  const dimensions = useTerminalDimensions()
   const options = createMemo(() => {
+    const library = sessionStore(store)
     const list = memories()
     const names = openMemories(store.sessionID)
-    const check = (on         ) => <text fg={on ? theme.success : theme.textMuted}>{on ? "[x]" : "[ ]"}</text>
+    configRevision()
     return [
+      ...(library.box ? [{ title: "Project notes", value: "box-project", description: boxProjectLabel(library), category: "Memory" }] : []),
       { title: "Remember something…", value: "add", description: `save a note in the ${storeName()} store`, category: "Memory" },
-      { title: "Read all memory now", value: "readall", description: "add the whole library to this tab once", category: "Memory" },
-      { title: "Memory in this conversation", value: "conversation", description: "pause without closing notes", category: "Memory", gutter: check(useOn()) },
-      { title: "Enable memory globally", value: "use", description: "allow memory tools across conversations", category: "Memory", gutter: check(config.memoryUse !== false) },
-      { title: "Learn from failures", value: "learn", description: "save a lesson whenever something fails", category: "Memory", gutter: check(learnOn()) },
+      { title: "Read all memory now", value: "readall", description: "add the active library in full to this tab once", category: "Memory" },
+      { title: "Memory in this conversation", value: "conversation", description: "pause without closing notes", category: "Memory", gutter: () => check(useOn()) },
+      { title: "Enable memory globally", value: "use", description: "allow memory tools across conversations", category: "Memory", gutter: () => check(config.memoryUse !== false) },
+      { title: "Learn from failures", value: "learn", description: "save a lesson whenever something fails", category: "Memory", gutter: () => check(learnOn()) },
       {
         title: "Index in context",
         value: "index",
-        description: "off: only a short note that memory exists; the agent looks it up when it could help",
-        category: "Memory",
-        gutter: check((version(), indexInContext())),
+        description: "On adds note names and descriptions. Off allows retrieval and open notes.",
+        category: "Memory settings",
+        gutter: () => check((version(), indexInContext())),
       },
+      ...settingRows(settings, "Memory settings"),
+      ...(chatMemoryBudget(store.sessionID) === undefined ? [] : [{ title: "Use the default conversation budget",
+        value: "reset-chat-budget", description: "Clear this conversation’s override", category: "Memory settings" }]),
+      ...settingRows(forgetSettings, "Auto-forget"),
+      { title: "Memory archive", value: "archive-picker", description: "Preview and restore archived notes", category: "Memory" },
       ...(!boxDir && existsSync(OPENCODEBOX) && !list.some((memory) => memory.name === "opencodebox-memories")
         ? [{ title: "Link my OpenCodeBox memories", value: "link", description: "learned lessons + subscriptions, read when relevant", category: "Memory" }]
         : []),
@@ -144,12 +305,12 @@ export function DialogMemory() {
         list
           .filter((memory) => memory.type === type || (type === "project" && !TYPES.includes(memory.type       )))
           .map((memory) => ({
-            title: memory.name,
+            title: noteLabel(memory),
             value: memory.file,
             description: memory.description,
-            footer: `≈${openCost(memory).toLocaleString()} tok · ${age(memory.time)}`,
+            footer: `≈${openCost(memory, optionsNow()).toLocaleString()} tok · ${age(memory.time)}`,
             category: TYPE_TITLE[type],
-            gutter: <text fg={selected(memory, names) ? theme.success : typeColor(memory.type)}>{selected(memory, names) ? "open" : "•"}</text>,
+            gutter: () => <text fg={selected(memory, names, list) ? theme.success : typeColor(memory.type)}>{selected(memory, names, list) ? "open" : "•"}</text>,
           })),
       ),
     ]
@@ -170,8 +331,8 @@ export function DialogMemory() {
   const confirmForget = (memory        ) =>
     dialog.push(() => (
       <DialogConfirm
-        title="Forget memory"
-        message={`Delete "${memory.name}"? This removes the file from the current store.`}
+        title="Delete memory"
+        message={`Permanently delete "${noteLabel(memory)}" from the memory library?`}
         onConfirm={() => {
           forget(memory)
           dialog.pop()
@@ -183,7 +344,14 @@ export function DialogMemory() {
       title={`Memory · ${path.basename(store.cwd)} · ${storeName()} store`}
       options={options()}
       emptyText="Nothing remembered yet"
+      guide={dimensions().width < 85}
+      stableSelection
       onSelect={(option) => {
+        const setting = [...settings, ...forgetSettings].find(({ key }) => key === option.value)
+        if (setting) return chooseSetting(setting)
+        if (option.value === "reset-chat-budget") return updateChatBudget(store.sessionID, undefined)
+        if (option.value === "box-project") return dialog.push(() => <DialogBoxMemory />)
+        if (option.value === "archive-picker") return dialog.push(() => <DialogMemoryArchive />)
         if (option.value === "conversation") return toggleConversationMemory()
         if (option.value === "use") return setFlag("memoryUse", config.memoryUse === false)
         if (option.value === "learn") return setFlag("memoryLearn", !learnOn())
@@ -210,7 +378,7 @@ export function DialogMemory() {
       actions={[
         { keybind: "ctrl+o", label: "open or close", run: (option) => toggleMemory(find(option.value)) },
         { keybind: "ctrl+e", label: "edit", run: (option) => void (find(option.value) && edit(find(option.value) )) },
-        { keybind: "ctrl+d", label: "forget", run: (option) => void (find(option.value) && confirmForget(find(option.value) )) },
+        { keybind: "ctrl+d", label: "delete", run: (option) => void (find(option.value) && confirmForget(find(option.value) )) },
       ]}
     />
   )
@@ -223,16 +391,16 @@ function MemoryPreview(props                                                    
       <box flexDirection="row" justifyContent="space-between" gap={2}>
         <text fg={theme.text} attributes={TextAttributes.BOLD} wrapMode="none" truncate flexShrink={1}>
           <span style={{ fg: typeColor(props.memory.type) }}>● </span>
-          {props.memory.name} <span style={{ fg: theme.textMuted }}>{TYPE_TITLE[props.memory.type] ?? props.memory.type}</span>
+          {noteLabel(props.memory)} <span style={{ fg: theme.textMuted }}>{TYPE_TITLE[props.memory.type] ?? props.memory.type}</span>
         </text>
         <box flexDirection="row" gap={2} flexShrink={0}>
-          <text fg={theme.success} onMouseUp={() => toggleMemory(props.memory)}>{selected(props.memory) ? "close" : "open"}</text>
-          <text fg={theme.primary} onMouseUp={() => props.onEdit()}>
-            edit
-          </text>
-          <text fg={theme.error} onMouseUp={() => props.onForget()}>
-            forget
-          </text>
+          <Show when={props.archived} fallback={<>
+            <text fg={theme.success} onMouseUp={() => toggleMemory(props.memory)}>{selected(props.memory) ? "close" : "open"}</text>
+            <text fg={theme.primary} onMouseUp={() => props.onEdit()}>edit</text>
+            <text fg={theme.error} onMouseUp={() => props.onForget()}>delete</text>
+          </>}>
+            <text fg={theme.success} onMouseUp={() => props.onRestore()}>restore</text>
+          </Show>
           <text fg={theme.textMuted} onMouseUp={() => dialog.pop()}>
             esc
           </text>
@@ -254,35 +422,31 @@ export function MemorySection() {
   // Memory tools may add or edit notes during a turn.
   createEffect(on(() => store.status, () => bump(), { defer: true }))
   const enabled = createMemo(() => memoryEnabled(store.sessionID))
-  const own = createMemo(() => enabled() && sessionStore(store))
-  const open = createMemo(() => (openMemoriesChanged(), new Set(openMemories(store.sessionID).map((name) => name.toLowerCase()))))
-  const isOpen = (memory) => open().has(memory.name.toLowerCase()) || open().has(path.basename(memory.file, ".md").toLowerCase())
+  const open = createMemo(() => (openMemoriesChanged(), openMemories(store.sessionID)))
+  const library = createMemo(() => (version(), enabled() ? listMemories(sessionStore(store)) : []))
+  const isOpen = (memory) => selected(memory, open(), library())
   // Open ones first: they are what this session has in its context.
   const list = createMemo(() => {
-    version()
-    const all = enabled() ? listMemories(own()) : []
+    const all = library()
     return [...all.filter(isOpen), ...all.filter((memory) => !isOpen(memory))]
   })
   const shown = createMemo(() => list().slice(0, 5))
-  // In context: the index (names and a line each), plus the text of the memories this session has open.
-  const tokens = createMemo(() => {
-    const index = (memoryPrompt({ session: { store } }) ?? "").length
-    // This tab's session only, each as memory_open puts it in (a long one is cut at 24,000 characters).
-    const opened = list().filter(isOpen).reduce((sum, memory) => sum + openCost(memory), 0)
-    return { index: Math.ceil(index / 3.5), open: opened }
-  })
+  const indexTokens = createMemo(() => (configRevision(), Math.ceil((memoryPrompt({ session: { store } }) ?? "").length / 3.5)))
   return (
     <box>
       <PlanRow {...memoryControl(store)} color={theme.success} />
       <PlanRow icon={learnOn() ? "◉" : "○"} label={"Auto-learn · " + (learnOn() ? "on" : "off")} on={learnOn() && useOn()}
         click="memory.learn" right="memory.list" color={theme.success} />
+      <PlanRow icon={optionsNow().autoForget ? "◉" : "○"} label={"Auto-forget · " + (optionsNow().autoForget ? "on" : "off")}
+        on={optionsNow().autoForget && useOn()} click="memory.auto-forget" right="memory.auto-forget.settings"
+        action="Left toggle · Right settings" color={theme.success} />
       <box onMouseUp={() => openMemory()}>
         <Show when={useOn()}>
           <text fg={theme.textMuted}>{storeName()} · {list().length} saved</text>
         </Show>
-        <Show when={useOn() && (tokens().index > 0 || tokens().open > 0)}>
+        <Show when={useOn() && indexTokens() > 0}>
           <text fg={theme.textMuted} wrapMode="none" truncate>
-            {indexInContext() ? "index" : "memory guide"} ≈{tokens().index.toLocaleString()} tok{tokens().open ? ` · open here ≈${tokens().open.toLocaleString()} tok` : ""}
+            {indexInContext() ? "index" : "memory guide"} ≈{indexTokens().toLocaleString()} tok
           </text>
         </Show>
         <Show when={list().length} fallback={<text fg={theme.textMuted}>{useOn() ? "nothing yet · click to add" : "memory is off"}</text>}>
@@ -293,10 +457,10 @@ export function MemorySection() {
               return (
                 <box onMouseOver={() => setHover(true)} onMouseOut={() => setHover(false)}>
                 <text fg={isOpen(memory) ? theme.text : theme.textMuted} wrapMode="none" truncate>
-                  <span style={{ fg: isOpen(memory) ? theme.success : typeColor(memory.type) }}>{isOpen(memory) ? "●" : "•"}</span> {memory.name}
+                  <span style={{ fg: isOpen(memory) ? theme.success : typeColor(memory.type) }}>{isOpen(memory) ? "●" : "•"}</span> {noteLabel(memory)}
                   {isOpen(memory) ? <span style={{ fg: theme.textMuted }}> open</span> : ""}
                   <Show when={hover()}>
-                    <span style={{ fg: theme.textMuted }}>{` · ≈${openCost(memory).toLocaleString()} tok${isOpen(memory) ? " in context" : " if opened"}`}</span>
+                    <span style={{ fg: theme.textMuted }}>{` · ≈${openCost(memory, optionsNow()).toLocaleString()} tok before budget`}</span>
                   </Show>
                 </text>
                 </box>
@@ -353,6 +517,8 @@ export const memoryPlugin         = (api) => {
         bump()
         for (const tab of tabs()) tab.refreshProfile()
       } },
+      { name: "memory.auto-forget", title: "Toggle auto-forget", category: "Agent", run: () => setMemoryOption("autoForget", !optionsNow().autoForget) },
+      { name: "memory.auto-forget.settings", title: "Auto-forget settings", category: "Agent", run: () => dialog.replace(() => <DialogAutoForget />) },
       { name: "memory.toggle", title: "Toggle conversation memory", category: "Agent", run: toggleConversationMemory },
     ],
   })

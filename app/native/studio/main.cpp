@@ -198,13 +198,13 @@ class Game {
     picking=on;filter.clear();search(on);
     row=first=0;
     if(on) {
-      hideRail=false;resize();refilter();
+      world.cancelTravel();hideRail=false;resize();refilter();
       for(int i=0;i<int(matches.size());++i)if(feed.projects[matches[i]].id==selected)row=i;
     }
     clampRows();
   }
   void enterProject(int index) {
-    computer.close();reading.reset();pickProject(false);
+    world.cancelTravel();computer.close(feed);reading.reset();pickProject(false);
     noticeUntil=0;hall={};
     if(feed.projects.empty()){
       selected.clear();world.updateRooms({});return;
@@ -222,7 +222,7 @@ class Game {
   }
   void leaveFactory() {
     if(!factory)return;
-    pickProject(false);factory=false;computer.close();reading.reset();
+    world.cancelTravel();pickProject(false);factory=false;computer.close(feed);reading.reset();
     world.setExpanded(false);world.updateRooms(feed.rooms);
     hall={};row=first=page=0;noticeUntil=0;
     selected=studioId;resize();refilter();
@@ -246,6 +246,7 @@ class Game {
   }
   void showList(bool find=false) {
     leaveFactory();
+    world.cancelTravel();
     auto from=selected;
     selected.clear();page=0;first=0;row=0;
     reading.reset();
@@ -277,7 +278,7 @@ class Game {
       world.walkToAgent(0,i);
       flash("Walking to "+hall.agents[i]+"   ·   E to inspect");
     } else if(selected.empty())open(matches[i],true);
-    else {reading=feed.cards[page][i];wrap();}
+    else {world.cancelTravel();reading=feed.cards[page][i];wrap();}
   }
   void changePage(int n) {page=(n+3)%3;first=row=0;}
   void newRound(){
@@ -297,7 +298,7 @@ class Game {
     flash(feed.polish?pl[i]:tips[i],6);
     if(feed.enabled)feed.command("TIP",std::to_string(i));
   }
-  void pause() {paused=!paused;search(false);}
+  void pause() {world.cancelTravel();paused=!paused;search(false);}
   void toggleRail() {if(picking)pickProject(false);hideRail=!hideRail;search(false);resize();}
   void textInput(const char* raw) {
     if(!searching || paused || reading)return;
@@ -306,6 +307,7 @@ class Game {
     first=row=0;refilter();
   }
   void key(SDL_Keycode k,bool held) {
+    if(k==SDLK_ESCAPE)world.cancelTravel();
     if(!paused && !reading && !searching && k==SDLK_h && !held){switchFactory();return;}
     if(computer.visible){if(!held||k==SDLK_UP||k==SDLK_DOWN)computer.key(feed,k);return;}
     if(reading) {
@@ -355,10 +357,10 @@ class Game {
     }
   }
   void gallery() {
-    computer.show(hall,-1);
-    computer.shot=std::max(0,feed.requestedImage);
+    world.cancelTravel();computer.show(hall,-1);
   }
   void station(int index,int agent) {
+    world.cancelTravel();
     if(factory){
       if(index>=0)computer.show(hall,agent);
       else flash("Approach a workstation or select a worker in the list.");
@@ -412,13 +414,12 @@ class Game {
     if(picking)pickProject(false);
     search(false);
     if(!factory && won && hit({left/2-147,top+20,294,62},x,y)){newRound();return;}
-    const auto [index,agent]=world.targetAt(x,y);
-    if(index!=-1)station(index,agent);
+    if(world.targetAt(x,y).first!=-1)world.click(x,y);
     else flash("Right-click to walk. Left-click a computer or robot.");
   }
   void drawPreview() {
     const auto b=preview();
-    if(feed.requestedImage<0)feed.requestImage(0);
+    feed.requestImage(0);
     box(c,{b.x-2,b.y-2,b.w+4,b.h+4},ink,hit(b,mx,my)?mint:line);
     const bool ready=feed.photoOwner==selected && feed.picture==feed.requestedImage;
     if(ready&&!feed.photo.empty())
@@ -537,14 +538,16 @@ public:
     case SDL_MOUSEBUTTONDOWN:
       if(e.button.button==SDL_BUTTON_LEFT)click(e.button.x,e.button.y);
       else if(e.button.button==SDL_BUTTON_RIGHT) {
-        if(paused||reading||computer.visible) key(SDLK_ESCAPE,false);
+        if(computer.visible)computer.click(feed,e.button.x,e.button.y,true);
+        else if(paused||reading) key(SDLK_ESCAPE,false);
         else if(e.button.x<left && e.button.y>=top && e.button.y<h-foot){
+          if(picking)pickProject(false);
           search(false);world.click(e.button.x,e.button.y);
         }
       }
       break;
     case SDL_MOUSEWHEEL:
-      if(computer.visible)computer.scrollBy(feed,-e.wheel.y);
+      if(computer.visible)computer.wheel(feed,e.wheel.direction==SDL_MOUSEWHEEL_FLIPPED?e.wheel.y:-e.wheel.y);
       else if(reading)readingTop-=3*e.wheel.y;
       else if(!paused){row-=2*e.wheel.y;clampRows();}
       break;
@@ -556,7 +559,7 @@ public:
   }
   void syncRooms(){
     if(feed.request!=Feed::Request::none){
-      paused=false;computer.close();reading.reset();
+      paused=false;computer.close(feed);reading.reset();
       if((feed.request==Feed::Request::factory)!=factory)switchFactory();
       else if(picking)pickProject(false);
       feed.request=Feed::Request::none;
@@ -565,7 +568,7 @@ public:
       revision=feed.revision;
       if(!factory){
         world.updateRooms(feed.rooms);refilter();
-        if(!selected.empty()&&!chosen()){computer.close();showList();}
+        if(!selected.empty()&&!chosen()){computer.close(feed);showList();}
       }
     }
     const bool changed=projectRevision!=feed.projectRevision;
@@ -599,6 +602,8 @@ public:
     float x=down(SDL_SCANCODE_D,SDL_SCANCODE_RIGHT)-down(SDL_SCANCODE_A,SDL_SCANCODE_LEFT);
     float y=down(SDL_SCANCODE_S,SDL_SCANCODE_DOWN)-down(SDL_SCANCODE_W,SDL_SCANCODE_UP);
     world.step(dt,x,y);
+    const auto [index,agent]=world.takeArrival();
+    if(index!=-1)station(index,agent);
     if(factory)return;
     int current=world.collected();
     if(current>score)flash("Energy cell collected    "+std::to_string(current)+" / "+std::to_string(world.goal()),1.35);
@@ -672,7 +677,7 @@ public:
     c.text(w-c.measure(14,badge)-20,h-37,14,badge,muted);
     if(computer.visible){
       if(const auto* chosenRoom=chosen()) computer.draw(c,feed,*chosenRoom,w,h,float(now),reduced,factory);
-      else computer.close();
+      else computer.close(feed);
     }
     overlay();
     c.end(capture);
@@ -728,6 +733,10 @@ void selfTest(){
   Computer desk;
   desk.show(feed.rooms[0],0);
   if(desk.workerKey!="0" || desk.member(feed))throw std::runtime_error("Orchestrator misidentified");
+  if(desk.robot())throw std::runtime_error("The project PC must open first");
+  desk.lower={10,10,140,30};desk.panel={0,0,500,500};
+  desk.click(feed,20,20);
+  if(!desk.robot())throw std::runtime_error("PC button must open the lead");
   desk.key(feed,SDLK_e);
   if(desk.robot())throw std::runtime_error("Orchestrator must open the project PC");
   desk.show(feed.rooms[0],1);
@@ -753,6 +762,40 @@ void selfTest(){
   if(feed.requestedImage!=0)throw std::runtime_error("An unchanged capture must retain its pending request");
   screens("S\tHome\txyz");
   if(feed.requestedImage!=-1)throw std::runtime_error("A changed capture must invalidate the preview");
+  const auto gallery=[&](bool insert){
+    feed.consume("D\t7");
+    if(insert){feed.consume("S\tNew\tz\timage");feed.consume("M\tYou\tnew\tnew\tnew");}
+    feed.consume("S\tHome\ta\tpdf\tfirst");
+    feed.consume("S\tDemo\tb\tvideo\tsecond");
+    feed.consume("M\tAgent\tMovie\tmovie\tsecond\tb");
+    feed.consume("M\tYou\tHome\thome\tfirst\ta");
+    for(int i=0;i<600;++i)feed.consume("S\tItem\titem"+std::to_string(i)+"\timage");
+    feed.consume("DONE");
+    desk.sync(feed);
+  };
+  desk.show(feed.projects[0],-1);
+  gallery(false);
+  if(desk.message!=1 || feed.screens.size()!=602)throw std::runtime_error("Initial gallery link");
+  feed.requestImage(0,1);feed.pages=3;
+  desk.wheel(feed,1);
+  if(desk.page!=1 || desk.message!=1)throw std::runtime_error("Wheel must page the PDF independently");
+  desk.picture={10,10,100,100};desk.click(feed,30,30,true);
+  if(!desk.zoom)throw std::runtime_error("Right click zoom");
+  desk.key(feed,SDLK_ESCAPE);
+  if(desk.zoom || !desk.visible)throw std::runtime_error("Esc leaves zoom first");
+  desk.click(feed,30,30);
+  if(!desk.zoom)throw std::runtime_error("Left click zoom");
+  desk.key(feed,SDLK_UP);
+  if(desk.shot!=1 || desk.page)throw std::runtime_error("Message navigation must select the movie");
+  feed.requestImage(1,1);
+  gallery(true);
+  if(desk.shot!=2 || desk.message!=1 || feed.requestedImage!=2)throw std::runtime_error("Reordered gallery lost its selection");
+  desk.key(feed,SDLK_LEFT);
+  if(desk.message!=2 || desk.shot!=1)throw std::runtime_error("Gallery navigation must follow the conversation");
+  desk.key(feed,SDLK_LEFT);desk.key(feed,SDLK_LEFT);
+  if(desk.shot!=602)throw std::runtime_error("Gallery must wrap beyond the original 128 items");
+  desk.key(feed,SDLK_ESCAPE);desk.key(feed,SDLK_ESCAPE);
+  if(desk.visible || feed.requestedImage!=-1)throw std::runtime_error("Closing the desk must cancel playback");
   feed.consume("STUDIO");
   if(feed.request!=Feed::Request::studio)throw std::runtime_error("Studio launch command failed");
   World::selfTest();

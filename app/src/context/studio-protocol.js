@@ -1,5 +1,8 @@
 // The studio gets display text, never an SDK credential, raw transcript,
 // command string to run, or a filename it can use to request a file.
+import { createHash } from "node:crypto"
+
+const messageKey = id => id == null ? "" : createHash("sha256").update(String(id)).digest("hex").slice(0,16)
 const clean = (s,max=240) => String(s ?? "").replace(/[\p{Cc}\p{Cf}\p{Cs}]/gu," ").slice(0,max)
 const time = t => Number.isFinite(t) && t>0 ? new Date(t).toLocaleString(undefined,{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}) : ""
 const row = (...fields) => fields.join("\t")+"\n"
@@ -15,10 +18,8 @@ export function studioIndex() {
       // Assign the project handles first so a Studio room can point to its hall.
       const catalog=(prefix,items)=>{
         lines.push(row(prefix+"C",clean(snapshot.folder,180)))
-        let count=0
         for(const item of items) {
           if(!item.id || byId.has(item.id)) continue
-          if(++count>25000)break
           const handle=handles.get(item.id) ?? String(next++)
           byId.set(item.id,handle)
           byNumber.set(handle,item.id)
@@ -44,7 +45,7 @@ export function studioIndex() {
 }
 export function studioDetails(handle,result,screens=[]) {
   const parts=[result?.project ? row("D",handle,clean(result.project,64)) : row("D",handle)]
-  for(const item of screens.slice(0,128))parts.push(row("S",clean(item.name,96),item.key))
+  for(const item of screens)parts.push(row("S",clean(item.name,180),clean(item.key,16),clean(item.kind,12),messageKey(item.messageId)))
   // Studio gives active workers priority. The Factory floor uses time only.
   const history=[...(result?.crew ?? [])].sort((a,b)=>b.time-a.time || b.order-a.order)
   for (const worker of history) {
@@ -56,8 +57,8 @@ export function studioDetails(handle,result,screens=[]) {
     const label=[item.worker?"Worker":item.kind,item.status].filter(Boolean).join(" · ")
     parts.push(row("T",clean(label,54),clean(item.title,128),clean(item.detail,360)))
   }
-  for(const m of (result?.messages??[]).slice(-180).reverse()) {
-    parts.push(row("M",[m.role==="user"?"You":"Agent",time(m.time)].filter(Boolean).join(" · "),clean(m.text,110),clean(m.text,1600)))
+  for(const m of (result?.messages??[]).toReversed()) {
+    parts.push(row("M",[m.role==="user"?"You":"Agent",time(m.time)].filter(Boolean).join(" · "),clean(m.text,110),clean(m.text,1600),messageKey(m.id),clean(m.screenKey,16)))
   }
   for(const f of (result?.work??[]).slice(0,128)) {
     const size=Number.isFinite(f.size)?f.size.toLocaleString()+" B":"Folder"
@@ -72,9 +73,14 @@ export function studioBuddy(actor,language) {
     clean(actor?.line,240),Number(!!actor?.enabled),language==="pl"?"pl":"en")
 }
 export function studioAction(line) {
-  if(["READY","REFRESH","REPLAY","SETTINGS","HUSH"].includes(line))return {type:line}
-  const image=/^IMAGE\t([1-9][0-9]{0,9})\t(0|[1-9][0-9]{0,2})$/.exec(line)
-  if(image && Number(image[2])<128)return {type:"IMAGE",key:image[1],index:Number(image[2])}
+  if(["READY","REFRESH","REPLAY","SETTINGS","HUSH","STOP"].includes(line))return {type:line}
+  const image=/^IMAGE\t([1-9][0-9]{0,9})\t(0|[1-9][0-9]{0,9})$/.exec(line)
+  if(image)return {type:"IMAGE",key:image[1],index:Number(image[2])}
+  // An opaque capture key survives reordering. The serial distinguishes
+  // replays of the same capture, including late frames from a stopped job.
+  const media=/^MEDIA\t([1-9][0-9]{0,9})\t([a-f0-9]{16})\t([1-9][0-9]{0,9})\t([012])\t(0|[1-9][0-9]{0,8})\t(0|[1-9][0-9]{0,2})$/.exec(line)
+  if(media && Number(media[6])<360)return {type:"MEDIA",key:media[1],capture:media[2],serial:media[3],
+    preview:media[4]==="0",zoom:media[4]==="2",page:Number(media[5]),angle:Number(media[6])}
   const question=/^ASK\t([1-9][0-9]{0,9})\t(0|[a-f0-9]{16})\t([0-2])$/.exec(line)
   if(question)return {type:"ASK",key:question[1],agent:question[2],index:Number(question[3])}
   const match=/^(INSPECT|TIP)\t([0-9]{1,10})$/.exec(line)

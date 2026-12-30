@@ -35,9 +35,8 @@ export async function listWork(root,{studio=false}={}) {
   const dir = await realpath(root)
   const rows = []
   const allowed = studio ? studioName : usable
-  let visited = 0
+  if (studio && dir!==path.resolve(root)) return []
   for await (const item of await opendir(dir)) {
-    if (studio && ++visited>2048) break
     if (!item.isDirectory() || !allowed(item.name)) continue
     const file = path.join(dir,item.name)
     const s = await stat(file)
@@ -66,56 +65,57 @@ export async function projectFiles(project, limit=16) {
   return rows.sort((a,b)=>b.mtime-a.mtime)
 }
 
-// A game preview is only a local test or showcase image. Give capture
-// folders priority over unrelated build trees and never decode during a scan.
-const capture = /(?:^|[-_./ ])(?:checks?|verify|verification|qa|tests?|testing|test-results|screens?(?:shots?)?|snapshots?|showcases?|previews?|captures?|proofs?|playwright|demos?|renders?|shots?|artifacts?|regression|comparison|before|after)(?:[-_./ 0-9]|$)/i
-const skipOutput = /^(?:build|target|vendor|dependencies|obj|dist|bin|src|source|raw|venv|__pycache__|CMakeFiles)$/i
+// Keep ordinary images scoped to test/showcase captures. Only inspect metadata
+// here. Each decoder applies its own resource limits when a file is selected.
+const kinds=new Map()
+for(const [kind,extensions] of Object.entries({
+  image:"jpg jpeg png bmp webp avif tif tiff", gif:"gif apng",
+  video:"mp4 m4v mov mkv webm avi", audio:"wav oga ogg opus mp3 m4a aac flac",
+  pdf:"pdf", model:"glb gltf obj stl ply fbx blend",
+})) for(const ext of extensions.split(" ")) kinds.set("."+ext,kind)
+const capture = /(?:^|[-_./ ])(?:media|images?|gallery|checks?|verify|verification|qa|tests?|testing|test-results|screens?(?:shots?)?|snapshots?|showcases?|previews?|captures?|proofs?|playwright|demos?|renders?|shots?|artifacts?|regression|comparison|before|after)(?:[-_./ 0-9]|$)/i
+const skipOutput = /^(?:auth|build|target|vendor|dependencies|obj|dist|bin|src|source|raw|venv|__pycache__|CMakeFiles)$/i
 export async function projectScreens(root, projects, signal) {
   const base = await realpath(root).catch(()=>null)
   if (!base || (await stat(root))?.isSymbolicLink() !== false) return []
   const device = (await stat(base))?.dev
-  const queue = []
-  for (const project of projects.slice(0,24)) {
-    if (!studioName(project.name) || path.dirname(project.path)!==base ||
-        path.basename(project.path)!==project.name) continue
-    queue.push({dir:project.path,depth:0})
+  if (base!==path.resolve(root)) return []
+  const pending = new Set()
+  for (const project of projects) {
+    if (studioName(project.name) && path.dirname(project.path)===base &&
+        path.basename(project.path)===project.name) pending.add(project.path)
   }
-  let remaining = 2400, budget = 120
   const files = []
-  while (remaining>0 && budget-- && queue.length) {
+  for (const dir of pending) {
+    pending.delete(dir)
     signal?.throwIfAborted()
-    const {dir,depth} = queue.shift()
     const parent = await stat(dir)
     if (!parent?.isDirectory() || parent.dev!==device || await realpath(dir).catch(()=>null)!==dir) continue
     const entries = await opendir(dir).catch(()=>null)
     if (!entries) continue
-    const priority = []
-    const limit = capture.test(path.basename(dir)) ? 1800 : 600
-    let scanned = 0
     try {
       for await (const entry of entries) {
-        if (++scanned>limit || --remaining < 0) break
         signal?.throwIfAborted()
-        if (!studioName(entry.name)) continue
+        // The cleanup policy protects .blend and backups. Only actual scenes
+        // are candidates here, and all private-name checks still apply.
+        const scene=entry.isFile() && /[.]blend$/i.test(entry.name)
+        if (!studioName(scene ? entry.name.slice(0,-6) : entry.name)) continue
         const file=path.join(dir,entry.name)
         if (entry.isDirectory()) {
-          if (depth>=6 || skipOutput.test(entry.name)) continue
-          const next = {dir:file,depth:depth+1}
-          if (capture.test(entry.name)) priority.push(next)
-          else queue.push(next)
+          if (!generated.test(entry.name) && !skipOutput.test(entry.name)) pending.add(file)
           continue
         }
-        if (!entry.isFile() || !/\.(?:png|jpe?g|webp)$/i.test(entry.name)) continue
+        const kind=kinds.get(path.extname(entry.name).toLowerCase())
+        if (!entry.isFile() || !kind) continue
         const name = path.relative(base,file).split(path.sep).join("/")
-        if (!capture.test(name)) continue
+        if (kind==="image" && !capture.test(name)) continue
         const info = await stat(file)
-        if (!info?.isFile() || info.dev!==device || info.nlink!==1 || info.size<16 || info.size>12*1024*1024) continue
-        files.push({name,mtime:info.mtimeMs,size:info.size,stamp:identity(info)})
+        if (!info?.isFile() || info.dev!==device || info.nlink!==1 || !info.size) continue
+        files.push({root:base,name,kind,mtime:info.mtimeMs,size:info.size,stamp:identity(info)})
       }
     } catch { signal?.throwIfAborted() }
-    queue.unshift(...priority)
   }
-  return files.sort((a,b)=>b.mtime-a.mtime || a.name.localeCompare(b.name)).slice(0,128)
+  return files.sort((a,b)=>b.mtime-a.mtime || a.name.localeCompare(b.name))
 }
 
 export async function openScreen(root, entry) {

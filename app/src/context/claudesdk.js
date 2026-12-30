@@ -135,5 +135,14 @@ export async function getSessionMessages(id, options) {
     if (node.entry) history.push(node.entry)
     tip = node.parent
   }
+  // Factory can recover launches on other local branches without adding
+  // those messages to the replay. The visible branch was removed above.
+  if(options?.localOnly && Array.isArray(options.workerHistory)) {
+    for(const {entry} of rows.values()) {
+      if(entry?.type!=="assistant" || !Array.isArray(entry.message?.content)) continue
+      const content=entry.message.content.filter(part=>part?.type==="tool_use" && (part.name==="Agent" || part.name==="Task"))
+      if(content.length) options.workerHistory.push({type:"assistant",timestamp:entry.timestamp,message:{content}})
+    }
+  }
   return history.reverse()
 }

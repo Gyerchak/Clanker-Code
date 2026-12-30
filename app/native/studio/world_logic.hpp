@@ -5,6 +5,9 @@
 #include <cmath>
 #include <cstddef>
 #include <vector>
+#include <queue>
+#include <limits>
+#include <functional>
 
 namespace studio::office {
 
@@ -44,6 +47,11 @@ inline int seatAt(Point p, Point desk) {
 
 inline Point projectComputer(Point desk) {
   return {desk.x+60, desk.y-60};
+}
+
+inline Point projectApproach(Point desk) {
+  const auto screen=projectComputer(desk);
+  return {screen.x,screen.y+23};
 }
 
 inline bool projectComputerHit(Point point, Point desk) {
@@ -88,26 +96,47 @@ struct Floor {
     return col < 0 || col >= columns || level < 0 || level >= rows ? -1 : level * columns + col;
   }
 
-  bool solid(Point p) const {
-    if (p != constrain(p)) return true;
-    if (!expanded && std::abs(p.x-lobbyComputer.x) < 17+radius &&
-        p.y > lobbyComputer.y-11-radius && p.y < lobbyComputer.y+3+radius) return true;
-    const int slot = slotAt(p);
-    if (room(slot) < 0 && !scenery(slot)) return false;
-    const auto desk = center(slot);
-    const float x = std::abs(p.x-desk.x), y = p.y-desk.y;
-    if (x < deskHalf+radius && y > -deskBack-radius && y < deskFront+radius) return true;
-    if (expanded || room(slot) < 0 || x >= roomHalf+radius || y <= -roomBack-radius || y >= roomFront+radius) return false;
-    return y < -roomBack+wallDepth+radius || x > roomHalf-wallDepth-radius ||
-      (y > roomFront-wallDepth-radius && x > doorHalf-radius);
+  // Keep the walkable boundary of each inflated wall and worktop open.
+  // Manual walking and routing share these exact collision rectangles.
+  struct Obstacle {
+    float left, top, right, bottom;
+    bool blocks(Point a, Point b) const {
+      float enter=0, leave=1;
+      const auto clip=[&](float lo,float hi,float from,float to) {
+        if (from==to) return from>lo && from<hi;
+        const float u=(lo-from)/(to-from), v=(hi-from)/(to-from);
+        enter=std::max(enter,std::min(u,v));
+        leave=std::min(leave,std::max(u,v));
+        return enter<leave;
+      };
+      return clip(left,right,a.x,b.x) && clip(top,bottom,a.y,b.y);
+    }
+  };
+
+  bool obstacles(Point a, Point b, auto visit) const {
+    if (!expanded && visit(Obstacle{lobbyComputer.x-17-radius,lobbyComputer.y-11-radius,
+                                    lobbyComputer.x+17+radius,lobbyComputer.y+3+radius})) return true;
+    const int first=std::max(0,column(std::min(a.x,b.x))), last=std::min(columns-1,column(std::max(a.x,b.x)));
+    const int begin=std::max(0,row(std::min(a.y,b.y))), end=std::min(rows-1,row(std::max(a.y,b.y)));
+    for(int y=begin;y<=end;++y) for(int x=first;x<=last;++x) {
+      const int slot=y*columns+x;
+      if(room(slot)<0 && !scenery(slot))continue;
+      const auto c=center(slot);
+      if(visit(Obstacle{c.x-deskHalf-radius,c.y-deskBack-radius,c.x+deskHalf+radius,c.y+deskFront+radius}))return true;
+      if(expanded || room(slot)<0)continue;
+      const float l=c.x-roomHalf-radius, r=c.x+roomHalf+radius, t=c.y-roomBack-radius, btm=c.y+roomFront+radius;
+      constexpr float w=wallDepth+2*radius;
+      if(visit(Obstacle{l,t,r,t+w}) || visit(Obstacle{l,t,l+w,btm}) || visit(Obstacle{r-w,t,r,btm}) ||
+         visit(Obstacle{l,btm-w,c.x-doorHalf+radius,btm}) || visit(Obstacle{c.x+doorHalf-radius,btm-w,r,btm}))return true;
+    }
+    return false;
   }
 
-  int enclosure(Point p) const {
-    const auto slot = slotAt(p);
-    if (room(slot)<0) return -1;
-    const auto c=center(slot);
-    return std::abs(p.x-c.x) < roomHalf && p.y >= c.y-roomBack && p.y < c.y+roomFront+radius ? slot : -1;
+  bool clear(Point a, Point b) const {
+    return a==constrain(a) && b==constrain(b) && !obstacles(a,b,[&](Obstacle box){return box.blocks(a,b);});
   }
+
+  bool solid(Point p) const { return !clear(p,p); }
 
   int stationAt(Point p) const {
     const auto slot = slotAt(p);
@@ -170,66 +199,63 @@ struct Floor {
   }
 
   std::vector<Point> route(Point from, Point to) const {
-    const auto direct = length(from, to);
-    if (direct < 170) {
-      const auto samples = std::max(1, static_cast<int>(std::ceil(direct / 3.F)));
-      bool clear = true;
-      for (int i = 1; i <= samples && clear; ++i) {
-        const auto t = static_cast<float>(i) / samples;
-        clear = !solid({std::lerp(from.x, to.x, t), std::lerp(from.y, to.y, t)});
+    if(clear(from,to))return {to};
+    // Search only the crossed bays and their bordering aisles. Using the
+    // obstacle edges as grid lines preserves even the narrow desk passages.
+    std::vector<float> xs{from.x,to.x}, ys{from.y,to.y};
+    obstacles({std::min(from.x,to.x)-pitchX,std::min(from.y,to.y)-pitchY},
+              {std::max(from.x,to.x)+pitchX,std::max(from.y,to.y)+pitchY},[&](Obstacle box){
+      xs.insert(xs.end(),{box.left,box.right});
+      ys.insert(ys.end(),{box.top,box.bottom});
+      return false;
+    });
+    for(auto axis:{&xs,&ys}){
+      std::sort(axis->begin(),axis->end());
+      axis->erase(std::unique(axis->begin(),axis->end()),axis->end());
+    }
+    const int width=int(xs.size()),height=int(ys.size());
+    const auto index=[&](Point p){
+      const int x=int(std::lower_bound(xs.begin(),xs.end(),p.x)-xs.begin());
+      const int y=int(std::lower_bound(ys.begin(),ys.end(),p.y)-ys.begin());
+      return y*width+x;
+    };
+    const auto point=[&](int i){return Point{xs[i%width],ys[i/width]};};
+    const int start=index(from), goal=index(to);
+    // Any-angle A*: skip the previous turn whenever a straight segment
+    // from its parent is clear. Node index breaks ties deterministically.
+    using Entry=std::pair<float,int>;
+    std::priority_queue<Entry,std::vector<Entry>,std::greater<>> open;
+    std::vector<float> cost(width*height,std::numeric_limits<float>::infinity());
+    std::vector<int> parent(width*height,-1);
+    std::vector<bool> visited(width*height);
+    parent[start]=start;
+    cost[start]=0;
+    open.emplace(0,start);
+    while(!open.empty()){
+      const int i=open.top().second;
+      open.pop();
+      if(visited[i])continue;
+      if(i==goal){
+        std::vector<Point> result;
+        for(int at=goal;at!=start;at=parent[at])result.push_back(point(at));
+        std::reverse(result.begin(),result.end());
+        return result;
       }
-      if (clear) return {to};
+      visited[i]=true;
+      for(int y=std::max(0,i/width-1);y<=std::min(height-1,i/width+1);++y)
+        for(int x=std::max(0,i%width-1);x<=std::min(width-1,i%width+1);++x){
+          const int j=y*width+x;
+          const Point next=point(j);
+          if(visited[j] || !clear(point(i),next))continue;
+          const int via=clear(point(parent[i]),next)?parent[i]:i;
+          const float d=cost[via]+length(point(via),next);
+          if(d>=cost[j])continue;
+          parent[j]=via;
+          cost[j]=d;
+          open.emplace(d+length(next,to),j);
+        }
     }
-    std::vector<Point> result;
-    const auto add = [&](Point p) {
-      if (length(result.empty() ? from : result.back(), p) > .05F) result.push_back(p);
-    };
-    if(expanded) {
-      // Only worktops block the hall. Cross the row at the destination
-      // when clear, or approach from the nearest parallel aisle.
-      const float originLane=rail(from.x),endLane=rail(to.x);
-      const float deskY=firstY+std::clamp(row(to.y),0,rows-1)*pitchY;
-      const bool betweenBenches=to.y>deskY-deskBack-radius && to.y<deskY+deskFront+radius;
-      const float crossY=betweenBenches?deskY+apron:to.y;
-      add({originLane,from.y});
-      add({originLane,crossY});
-      if(betweenBenches){add({endLane,crossY});add({endLane,to.y});}
-      add(to);
-      return result;
-    }
-    const auto startRoom = enclosure(from), endRoom = enclosure(to);
-    const auto egress = [](Point p, Point c) {
-      const auto side = c.x + (p.x < c.x ? -sideWalk : sideWalk);
-      return p.y < c.y+deskFront+radius ?
-        std::vector<Point>{{side,p.y},{side,c.y+apron},{c.x,c.y+apron}} :
-        std::vector<Point>{{p.x,c.y+apron},{c.x,c.y+apron}};
-    };
-    if (startRoom>=0) {
-      const auto c=center(startRoom);
-      for (auto p : egress(from,c)) add(p);
-      if (startRoom!=endRoom) add({c.x,c.y+hallway});
-    }
-    Point entry=to;
-    if (endRoom>=0) {
-      const auto c=center(endRoom);
-      entry={c.x,c.y+hallway};
-    }
-    if (startRoom<0 || startRoom!=endRoom) {
-      const auto origin=result.empty()?from:result.back();
-      const float left=rail(origin.x), right=rail(entry.x);
-      const float aisle=firstY+std::clamp(row(entry.y),0,rows-1)*pitchY+hallway;
-      add({left,origin.y});
-      add({left,aisle});
-      add({right,aisle});
-      add({right,entry.y});
-      add(entry);
-    }
-    if (endRoom>=0) {
-      const auto backwards=egress(to,center(endRoom));
-      for (auto i=backwards.rbegin();i!=backwards.rend();++i) add(*i);
-      add(to);
-    }
-    return result;
+    return {};
   }
 };
 

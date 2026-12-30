@@ -16,7 +16,7 @@ export async function screenCandidates(projects, root, signal) {
   return files.map(entry=>{
     const time=new Date(entry.mtime).toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"})
     const key=createHash("sha256").update(root+"\0"+entry.name+"\0"+entry.stamp).digest("hex").slice(0,16)
-    return {name:time+" · "+path.basename(entry.name),key,entry,root}
+    return {name:time+" · "+path.basename(entry.name),key,entry,root,kind:entry.kind,mtime:entry.mtime}
   })
 }
 function codec(bytes) {

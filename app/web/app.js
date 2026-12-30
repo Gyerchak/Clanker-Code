@@ -1156,7 +1156,7 @@ function renderControls() {
       }
     }
     if (["remote", "remoteconnect", "discord", "companion"].includes(row.id)) connections.append(div)
-    else if (workspaceToggles.has(row.id) || ["preferences", "antislop", "rea", "rea-animation", "memory", "auto-learn", "access", "harness", "sessioncost"].includes(row.id)) workspace.append(div)
+    else if (workspaceToggles.has(row.id) || ["preferences", "antislop", "rea", "rea-animation", "memory", "auto-learn", "auto-forget", "access", "harness", "sessioncost"].includes(row.id)) workspace.append(div)
     else box.append(div)
   }
   $("workspace-controls").hidden = !workspace.childElementCount

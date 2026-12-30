@@ -92,7 +92,9 @@ Run `clanker --version` and `clanker --doctor`. The latter checks local files an
 
 ## Game and session tools
 
-Open [Session studio](app/docs/workspace.md#session-studio) with `/game`. On Linux desktops this starts a native Vulkan window. Open **Factory** or use `/factory` to enter one hall per project. **F** finds projects, **H** switches views and **G** opens the local screenshot gallery. The latest capture appears automatically. Use `clanker --game` or `clanker --factory` to browse saved work without launching an agent.
+Open [Session studio](app/docs/workspace.md#session-studio) with `/game` on a Linux desktop, or use `/factory` for a hall with the project’s current and past workers. **F** searches and **H** switches views. Click the lead or project computer to walk over and open the PC. In Factory, **G** opens the gallery when media is available.
+
+Use **Left/Right** to browse media, **Up/Down** to follow messages and **Enter** to zoom. **Space** stops or replays a clip. Scroll the wheel over a PDF to turn pages or over a model to rotate it. See [Local media](app/docs/workspace.md#local-media) for formats and playback tools. Run `clanker --game` or `clanker --factory` to browse saved work without launching an agent.
 
 ## Starting small
 
@@ -416,7 +418,17 @@ manual memory edits send no prompt. Model inference and content sent with a futu
 - `/memories` opens one Markdown library for the current project. **Ctrl+O** opens or closes the
   highlighted note for this conversation. Changing models, reopening the chat or compacting it restores
   open notes on the next ordinary message. Forks start with the same selection and can change it independently.
-  Closing a note stops future reinsertion. It cannot remove text already sent to a provider.
+  Closing a note removes its pin. Automatic recall can still find it when a later prompt matches.
+- Right-click **Memory** to configure relevance, recent entries, extractive summaries, the default
+  4,096-token budget and possible conflicts. These start on. You can override the budget per chat.
+  **Index in context** starts off. It adds names and descriptions to the instructions. Open notes,
+  retrieval and memory tools work with the index off.
+- **Archivise** hides unused, unpinned notes after nine completed compactions. **Check archive** can
+  retrieve a matching passage for historical or otherwise unanswered requests. Both start on.
+  Use the archive picker to restore notes. Files stay in place. Shared Box logs stay active.
+  **Auto-forget** below **Auto-learn** starts off and closes an inactive selection in this chat
+  after six compactions. Both thresholds are editable. Opening, saving or matching a note resets its
+  inactivity. Replaying a chat does not count as compacting it.
 - In `/sessions`, press **Enter** to reopen a chat with its saved model or **Ctrl+O** to continue with the
   current model. In web history, use **Shift+click**. A change of harness creates a linked native thread.
   The new model receives a text handoff of up to 60,000 characters, plus the open notes. Earlier messages
@@ -424,7 +436,9 @@ manual memory edits send no prompt. Model inference and content sent with a futu
 - The main library lives in `~/.local/share/clanker-code/memory/<project hash>/shared/`. Clanker-Code imports
   the project's earlier Claude, Codex and per-model notes without modifying the originals. It can also
   import Codex thread memories from this installation when their working directory matches. External
-  provider stores are not continuously synchronized. Each box uses its own `memory/` folder and dated logs.
+  provider stores are not continuously synchronized. A Box keeps shared logs in `memory/`
+  and project notes in `memory/projects/<project>/`. Automatic selection uses an existing `Projekt/`
+  folder or an unambiguous project name. Pick a project or shared notes only in `/memories`.
 - The session state directory holds conversation links and open note names in `conversations/` and local
   replay copies in `harness-chats/`. All models in one project can search that project's library when
   memory tools are enabled. Open notes also work on harnesses without tool support.

@@ -1,7 +1,9 @@
 import { clankerEnv } from "./environment.js"
 import { createSignal } from "solid-js"
 import { followSpeech } from "./speechmotion.js"
-import { screenSources, thumbnail } from "./studio-image.js"
+import { screenSources } from "./studio-image.js"
+import { renderStudioMedia } from "./studio-media.js"
+import { studioPlayback } from "./studio-playback.js"
 import { execFileSync, spawn } from "node:child_process"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -78,7 +80,11 @@ async function launchWindow(hooks,factory=false) {
   const {promise,resolve,reject}=Promise.withResolvers()
   const ended=Promise.withResolvers()
   let started=false,closed=false,working=false,err="",inbox="",previous="",lastActor="",timer,deadline,identity=0,lastTip=0
-  let unfollow, screenJob, inspectJob, room, lastSpoken=0
+  let unfollow, inspectJob, room, lastSpoken=0
+  const playback=studioPlayback(renderStudioMedia,bytes=>new Promise((resolve,reject)=>{
+    if(closed || !child.stdin.writable)return reject(Error("Studio closed"))
+    child.stdin.write(bytes,error=>error?reject(error):resolve())
+  }))
   const stop=(error,byUser=false)=>{
     if(closed)return
     closed=true
@@ -86,7 +92,7 @@ async function launchWindow(hooks,factory=false) {
     clearInterval(timer)
     unfollow?.()
     inspectJob?.abort()
-    screenJob?.abort()
+    playback.stop()
     child.stdin.destroy()
     if(child.exitCode===null && !child.killed)child.kill("SIGTERM")
     if(instance===session)instance=undefined
@@ -125,31 +131,28 @@ async function launchWindow(hooks,factory=false) {
       }
       if(!["READY","PULSE","LIVE"].includes(action.type))return
     }
-    if(action.type==="IMAGE"){
-      if(action.key!==room?.key || index.session(action.key)!==room.id)return
-      const request=room.images[action.index]
-      if (!request) return
-      screenJob?.abort()
-      const job=screenJob=new AbortController()
-      const bytes=await thumbnail(request,job.signal).catch(()=>undefined)
-      if(closed || job.signal.aborted || action.key!==room?.key || room.images[action.index]?.key!==request.key)return
-      const header=Buffer.from(["PIX",action.key,action.index,bytes?.length||0].join("\t")+"\n")
-      write(bytes?Buffer.concat([header,bytes]):header)
+    if(action.type==="STOP")return playback.stop()
+    if(action.type==="IMAGE" || action.type==="MEDIA"){
+      if(room?.key===action.key && index.session(action.key)===room.id)return playback.play(action,room)
       return
     }
     if(action.type==="INSPECT"){
       const id=index.session(action.key)
+      // A slow scan of a large gallery may outlast the refresh interval.
+      if(inspectJob?.key===action.key)return
+      if(!id || id!==room?.id)playback.stop()
       const serial=++identity
       inspectJob?.abort()
+      inspectJob=undefined
       if(!id){room=undefined;return write(studioDetails(action.key))}
-      const job=inspectJob=new AbortController()
+      const job=inspectJob=Object.assign(new AbortController(),{key:action.key})
       const data=await inspectRoom(id,true,true,job.signal).catch(error=>{
         if (!job.signal.aborted) throw error
-      })
+      }).finally(()=>{if(inspectJob===job)inspectJob=undefined})
       if(!closed&&serial===identity&&index.session(action.key)===id){
         const images=data?.[screenSources]??[]
-        const details=studioDetails(action.key,data,images)
-        if(room?.id!==id || room.images.length!==images.length || images.some((image,i)=>image.key!==room.images[i]?.key))screenJob?.abort()
+        const details=studioDetails(action.key,data,data?.screens??images)
+        playback.retain({key:action.key,images})
         if (room?.details!==details) write(details)
         room={key:action.key,id,data,images,details}
       }
@@ -195,11 +198,12 @@ async function launchWindow(hooks,factory=false) {
     try {
       const snapshot=await officeCatalog(action.type!=="LIVE")
       const catalog=index.write(snapshot)
+      if(room && index.session(room.key)!==room.id)playback.stop()
       if(catalog!==previous){write(catalog);previous=catalog}
     } finally {working=false}
   }
   const dispatch=request=>void controls(request).catch(()=>{
-    if(request.type==="INSPECT")write(studioDetails(request.key))
+    if(request.type==="INSPECT"){playback.stop();room=undefined;write(studioDetails(request.key))}
   })
   let ticks=0
   child.stdout.setEncoding("utf8")

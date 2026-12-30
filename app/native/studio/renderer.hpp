@@ -27,7 +27,7 @@ public:
   void beginDepth();
   void triangleDepth(float ax,float ay,float az,float bx,float by,float bz,float cx,float cy,float cz,Color c);
   void endDepth();
-  // One cached RGBA8 image, at most 544×306. A new revision needs packed pixels.
+  // One cached RGBA8 image, at most 1632×918. A new revision needs packed pixels.
   void image(float x,float y,float w,float h,int sourceWidth,int sourceHeight,
              std::span<const unsigned char> rgba,std::uint64_t revision);
   // UTF-8. y is the top of the text line, px is font height, width<0 is unrestricted.

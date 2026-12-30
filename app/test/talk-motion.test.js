@@ -50,7 +50,7 @@ test("replay seeks without a stale stop cancelling the next clip in either windo
   assert.equal(needsSpeechLevels(), false)
 })
 
-test("workstations use only recent captures from matched work folders and reject stale images", async t => {
+test("workstations use project captures from matched work folders and reject stale images", async t => {
   const temp=await mkdtemp(path.join(tmpdir(),"clanker-scenes-"))
   t.after(()=>rm(temp,{recursive:true,force:true}))
   const root=path.join(temp,"work")
@@ -63,9 +63,10 @@ test("workstations use only recent captures from matched work folders and reject
   await writeFile(other,bytes)
   if (process.platform!=="win32") await symlink(other,path.join(screens,"03.png"))
   await utimes(path.join(screens,"02.webp"),700,700)
+  await utimes(path.join(screens,"demo.mov"),800,800)
   const projects=await listWork(root)
   const choices=await screenCandidates(projects,root)
-  assert.equal(choices.length,2)
+  assert.deepEqual(choices.map(item=>item.kind),["image","video","image"])
   assert.match(choices[0].name,/01\.png$/)
   const first=choices[0]
   const data=studioDetails("1",{project:"Quiet\nstudy"},choices)
@@ -87,6 +88,6 @@ test("a named robot can request only numbered local answers and images", () => {
   assert.deepEqual(studioAction("ASK\t20\t0123456789abcdef\t2"), {type:"ASK",key:"20",agent:"0123456789abcdef",index:2})
   assert.deepEqual(studioAction("IMAGE\t2\t7"), {type:"IMAGE",key:"2",index:7})
   assert.deepEqual(studioAction("IMAGE\t1\t8"), {type:"IMAGE",key:"1",index:8})
-  for (const action of ["ASK\t2\t6\t1","ASK\t3\t0\t3","IMAGE\t1\t128","IMAGE\t1\t../../unknown","REPLAY\tother","ASK\t0\t0\t0"])
+  for (const action of ["ASK\t2\t6\t1","ASK\t3\t0\t3","IMAGE\t1\t0128","IMAGE\t1\t../../unknown","REPLAY\tother","ASK\t0\t0\t0"])
     assert.equal(studioAction(action), undefined)
 })

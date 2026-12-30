@@ -25,8 +25,8 @@ import { mergeQuota, providerPercent, quotaChannel, quotaLogin, quotaWindows, wa
 import { speakerSlots } from "./companion.js"
 import { createVoiceDraft } from "./voicedraft.js"
 import { discardVoiceNote, startVoiceRecording, transcribeVoiceNote } from "./voicenote.js"
-import { spokenAnswer, restoreVoiceLinks, saveVoiceLinks, atomicText, linkConversation, memoryEnabled, migrateSelection, openMemories, readConversation, sessionChain, writeConversation } from "./conversations"
-import { pendingMemory, resetMemoryContext, sessionStore } from "../feature-plugins/memorytools"
+import { spokenAnswer, restoreVoiceLinks, saveVoiceLinks, atomicText, linkConversation, memoryEnabled, hasMemoryPreferences, migrateSelection, openMemories, readConversation, sessionChain, writeConversation } from "./conversations"
+import { compactMemories, pendingMemory, prepareBoxMemory, resetMemoryContext, sessionStore } from "../feature-plugins/memorytools"
 import os from "node:os"
 import { findBinary } from "./platform"
 import {
@@ -2598,13 +2598,28 @@ export function createSession(seed             ) {
 
   // Open notes travel separately from the memory instructions, including on
   // harnesses without a memory tool bridge. Previewing never marks notes sent.
-  function pendingNotes(preview = false) {
-    if (!promptParts.has("clanker-memory-tools")) return
-    if (!profilePartMode(currentMix(config, store.sessionID), "clanker-memory-tools")) {
+  function memoryActive() {
+    return promptParts.has("clanker-memory-tools") && memoryEnabled(store.sessionID) &&
+      !!profilePartMode(currentMix(config, store.sessionID),"clanker-memory-tools")
+  }
+
+  function prepareNotes(text) {
+    if (!memoryActive()) return
+    try {
+      if (prepareBoxMemory(store,text)) {
+        resetMemoryContext(api)
+        profileDirty = true
+      }
+    } catch (error) { log("memory scope",String(error)) }
+  }
+
+  function pendingNotes(preview = false, query = "") {
+    if (!memoryActive()) {
       if (!preview) resetMemoryContext(api)
       return
     }
-    return pendingMemory(api, preview)
+    try { return pendingMemory(api, preview, query) }
+    catch (error) { log("memory selection",String(error)) }
   }
   const key = seed.windowKey ?? randomUUID()
   const from = seed.from?.store
@@ -2800,7 +2815,7 @@ export function createSession(seed             ) {
       // An edited (even deliberately empty) profile belongs to this tab
       // before its first message, across engine changes as well.
       const customized = mix && JSON.stringify(mix) !== JSON.stringify(config.agentMix ?? {})
-      if (sessionChain(previous).length || openMemories(previous).length || config.sessionContextLimits?.[previous] ||
+      if (sessionChain(previous).length || openMemories(previous).length || hasMemoryPreferences(previous) || config.sessionContextLimits?.[previous] ||
         config.sessionDrafts?.[previous] || config.sessionUnsent?.[previous]?.length ||
         (config.memoryUse !== false && !memoryEnabled(previous)) || mix?.preferencesPaused || mix?.preferenceIntensity || customized) handedFrom = previous
       return handedFrom
@@ -4974,14 +4989,18 @@ export function createSession(seed             ) {
       if (left.length) pushNotice(`${harnessName} can't take ${left.join(", ")} (no file to point it to): left out.`, "warning")
     }
     // A native slash command must be the first text block. Keep deferred context for the next chat turn.
-    if (!native) prepareAutomatic(items.map(i=>i.text).join(" "))
+    const memoryQuery = native ? "" : items.map(i=>i.text).join(" ")
+    if (!native) {
+      prepareAutomatic(memoryQuery)
+      prepareNotes(memoryQuery)
+    }
     const profileRevision = session.profileRevision
     const { parts, note } = native || session.harness === CLANKER_ENGINE ? {} : harnessInstructions(session)
     const queued = native ? 0 : session.contextQueue.length
     const instructions = [note, ...inspectionReminders(config, parts, note, store.sessionID), ...session.contextQueue.slice(0, queued)].filter(Boolean).join("\n\n")
     if (instructions) prompt.push({ type: "text", text: HARNESS_INSTRUCTIONS_START + "\n\n" + instructions + "\n\n" + HARNESS_INSTRUCTIONS_END })
-    const memory = !native && pendingNotes()
-    if (memory) prompt.push({ type: "text", text: memory.text })
+    const memory = !native && pendingNotes(false,memoryQuery)
+    if (memory?.text) prompt.push({ type: "text", text: memory.text })
     const carry = native ? undefined : pendingCarry(items.length)
     if (carry) prompt.push({ type: "text", text: carry })
     const pendingMode = native || (session.harness === CLANKER_ENGINE && !modeNote?.startsWith("[Automatic mode")) ? undefined : modeNote
@@ -5848,13 +5867,16 @@ export function createSession(seed             ) {
     lastWork = Date.now()
     // The earlier conversation goes as a block of its own, before the message.
     const ordinary = !compact && !/^\/[\w-]+(?:\s|$)/.test(text)
-    if (ordinary) prepareAutomatic(text)
+    if (ordinary) {
+      prepareAutomatic(text)
+      prepareNotes(text)
+    }
     if (ordinary && profileDirty) refreshLiveProfile()
     const rea = ordinary && inspectionReminders(config, liveParts, undefined, store.sessionID).join("\n\n")
     if (rea)
       content.push({type:"text", text: HARNESS_INSTRUCTIONS_START + "\n\n" + rea + "\n\n" + HARNESS_INSTRUCTIONS_END})
-    const memory = ordinary && pendingNotes()
-    if (memory) content.push({ type: "text", text: memory.text })
+    const memory = ordinary && pendingNotes(false,text)
+    if (memory?.text) content.push({ type: "text", text: memory.text })
     const carry = compact ? undefined : pendingCarry(1)
     if (carry) content.push({ type: "text", text: carry })
     const forModel = compact ? "/compact" : [modeNote, text].filter(Boolean).join("\n\n")
@@ -7390,6 +7412,7 @@ export function createSession(seed             ) {
   }
 
   function markCompacted(notice) {
+    if (memoryActive()) compactMemories(api,notice.id)
     const turn = lastTurn()
     if (turn && turn.end === undefined) {
       thinkingEnds()
