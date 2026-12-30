@@ -2,37 +2,58 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { createMemo, createRoot, createSignal } from "solid-js"
 import { createStore, produce } from "solid-js/store"
-import { foldedHistory, transcriptRows, visibleTranscriptParts } from "../src/context/transcriptrows.js"
+import { activityStatus, shellTail, foldedHistory, transcriptRows, visibleTranscriptParts } from "../src/context/transcriptrows.js"
 
 const tool = (id, fields = {}) => ({ type: "tool", name: "Read", status: "completed", id, ...fields })
 
-test("collapsed runs mount only their first tool and open independently in source order", () => {
+test("low detail mounts one header across tools and summaries, preserving text and agents", () => {
   const first = Array.from({ length: 2400 }, (_, i) => tool(i))
-  const summary = { type: "reasoning", text: "Summary" }
+  const summary = { type: "reasoning", text: "Summary", end: 100 }
   const last = [tool("a"), tool("b")]
-  const parts = [...first, summary, ...last]
-  const folded = transcriptRows(parts, "low", new Set())
-  assert.deepEqual(folded.rows, [first[0], summary, last[0]])
-  assert.deepEqual(folded.groups.get(first[0]), first)
+  const text = { type: "text", text: "Update" }
+  const agent = tool("worker", { name: "Agent" })
+  const task = tool("task", { name: "Task" })
+  const usage = { type: "reasoning", reasoningTokens: 10 }
+  const parts = [usage, ...first, summary, text, ...last, agent, task, tool("end")]
+  const folded = transcriptRows(parts, "low")
+  assert.deepEqual(folded.rows, [usage, first[0], text, last[0], agent, task, parts.at(-1)])
+  assert.deepEqual(folded.groups.get(first[0]), [...first, summary])
   assert.deepEqual(folded.groups.get(last[0]), last)
-  const open = transcriptRows(parts, "low", new Set([last[0]]))
-  assert.deepEqual(open.rows, [first[0], summary, ...last])
-  assert.equal(open.rows[0], folded.rows[0])
+  assert.equal(activityStatus(folded.groups.get(first[0])).label, "2400 commands, 1 thought")
+  assert.deepEqual(folded.rows.flatMap(part => folded.groups.get(part) ?? part), parts)
   for (const detail of ["medium", "high"]) {
-    const full = transcriptRows(parts, detail, new Set())
+    const full = transcriptRows(parts, detail)
     assert.equal(full.rows, parts)
     assert.equal(full.groups.size, 0)
   }
 })
 
-test("live work, errors, agents and background tasks always break a completed run", () => {
+test("live commands, failures and background work remain visible without reading output", () => {
   const parts = [
     { status: "running" }, { status: "pending" }, { status: "error" }, { result: { exitCode: 1 } },
-    { name: "Agent" }, { name: "Task" }, { background: true }, { input: { run_in_background: true } },
-  ].flatMap((fields, i) => [tool(i), tool("break" + i, fields)])
-  const view = transcriptRows(parts, "low", new Set())
-  assert.deepEqual(view.rows, parts)
-  assert.equal(view.groups.size, 0)
+    { background: true }, { input: { run_in_background: true } },
+  ].map((fields, i) => tool(i, fields))
+  const summary = { type: "reasoning", text: "Available summary" }
+  parts.push(summary)
+  Object.defineProperty(parts[0], "output", { get() { assert.fail("read hidden output") } })
+  const view = transcriptRows(parts, "low")
+  assert.deepEqual(view.rows, [parts[0]])
+  const status = activityStatus(view.groups.get(parts[0]))
+  assert.equal(status.label, "6 commands, 1 thought")
+  assert.equal(status.running, parts[1])
+  assert.equal(status.last, parts[5])
+  assert.equal(status.thinking, true)
+  assert.equal(status.failed, 2)
+  assert.equal(status.background, 2)
+  assert.equal(activityStatus([parts[0]]).label, "1 command")
+  assert.equal(activityStatus([summary]).label, "1 thought")
+})
+
+test("shell previews keep the final seven lines and cap oversized lines", () => {
+  const output = Array.from({length: 80}, (_, i) => String(i + 1)).join("\n")
+  assert.deepEqual(shellTail(output, 1000), {text: "74\n75\n76\n77\n78\n79\n80", earlier: 73, overflow: true})
+  assert.deepEqual(shellTail("abc", 3), {text: "abc", earlier: 0, overflow: false})
+  assert.deepEqual(shellTail("a\nbcdef", 3), {text: "…def", earlier: 1, overflow: true})
 })
 
 test("streamed reasoning replaces the token fallback once and keeps the surrounding steps stable", t => {
@@ -139,7 +160,7 @@ test("folding earlier steps or completed tools never buries a compaction", () =>
   const first = { type: "compaction", id: "first" }
   const second = { type: "compaction", id: "second" }
   const parts = [{ reasoningTokens: 10 }, tool(1), tool(2), first, tool(3), tool(4), second, tool(5)]
-  assert.deepEqual(transcriptRows(parts, "low", new Set()).rows, [parts[0], parts[1], first, parts[4], second, parts[7]])
+  assert.deepEqual(transcriptRows(parts, "low").rows, [parts[0], parts[1], first, parts[4], second, parts[7]])
   assert.deepEqual(foldedHistory(parts, 1, 7), [2, first, 2, second, 1])
   assert.deepEqual(foldedHistory(parts, 1, 3), [2, first])
   assert.deepEqual(foldedHistory(parts, 1, 0), [])

@@ -1,9 +1,9 @@
 # Picture and video generation
 
-Choose **VideoCreator** in `/prebuild` for video work. For a different profile, turn on **Creative mode**. The ordinary Coding preset keeps it off until you need it.
+Choose **VideoCreator** in `/prebuild` for video work. For a different profile, turn on **Creative mode**. The ordinary Coding preset keeps it off until you need it. VideoCreator and GameDev remember Local, GPT, Gemini and Qwen for both media, plus GitHub Copilot for pictures. Your selected connections and permissions remain independent.
 
 1. Right-click **Creative mode** or open `/creative`, then choose **Picture generation** (`/image-sources`) or **Video generation** (`/video-sources`). Check as many sources as you want. Uncheck them all to block that medium in Clanker's generator.
-2. Right-click a checked source for its model, connection and parameters. **Advanced** shows checked sources only. Unchecking a source preserves its choices for later and removes their effect. The short instruction lists only eligible source names. It includes no keys or model options.
+2. Right-click a checked source for its model, connection and parameters. The same picker lists all sources and a settings row for each enabled source. Enable another source directly without closing the list. Unchecking a source preserves its choices for later and removes their effect. The short instruction lists only eligible source names. It includes no keys or model options.
 3. Choose **Auto** to prefer a configured, enabled media MCP server, **Direct** for a local service, CLI or API, or **MCP** to require the connector. A failed request stops with its error. Clanker never retries on a different provider or automates a browser.
 4. Ask for the picture or video. Review the proposed model, prompt, exclusions and settings before approving a connected request. Each revision through a remote service or MCP needs separate approval and may be billed. Closing a request stops waiting, but an accepted job may finish at the provider or in ComfyUI.
 

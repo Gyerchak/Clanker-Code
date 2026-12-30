@@ -5,7 +5,7 @@ const sections = [
   ["Preferences", [
     ["preferences", "Technical preferences", "Use /preferences to select cards and /preference-settings to adjust when each part applies. Exclude individual parts or check Apply everywhere to use one strength."],
     ["knowledge", "In-context knowledge", "In /preference-settings choose None, Preference keywords, All keywords, Full preferences or Full preferences and options. You can independently choose None, Keywords or Full text for unselected preferences, built-in settings and library choices."],
-    ["setups", "Setups and presets", "Use /setups for a saved profile or /prebuild for Coding, VideoCreator, Minimal or Investigation. Reset options restores a profile. Factory reset restores settings for the current app or box. Choose This conversation or New conversations. /restore returns hidden built-ins and /restoreall also resets edited built-ins after backing them up."],
+    ["setups", "Setups and presets", "Use /setups for a saved profile or /prebuild for Coding, VideoCreator, GameDev, Minimal or Investigation. Reset options restores a profile. Factory reset restores settings for the current app or box. Choose This conversation or New conversations. /restore returns hidden built-ins and /restoreall also resets edited built-ins after backing them up."],
     ["mix", "Profile layers", "Open /mix to choose, order, and preview profile layers and select a system prompt or shared instructions file as the destination."],
     ["modes", "Working modes", "Use /agents for Build, Plan, Chat, Review, Teach, Diagnose, Design, or a custom mode. Include modes in the rotation and use Tab to cycle. FULLAUTO can choose a mode locally when enabled."],
     ["servers", "Keep servers running", "In /preferences right-click Keep servers running for Background (default), Persistent terminal or Off. Use /servers or right-click a managed preview in Subagents to stop it. Restart is a user action."],
@@ -17,7 +17,9 @@ const sections = [
     ["access", "Access per harness", "Use /access for permission prompts, installing software, downloading files, web access, tests, questions, and preference for installed tools. Values can differ by harness."],
     ["native", "Native harness options", "Use /harness-settings for supported live options, model, reasoning, execution mode, context limit, skills, commands, and a reconnect. Live options depend on what the current adapter advertises."],
     ["context-limit", "Context limit", "Use /context-limit for a model default or session override. The change applies according to the active harness."],
-    ["provider-login", "Connect a provider", "Use /login to sign into an agent or /connect to save a provider API key. The Home prompt suggests /login when no connection is available."],
+    ["devupdate", "Developer updates", "Type /devupdate to check versions manually, after successful prompts or in Auto mode. Automatic adjustment requires separate consent and uses the selected chat’s model."],
+    ["answer-presets", "Chat answers", "Use /answers to select and order language and emoji presets. Click the sidebar switch to keep or pause the selection."],
+    ["provider-login", "Connect a provider", "Open Connections above MCP servers or use /login to sign into an agent or /connect to save a provider API key. The Home prompt suggests /login when no connection is available."],
     ["gemini", "Google Gemini", "Use /gemini to select thinking summaries, Google Search grounding, media resolution, max output tokens, temperature and safety filters."],
     ["codex-delivery", "Codex follow-ups", "Pause an individual prompt above the composer until Resume. Use /queue to choose Queue in order, Steer mid-turn, or Hold for later. Together and Organized control whether compatible queued prompts are combined."],
     ["mcp", "MCP server routing", "Saved MCP servers connect by default. Open /mcp-settings to choose a default per harness, set exceptions, import servers or add services. GitHub, Google and YouTube also support Allow on request. Expand MCP servers below Context to see status."],
@@ -31,7 +33,7 @@ const sections = [
     ["appearance", "Theme and shortcuts", "Use /themes to choose a color theme, /shortcuts to find keys, and /hints to toggle on-screen shortcut hints."],
     ["saved-settings", "Saved settings", "Use /settings to save, restore, or reset settings. Changes can apply immediately, to a new engine, or after a restart."],
     ["memoryclean", "AiTrash", "Use /memoryclean with optional criteria to open the local cleanup window. Confirm the scan and the final selection separately. Local rules use no model. Learning from confirmed choices is optional."],
-    ["usage", "Usage and spend", "/spend shows the conversation and /usage shows history. T selects sessions. D groups by session, provider, harness or model. I sets the interval and number of visible bars. Scroll the graph to browse dates. Z switches between the visible peak and a common global scale."],
+    ["usage", "Usage and spend", "Cache is the share of reported input read from cache. /spend shows the conversation and /usage shows history. Hold a coloured segment for details. T selects sessions. D groups by session, provider, harness or model. I sets the interval and number of visible bars. Scroll the graph to browse dates. Z switches between the visible peak and a common global scale."],
   ]],
   ["Tools and integrations", [
     ["toolkit", "Machine and tools", "Use /toolkit to inspect the local tools and /setup-tools to review missing installations and configuration."],

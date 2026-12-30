@@ -428,10 +428,15 @@ test("Codex isolates startup notifications and live compactions across concurren
     Object.assign(harnessById("codex"), { bin:path.basename(process.execPath), args:[path.resolve("mock.mjs")] })
     const tabs = [0,1].map(() => createSession({ model:"codex/test", cwd:process.cwd() }))
     const events = []
-    const off = onSessionEvent(e => { if (e.type === "compacted") events.push(tabs.indexOf(e.session)) })
+    const completed=[]
+    const off = onSessionEvent(e => {
+      if (e.type === "compacted") events.push(tabs.indexOf(e.session))
+      if (e.type === "prompt.completed") completed.push([tabs.indexOf(e.session),e.id])
+    })
     try {
       await Promise.all(tabs.map(tab => tab.start({})))
       assert.notEqual(tabs[0].store.sessionID, tabs[1].store.sessionID)
+      assert.deepEqual(completed, [])
       assert.deepEqual(events, [])
       for (const {store} of tabs) {
         assert.equal(store.ready, true, store.fatal)
@@ -443,6 +448,8 @@ test("Codex isolates startup notifications and live compactions across concurren
         tab.send("prompt " + i, { manual:true })
         for (let n=0; n<250 && (events.length <= i || tab.store.status !== "idle"); n++) await sleep(12)
         assert.deepEqual(events, i ? [0,1] : [0])
+        assert.deepEqual(completed.map(row=>row[0]),i ? [0,1] : [0])
+        assert.ok(completed[i][1])
         assert.doesNotMatch(JSON.stringify(tabs[1-i].store.messages), new RegExp("prompt " + i))
       }
     } finally { off(); for (const tab of tabs) tab.dispose() }

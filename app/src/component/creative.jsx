@@ -61,7 +61,7 @@ export function CreatorDialog(props) {
     ...["image","video"].map(kind=>{
       const count=allowedSources(state(),kind).length
       return {title:kind==="image"?"Picture generation…":"Video generation…",value:kind+"-sources",
-        category:"Generation",description:"Choose sources and models. Right-click for advanced settings.",footer:count?count+" enabled":"none"}
+        category:"Generation",description:"Enable sources and edit their models and settings.",footer:count?count+" enabled":"none"}
     }),
     ...creatorSwitches.map(({id, key, label, options}) => {
       const current=options.find(option=>option.value===state()[key])

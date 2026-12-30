@@ -64,6 +64,9 @@ export function sessionUsage(store, now = Date.now()) {
   }
   for (const item of saved?.providers ?? []) provider(item.provider, item)
   const current = provider(key)
+  // Codex's provisional stream estimates input but has no cache split. Keep
+  // the last measured ratio until the corresponding usage record arrives.
+  const recordedInput = current.input
   const pending = (id, input, cached, write, output, cost, sub) => {
     const tokens = input + output
     if (!tokens) return
@@ -120,7 +123,10 @@ export function sessionUsage(store, now = Date.now()) {
     role => role.thinkingMs != null || role.elapsedMs != null)
   if (!visible(total)) return
   const others = [...providers.values()].filter(item => item !== current && item !== unattributed && visible(item))
-  return { current, total, others, unattributed, segments: saved?.segments ?? 1, models: saved?.models ?? [] }
+  const input = store.engine === "codex" ? recordedInput : current.input
+  const cachePercent = Number.isFinite(input) && input > 0 && Number.isFinite(current.cached) && current.cached >= 0 && current.cached <= input
+    ? Math.round(100 * current.cached / input) : undefined
+  return { current, total, others, unattributed, cachePercent, segments: saved?.segments ?? 1, models: saved?.models ?? [] }
 }
 
 export function apiAmount(value, estimated = true) {

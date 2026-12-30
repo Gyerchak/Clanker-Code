@@ -34,6 +34,13 @@
           <div class="panel-title">Session usage</div>
           <div id="spending" class="wf-spending"></div>
           <div id="context" class="facts"></div>
+          <div class="login-panel" id="provider-panel" hidden>
+            <details id="provider-connections">
+              <summary title="Show provider connections. Right-click to log in.">Connections</summary>
+              <div id="provider-rows" class="facts" aria-live="polite"></div>
+            </details>
+            <button type="button" id="provider-manage" aria-haspopup="dialog" title="Log in or manage providers">/login ›</button>
+          </div>
           <details id="mcp" hidden>
             <summary title="Expand or collapse servers. Right-click for MCP settings.">MCP servers <span id="mcp-count"></span></summary>
             <div id="mcp-servers" class="facts"></div>
@@ -138,6 +145,7 @@
               </div>
             </div>
           </div>
+          <button type="button" class="provider-login-hint" id="setup-prompt-hint" hidden><code>/setup-tools</code> Review the recommended local setup prompt</button>
           <button type="button" class="provider-login-hint" id="provider-login-hint" hidden>Type <code>/login</code> to connect to a provider</button>
           <div class="session-status">
             <div id="work-counts" class="hidden">
@@ -154,10 +162,14 @@
           <div class="hint" id="hint">Enter to send · Shift+Enter for a new line</div>
         </footer>
         <button type="button" class="start-recommended" data-command="prebuild"><code>/prebuild</code> Use recommended settings</button>
+        <div class="start-essentials">
+          <button type="button" id="start-box"><code>/box</code> Create or open a box</button>
+          <button id="setup-tools" type="button"><code>/setup-tools</code><span>Check and set up local tools</span></button>
+        </div>
         <details class="start-tips">
             <summary data-dwell-detail="Expand the list for setup, models and shortcuts.">Tips</summary>
             <div class="tip-rows">
-              <button id="setup-tools" type="button"><code>/setup-tools</code><span>Check and set up local tools</span></button>
+              <button type="button" data-command="login"><code>/login</code>Connect a provider</button>
               <button type="button" data-command="models"><code>/models</code>Find a model or effort level</button>
               <button type="button" data-command="features"><code>/features</code>Explore all features</button>
               <button type="button" data-command="shortcuts"><code>/shortcuts</code>Browse keyboard shortcuts</button>

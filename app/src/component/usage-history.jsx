@@ -1,7 +1,8 @@
 import { RGBA, TextAttributes } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { batch, createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
-import { calendarCells, quotaSources, usageBins, usageIntervals, usageScalePeak, usageScopes, usageSeries, usageSessionColors, usageSources, usageSourceValue, usageSplits } from "../../phone/usagebins.js"
+import { calendarCells, usageSegments, usageSegmentShare, usageBins, usageIntervals, usageScalePeak, usageScopes, usageSeries, usageSessionColors, usageSources, usageSourceValue, usageSplits } from "../../phone/usagebins.js"
+import { stackedColumn } from "./usage-column.js"
 import { useLayer } from "../context/keymap"
 import { theme } from "../context/theme"
 import { readUsageHistory, usageSessionId } from "../context/usagehistory"
@@ -72,27 +73,6 @@ function RangeEditor(props) {
       <text fg={theme.textMuted} onMouseUp={props.cancel}>Cancel (esc)</text>
     </box>
   </box>
-}
-
-// Use both colors of a block at series boundaries, so adjacent slices
-// can share a terminal cell even on the shortest charts.
-function stackedColumn(parts, peak, height) {
-  let total = 0
-  const slices = parts.filter(p => p.value > 0).map(p => ({
-    color: RGBA.fromHex(p.color), top: (total += p.value) * height / peak,
-  }))
-  const at = point => slices.find(s => s.top > point)?.color
-  return Array.from({length:height}, (_, i) => {
-    const base = height - i - 1
-    const fill = Math.min(1, (slices.at(-1)?.top ?? 0) - base)
-    if (fill <= 0) return {glyph:" "}
-    const first = slices.find(s => s.top > base)
-    const last = at(base + fill - .000001)
-    if (first && last && first.color !== last && fill >= .75) {
-      return {glyph:" ▁▂▃▄▅▆▇"[Math.max(1,Math.min(7,Math.round((first.top-base)*8)))], color:first.color, bg:last}
-    }
-    return {glyph:" ▁▂▃▄▅▆▇█"[Math.max(1, Math.round(fill*8))], color: at(base + fill/2)}
-  })
 }
 
 function Compare(props) {
@@ -203,12 +183,35 @@ function Chart(props) {
   const bins = createMemo(() => usageBins(props.data.bins, props.metric, props.cumulative, props.data.before))
   const peak = createMemo(() => usageScalePeak(props.data, bins(), props.sources, props.metric, props.mode, props.localScale, props.cumulative))
   const viewport = () => props.data.viewport
-  const marks = createMemo(() => !peak() ? [] : bins().map(bin => {
-    const parts = quota() ? bin.quotaSplit ? quotaSources(props.data,bin) :
-      [{color:bin.estimated?"#dbaf55":"#a88fe9",value:bin.quota}] :
-      props.sources.map(source => ({color:source.color, value:usageSourceValue(bin,source)[props.metric]}))
-    return stackedColumn(parts, peak(), props.height)
-  }))
+  const columnWidth = () => Math.max(3, Math.min(12, Math.floor((props.width - 9) / bins().length)))
+  const columns = createMemo(() => bins().map(bin => usageSegments(props.data, bin, props.sources, props.metric)))
+  const marks = createMemo(() => columns().map(parts => stackedColumn(parts, peak(), props.height, columnWidth()-1)))
+  const [picked, setPicked] = createSignal()
+  const parts = () => columns()[props.index] ?? []
+  const active = createMemo(() => parts().includes(picked()) ? picked() : undefined)
+  const highlight = (index, part) => batch(() => {
+    props.select(index)
+    setPicked(part)
+  })
+  function cycle(step) {
+    const items = parts()
+    const index = active() ? items.indexOf(active()) : step > 0 ? -1 : items.length
+    setPicked(items[index + step])
+  }
+  useLayer({
+    priority:102, commands:() => [],
+    handler: e => {
+      if (e.name !== "f" || e.ctrl || e.meta) return false
+      cycle(e.shift ? -1 : 1)
+      return true
+    },
+  })
+  const description = part => {
+    const value = quota() ? (part.estimated ? "~" : "") + Number(part.value.toFixed(2)) + (part.reading ? "%" : " pp") :
+      props.metric === "amount" ? money(part.row) : tokens(part.value) + (part.value === 1 ? " token" : " tokens")
+    const share = part.reading ? "" : " · " + usageSegmentShare(parts(), part)
+    return value + share + "  " + part.label
+  }
   const axis = () => {
     const label = n => (props.metric === "amount" ? "$" : "") + (n && n < .001 ? n.toExponential(0) : compact.format(n)) + (quota() ? "%" : "")
     return Array.from({ length: props.height }, (_, i) => {
@@ -217,7 +220,6 @@ function Chart(props) {
       return n.padStart(7) + " │"
     }).join("\n")
   }
-  const columnWidth = () => Math.max(3, Math.min(12, Math.floor((props.width - 9) / bins().length)))
   const ticks = () => {
     if (!bins().length) return ""
     const start = bins()[0].start
@@ -258,11 +260,21 @@ function Chart(props) {
       <For each={bins()}>{(b, i) => {
         return <box flexDirection="row" width={columnWidth()} height={props.height}
           backgroundColor={props.index === i() ? theme.backgroundElement : undefined}
-          onMouseOver={() => props.select(i())} onMouseUp={() => props.select(i())}>
+          onMouseOver={() => highlight(i())} onMouseUp={() => highlight(i())}>
           <box width={columnWidth()-1} flexDirection="column">
-            <For each={marks()[i()] ?? []}>{mark => <text height={1} fg={mark.color ?? theme.textMuted} bg={mark.bg} wrapMode="none">
-              {mark.glyph.repeat(columnWidth()-1)}
-            </text>}</For>
+            <For each={marks()[i()]}>{row => <box height={1} flexDirection="row">
+              <For each={row}>{({part, cells, glyph}) => {
+                const choose = event => {
+                  event.stopPropagation()
+                  highlight(i(), part)
+                }
+                return <text width={cells} height={1} selectable={false} wrapMode="none"
+                  onMouseOver={choose} onMouseOut={()=>setPicked()} onMouseDown={choose} onMouseUp={choose}
+                  fg={RGBA.fromHex(active() && active() !== part ? part.color + "77" : part.color)}>
+                  {glyph.repeat(cells)}
+                </text>
+              }}</For>
+            </box>}</For>
           </box>
           <text width={1} fg={props.index === i() ? theme.text : theme.border}>{"\n".repeat(props.height-1) +
             (quota() && b.reset ? "↻" : props.index === i() ? "▴" : quota() && b.quota === 0 ? "₀" : "·")}</text>
@@ -281,9 +293,16 @@ function Chart(props) {
       </box>
       <text fg={theme.textMuted} wrapMode="none" truncate>{ticks()}</text>
     </box>
-    <text fg={theme.text} wrapMode="none" truncate>{detail()}</text>
+    <box flexDirection="row" height={1}>
+      <text fg={theme.secondary} flexShrink={0} onMouseUp={()=>cycle(1)}>f details  </text>
+      <Show when={active()} fallback={<text fg={theme.text} wrapMode="none" truncate>{detail()}</text>}>{part =>
+        <text fg={theme.text} wrapMode="none" truncate>
+          <span style={{fg:RGBA.fromHex(part().color)}}>■ </span>{description(part())}{"  "}{detail()}
+        </text>
+      }</Show>
+    </box>
     <Show when={quota() && bins()[props.index]?.quotaSplit}>
-      <SourceLegend width={props.width} limit={4} sources={quotaSources(props.data,bins()[props.index])
+      <SourceLegend width={props.width} limit={4} sources={parts()
         .map(item=>({...item,name:item.name??item.label}))}
         value={source=>(source.estimated?"~":"")+Number(source.value.toFixed(2))+" pp"} />
       <text fg={theme.textMuted} wrapMode="none" truncate>~ Local token share · one account</text>
@@ -306,7 +325,7 @@ export function UsageHistory(props) {
   const height = () => Math.max(2, Math.min(14, Math.floor((budget() - 13) * .55)))
   const capacity = () => Math.max(1, Math.min(15, budget() - (yearly()?10:height()) - 14))
   const [filters, setFilters] = createSignal({ ...allActivity, range: "24h", offset: 0, meter: props.meter || "", source: "all",
-    sourceIds:[], sessionIds:[], split:"source", interval:"auto", year:new Date().getFullYear(),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone })
+    sourceIds:[], sessionIds:[], split:props.meter ? "source" : "session", interval:"auto", year:new Date().getFullYear(),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone })
   const yearly = () => filters().range==="year"
   const [metric, setMetric] = createSignal(props.meter ? "quota" : "tokens")
   const [cumulative, setCumulative] = createSignal(false)

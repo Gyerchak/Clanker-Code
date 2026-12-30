@@ -24,22 +24,23 @@ function temp(t){
   return dir
 }
 
-test("VideoCreator isolates the active mix, leaves styles empty and preserves the user's switches",()=>{
+test("VideoCreator isolates the active mix, uses bundled styles and preserves the user's switches",()=>{
   const existing={creativeStyle:["private-style"],workflow:["video-creator"],toolSkills:["singing"],creative:{enabled:true,video:true,audio:"preserve source"}}
   const picked=useSetup(existing,row)
   const mix=productionMix(picked)
-  assert.deepEqual(mix.creativeStyle,[])
+  assert.deepEqual(mix.creativeStyle,["avatar-korra","avatar-aang","avatar-seven-havens"])
+  assert.equal(mix.preferenceIntensity,"best")
   const profile=filmProfile(mix,[],{id:"possible",text:"Apply relevant guidance"})
-  assert.deepEqual(profile.profile,[])
+  assert.deepEqual(profile.missing,mix.creativeStyle)
   const q=profile.quality
-  assert.deepEqual([q.renderer,q.output,q.fps,q.renderSamples,q.samples,q.review,q.audio],["C++ / Vulkan","animation",24,16,24,"strict","silent"])
+  assert.deepEqual([q.renderer,q.output,q.fps,q.renderSamples,q.samples,q.review,q.audio,q.finish],["C++ / Vulkan","animation",24,8,12,"strict","silent","best supported"])
   for(const key of [...mix.toolSkills,...mix.toolWorkflows])assert.ok(cards.some(c=>c.slug===key),key)
-  assert.deepEqual(mix.toolSkills,["motion-planning","follow-brief","visual-prompt-review"])
-  assert.deepEqual(profile.generation.image.allowed,["local","copilot","gpt"])
-  assert.deepEqual(profile.generation.video.allowed,["local","gpt"])
-  assert.equal(mix.toolWorkflows.includes("singing"),false)
+  assert.deepEqual(mix.toolSkills,["cpp-animation","detail","direct","fl-studio","look","narration","rea","replace","sfx","singing","voice-bank","anti-slop","assets"])
+  assert.deepEqual(profile.generation.image.allowed,["local","copilot","gpt","gemini","qwen"])
+  assert.deepEqual(profile.generation.video.allowed,["local","gpt","gemini","qwen"])
+  assert.equal(mix.toolWorkflows.includes("singing"),true)
   const settings={sessionAgentMix:{one:picked},rea:{enabled:true},reaAnimation:{enabled:false}}
-  assert.equal(sidebarChoice(settings,"one","testingPreferences").video,"always")
+  assert.equal(sidebarChoice(settings,"one","testingPreferences").video,undefined)
   assert.equal(sidebarChoice(settings,"one","antiSlop").level,"strict")
   assert.equal(sidebarChoice(settings,"one","reaAnimation").enabled,false)
   assert.equal(sidebarChoice(settings,"one","rea").enabled,true)
@@ -51,7 +52,7 @@ test("VideoCreator isolates the active mix, leaves styles empty and preserves th
 test("C++ project duration survives a non-preset clock without needing a selected style",t=>{
   const dir=temp(t)
   const out=join(dir,"fresh")
-  const options={brief:"The hinge opens",profile:[],quality:{...row.mix.creative,cppView:"high",cppTempo:0.75},
+  const options={brief:"The hinge opens",profile:[],quality:{...row.mix.creative,cppView:"high",cppTempo:0.75,renderSamples:16},
     frames:77,fps:30,entries:cards.filter(c=>c.slug==="cpp-animation"),out}
   plan(options)
   const project=json(join(out,"project.json"))

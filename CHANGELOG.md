@@ -1,5 +1,14 @@
 # Changelog
 
+## v6.31.0 — 2026-12-30
+
+- Type `/devupdate` to check Clanker-Code, integrated harnesses, REA, REA-Media, dependencies and local tools. Manual is the default. Choose checks after successful prompts or Auto every six hours. Auto-adjust is a separate opt-in for the current tab and model. Sending an update prompt uses model tokens.
+- Usage History now colours the bars themselves. Hover over a segment or hold it on touch screens to see its name, amount and share. F and Shift+F cycle terminal contributions. Token and cost graphs start by session. The context footer shows the current provider’s cache-read percentage using existing usage data.
+- The collapsed Connections list above MCP servers opens with a click. Confirmed connections have green indicators. Right-click for `/login`. Home keeps `/box`, `/setup-tools` and `/prebuild` above Tips. A missing-tools hint opens the recommended prompt for review.
+- Use `/answers` to select and order several language and emoji presets. Click Chat answers to pause or resume them. The Creative source picker now shows available sources and enabled-source settings together. VideoCreator has updated defaults and GameDev joins the starter setups.
+- Low transcript detail groups commands and available thought summaries behind an expandable count. Open a group for timings and recent shell output. Large Factory rosters and off-screen game stations require less work. Portable builds use Node.js 26.15.1.
+- Shift+Enter inserts a line break in the composer, including in the Linux desktop window. Type `/newline` and press Enter for the same action. Plain Enter still sends.
+
 ## v6.30.0 — 2026-12-30
 
 - In Studio and Factory, click a computer with either mouse button to walk there and open the project PC on arrival. Clear aisles use direct routes. E switches to the orchestrator or worker record.

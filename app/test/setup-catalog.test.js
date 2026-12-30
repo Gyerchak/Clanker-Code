@@ -363,3 +363,17 @@ test("REA-Media setup follows selected local extras without launching the runtim
   assert.deepEqual(await scanExtras(),[])
   assert.equal(existsSync(path("executed")),false)
 })
+
+test("project PC recommendations require a local audio sink and safe 3D tools", async t => {
+  const { put,scan }=fixture(t)
+  const missing=await scan()
+  assert.equal(missing.get("studio-models").recommended,false)
+  assert.ok(missing.has("studio-sound"))
+  for (const name of ["bwrap","blender","pw-play"])put("bin/"+name)
+  const partial=await scan()
+  assert.match(partial.get("studio-models").reason,/prlimit/)
+  assert.equal(partial.has("studio-sound"),false)
+  put("bin/prlimit")
+  assert.equal((await scan()).has("studio-models"),false)
+  assert.equal((await scan({platform:"win32"})).has("studio-models"),false)
+})

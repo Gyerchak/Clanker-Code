@@ -190,3 +190,25 @@ export function quotaSources(data, bin) {
   if (unallocated>1e-9) sources.unshift({value:unallocated,color:"#8793a7",label:"Unallocated",estimated:false})
   return sources
 }
+
+// Keep the visible stack, hit targets and keyboard order identical. Aggregate
+// quota readings have no attributable series, including the Total split.
+export function usageSegments(data, bin, series, metric) {
+  if (metric === "quota") {
+    if (!(bin.quota > 0)) return []
+    const parts = quotaSources(data, bin)
+    if (parts.length) return parts
+    return [{label:"Account", color:bin.estimated ? "#dbaf55" : "#a88fe9",
+      value:bin.quota, estimated:bin.estimated, reading:true}]
+  }
+  return series.flatMap(source => {
+    const row = usageSourceValue(bin, source)
+    return row[metric] > 0 ? [{...source, value:row[metric], row}] : []
+  })
+}
+
+export function usageSegmentShare(parts, part) {
+  const total = parts.reduce((sum, item) => sum + item.value, 0)
+  const percent = 100 * part.value / total
+  return percent < .1 ? "<0.1%" : Number(percent.toFixed(1)) + "%"
+}

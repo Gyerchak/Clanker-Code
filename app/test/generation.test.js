@@ -21,14 +21,18 @@ const run=(input,overrides)=>generateMedia(input,{
   approve:async()=>true,api:async()=>media,...overrides,
 },AbortSignal.timeout(2000))
 
-test("Creative stays opt-in, VideoCreator has both skills and the two allowlists differ",()=>{
+test("Preset generation choices are separate from ordinary Creative defaults",()=>{
   const ready=creatorState(builtInSetup("preset-coding").mix)
   assert.equal(ready.enabled,false)
   assert.equal(ready.negativePrompts,"always")
   assert.equal(generationInstruction(ready),undefined)
-  const video=builtInSetup("video").mix
-  assert.ok(video.toolSkills.includes("follow-brief") && video.toolSkills.includes("visual-prompt-review"))
-  for (const state of [ready,creatorState(video),fresh()]) {
+  for(const id of ["video","gamedev"]){
+    const state=creatorState(builtInSetup(id).mix)
+    assert.equal(state.enabled,id==="video")
+    assert.deepEqual(allowedSources(state,"image"),["local","copilot","gpt","gemini","qwen"])
+    assert.deepEqual(allowedSources(state,"video"),["local","gpt","gemini","qwen"])
+  }
+  for (const state of [ready,fresh()]) {
     assert.deepEqual(allowedSources(state,"image"),["local","copilot","gpt"])
     assert.deepEqual(allowedSources(state,"video"),["local","gpt"])
   }

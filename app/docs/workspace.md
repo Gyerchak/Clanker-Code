@@ -77,6 +77,7 @@ Separate tabs may still share the same files, account quota, profile defaults an
 
 Choose **Usage history** under Workflow map or type `/usage`. Choose **90d** or **365d** to graph several months, **All** for the full archive, or **Custom** for specific dates. **Year** opens the separate calendar.
 
+- Token and cost graphs open by session. Quota views start by workspace. The bars use the same colours as their legend. Hover over a segment or hold it on touch screens to see the name, amount and share. Use **F** or **Shift+F** in the terminal to reach thin segments. In the browser use arrow keys.
 - **Split by** (**D**) changes what each color represents. Choose workspace, session, provider, harness, model, machine, agent role, token type or a single **Total**. For example, select two workspaces and split by model to compare their combined model usage.
 - **Interval** (**I**) groups activity by hour, day, week or month. **Auto** uses daily bars for periods over 30 days. Weeks start on Monday. Days and months follow the local calendar. Partial first and last bars stop at the range boundaries.
 - Limit the visible bars with **I** in the terminal or **Bars** in the browser. Hover over the graph and scroll up for newer dates or down for older dates. **Home** goes to the oldest bars and **End** to the newest. On a phone, drag the timeline slider. If the selected period fits, scrolling moves by whole periods. Totals and session lists cover the selected period, including dates outside the visible bars.
@@ -131,12 +132,13 @@ A new profile starts with optional instructions and automatic follow-ups off. Yo
 
 Click **Use recommended settings** above **Tips** on Home or enter `/prebuild`. The aliases `/preset` and `/present` open the same picker. Choose **This conversation** for the current tab or **New conversations** to set a default. Other sessions keep their profiles. If your profile writes to a shared instructions file, switch to **System prompt** in `/mix` first.
 
-Expand **Tips** for `/setup-tools`. Hold the pointer still over a supported control for nine seconds to see its explanation. Moving the pointer dismisses help.
+Home shows `/prebuild`, `/box` and `/setup-tools` above **Tips**. If tools are missing, click the hint below the prompt to review the recommended setup instructions. Hold the pointer still over a supported control for nine seconds to see its explanation. Moving the pointer dismisses help.
 
 | Preset | What it adds |
 | --- | --- |
 | Coding · Recommended | REA, light Anti-slop checks for code and evidence, language order and delivery quality. Creative mode stays off. |
-| [VideoCreator](creator.md#videocreator-rehearsal) | Creative mode with negative prompts and separate image and video review |
+| [VideoCreator](creator.md#videocreator-rehearsal) | Three styles, seven workflows, 17 Studio cards, 13 skills, strict review and a silent 1080p24 Vulkan study |
+| GameDev | Language Order, seven Studio cards, strict Follow brief, Patch history and balanced Anti-slop. Creative mode starts off with video preferences retained. |
 | Minimal | An empty profile with optional guidance, REA and Anti-slop off |
 | Investigation | Systematic review, reproducibility guidance, REA and light evidence checks |
 

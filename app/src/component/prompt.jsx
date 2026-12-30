@@ -1,3 +1,4 @@
+import { newlineRange } from "../../phone/newline.js"
 import { githubRequest, isGithub } from "../context/mcp-routing.js"
 import { commandHelp, helpRef } from "./hover-help"
 import { isRemoteLinkInput } from "../context/filelinks.js"
@@ -243,6 +244,14 @@ export function Prompt(props                                         ) {
 
   function submit() {
     if (!input || input.isDestroyed || session !== active()) return
+    if (promptMode()==="normal") {
+      const range=newlineRange(beforeCursor(input))
+      if (range) {
+        setAuto("visible",false)
+        replacePromptRange(input,input.plainText,...range,"\n")
+        return
+      }
+    }
     if (draft.pendingAttachments)
       return toast.show({variant:"info",message:"Wait for the attachments to finish, then press Enter again."})
     const raw = input.plainText
@@ -592,6 +601,7 @@ export function Prompt(props                                         ) {
       }
       const local = localCommand(option.value)
       if (local && submitAfter) {
+        if (local.id==="prompt.newline" && typed==="newline") return submit()
         setText("")
         setAuto("visible", false)
         void local.run()
@@ -618,6 +628,15 @@ export function Prompt(props                                         ) {
   useLayer({
     enabled: () => !dialog.open && !!input && input.focused && !store.permissions.length && !store.questions.length,
     commands: () => [
+      {
+        id:"prompt.newline",
+        title:"Insert a new line · Shift+Enter",
+        category:"Prompt",
+        slash:"newline",
+        keybind:false,
+        enabled:()=>promptMode()==="normal",
+        run:()=>{setAuto("visible",false);input.insertText("\n")},
+      },
       {
         id: "prompt.history.search",
         title: "Search prompt history",
@@ -814,6 +833,8 @@ export function Prompt(props                                         ) {
       parts.push(
         `${context.estimated ? "~" : ""}${context.tokens.toLocaleString()}${context.percent ? ` (${context.percent}%)` : ""}`,
       )
+      const cache = session.usage()?.cachePercent
+      if (cache != null) parts.push(`Cache ${cache}%`)
     }
     return parts
   })
@@ -1370,7 +1391,7 @@ export function Prompt(props                                         ) {
                 <Show when={!props.home && (usage().length > 0 || cost())}>
                   <box flexDirection="row" flexShrink={0}>
                     <Show when={usage().length}>
-                      <text fg={theme.textMuted} wrapMode="none" ref={commandHelp("context.limit", "Context limit")} onMouseUp={() => runCommand("context.limit")}>{usage().join(" · ")}</text>
+                      <text fg={theme.textMuted} wrapMode="none" ref={commandHelp("context.limit", "Context limit", "Cache is the share of the current provider’s input tokens read from cache in this chat.")} onMouseUp={() => runCommand("context.limit")}>{usage().join(" · ")}</text>
                     </Show>
                     <Show when={cost()}>
                       <text fg={theme.textMuted} wrapMode="none" ref={commandHelp("session.spend", "Session spending")} onMouseUp={() => runCommand("session.spend")}>{usage().length ? " · " : ""}{cost()}</text>

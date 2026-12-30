@@ -62,6 +62,7 @@ export function setupPrompt({hardware,rows},requested,access) {
     "## Scope",
     "Work only on the numbered items and their necessary dependencies. Do not sign in, connect accounts, inspect keys, change providers or alter existing projects. Keep user preferences, model choices and working installs intact.",
     ...setupBounds(access),
+    "Match current stable releases to the supported harness and adapter versions. Respect exact integration pins such as REA. For Studio media, verify FFmpeg has fd input and ffprobe before reporting video and sound support.",
     "## Procedure",
     "1. Confirm the OS, package manager, architecture, free disk and available RAM. Locate the active Clanker-Code installation and resolve paths relative to its app directory. In a box respect its configured paths. Use the bundled runtime if the portable install supplies one.",
     "2. Recheck each item in order, first as the current user. This list was based on file and command detection. Reuse an existing installation when it works. If only configuration is missing, fix that part. Skip the item if already ready.",

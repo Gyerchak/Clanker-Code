@@ -54,7 +54,7 @@ unsigned projectStyle(const Room& room) {
   return hash;
 }
 
-bool sameRooms(const std::vector<Room>& a, const std::vector<Room>& b) {
+bool sameRooms(std::span<const Room> a, std::span<const Room> b) {
   return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](const Room& x, const Room& y) {
     return x.id == y.id && x.title == y.title && x.status == y.status && x.workers == y.workers &&
       x.project == y.project && x.agents == y.agents && x.states == y.states && x.agentKeys == y.agentKeys;
@@ -70,6 +70,14 @@ int logicalColumns(std::size_t count) {
   return std::clamp(static_cast<int>(std::ceil(std::sqrt(static_cast<double>(count) * 1.38))),4,16);
 }
 
+struct BayRange { int firstRow, firstCol, lastRow, lastCol; };
+BayRange visibleBays(const office::Floor& floor, Point top, Point bottom) {
+  // Slot boundaries enclose walls, their shadows and all desks. Allow
+  // another line above each bay for the top of the project sign.
+  return {std::max(0,floor.row(top.y)),std::max(0,floor.column(top.x)),
+          std::min(floor.rows-1,floor.row(bottom.y+12)),std::min(floor.columns-1,floor.column(bottom.x))};
+}
+
 void check(bool yes, const char* message) {
   if (!yes) throw std::runtime_error(message);
 }
@@ -83,6 +91,27 @@ struct World::Impl {
   std::vector<int> roomSlots;
   // Each position maps back to the original roster, including off-duty workers.
   std::vector<int> occupants, desks;
+  // Distances depend only on hall dimensions. Keep one ordering, never a
+  // roster or a per-project cache, across changes of duty and project.
+  int orderedColumns=0;
+  std::vector<int> places;
+  void orderPlaces(int front) {
+    const auto count=occupants.size()-office::seatsPerBay;
+    if(orderedColumns==floor.columns && places.size()==count)return;
+    const auto door=floor.center(front);
+    std::vector<std::pair<float,int>> ranked;
+    ranked.reserve(count);
+    for(int i=0;i<int(occupants.size());++i){
+      if(i/office::seatsPerBay==front)continue;
+      auto p=office::agentPosition(floor.center(i/office::seatsPerBay),i%office::seatsPerBay);
+      const float dx=p.x-door.x,dy=p.y-(door.y+office::hallway);
+      ranked.emplace_back(dx*dx+dy*dy,i);
+    }
+    std::sort(ranked.begin(),ranked.end());
+    places.resize(count);
+    for(std::size_t i=0;i<count;++i)places[i]=ranked[i].second;
+    orderedColumns=floor.columns;
+  }
   void factoryLayout() {
     const int columns=floor.columns, middle=columns/2;
     const int front=(floor.rows-1)*columns+middle;
@@ -99,19 +128,7 @@ struct World::Impl {
       slots[position/office::seatsPerBay]=0;
     };
     seat(front*office::seatsPerBay+1,0);
-    const auto door=floor.center(front);
-    const auto distance=[&](int i) {
-      auto p=office::agentPosition(floor.center(i/office::seatsPerBay),i%office::seatsPerBay);
-      const float dx=p.x-door.x,dy=p.y-(door.y+office::hallway);
-      return dx*dx+dy*dy;
-    };
-    std::vector<int> places;
-    for(int i=0;i<int(occupants.size());++i)
-      if(i/office::seatsPerBay!=front)places.push_back(i);
-    std::sort(places.begin(),places.end(),[&](int a,int b){
-      const auto x=distance(a),y=distance(b);
-      return x==y?a<b:x<y;
-    });
+    orderPlaces(front);
     // Fill the closest whole benches with on-duty workers first. Keep
     // recency order within each group, even when the feed mixes them.
     std::vector<int> active,rest;
@@ -402,7 +419,7 @@ void World::setExpanded(bool expanded) {
   resize(impl->area);
 }
 
-void World::updateRooms(const std::vector<Room>& rooms) {
+void World::updateRooms(std::span<const Room> rooms) {
   auto& state = *impl;
   if (sameRooms(state.rooms,rooms)) return;
   // A refresh can change who occupies a seat even when counts are unchanged.
@@ -430,7 +447,7 @@ void World::updateRooms(const std::vector<Room>& rooms) {
           if(onDuty(a,i)!=onDuty(b,i))return false;
         return true;
       })) {
-    state.rooms=rooms;
+    state.rooms.assign(rooms.begin(),rooms.end());
     if(oldRoom>=0) restoreRoute(oldRoom,false);
     return;
   }
@@ -478,7 +495,7 @@ void World::updateRooms(const std::vector<Room>& rooms) {
   const Point oldEntrance=state.floor.expanded && !state.rooms.empty() ?
     state.floor.center(state.roomSlots[0]) : Point{};
   state.floor.columns=state.floor.expanded ? std::max(5,logicalColumns(bays)|1) : logicalColumns(bays);
-  state.rooms=rooms;
+  state.rooms.assign(rooms.begin(),rooms.end());
   state.roomSlots.resize(rooms.size());
   auto& slots=state.floor.slots;
   slots.clear();
@@ -638,10 +655,8 @@ void World::draw(Canvas& canvas) {
   const float time=state.reduced?0:state.clock;
   const int near=state.nearby();
   const auto& floor=state.floor;
-  const int firstRow=std::max(0,floor.row(scene.top.y)-2);
-  const int firstCol=std::max(0,floor.column(scene.top.x)-1);
-  const int lastRow=std::min(floor.rows-1,floor.row(scene.bottom())+2);
-  const int lastCol=std::min(floor.columns-1,floor.column(scene.right())+1);
+  // Skip whole bays before building geometry or measuring UTF-8 labels.
+  const auto [firstRow,firstCol,lastRow,lastCol]=visibleBays(floor,scene.top,{scene.right(),scene.bottom()});
   if(!floor.expanded)for (int row=firstRow;row<=lastRow;++row) for (int col=firstCol;col<=lastCol;++col) {
     const int slot=row*floor.columns+col;
     const auto p=floor.center(slot);
@@ -917,6 +932,20 @@ void World::selfTest() {
   check(world.goal()==0 && world.impl->floor.expanded, "The hall must have an independent open floor");
   const auto newFront=hall.floor.center(hall.roomSlots.at(0));
   check(hall.avatar==Point{newFront.x,newFront.y+office::hallway},"Async roster growth must preserve the entrance");
+  const auto middle=hall.floor.center(hall.floor.columns*10+5);
+  const auto visible=visibleBays(hall.floor,{middle.x-81,middle.y-73},{middle.x+81,middle.y+48});
+  check(visible.firstRow==10 && visible.lastRow==10 && visible.firstCol==5 && visible.lastCol==5,
+    "Fully hidden adjacent workstations should not be built");
+  const auto edge=visibleBays(hall.floor,middle,{middle.x+office::pitchX-81,middle.y+office::pitchY-72});
+  check(edge.lastRow==11 && edge.lastCol==6,"Partly visible signs and walls must remain drawn");
+  const auto originalSeats=hall.desks;
+  crew.states[25000]="Running";
+  world.updateRooms(std::span{&crew,1});
+  check(hall.desks[25000]!=originalSeats[25000] && hall.occupants[hall.desks[25000]]==25000,
+    "Reusing the seat order must still move a returning worker to a staffed bench");
+  crew.states[25000]="Recorded";
+  world.updateRooms(std::span{&crew,1});
+  check(hall.desks==originalSeats,"Restoring duty groups must restore every desk");
   world.walkToAgent(0,25000);
   for (int i=0;i<480 && world.target()>=0;++i) world.step(1.F/60,0,0);
   check(world.nearbyAgent()==25000, "The last historical desk must scroll into view");

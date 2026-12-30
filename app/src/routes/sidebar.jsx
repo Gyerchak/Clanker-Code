@@ -8,6 +8,7 @@ import { thinkingText } from "../context/usagebreakdown.js"
 import { recentWork, workCounts } from "../context/tasklist"
 import { TabView } from "../context/tabview.js"
 import { PlanRow } from "../component/control-row"
+import { connectionRevision, providerConnections } from "../context/provider-login"
 import { mcpSidebar } from "../context/mcp-sidebar.js"
 import { repoControl } from "../context/repo-control.js"
 import { commandHelp, helpRef } from "../component/hover-help"
@@ -15,7 +16,7 @@ import { RGBA, TextAttributes } from "@opentui/core"
 import { accessControl, harnessControl, followupControl, scheduleControls, showFableControls } from "../context/controls"
 import os from "node:os"
 import { useTerminalDimensions } from "@opentui/solid"
-import { createMemo, createSignal, For, Index, Match, onCleanup, Show, Switch, useContext } from "solid-js"
+import { createMemo, createResource, createSignal, For, Index, Match, onCleanup, Show, Switch, useContext } from "solid-js"
 import { catalog, planTitle } from "../context/catalog"
 import { providerKind } from "../context/providers"
 import { fableFallback, fableUpgrade, limits, liveWindow, orchestrator, subagentRouting } from "../context/session"
@@ -24,7 +25,7 @@ import { theme, syntax } from "../context/theme"
 import { runCommand, useLayer } from "../context/keymap"
 import { config, configRevision } from "../context/config"
 import { APP_NAME, appVersion } from "../context/version"
-import { remoteState } from "../context/remote"
+import { headlessWindow, remoteState } from "../context/remote"
 import { harnessById } from "../context/harnesses"
 import {
   actions, clock, chooseSidebars, dismissSidebars, showThinking, sidebarLayout,
@@ -237,6 +238,48 @@ export function UsageSection() {
       </Match>
     </Switch>
   )
+}
+
+function LoginSection() {
+  const [open, setOpen] = createSignal(false)
+  const privateScreen = createMemo(() => !headlessWindow() && !!process.stdin.isTTY && !remoteState().running)
+  const [connections] = createResource(
+    () => open() && { revision: connectionRevision(), localProfile: privateScreen() },
+    options => providerConnections(options).catch(() => undefined),
+  )
+  const login = event => {
+    if (event.button === 0 || event.button === 2) runCommand("auth.login")
+  }
+  return <box flexShrink={0}>
+    <box flexDirection="row" height={1} gap={1}>
+      <box flexGrow={1} minWidth={0}
+        ref={helpRef(() => open() ? "Collapse connections" : "Expand connections", "Right-click to sign in or change provider settings.")}
+        onMouseUp={event => {
+          if (event.button === 0) setOpen(value => !value)
+          if (event.button === 2) login(event)
+        }}>
+        <text selectable={false} fg={theme.text} wrapMode="none" truncate><b>{open() ? "▾" : "▸"} Connections</b></text>
+      </box>
+      <text selectable={false} flexShrink={0} fg={theme.primary} ref={commandHelp("auth.login", "Log in or switch accounts")}
+        onMouseUp={login}>/login ›</text>
+    </box>
+    <Show when={open()}>
+      <Switch>
+        <Match when={connections.loading}><text fg={theme.textMuted}>  Checking connections…</text></Match>
+        <Match when={!connections()}><text fg={theme.textMuted}>  Status unavailable</text></Match>
+        <Match when={true}>
+          <For each={connections()} fallback={<text fg={theme.textMuted}>  No connections</text>}>{row =>
+            <box flexDirection="row" height={1} gap={1} paddingLeft={2} onMouseUp={login}
+              ref={helpRef(row.name, row.status + " · Click to manage logins.")}>
+              <text selectable={false} flexShrink={0} fg={row.active ? theme.success : theme.textMuted}>●</text>
+              <text selectable={false} fg={theme.text} wrapMode="none" truncate>{row.name}</text>
+              <text selectable={false} fg={theme.textMuted} wrapMode="none" truncate flexGrow={1}>{row.status}</text>
+            </box>
+          }</For>
+        </Match>
+      </Switch>
+    </Show>
+  </box>
 }
 
 function McpSection() {
@@ -900,6 +943,7 @@ function Sidebar(props) {
             <Match when={true}>
               <box flexShrink={0}>
                 <Show when={separate()}><SessionDetails /></Show>
+                <LoginSection />
                 <McpSection />
               </box>
               <Show when={!separate()}>

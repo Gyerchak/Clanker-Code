@@ -83,7 +83,7 @@ export function toggleThinking() {
 }
 
 /**
- * Low groups completed tools. Medium lists each step. High also opens details.
+ * Low groups adjacent tools and summaries. Medium lists each step. High also opens details.
  * Thinking rows remain individually accessible unless explicitly hidden.
  */
 export const transcriptDetail = () => {

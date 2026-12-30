@@ -52,29 +52,62 @@ export function foldedHistory(parts, start, count) {
   return rows
 }
 
-// A folded run occupies a single mounted row, keyed by its first tool.
-// Opening it keeps that row in place and adds the remaining tools in order.
-export function transcriptRows(parts, detail, openRuns) {
+// Key a disclosure by its first part. Its children mount only when opened.
+// A token count describes the turn, never a provider-supplied thought.
+export function transcriptRows(parts, detail) {
   const groups = new Map()
   if (detail !== "low") return { rows: parts, groups }
   const rows = []
-  let run = []
-  function flush() {
-    if (!run.length) return
-    const first = run[0]
-    if (run.length > 1) groups.set(first, run)
-    if (openRuns.has(first)) for (const part of run) rows.push(part)
-    else rows.push(first)
-    run = []
-  }
+  let run
   for (const part of parts) {
-    if (part.type === "tool" && part.status === "completed" && !part.result?.exitCode &&
-        !part.background && !part.input?.run_in_background && !isSubagentTool(part.name)) run.push(part)
-    else {
-      flush()
+    if (part.type === "tool" && !isSubagentTool(part.name) ||
+        part.type === "reasoning" && !part.reasoningTokens) {
+      if (!run) {
+        run = []
+        groups.set(part, run)
+        rows.push(part)
+      }
+      run.push(part)
+    } else {
+      run = undefined
       rows.push(part)
     }
   }
-  flush()
   return { rows, groups }
+}
+
+// Keep status changes local to one disclosure. Output streams and summary
+// text never invalidate the counts or the list of mounted rows.
+export function activityStatus(parts) {
+  let commands = 0, thoughts = 0, failed = 0, background = 0
+  let last, running, thinking = false
+  for (const part of parts) {
+    if (part.type === "reasoning") {
+      thoughts++
+      if (part.end === undefined) thinking = true
+      continue
+    }
+    commands++
+    last = part
+    if (part.status === "error" || part.result?.exitCode) failed++
+    if (part.background || part.input?.run_in_background) background++
+    else if (part.status === "running" || part.status === "pending") running = part
+  }
+  const labels = []
+  if (commands) labels.push(commands + (commands === 1 ? " command" : " commands"))
+  if (thoughts) labels.push(thoughts + (thoughts === 1 ? " thought" : " thoughts"))
+  return { label: labels.join(", "), running, last, thinking, thoughts, failed, background }
+}
+
+// Bound the preview even for a single huge line. Count omitted whole lines
+// separately from a clipped first line, without allocating a line array.
+export function shellTail(output, maxChars) {
+  let start = 0, earlier = 0
+  for (let i = output.length - 1, lines = 1; i >= 0; i--) {
+    if (output[i] !== "\n") continue
+    if (++lines === 8) start = i + 1
+    if (i < start || i < output.length - maxChars) earlier++
+  }
+  const clipped = output.length - maxChars > start
+  return { earlier, text: clipped ? "…" + output.slice(-maxChars) : output.slice(start), overflow: clipped || earlier > 0 }
 }

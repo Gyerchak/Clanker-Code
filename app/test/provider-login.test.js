@@ -95,3 +95,47 @@ test("only usable local models suppress the login hint", async () => {
   login.providers.list = [{ ...local, status: "connected" }]
   assert.equal(await login.providerLoginNeeded(), false)
 })
+
+test("connections use positive sign-in evidence and keep profiles local", async () => {
+  const login = setup()
+  login.providers.list = [
+    { id: "local-admin@invalid.test", name: "Private custom name", models: [{ id: "fixture" }], status: "connected" },
+    { id: "ollama", local: true, models: [{ id: "fixture" }], status: "connected" },
+    { id: "anthropic", models: [{ id: "fixture" }], status: "connected" },
+    { id: "dsh", harness: true, models: [{ id: "cached" }] },
+  ]
+  login.providers.statuses = { anthropic: "key rejected" }
+  login.setNativeStatus({
+    claude: JSON.stringify({ loggedIn: true, email: "fixture@example.test", accessToken: "private" }),
+    codex: "Logged in using ChatGPT · private output",
+  })
+  const local = await login.providerConnections({ localProfile: true })
+  assert.deepEqual(local.map(row => row.status), ["fixture@example.test", "ChatGPT", "Connected", "Local"])
+  const web = await login.providerConnections()
+  assert.deepEqual(web.map(row => row.name), ["Claude Code", "Codex", "Custom provider", "Ollama"])
+  assert.doesNotMatch(JSON.stringify(web), /@|private|custom name|fixture|accessToken/i)
+  assert.ok(web.every(row => row.active))
+  login.setNativeStatus({ claude: '{"loggedIn":false}', codex: "Error: unable to get status" })
+  login.refreshProviderLogin()
+  assert.deepEqual((await login.providerConnections()).map(row => row.name), ["Custom provider", "Ollama"])
+})
+
+test("saved credentials and configured endpoints do not light up as signed in", async () => {
+  const login = setup({env: { OPENAI_API_KEY: "private" }})
+  login.providers.list = [{ id: "google", status: "configured" }]
+  const rows = await login.providerConnections()
+  assert.deepEqual(rows, [
+    { name: "OpenAI", active: false, status: "Saved" },
+    { name: "Google Gemini", active: false, status: "Configured" },
+  ])
+  assert.equal(await login.providerLoginNeeded(), false)
+})
+
+test("the sidebar reuses the login hint's check until a login change", async () => {
+  const login = setup()
+  assert.equal(await login.providerLoginNeeded(), true)
+  login.setNativeStatus({codex: "Logged in using API key: private"})
+  assert.deepEqual(await login.providerConnections(), [])
+  login.refreshProviderLogin()
+  assert.deepEqual(await login.providerConnections(), [{ name: "Codex", active: true, status: "API key" }])
+})

@@ -1,3 +1,4 @@
+import { newlineRange } from "./phone/newline.js"
 import { escape, markdown } from "./markdown.js"
 import { formatToolName } from "./phone/tool-names.js"
 import { installDwell } from "./dwell.js"
@@ -28,7 +29,7 @@ if (!token) {
 const onThisComputer = ["127.0.0.1", "localhost", "[::1]", "::1"].includes(location.hostname)
 const localVoice = () => tokenKind === "web" && onThisComputer
 const localBoxes = () => tokenKind === "web" && onThisComputer
-const visibleCommands = (commands = []) => localBoxes() ? commands : commands.filter(command => !["boxes.manage","work.memoryclean","servers.show"].includes(command.id))
+const visibleCommands = (commands = []) => localBoxes() ? commands : commands.filter(command => !["boxes.manage","work.memoryclean","servers.show","auth.login"].includes(command.id))
 // What /api/remote/info says about the server (its name, folder, how devices sign in, its certificate).
 let info
 
@@ -403,6 +404,7 @@ function renderMessages() {
   const tab = state.tab
   const missing = tab?.setupMissing ?? state.boot?.setupMissing
   const hint = $("setup-tools")
+  $("setup-prompt-hint").hidden = !localBoxes() || !(missing > 0) || !!tab?.messages?.length
   hint.querySelector("span").textContent = missing > 0 ? `Check local tools · ${missing} missing` : "Check and set up local tools"
   const box = $("messages")
   if (box.source === tab?.messages && box.ownerKey === state.active && box.renderedLevel === tab?.transcriptDetail && box.initialized) return
@@ -637,6 +639,42 @@ $("usage").onclick = event => {
   if (meter) openUsageHistory(get, meter.dataset.meter)
 }
 
+const providerPanel = $("provider-connections")
+const manageProviders = () => void runCommandId("auth.login")
+$("provider-manage").onclick = manageProviders
+providerPanel.oncontextmenu = event => {
+  event.preventDefault()
+  manageProviders()
+}
+let connectionRequest = 0
+async function renderConnections() {
+  const request = ++connectionRequest
+  const list = $("provider-rows")
+  list.replaceChildren()
+  if (!localBoxes() || !providerPanel.open) return
+  list.textContent = "Checking connections…"
+  try {
+    const rows = await get("web/provider-connections")
+    if (request !== connectionRequest || !providerPanel.open) return
+    list.textContent = rows.length ? "" : "No connections"
+    for (const { name, active, status } of rows) {
+      const row = document.createElement("button")
+      row.type = "button"
+      const light = document.createElement("span")
+      light.dataset.active = String(active)
+      light.textContent = "●"
+      const profile = document.createElement("small")
+      profile.textContent = status
+      row.append(light, name, profile)
+      row.onclick = manageProviders
+      list.append(row)
+    }
+  } catch {
+    if (request === connectionRequest) list.textContent = "Status unavailable"
+  }
+}
+providerPanel.ontoggle = renderConnections
+
 $("mcp").oncontextmenu = event => {
   event.preventDefault()
   void runCommandId("mcp.settings")
@@ -679,6 +717,7 @@ function renderContext() {
     const mark = estimated ? "~" : ""
     const limit = codex && max ? " / " + (maxEstimated ? "~" : "") + max.toLocaleString() : ""
     context.push(mark + tokens.toLocaleString() + limit + " tokens")
+    if (Number.isFinite(tab.spend?.cachePercent)) context[0] += ` · Cache ${tab.spend.cachePercent}%`
     if (tokens && (max || percent != null)) context.push(mark + (max ? (100 * tokens / max).toFixed(2) : percent) + "% used")
   }
   const box = $("context")
@@ -1164,6 +1203,13 @@ function renderControls() {
 }
 
 async function runCommandId(id) {
+  if (id === "prompt.newline") {
+    const input=$("input")
+    input.setRangeText("\n",input.selectionStart,input.selectionEnd,"end")
+    input.dispatchEvent(new Event("input",{bubbles:true}))
+    input.focus()
+    return
+  }
   if (id === "servers.show") return showServers()
   if (id === "boxes.manage") return openBoxSettings()
   if (id === "tasks.workflow") return workflow.open()
@@ -1177,7 +1223,7 @@ async function runCommandId(id) {
   try {
     // The page's tab: the server focuses it first, so the command acts on the chat shown here.
     if ((!state.active || state.composingNew) && ["setup.preset","settings.reset"].includes(id)) id += ".new"
-    const fresh = id === "tools.setup" && state.composingNew
+    const fresh = (id === "tools.setup" || id === "tools.recommended") && state.composingNew
     await post("web/command", { id, key: state.active, ...(fresh ? { newChat: true, model: $("model").value, agent: state.newAgent } : {}) })
   } catch (error) {
     toast(error.message)
@@ -1200,6 +1246,7 @@ async function refreshDialog() {
   } catch { return }
   // Another dialog now: a filter typed for the old one must not go to it.
   if (state.dialog?.seq !== before) {
+    if (before && !state.dialog && providerPanel.open) void renderConnections()
     filterRequest = undefined
     $("dlg-filter").value = state.dialog?.filter ?? ""
     clearTimeout(filterTimer)
@@ -1361,7 +1408,8 @@ function renderToolSetup(d, list, toolbar, foot) {
     preview.hidden = back.hidden = copy.hidden = run.hidden = !open
     list.scrollTop = open ? 0 : scroll
   }
-  toggleReview(false)
+  if (d.preview && ready) preview.textContent = d.prompt
+  toggleReview(!!d.preview && ready)
   if (d.warning) {
     const warning = document.createElement("div")
     warning.className = "setup-warning"
@@ -1630,7 +1678,7 @@ function renderComposer() {
   renderSend()
   const tab = state.tab
   const fresh = !state.active || tab && !tab.sessionId && !tab.messages?.some(message => ["assistant", "user"].includes(message.type))
-  $("provider-login-hint").hidden = !state.boot?.loginNeeded || !fresh
+  $("provider-login-hint").hidden = !localBoxes() || !state.boot?.loginNeeded || !fresh
   const mode = $("mode")
   // Lists are rebuilt only when they change (a rebuild closes a list that is open, while a reply streams).
   const modes = (state.boot?.agents ?? []).map((agent) => `<option value="${escape(agent.id)}">${escape(agent.name)}</option>`).join("")
@@ -1834,7 +1882,9 @@ async function refreshBoot() {
 }
 function finishBoot() {
   document.querySelector(".start-recommended").hidden = !localBoxes()
+  $("start-box").hidden = !localBoxes()
   $("ai-trash").hidden = !localBoxes()
+  $("provider-panel").hidden = !localBoxes()
   $("hint").hidden = state.boot.promptHints === false
   $("user-name").textContent = state.boot.users.current
   $("avatar").textContent = state.boot.users.current.slice(0, 1).toUpperCase()
@@ -1943,6 +1993,14 @@ async function slashCommandId(text) {
 }
 
 async function sendMessage() {
+  const editor=$("input")
+  const range=newlineRange(editor.value.slice(0,editor.selectionStart))
+  if (range) {
+    editor.setRangeText("\n",...range,"end")
+    editor.dispatchEvent(new Event("input",{bubbles:true}))
+    editor.focus()
+    return
+  }
   if (state.sending) return
   if (attachmentQueue.pending()) return toast("Wait for the attachments to finish loading")
   if (recording || transcribing) return
@@ -1999,6 +2057,7 @@ async function sendMessage() {
   try {
     const slash = attachments.length || voice ? undefined
       : text.toLowerCase() === "/servers" ? "servers.show"
+      : text.toLowerCase() === "/devupdate" ? "app.devupdate"
       : text.toLowerCase() === "/setup-tools" ? "tools.setup"
       : /^\/(?:prebuild|preset|present)$/i.test(text) ? "setup.preset"
       : /^\/anti-?slop$/i.test(text) ? "antislop.settings"
@@ -2691,6 +2750,8 @@ function wire() {
   })
   document.documentElement.classList.toggle("light", localStorage.getItem("acode.web.theme") !== "dark")
   $("setup-tools").onclick = () => void runCommandId("tools.setup")
+  $("setup-prompt-hint").onclick = () => void runCommandId("tools.recommended")
+  $("start-box").onclick = () => void runCommandId("boxes.manage")
   $("provider-login-hint").onclick = () => void runCommandId("auth.login")
   $("new-chat").onclick = async () => {
     if (narrow()) layout("right", true)

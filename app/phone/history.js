@@ -1,5 +1,5 @@
 // The same read-only report runs in the browser sidebar and the phone workflow.
-import { calendarCells, quotaSources, usageBins, usageIntervals, usageScalePeak, usageScopes, usageSeries, usageSessionColors, usageSources, usageSourceValue, usageSplits, visibleUsageSources } from "./usagebins.js"
+import { calendarCells, usageSegments, usageSegmentShare, usageBins, usageIntervals, usageScalePeak, usageScopes, usageSeries, usageSessionColors, usageSources, usageSourceValue, usageSplits, visibleUsageSources } from "./usagebins.js"
 
 const ranges = ["1h", "5h", "24h", "3d", "7d", "30d", "90d", "365d", "all"]
 const metrics = { quota: "Quota", tokens: "Tokens", amount: "API value" }
@@ -57,33 +57,19 @@ function draw(root, data, metric, cumulative, local, selected) {
   slots.dataset.mode = quota ? "quota" : "stacked"
   slots.setAttribute("aria-hidden", "true")
   let latest = -1
-  bins.forEach((b, index) => {
+  const columns = bins.map((b, index) => {
     const slot = append(slots, "div", "")
-    if (quota) {
-      if (b.reset) slot.classList.add("uh-reset")
-      if (b.quota == null) return
-      latest = index
-      const portions = quotaSources(data,b)
-      if (portions.length) {
-        for (const portion of portions) {
-          const mark = append(slot,"i","","uh-bar")
-          mark.style.height = height(portion.value)
-          mark.style.color = portion.color
-        }
-      } else {
-        const mark = append(slot, "i", "", b.estimated ? "uh-estimate" : "uh-fill")
-        mark.style.height = height(b.quota)
-      }
-    } else {
-      for (const source of series) {
-        const value = usageSourceValue(b, source)[metric] || 0
-        if (!value) continue
-        latest = index
-        const mark = append(slot, "i", "", "uh-bar")
-        mark.style.height = height(value)
-        mark.style.color = source.color
-      }
-    }
+    slot.dataset.index = index
+    if (quota && b.reset) slot.classList.add("uh-reset")
+    const parts = usageSegments(data, b, series, metric)
+    if (parts.length || quota && b.quota != null) latest = index
+    parts.forEach((part, i) => {
+      const mark = append(slot, "i", "", "uh-bar")
+      mark.dataset.part = i
+      mark.style.height = height(part.value)
+      mark.style.backgroundColor = part.color
+    })
+    return parts
   })
   const legend = root.querySelector(".uh-legend")
   legend.replaceChildren()
@@ -100,7 +86,29 @@ function draw(root, data, metric, cumulative, local, selected) {
   cursor.min = 0
   cursor.max = bins.length - 1
   cursor.setAttribute("aria-label", "Explore usage by time")
-  cursor.setAttribute("aria-describedby", "uh-pan-help")
+  cursor.setAttribute("aria-describedby", "uh-detail uh-pan-help")
+  const detail = root.querySelector("#uh-detail")
+  let current, active
+  function highlight(index, partIndex) {
+    if (index === current && partIndex === active) return
+    const parts = columns[index]
+    const part = parts[partIndex]
+    slots.querySelector(".uh-highlight")?.classList.remove("uh-highlight")
+    slots.classList.toggle("uh-inspecting", !!part)
+    detail.replaceChildren()
+    if (part) {
+      slots.children[index].children[partIndex].classList.add("uh-highlight")
+      const amount = quota ? (part.estimated ? "~" : "") + number(+part.value.toFixed(2)) + (part.reading ? "%" : " pp") :
+        metric === "amount" ? price(part.row) : number(part.value) + (part.value === 1 ? " token" : " tokens")
+      markSource(detail, part, part.label, "b")
+      append(detail, "span", amount + (part.reading ? "" : " · " + usageSegmentShare(parts, part) + " of bar"))
+    } else detail.textContent = "Hover or hold a color for details. Use ← → for time and ↑ ↓ for segments."
+    if (current !== index) inspect(index)
+    current = index
+    active = partIndex
+    cursor.setAttribute("aria-valuetext", part ? readout.firstChild.textContent + ", " + part.label + ", " + detail.lastChild.textContent :
+      Array.from(readout.children, el => el.textContent).join(", "))
+  }
   const readout = root.querySelector(".uh-readout")
   function inspect(index) {
     cursor.value = index
@@ -117,7 +125,7 @@ function draw(root, data, metric, cumulative, local, selected) {
     append(readout, "span", stamp)
     if (quota) {
       append(readout, "b", "Account " + percent(b) + (b.reset ? " · reset" : ""))
-      for (const source of quotaSources(data,b))
+      for (const source of columns[index]) if (!source.reading)
         markSource(readout,source,source.label+" "+(source.estimated?"~":"")+number(+source.value.toFixed(2))+" pp","b")
     }
     else for (const source of series) {
@@ -126,14 +134,37 @@ function draw(root, data, metric, cumulative, local, selected) {
       markSource(readout, source, source.label + " " + (metric === "amount" ? price(row) : number(row.tokens)), "b")
     }
     if (!quota && readout.children.length === 1) append(readout, "b", "No recorded usage")
-    cursor.setAttribute("aria-valuetext", Array.from(readout.children, el => el.textContent).join(", "))
   }
-  cursor.oninput = () => inspect(+cursor.value)
-  cursor.onpointermove = event => {
-    if (event.pointerType === "mouse" && !event.buttons)
-      inspect(Math.min(bins.length - 1, Math.max(0, Math.floor(event.offsetX * bins.length / cursor.clientWidth))))
+  cursor.onblur = () => highlight(current)
+  cursor.oninput = () => highlight(+cursor.value)
+  cursor.onkeydown = event => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return
+    event.preventDefault()
+    const length = columns[current].length
+    const step = event.key === "ArrowUp" ? 1 : -1
+    if (length) highlight(current, ((active ?? (step > 0 ? -1 : 0)) + step + length) % length)
   }
-  inspect(Math.min(bins.length - 1, selected ?? (latest < 0 ? bins.length - 1 : latest)))
+  // Let the browser hit-test the actual painted stack, including 1px slices.
+  // Touch pointers have implicit capture, so the event target may be stale.
+  function point(event) {
+    if (!event.isPrimary) return
+    const target = document.elementFromPoint(event.clientX, event.clientY)
+    const slot = target?.closest(".uh-slots > div")
+    if (slot && slots.contains(slot)) {
+      highlight(+slot.dataset.index, target.dataset.part == null ? undefined : +target.dataset.part)
+    } else highlight(current)
+  }
+  slots.onpointerdown = event => {
+    if (event.button !== 0 || !event.isPrimary) return
+    cursor.focus({preventScroll:true})
+    point(event)
+  }
+  slots.onmousedown = event => event.preventDefault() // Keep keyboard focus on the range.
+  slots.onpointermove = point
+  slots.onpointerleave = event => { if (event.pointerType === "mouse") highlight(current) }
+  slots.onpointercancel = () => highlight(current)
+  slots.oncontextmenu = event => event.preventDefault()
+  highlight(Math.min(bins.length - 1, selected ?? (latest < 0 ? bins.length - 1 : latest)))
   if (focused) cursor.focus({preventScroll:true})
 }
 
@@ -277,6 +308,7 @@ export function openUsageHistory(get, meter = "") {
         </div>
         <small class="uh-window" aria-live="polite"></small>
         <div class="uh-chart"></div>
+        <div id="uh-detail"></div>
         <div class="uh-pan" hidden>
           <button aria-label="Older bars">‹</button>
           <input type="range" min="0" aria-label="Visible time window">
@@ -307,7 +339,7 @@ export function openUsageHistory(get, meter = "") {
   form.querySelector("span").textContent = Intl.DateTimeFormat().resolvedOptions().timeZone
   const result = find(".uh-result")
   const status = find('[role="status"]')
-  const query = { range: "24h", offset: 0, meter, provider: "", engine: "", model: "", source: "all", split: "source", interval: "auto", sourceIds: "", sessionIds: "", bins: 48,
+  const query = { range: "24h", offset: 0, meter, provider: "", engine: "", model: "", source: "all", split: meter ? "source" : "session", interval: "auto", sourceIds: "", sessionIds: "", bins: 48,
     pan:0, scale:"local",
     year:new Date().getFullYear(),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone }
   let metric = meter ? "quota" : "tokens", request = 0, data, graph
@@ -422,6 +454,7 @@ export function openUsageHistory(get, meter = "") {
     find(".uh-local").hidden = compare || !!data.year
     view.parentElement.hidden = quota || !!data.year
     chart.hidden = compare || !!data.year
+    find("#uh-detail").hidden = chart.hidden
     showWindow(chart.hidden)
     find(".uh-calendar").hidden = !data.year
     find(".uh-compare").hidden = !compare

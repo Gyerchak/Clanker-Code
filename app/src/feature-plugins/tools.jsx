@@ -61,7 +61,8 @@ export const toolsPlugin         = (api) => {
     {name:"antislop.review",title:"Review latest reply locally",category:"Tools",run:reviewLast},
   ]})
   api.keymap.registerLayer({commands:[{ name:"tools.setup", title:"Set up missing local tools", category:"Tools",
-    slashName:"setup-tools", slashAliases:["tool-setup"], run:()=>openToolSetup() }]})
+    slashName:"setup-tools", slashAliases:["tool-setup"], run:()=>openToolSetup() },
+    {name:"tools.recommended",title:"Preview recommended local tools",category:"Tools",hidden:true,run:()=>openToolSetup(undefined,undefined,true)}]})
   api.lifecycle.onDispose(registerPromptPart("clanker-tools-prefer", (context) => (access(context).preferTools && (config.preferTools || guidance(context,"preferTools")) ? toolPrompt(localInventory(root)) : undefined)))
   api.lifecycle.onDispose(registerPromptPart("clanker-tools-install", (context) => (access(context).installTools ? INSTALL_TOOLS_ON : guidance(context,"installTools") ? INSTALL_TOOLS_OFF : undefined)))
   api.lifecycle.onDispose(registerPromptPart("clanker-tools-downloads", (context) => (access(context).downloads ? DOWNLOADS_ON : guidance(context,"downloads") ? DOWNLOADS_OFF : undefined)))

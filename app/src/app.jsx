@@ -2,7 +2,8 @@ import { CLANKER_ENGINE } from "./context/identity.js"
 import { clankerEnv } from "./context/environment.js"
 import { exportTranscript } from "./context/transcriptexport.js"
 import { HoverHelp, useHoverHelp } from "./component/hover-help"
-import { refreshTools } from "./context/setup-tools"
+import { attachDevUpdate, openDevUpdate } from "./component/dev-update"
+import { refreshTools, setupMissing } from "./context/setup-tools"
 import { agentIdentity } from "../phone/tree.js"
 import { WorkingModes } from "./component/working-modes"
 import { BotPanel, openBots, toggleBot } from "./feature-plugins/bots"
@@ -43,7 +44,7 @@ import { dataDir } from "./context/paths"
 import { ACCESS, accessEngine, accessEngineName, accessEngines, accessFor, setAccess, syncAccess } from "./context/access"
 import { decodePasteBytes, stripAnsiSequences, TextAttributes } from "@opentui/core"
 import { authFile, harnessModel, harnessStatus, importFromOpencode, providerKind, providerName, providers, modelRoutes, modelScanSummary, refreshModelLists, refreshHarnessModels, refreshProviders, saveKey, splitModel } from "./context/providers"
-import { providerLoginNeeded, refreshProviderLogin } from "./context/provider-login"
+import { codexLoginStatus, providerLoginNeeded, refreshProviderLogin } from "./context/provider-login"
 import { discoverHarness, HARNESSES, harnessById, harnessSetup, harnessTick } from "./context/harnesses"
 import { isSolInstant } from "./context/solinstant"
 import { sessionStore, listMemories, openMemories } from "./feature-plugins/memorytools"
@@ -54,7 +55,7 @@ import { billingLabel, catalog, CLAUDE_IDS, contextText, modelMeta, priceText, r
 import { spendDetails } from "./context/apivalue"
 import { useKeyboard, usePaste, useRenderer, useTerminalDimensions } from "@opentui/solid"
 import { opencodeBinary } from "./context/acp"
-import { desktopState, lanChoices, onRemoteEvent, remoteDevices, remoteLoginQr, remotePairing, remoteSettings, remoteState, revokeAllDevices, revokeDevice, setRemoteSetting, setRemoteUsers, setSinglePassword, setupDesktop, startRemoteServer, stopDesktop, stopRemoteServer } from "./context/remote"
+import { headlessWindow, desktopState, lanChoices, onRemoteEvent, remoteDevices, remoteLoginQr, remotePairing, remoteSettings, remoteState, revokeAllDevices, revokeDevice, setRemoteSetting, setRemoteUsers, setSinglePassword, setupDesktop, startRemoteServer, stopDesktop, stopRemoteServer } from "./context/remote"
 import { autostartState, installAutostart, removeAutostart } from "./context/autostart"
 import { execFile } from "node:child_process"
 import { fileURLToPath } from "node:url"
@@ -3158,13 +3159,15 @@ function afterHarnessLogin(id, login = true) {
 function DialogLogin() {
   onMount(() => dialog.setSize("large"))
   const renderer = useRenderer()
+  const terminal = !headlessWindow() && !!process.stdin.isTTY
+  const needsTerminal = value => !terminal && value !== "connect" && value !== "deepseek"
   const [tick, setTick] = createSignal(0)
   const opencode = findBinary("opencode")
   const codex = findBinary("codex")
   // Each status arrives on its own; the dialog shows at once.
   const [claudeInfo] = createResource(() => tick() + 1, () => claudeStatus())
   const [opencodeInfo] = createResource(() => tick() + 1, async () => (opencode ? (await outputLines(opencode, ["auth", "list"])).filter((line) => /\S\s{2,}\S/.test(line) && !/^(usage|description|warn|error)/i.test(line)) : []))
-  const [codexInfo] = createResource(() => tick() + 1, async () => (codex ? (await outputLines(codex, ["login", "status"]))[0] : undefined))
+  const [codexInfo] = createResource(() => tick() + 1, codexLoginStatus)
   const options = createMemo(() => {
     const claude = claudeInfo() ?? { installed: !!findBinary("claude"), checking: true }
     const date = (iso) => (iso ? new Date(iso).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }) : "")
@@ -3179,7 +3182,9 @@ function DialogLogin() {
           : claude.checking
             ? "checking…"
             : claude.loggedIn
-            ? `${claude.email ?? "logged in"} · ${claude.authMethod ?? ""}${claude.loginExpiresAt ? ` · until ${date(claude.loginExpiresAt)}` : ""}`
+            ? terminal && !remoteState().running
+              ? `${claude.email ?? "logged in"} · ${claude.authMethod ?? ""}${claude.loginExpiresAt ? ` · until ${date(claude.loginExpiresAt)}` : ""}`
+              : "Signed in"
             : "not logged in — log in to use Claude models",
         footer: claude.loggedIn ? "switch account" : "log in",
         category: "Harnesses",
@@ -3189,7 +3194,7 @@ function DialogLogin() {
       {
         title: "opencode",
         value: "opencode",
-        description: opencode ? (opencodeInfo.loading ? "checking…" : opencodeAccounts.length ? `${opencodeAccounts.length} connected: ${opencodeAccounts.map((line) => line.split(/\s{2,}/)[0]).join(", ").slice(0, 60)}` : "no integrations yet") : "not installed: npm i -g opencode-ai",
+        description: opencode ? (opencodeInfo.loading ? "checking…" : opencodeAccounts.length ? `${opencodeAccounts.length} connected` : "no integrations yet") : "not installed: npm i -g opencode-ai",
         footer: opencode ? "opencode auth login" : undefined,
         category: "Harnesses",
         gutter: <text fg={opencodeAccounts.length ? theme.success : theme.textMuted}>●</text>,
@@ -3203,14 +3208,14 @@ function DialogLogin() {
             ? "the ACP adapter is missing: npm i -g @agentclientprotocol/codex-acp"
             : codexInfo.loading
               ? "checking…"
-              : /not logged/i.test(codexStatus ?? "")
+              : codexStatus?.loggedIn === false
                 ? "not logged in — ChatGPT account (codex login), or an OpenAI key with /connect"
-                : (codexStatus ?? "status unknown"),
+                : (codexStatus?.method ?? "status unknown"),
         footer: codex ? "codex login" : undefined,
         category: "Harnesses",
-        gutter: <text fg={codexStatus && !/not logged/i.test(codexStatus) ? theme.success : theme.textMuted}>●</text>,
+        gutter: <text fg={codexStatus?.loggedIn ? theme.success : theme.textMuted}>●</text>,
       },
-      ...(codex && codexStatus && !/not logged/i.test(codexStatus) ? [{ title: "Log out of Codex", value: "codex-logout", description: "codex logout", category: "Harnesses" }] : []),
+      ...(codex && codexStatus?.loggedIn ? [{ title: "Log out of Codex", value: "codex-logout", description: "codex logout", category: "Harnesses" }] : []),
       {
         title: "DeepSeek Harness",
         value: "deepseek",
@@ -3224,7 +3229,8 @@ function DialogLogin() {
         footer: h.installed ? [h.bin, ...h.setup].join(" ") : "install",
       })),
       { title: "Provider keys…", value: "connect", description: "Google Gemini, OpenAI, DeepSeek, OpenCode Zen/Go, Ollama keys for Clanker-Code (/connect)", category: "Clanker-Code" },
-    ].sort((a, b) => providerOrder({ id: a.value.replace(/-logout$/, "") }, { id: b.value.replace(/-logout$/, "") }))
+    ].map(option => needsTerminal(option.value) ? { ...option, footer: "Terminal only · /login" } : option)
+      .sort((a, b) => providerOrder({ id: a.value.replace(/-logout$/, "") }, { id: b.value.replace(/-logout$/, "") }))
   })
   const run = async (file, args, title) => {
     dialog.clear()
@@ -3232,10 +3238,13 @@ function DialogLogin() {
     return ok
   }
   return (
-    <DialogSelect
+    <DialogSelect localOnly
       title="Log in"
       options={options()}
       onSelect={async (option) => {
+        if (needsTerminal(option.value)) return toast.show({
+          variant: "info", message: "Use /login in the terminal for this provider, or choose Provider keys here.",
+        })
         const harness = harnessById(option.value)
         if (harness?.setup) {
           try {
@@ -3479,7 +3488,7 @@ function DialogSettings() {
       get: () => orchestrator().enabled || subagentRouting().enabled,
       set: () => {},
     },
-    { key: "transcriptDetail", title: "Transcript detail", description: "low groups tools · medium lists steps · high opens details", get: () => true, set: () => {} },
+    { key: "transcriptDetail", title: "Transcript detail", description: "low groups commands and summaries · medium lists steps · high opens details", get: () => true, set: () => {} },
     { key: "scrollOnSend", title: "Scroll on send", description: "jump to the end of the chat when you send a prompt", get: flag("scrollOnSend", true), set: write("scrollOnSend") },
     { key: "attachmentPreviews", title: "Attachment previews", description: "image thumbnails and file heads in the chat", get: flag("attachmentPreviews", true), set: write("attachmentPreviews") },
     { key: "mods.dialog", title: "Mods…", description: "Claude Code mods: which load, what Clanker-Code draws", get: () => modsEnabled(), set: () => {} },
@@ -4425,6 +4434,15 @@ function Home() {
                   </text>
                 </box>
               </Show>
+              <Show when={setupMissing() > 0 && columns() >= 16 && dimensions().height >= 18}>
+                <box alignItems="center">
+                  <text selectable={false} fg={theme.primary} wrapMode="none" truncate onMouseUp={event=>{
+                    if (event.button===0) runCommand("tools.recommended")
+                    if (event.button===2) runCommand("tools.setup")
+                  }}>{columns() >= 62 ? "/setup-tools · Review the recommended local setup prompt" :
+                    columns() >= 37 ? "/setup-tools · Review setup" : "/setup-tools"}</text>
+                </box>
+              </Show>
               <ModStatus />
             </Slot>
           </box>
@@ -4458,6 +4476,7 @@ export function App() {
 
   onMount(() => {
     restoreBoxAuto()
+    onCleanup(attachDevUpdate())
     onCleanup(closeRepoControls)
     void refreshTools()
     const stop = watchProviders(() => configuredBrand(config, tabs(), HARNESSES, process.env))
@@ -5035,6 +5054,7 @@ export function App() {
       }) },
     { id:"repo.push",title:"Build & push workspace repositories",category:"Git",slash:"push-all",run:()=>openRepos(false) },
     { id:"repo.release",title:"Build, push & release workspace repositories",category:"Git",slash:"release-all",run:()=>openRepos(true) },
+    { id: "app.devupdate", title: "Developer updates", category: "System", slash: "devupdate", run: openDevUpdate },
     { id: "app.update", title: "Update Clanker-Code", category: "System", slash: "update", run: () => void updateClanker() },
     { id: "app.live", title: "Live update status", category: "System", slash: "live", run: () => toast.show({ variant: "info", message: liveStatus(), duration: 6000 }) },
     { id: "mods.list", title: "Mods", category: "System", slash: "mods", enabled: claudeHosted, run: () => dialog.replace(() => <DialogMods />, undefined, "large") },

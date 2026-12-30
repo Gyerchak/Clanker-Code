@@ -9,7 +9,11 @@ export function videoInspection(config, id, installed = reaAnimationInstalled) {
   const settings = config.reaAnimation ?? {}
   const mix = currentMix(config, id)
   if (mix.setupId !== "video" || mix.preferencesPaused || typeof mix.handwritten === "string" ||
-      !Array.isArray(mix.toolWorkflows) || !mix.toolWorkflows.includes("rea-animation")) return settings
+      !Array.isArray(mix.toolWorkflows)) return settings
+  // The current preset has a single REA card and an explicit media default.
+  // Keep the original, separate REA-Media card working in older saved setups.
+  if (!mix.toolWorkflows.includes("rea-animation") &&
+      !(mix.sidebar?.reaMedia === true && mix.toolWorkflows.includes("rea"))) return settings
   const state = creatorState(mix)
   if (!state.enabled || !state.video || ["still","model"].includes(state.output) || settings.enabled === false) return settings
   const automatic = settings.enabled === undefined

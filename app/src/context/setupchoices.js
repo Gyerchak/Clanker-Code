@@ -6,6 +6,14 @@ import { onboardingSetups } from "./presetdefaults.js"
 const video = ["video-creator"]
 const take = (id,name,cards,style,keywords) => ({id,name,folder:"Video creation",keywords,
   mix:{workflow:video,toolWorkflows:cards,creativeStyle:style?[style]:[],creative:{...defaults,enabled:true,video:true},preferenceIntensity:"possible"}})
+const generation = {
+  image:{allowed:["local","copilot","gpt","gemini","qwen"]},
+  video:{allowed:["local","gpt","gemini","qwen"]},
+}
+const reviewSidebar = level => ({
+  followBrief:{enabled:true,level:"strict"}, patchHistory:true,
+  antiSlop:{on:true,auto:true,guidance:true,agent:false,level,enabled:["prose","evidence","structure","code","design","motion"]},
+})
 export const coreSetups = [
   {id:"clean",name:"Blank",folder:"Basics",mix:{}},
   {id:"build",name:"Clanker-Code",folder:"Basics",keywords:"code feature implementation refactor fix build",mix:{workflow:[],preferences:["delivery-quality"],preferenceIntensity:"best"}},
@@ -15,11 +23,16 @@ export const coreSetups = [
   {id:"audio",name:"Sound design",folder:"Audio",keywords:"sound audio score mix ambient music",mix:{toolWorkflows:["score","sfx","mix"],preferenceIntensity:"best"}},
   {id:"bot",name:"Community assistant",folder:"Automation",keywords:"discord bot interactive",mix:{toolWorkflows:["discord","discord-bot"],preferenceIntensity:"best"}},
   {id:"video",name:"VideoCreator",folder:"Video creation",keywords:"video film animate animation scene movie shot storyboard previs C++",
-    mix:{workflow:["video-creator","source-first"],creativeStyle:[],creative:videoQuality,preferenceIntensity:"possible",
-      toolSkills:["motion-planning","follow-brief","visual-prompt-review"],
-      toolWorkflows:[...videoCards,"cpp-animation","rea","rea-animation","bloodshot","topquality","web-research","evidence-review"],
-      sidebar:{testingPreferences:{video:"always",photo:"compare",sound:"full"},
-        antiSlop:{on:true,auto:true,guidance:true,agent:false,level:"strict",enabled:["evidence","design","motion"]}}}},
+    mix:{workflow:["video-creator","reverse-engineer","wild-ideas","bold-creative-work","map-a-foggy-goal","think-simplify-verify","source-first"],
+      creativeStyle:["avatar-korra","avatar-aang","avatar-seven-havens"],creative:{...videoQuality,generation},preferenceIntensity:"best",
+      toolSkills:["cpp-animation","detail","direct","fl-studio","look","narration","rea","replace","sfx","singing","voice-bank","anti-slop","assets"],
+      toolWorkflows:["direct","look","animation","detail","likeness","build-test","performance","minimal-change","singing",
+        "narration","voice-bank","anti-slop","fl-studio","sfx","score","mix","rea"],
+      sidebar:{...reviewSidebar("strict"),reaMedia:true}}},
+  {id:"gamedev",name:"GameDev",folder:"Engineering",keywords:"game gameplay gamedev games engine mechanics arena",
+    mix:{preferences:["language-order"],preferenceIntensity:"aware",
+      toolWorkflows:["rea","likeness","assets","animation","detail","research","patch-history"],
+      creative:{...defaults,enabled:false,video:true,generation},sidebar:reviewSidebar("balanced")}},
   {id:"blood-app",name:"Blood · development",folder:"Engineering",keywords:"blood programming language compiler test",mix:{
     workflow:[],toolSkills:["blood"],toolWorkflows:["build-test","evidence-review"],preferenceIntensity:"possible"}},
   {id:"blood-film",name:"Bloodshot · motion graphics",folder:"Video creation",keywords:"bloodshot film edit composition",mix:{
@@ -105,8 +118,10 @@ export function restoreBuiltInRecords(settings, all, preferenceSlugs = []) {
   return {patch,count}
 }
 
+export const isPrebuildSetup = id => isOnboardingSetup(id) || id==="video" || id==="gamedev"
+
 export function presetChanges(settings, id, sessionId) {
-  if (!isOnboardingSetup(id) && id!=="video") return
+  if (!isPrebuildSetup(id)) return
   const row = availableSetups(settings).find(item => item.id === id)
   if (!row) return
   if (sessionId) {

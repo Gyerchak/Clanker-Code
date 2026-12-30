@@ -8,10 +8,10 @@ import { disposeRender, openProduction, inspectRenderers } from "../component/pr
 import { needsTools, setupOption } from "../context/setup-tools"
 import { openToolSetup } from "../component/tool-setup"
 import { CommunicationControls, communicationAction, communicationRows, openCommunication } from "../component/communication"
-import { communicationBody } from "../context/communication.js"
+import { communicationBody, communicationSettings } from "../context/communication.js"
 import { toggleGroup } from "../context/group-switches.js"
 import { SetupPicker, setupName, nextSetup, switchSetup, promptReport } from "../component/setups"
-import { availableSetups, followBriefFor, isOnboardingSetup, preferenceOverride, presetChanges, restoreBuiltInRecords, restoreSetups } from "../context/setupchoices.js"
+import { availableSetups, followBriefFor, isOnboardingSetup, isPrebuildSetup, preferenceOverride, presetChanges, restoreBuiltInRecords, restoreSetups } from "../context/setupchoices.js"
 import { legacyPreferenceHeader, legacyPreferenceRecovery } from "../context/builtinpreference-recovery.js"
 import { toolChoices, skillText } from "../context/toolskills.js"
 import { openTesting, testingSummary } from "./testing"
@@ -976,12 +976,13 @@ function openSetups(){
 }
 function openPreset(newChat = false) {
   if (isRemoteLinkInput()) return
-  const rows = availableSetups(config).filter(row=>isOnboardingSetup(row.id) || row.id==="video")
+  const rows = availableSetups(config).filter(row=>isPrebuildSetup(row.id))
     .sort((a,b)=>Number(b.id==="preset-coding")-Number(a.id==="preset-coding"))
   const descriptions = {
     "preset-clean":"No preset instructions · REA off",
     "preset-coding":"Coding · REA and light Anti-slop · creative tools ready",
-    video:"Creative mode on · image and video review · negative prompts",
+    video:"C++ / Vulkan animation · strict review · image and video sources",
+    gamedev:"Language order · assets and animation · research and patch history",
     "preset-investigation":"REA and light Anti-slop · systematic, reproducible diagnosis",
   }
   dialog.replace(()=><DialogSelect localOnly profilePicker title="Recommended settings · /prebuild" options={[
@@ -1365,6 +1366,12 @@ export const agentsPlugin         = (api) => {
           applyChanges()
         },
       })),
+      {name:"preferences.answers.toggle",title:"Toggle chat answers",hidden:true,run:()=>{
+        sidebarScope()
+        const settings = communicationSettings(scopeMix())
+        updateMix("communication",{...settings,answers:{...settings.answers,on:!settings.answers.on}})
+        applyChanges()
+      }},
       {name:"preferences.dictionary.cycle",title:"Cycle dictionary display language",hidden:true,run:()=>{
         sidebarScope()
         communicationAction({value:":communication/dictionary"},scopeMix,updateMix)

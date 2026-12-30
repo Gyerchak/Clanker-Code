@@ -22,11 +22,11 @@ test("reloading a template restores its snapshot without changing Live or saved 
   const mix=useSetup(original,row)
   mix.toolWorkflows.splice(0,1)
   mix.setupDirty=true
-  assert.equal(row.mix.toolWorkflows[0],"assets")
+  assert.equal(row.mix.toolWorkflows[0],"direct")
   const config={setupLifetime:"tab",sessionAgentMix:{one:mix}}
   assert.equal(restoreSetups(config,"restart"),false)
   assert.equal(restoreSetups(config,"tab"),true)
-  assert.equal(config.sessionAgentMix.one.toolWorkflows[0],"assets")
+  assert.equal(config.sessionAgentMix.one.toolWorkflows[0],"direct")
   assert.deepEqual(useSetup(config.sessionAgentMix.one,{id:"live"}),original)
   const raw={id:"mine",mix:{handwritten:"# Greeting\n\nTwo lines.\n"}}
   assert.equal(useSetup(mix,raw).handwritten,raw.mix.handwritten)

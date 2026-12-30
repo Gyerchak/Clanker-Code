@@ -135,3 +135,28 @@ test("strength is inherited and prompts quote user fields without leaking new Ma
   assert.doesNotMatch(standalone, /^## Other/m)
   assert.match(communicationPrompt(mix, true), /same preference strength/)
 })
+
+test("saved chat answers toggle and order independently without leaking preset names", async () => {
+  const { saveAnswerStyle } = await import("../src/context/communication.js")
+  const { groupControl } = await import("../src/context/group-switches.js")
+  let a = defaults().answers
+  assert.equal(groupControl({}, "answers").click,"preferences.answers")
+  assert.throws(()=>saveAnswerStyle(a,"Empty"),/language/)
+  a=saveAnswerStyle({...a,languages:["French","English"],level:"light"},"My label")
+  const one=a.presets[0].id
+  a=saveAnswerStyle({...a,languages:["Polish"],level:"off"},"Number two")
+  const two=a.presets[1].id
+  assert.deepEqual(a.order,[one,two])
+  assert.match(body({answers:a}),/French → English[\s\S]+Polish/)
+  a={...a,order:moveChoice(a.order,two,one)}
+  const mix={communication:{answers:a}}
+  assert.match(communicationBody(mix),/Polish[\s\S]+French → English/)
+  assert.doesNotMatch(communicationBody(mix),/My label|Number two/)
+  assert.equal(groupControl(mix,"answers").click,"preferences.answers.toggle")
+  assert.equal(groupControl(mix,"answers").right,"preferences.answers")
+  assert.equal(body({answers:{...a,on:false}}),"")
+  assert.deepEqual(communicationSettings(JSON.parse(JSON.stringify(mix))).answers.order,[two,one])
+  assert.throws(()=>saveAnswerStyle(a,"my label"),/unique/)
+  assert.doesNotMatch(body({answers:{...a,order:[two]}}),/French/)
+  assert.equal(body({answers:{...a,order:[]}}),"")
+})

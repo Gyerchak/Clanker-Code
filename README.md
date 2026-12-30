@@ -25,16 +25,17 @@ Run different coding agents in separate tabs. Follow their work in the terminal,
 - [AiTrash](app/docs/workspace.md#aitrash) · `/memoryclean` reviews cleanup candidates across Clanker-Code, boxes and selected drives. Use the bin beside **Usage history** to open it.
 - [Work cleanup](app/docs/workspace.md#review-temporary-files) · `/cleanprojekt` reviews one work folder. `/cleanprojekts` checks the current installation or box.
 
-- [Starter profiles](app/docs/workspace.md#choose-a-starting-profile) · expand **Tips** or run `/preset` to choose Minimal, Coding or Investigation. Fresh profiles start with optional guidance off. Upgrades keep your choices.
+- [Starter profiles](app/docs/workspace.md#choose-a-starting-profile) · use `/prebuild` on Home to choose Coding, VideoCreator, GameDev, Minimal or Investigation. Fresh profiles start with optional guidance off. Upgrades keep your choices.
 - [Find a model](app/docs/workspace.md#find-a-model) · type a name and provider in `/models`, press **Ctrl+G** for groups or use **Find** in the browser.
 - [Offline voice studio](app/docs/voice.md#offline-openutau-studio) · open `/openutau` to preview a phrase and create an editable project in five languages.
 
+- [Developer updates](app/docs/local-tools.md#developer-updates) · `/devupdate` checks installed integrations and official release feeds. The command starts in Manual.
 - [Set up local tools](app/docs/local-tools.md) · `/setup-tools` shows missing installations and configuration side by side. Review or copy a prompt before sending.
 - [Anti-slop](app/docs/quality.md) · right-click the switch near Creative mode for filters, draft checks, revisions and build-log summaries.
 
 - [Web Research and TopQuality](app/docs/research.md) · verify sources, check project settings and prepare local inputs with `/references`.
 - [Blood and Bloodshot](app/docs/blood.md) · start an app, render an editable film, check motion and verify a portable handoff.
-- [VideoCreator rehearsal](app/docs/creator.md#videocreator-rehearsal) · start without a style, compare C++ camera and timing choices, and inspect guide and final frames together.
+- [VideoCreator rehearsal](app/docs/creator.md#videocreator-rehearsal) · choose your style, compare C++ camera and timing choices, and inspect guide and final frames together.
 - [Follow my request and prompt review](app/docs/creator.md#follow-brief-and-visual-prompt-review) · preserve the requested subject with `/brief`. Open `/creative` to configure negative prompts and separate image and video checks.
 - [Creative mode](app/docs/creator.md) · right-click Creative mode or open `/creative` for settings. Open `/animation` for Blender models, stills, turntables and video or C++23 animation with Vulkan. Test your renderer with `/render-check`.
 - [Local preview servers](app/docs/preview-servers.md) · keep a game or app running between replies and stop it in Subagents.

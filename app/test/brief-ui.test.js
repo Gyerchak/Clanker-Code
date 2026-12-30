@@ -8,9 +8,9 @@ import {fileURLToPath} from "node:url"
 async function ui(){
   const mocks = {
     config:"export const config={sessionAgentMix:{one:{setupId:'video',creative:{enabled:true}},two:{}}}; export const configRevision=()=>0; export function saveConfig(){}",
-    tabs:"export const sessions=['one','two'].map(sessionID=>({store:{sessionID},modelLabel:()=>'Local test model',refreshProfile(){this.changes=(this.changes||0)+1}}));let which=0;export const tabs=()=>sessions,active=()=>sessions[which],focus=n=>which=n",
+    tabs:"export const sessions=['one','two'].map(sessionID=>({store:{sessionID,mcp:[]},modelLabel:()=>'Local test model',refreshProfile(){this.changes=(this.changes||0)+1}}));let which=0;export const tabs=()=>sessions,active=()=>sessions[which],focus=n=>which=n",
     dialog:"export const stack=[],dialog={push:f=>stack.push(f()),pop:()=>stack.pop(),replace:f=>stack.splice(0,stack.length,f())}, DialogSelect=props=>props,DialogPrompt=DialogSelect",
-    "solid-js":"export const Show=props=>props.when?props.children:null,createSignal=v=>[()=>v,n=>{v=n}],onMount=()=>{},createEffect=()=>{}",
+    "solid-js":"export const Show=props=>props.when?props.children:null,createMemo=f=>f,createSignal=v=>[()=>v,n=>{v=n}],onMount=()=>{},createEffect=()=>{}",
     "control-row":"export const PlanRow=props=>props",
     "rea-animation":"export const reaAnimationControl=()=>({label:'REA-Media'})",
     "access.js":"export const accessFor=()=>({})",
@@ -20,7 +20,13 @@ async function ui(){
     "index.js":"export const reaCapabilities=()=>[{id:'artifact'}],reaStatus=()=>({}),runRea=()=>{},runReaProject=()=>{}",
     "box":"export const boxDir=false,ownSettings=()=>false",
     "keymap":"export const calls=[],runCommand=name=>calls.push(name)",
-    "toast":"export const toast={}",
+    "toast":"export const toast={show(){}}",
+    "generation.js":"export const mediaKey=()=>false",
+    "copilot.js":"export const findCopilot=()=>false",
+    "generation-local.mjs":"export const listLocalCheckpoints=()=>[]",
+    "generation.mjs":`const sources={local:{settings:{}},gpt:{},gemini:{settings:{}}}
+      export const generationChoices={image:{...sources,copilot:{}},video:sources},
+        serverName=s=>s,hasSeed=()=>false,validModel=()=>true,generationPlan=()=>({model:'demo',settings:{}})`,
     "theme":"export const theme={}",
     "anti-slop":"export const antiControl=()=>({id:'antislop'})",
     "rea-animation-policy.js":"export const videoInspection=()=>({})",
@@ -31,18 +37,19 @@ async function ui(){
     catalog:"export const catalog={}",
     preferences:"export const preferenceControl=()=>({}), studioControl=preferenceControl,memoryControl=preferenceControl",
     queueconfig:"export const currentFollowupMode=()=>'',queueOrganized=()=>false,queueTogether=()=>false",
-    providers:"export const providerKind=()=>''",
+    providers:"export const saveKey=()=>{}, providerKind=()=>''",
     session:"export const scheduleOf=()=>[],applicableSchedule=()=>true,describeEntry=()=>'',fableFallback=()=>({}),fableUpgrade=fableFallback,orchestrator=fableFallback,subagentRouting=fableFallback,untilText=()=>'',whenText=()=>''",
   }
   const {outputFiles}=await build({
     bundle:true,format:"esm",platform:"node",write:false,jsxFactory:"render",jsxFragment:"fragment",
     // The catalog locates shipped skills relative to the bundle, not this in-memory data URL.
     define:{"import.meta.url":JSON.stringify(new URL("../dist/index.js",import.meta.url).href)},
-    banner:{js:"const fragment=Symbol(),render=(c,props,...children)=>c===fragment?children:c({...props,children})"},
+    banner:{js:"const fragment=Symbol(),render=(c,props,...children)=>c===fragment?children:typeof c==='string'?{...props,children}:c({...props,children})"},
     stdin:{resolveDir:fileURLToPath(new URL("../src",import.meta.url)),contents:`
       import {config} from "./context/config"
       import {active,focus,tabs} from "./context/tabs"
       import {stack} from "./ui/dialog"
+      import {sourceCommands} from "./component/generation.jsx"
       import {briefCommands} from "./component/brief.jsx"
       import {CreatorDialog,CreativeRows} from "./component/creative.jsx"
       import {openRea} from "./component/rea.jsx"
@@ -52,7 +59,8 @@ async function ui(){
       import {creatorState} from "../tools/studio/creative.mjs"
       const mix=()=>config.sessionAgentMix[active().store.sessionID]
       const state=()=>creatorState(mix())
-      const commands=[patchHistoryCommand,...briefCommands(state,patch=>{mix().creative={...state(),...patch}})]
+      const edit=patch=>{mix().creative={...state(),...patch}}
+      const commands=[patchHistoryCommand,...briefCommands(state,edit),...sourceCommands(mix,edit,()=>{})]
       const rows=()=>controlRows(active().store)
       const openCreative=(video=false)=>CreatorDialog({tab:active(),video,mix,change:values=>mix().creative=values})
       const terminal=()=>CreativeRows({mix:mix()}).flat().filter(Boolean)
@@ -178,4 +186,38 @@ test("Creative mode owns media choices on both sidebars and keeps them scoped to
   const last=calls.length
   menu.onSelect(manual)
   assert.equal(calls.length,last)
+})
+
+test("both generation entry points expose unchecked sources and model settings in one dialog",async()=>{
+  for(const kind of ["image","video"])for(const suffix of [".advanced",""]){
+    const {commands,stack,state,focus}=await ui()
+    const open=()=>commands.find(c=>c.name===kind+"-sources"+suffix).run()
+    open()
+    assert.equal(stack.length,1)
+    const panel=stack.at(-1)
+    const gemini=panel.options.find(row=>row.value==="gemini")
+    assert.ok(gemini)
+    assert.equal(panel.options.some(row=>row.value==="copilot"),kind==="image")
+    panel.onSelect(gemini)
+    assert.ok(state().generation[kind].allowed.includes("gemini"))
+    assert.equal(Object.keys(state().generation).length,1)
+    assert.equal(stack.length,1)
+    panel.onRightClick(gemini)
+    assert.ok(stack.pop().options.some(row=>row.value==="model"))
+    panel.onSelect(panel.options.find(row=>row.value==="configure:local"))
+    assert.ok(stack.pop().options.some(row=>row.value==="model"))
+    panel.onSelect(gemini)
+    assert.ok(!state().generation[kind].allowed.includes("gemini"))
+    panel.onRightClick(gemini)
+    assert.equal(stack.length,1)
+    for(const source of [...state().generation[kind].allowed])panel.onSelect({value:source})
+    stack.pop()
+    open()
+    assert.equal(stack.length,1)
+    assert.ok(stack[0].options.some(row=>row.value==="gemini"))
+    assert.ok(!stack[0].options.some(row=>row.value.startsWith("configure:")))
+    focus(1)
+    stack[0].onSelect(gemini)
+    assert.equal(state().generation,undefined)
+  }
 })

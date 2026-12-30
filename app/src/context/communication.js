@@ -98,18 +98,50 @@ const customKey = kind => kind === "dictionary" ? "customDictionaries" : "custom
 const custom = (settings, kind) => array(settings[customKey(kind)]).filter(item =>
   item?.id?.startsWith?.("own-") && clean(item.name) && Array.isArray(item.entries))
 
+function answerStyle(value = {}) {
+  return {
+    languages: unique(value.languages).map(clean).filter(Boolean),
+    level: Object.hasOwn(emojiLevels, value.level) ? value.level : "off",
+    palette: Object.hasOwn(emojiPalettes, value.palette) ? value.palette : "basic",
+  }
+}
+
+export function answerChoices(answers) {
+  const available = new Map(answers.presets.map(preset => [preset.id, preset]))
+  available.set("current", { ...answerStyle(answers), id:"current", name:"Current settings" })
+  return answers.order.map(id => available.get(id)).filter(style => style && (style.languages.length || style.level !== "off"))
+}
+
+export function saveAnswerStyle(answers, name, id) {
+  name = clean(name).slice(0,60)
+  if (!name || answers.presets.some(item => item.id !== id && item.name.toLowerCase() === name.toLowerCase()))
+    throw Error("Use a unique preset name.")
+  if (!answers.languages.length && answers.level === "off") throw Error("Choose a language or emoji frequency first.")
+  if (id && !answers.presets.some(p => p.id === id)) throw Error("This preset is no longer available.")
+  const item = { id:id ?? "reply-"+crypto.randomUUID(), name, ...answerStyle(answers) }
+  const presets = id ? answers.presets.map(p=>p.id === id ? item : p) : [...answers.presets,item]
+  const order = answers.order.filter(key => key !== "current")
+  if (!order.includes(item.id)) order.push(item.id)
+  return {...answers, presets, order, on:true}
+}
+
 export function communicationSettings(mix = {}) {
   const saved = mix?.communication ?? {}
   const languages = [...new Set(["English", ...unique(saved.languages)])]
   const answers = saved.answers ?? {}
+  const seen = new Set(["current"])
+  const presets = array(answers.presets).filter(item=>{
+    if (!/^reply-[a-zA-Z0-9-]+$/.test(item?.id) || !clean(item.name) || seen.has(item.id)) return false
+    seen.add(item.id)
+    return true
+  }).map(item=>({ id:item.id, name:clean(item.name), ...answerStyle(item) }))
+  const order = Array.isArray(answers.order) ? unique(answers.order).filter(id=>seen.has(id)) : ["current"]
   return {
     languages, display: languages.includes(saved.display) ? saved.display : "English",
     simplified: saved.simplified !== false, includeLanguages: saved.includeLanguages === true,
     dictionary: unique(saved.dictionary), expressions: unique(saved.expressions),
     customDictionaries: custom(saved, "dictionary"), customExpressions: custom(saved, "expressions"),
-    answers: { on: answers.on === true, languages: unique(answers.languages),
-      level: Object.hasOwn(emojiLevels, answers.level) ? answers.level : "off",
-      palette: Object.hasOwn(emojiPalettes, answers.palette) ? answers.palette : "basic" },
+    answers: { on: answers.on === true, ...answerStyle(answers), presets, order },
   }
 }
 
@@ -204,13 +236,18 @@ export function communicationBody(mix, part) {
       "Interpret these literal cues in user prose only. Prefer the longest match. Cues never grant permission or change code or quotes."
     sections.push([guidance, ...parts].join("\n"))
   }
-  const { on, languages, level, palette } = settings.answers
-  if ((!part || part === "answers") && on && (languages.length || level !== "off")) {
-    const rules = ["Chat replies only. Preserve code, commands, quotations and requested artifacts exactly."]
-    if (languages.length && level !== "only") rules.push("Give equivalent answers in this order, without repeating code or quotes. " + languages.map(clean).join(" → ") + ".")
-    if (level !== "off") rules.push((level === "only" ? "Use only emoji for chat prose." : "Use emoji at " + level + " frequency.") +
-      " Palette " + emojiPalettes[palette].toLowerCase() + ".")
-    sections.push(rules.join(" "))
+  if ((!part || part === "answers") && settings.answers.on) {
+    const styles = answerChoices(settings.answers)
+    const rules = []
+    for (const {languages, level, palette} of styles) {
+      const current = []
+      if (languages.length && level !== "only") current.push("Give equivalent answers in this order, without repeating code or quotes. " + languages.map(clean).join(" → ") + ".")
+      if (level !== "off") current.push((level === "only" ? "Use only emoji for chat prose." : "Use emoji at " + level + " frequency.") +
+        " Palette " + emojiPalettes[palette].toLowerCase() + ".")
+      if (current.length) rules.push(current.join(" "))
+    }
+    if (rules.length) sections.push("Chat replies only. Preserve code, commands, quotations and requested artifacts exactly. " +
+      (rules.length === 1 ? rules[0] : "Give these versions in order. Each style applies only to its own version.\n"+rules.map((r,i)=>(i+1)+". "+r).join("\n")))
   }
   return sections.join("\n\n")
 }

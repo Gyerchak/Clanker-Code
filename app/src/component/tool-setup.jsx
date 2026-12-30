@@ -17,9 +17,9 @@ import { toast } from "../ui/toast"
 const labels={ voice:"Local voice", creator:"Creative tools", audio:"Audio", bots:"Companions", rea:"REA", "rea-animation":"REA-Media", local:"Local inference", development:"Development", desktop:"Desktop", documents:"Documents", gpu:"Graphics" }
 const kinds=["install","setup"]
 
-export function openToolSetup(feature, newChat) {
+export function openToolSetup(feature, newChat, previewRecommended = false) {
   const tab=active()
-  dialog.replace(()=> <ToolSetup tab={tab} feature={feature} newChat={newChat}/>,undefined,"xlarge")
+  dialog.replace(()=> <ToolSetup tab={tab} feature={feature} newChat={newChat} previewRecommended={previewRecommended}/>,undefined,"xlarge")
 }
 
 function ToolSetup(props) {
@@ -88,6 +88,7 @@ function ToolSetup(props) {
     const next=await refreshTools(true)
     if(closed)return
     reset(next,keep)
+    if (!keep && props.previewRecommended && prompt()) setPreview(true)
     setPending(false)
   }
   onMount(()=>void check())
@@ -174,7 +175,7 @@ function ToolSetup(props) {
     rows:columns().flat().map(({id,group,title,kind,reason,verify,risk,recommended})=>({
       id,group,title,kind,reason,verify,risk,recommended,selected:chosen().selected.has(id),required:chosen().required.has(id)
     })),
-    prompt:prompt(),selectionCount:remaining(),canRun:canRun(),warning:warning(),
+    preview:preview(),prompt:prompt(),selectionCount:remaining(),canRun:canRun(),warning:warning(),
   }),{select:({value})=>select(value),action,close:()=>dialog.pop()})
 
   useLayer({priority:101,commands:()=>[],handler:e=>{

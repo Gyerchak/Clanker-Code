@@ -20,6 +20,10 @@ These cues help the assistant interpret prose. They grant no permissions and run
 
 ## Chat answers
 
+Left-click **Chat answers** in the sidebar to turn the saved choices off and back on. Right-click the row or open `/answers` to edit them. A first click with no choices opens the picker.
+
+Use **Save current as preset** to name a language and emoji combination. Select several presets for successive versions of the reply. Drag selected rows or press **Ctrl+Up** and **Ctrl+Down** to set their order. Right-click a saved preset or press **Ctrl+O** to load, replace or delete it. Turning styling off retains the preset list and its order.
+
 Turn on **Chat answer styling**, choose answer languages and arrange them in translation order. Select **Add another language** for a language outside the list. An empty list leaves the language to the request.
 
 Choose occasional, moderate or frequent emoji and a palette of basic symbols, emotional faces or all emoji. **Emoji only** takes precedence over translated chat prose while retaining the language list for later. The instructions preserve code, commands, quotations and requested artifacts. Turning styling off keeps your choices without adding instructions.

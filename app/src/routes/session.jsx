@@ -9,14 +9,14 @@ import { subagentTitle, taskEntries as collectTasks } from "../context/tasklist"
 import { movePrompt, sendPromptNow, promptActions, scheduleWaiting, selectedPrompt, selectForMerge } from "../component/queue"
 import { waitingPrompt, queueDate } from "../context/promptqueue"
 import { followupNotes } from "../context/followups"
-import { foldedHistory, transcriptRows, visibleTranscriptParts } from "../context/transcriptrows"
+import { activityStatus, foldedHistory, transcriptRows, visibleTranscriptParts } from "../context/transcriptrows"
 export { TASK_KINDS, subagentTitle, titlecase } from "../context/tasklist"
 import { MarkdownRenderable, TextAttributes } from "@opentui/core"
 import { spawn } from "node:child_process"
 import { useRenderer, useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createRenderEffect, createSignal, For, Match, on, onCleanup, onMount, Show, Switch, useContext } from "solid-js"
-import { actions, refs, dockedSidebarWidth, showScrollbar, showThinking, thinkingOpen, transcriptDetail } from "../context/app"
-import { shortcut } from "../context/keymap"
+import { actions, refs, dockedSidebarWidth, showScrollbar, showThinking, expandedThinking, thinkingOpen, transcriptDetail } from "../context/app"
+import { allCommands, shortcut, shortcutHints } from "../context/keymap"
 import { dialog } from "../ui/dialog"
 import { active, store } from "../context/tabs"
 import { agentIndex, prettyModel, agentName } from "../context/session"
@@ -786,28 +786,20 @@ const PART_WINDOW = 80
 
 function AssistantView(props                               ) {
   const allParts = visibleTranscriptParts(() => props.message, showThinking)
+  const display = createMemo(() => transcriptRows(allParts(), transcriptDetail()))
+  const rows = () => display().rows
   const [expanded, setExpanded] = createSignal(false)
-  // The optional usage row summarizes the whole turn, including older steps.
-  const pinned = () => allParts()[0]?.reasoningTokens ? 1 : 0
-  const hiddenParts = createMemo(() => (expanded() ? 0 : Math.max(0, allParts().length - pinned() - PART_WINDOW)))
-  const history = createMemo(() => foldedHistory(allParts(), pinned(), hiddenParts()))
-  const visibleParts = createMemo(() => {
-    const parts = allParts()
-    if (!hiddenParts()) return parts
-    const tail = parts.slice(-PART_WINDOW)
-    return pinned() ? [parts[0], ...tail] : tail
+  // Window after grouping so an append never splits a run or moves its header.
+  const pinned = () => rows()[0]?.reasoningTokens ? 1 : 0
+  const hiddenParts = createMemo(() => expanded() ? 0 : Math.max(0, rows().length - pinned() - PART_WINDOW))
+  const history = createMemo(() => foldedHistory(rows(), pinned(), hiddenParts()))
+  const visibleRows = createMemo(() => {
+    if (!hiddenParts()) return rows()
+    const tail = rows().slice(-PART_WINDOW)
+    return pinned() ? [rows()[0], ...tail] : tail
   })
-  // Only fold adjacent tools. A provider's thinking summary always has its own disclosure.
-  const [openRuns, setOpenRuns] = createSignal(new Set())
-  const display = createMemo(() => transcriptRows(visibleParts(), transcriptDetail(), openRuns()))
-  const runOpen = (first) => openRuns().has(first)
-  const toggleRun = (first) =>
-    setOpenRuns((set) => {
-      const next = new Set(set)
-      if (next.has(first)) next.delete(first)
-      else next.add(first)
-      return next
-    })
+  const live = () => store.status === "running" && !store.child && props.message.end === undefined &&
+    !props.message.retry && !store.permissions.length && !store.pause && !store.compacting
   return (
     <>
       <For each={history()}>
@@ -821,28 +813,17 @@ function AssistantView(props                               ) {
           </box>
         )}
       </For>
-      <For each={display().rows}>
-        {(part) => {
-          const run = () => display().groups.get(part)
-          return (
-            <>
-              <Show when={run()}>
-                <box marginTop={1} flexShrink={0}>
-                  <ActivityRow parts={run()} open={runOpen(part)} onToggle={() => toggleRun(part)} />
-                </box>
-              </Show>
-              <Show when={!run() || runOpen(part)}>
-                <box marginTop={1} flexShrink={0}>
-                  <PartView part={part} message={props.message} />
-                </box>
-              </Show>
-            </>
-          )
-        }}
+      <For each={visibleRows()}>
+        {(part) => (
+          <box marginTop={1} flexShrink={0}>
+            <Show when={display().groups.get(part)} fallback={<PartView part={part} message={props.message} />}>
+              {run => <ActivityRow parts={run()} live={live() && rows().at(-1) === part} message={props.message} />}
+            </Show>
+          </box>
+        )}
       </For>
-      <Show when={store.engine && store.status === "running" && !store.child && props.message.end === undefined &&
-        !props.message.retry && !store.permissions.length && !store.pause && !store.compacting &&
-        !visibleParts().some((part) => part.type === "tool" ? !part.background && ["pending", "running"].includes(part.status)
+      <Show when={store.engine && live() && !display().groups.has(rows().at(-1)) &&
+        !allParts().some((part) => part.type === "tool" ? !part.background && ["pending", "running"].includes(part.status)
           : part.type === "reasoning" ? part.end === undefined : part.type === "text" && !part.done)}>
         <box flexDirection="row" gap={1} paddingLeft={3} marginTop={1}>
           <Spinner>Working</Spinner>
@@ -881,21 +862,78 @@ const stepName = (part) => {
   return mcp ? mcp[2] : part.name
 }
 
-/** Only completed steps fold. Keep active work and errors visible. */
 function ActivityRow(props) {
   const renderer = useRenderer()
-  const summary = createMemo(() => {
-    const counts = new Map()
-    for (const part of props.parts) counts.set(stepName(part), (counts.get(stepName(part)) ?? 0) + 1)
-    return [...counts].map(([name, count]) => (count > 1 ? `${name} ×${count}` : name)).join(" · ")
+  const status = createMemo(() => activityStatus(props.parts))
+  const [toggle, setToggle] = createSignal()
+  const [showAll, setShowAll] = createSignal(false)
+  createEffect(on(expandedThinking, () => setToggle(undefined), { defer: true }))
+  const open = () => toggle() ?? (status().thoughts > 0 && thinkingOpen())
+  const busy = () => !!(props.live || status().running || status().thinking)
+  const recent = () => status().running ?? (props.live && status().last)
+  const backgroundKey = createMemo(() => {
+    if (!props.live || !status().running || !shortcutHints()) return
+    const command = allCommands().find(item => item.id === "session.background")
+    if (command?.enabled?.()) return shortcut(command.id)
+  })
+  const hidden = () => showAll() ? 0 : Math.max(0, props.parts.length - PART_WINDOW)
+  let header
+  function fold(event) {
+    if (event.button !== 0 || renderer.getSelection()?.getSelectedText()) return
+    const scroll = refs.scroll
+    const release = scroll?.anchor(header)
+    setToggle(!open())
+    scroll?.afterLayout(release)
+  }
+  return (
+    <box flexShrink={0} gap={1}>
+      <Show when={recent()}>{part => <RecentCommand part={part()} />}</Show>
+      <box ref={el => { header = el }} paddingLeft={3} flexDirection="row" gap={1} onMouseUp={fold}>
+        <Show when={!open() && busy()} fallback={<text selectable={false} fg={theme.textMuted}>{open() ? "−" : "+"}</text>}>
+          <Spinner />
+        </Show>
+        <text selectable={false} fg={theme.textMuted} wrapMode="none" truncate ref={helpRef("Activity", "Show or hide these commands and available summaries.")}>
+          {status().label}
+          <Show when={status().failed}><span style={{ fg: theme.error }}> · {status().failed} failed</span></Show>
+          <Show when={status().background}><span> · {status().background} Background</span></Show>
+        </text>
+      </box>
+      <Show when={open()}>
+        <Show when={hidden()}>
+          <text fg={theme.textMuted} onMouseUp={() => setShowAll(true)}>   ▲ {hidden()} earlier steps · click to show</text>
+        </Show>
+        <For each={hidden() ? props.parts.slice(hidden()) : props.parts}>
+          {part => <PartView part={part} message={props.message} grouped />}
+        </For>
+      </Show>
+      <Show when={backgroundKey()}>
+        <box paddingLeft={3}>
+          <text fg={theme.textMuted}>Press <span style={{ fg: theme.text }}>{backgroundKey()}</span> to move running work to the background</text>
+        </box>
+      </Show>
+    </box>
+  )
+}
+
+function RecentCommand(props) {
+  const shell = () => props.part.name === "Bash" && !clankerToolId(props.part)
+  const label = () => shell() ? "Shell" : stepName(props.part)
+  const state = () => {
+    const part = props.part
+    if (part.status === "error" || part.result?.exitCode) return "failed"
+    if (part.background || part.input?.run_in_background) return "background"
+    return part.status === "completed" ? "finished" : part.status
+  }
+  const description = createMemo(() => {
+    const part = props.part
+    const text = (shell() && (part.input?.command || part.input?.cmd)) || part.title || part.input?.description
+    return typeof text === "string" ? text.slice(0, 512).replace(/\s+/g, " ").trim() : ""
   })
   return (
-    <box paddingLeft={3} flexDirection="row" gap={1} ref={helpRef("Tool activity", "Expand or collapse the adjoining completed tool steps in this reply.")} onMouseUp={(event) => {
-      if (event.button === 0 && !renderer.getSelection()?.getSelectedText()) props.onToggle()
-    }}>
-      <text fg={theme.textMuted}>{props.open ? "▾" : "▸"}</text>
+    <box paddingLeft={3}>
       <text fg={theme.textMuted} wrapMode="none" truncate>
-        {props.parts.length} tools · {summary()}
+        <span style={{ fg: state() === "failed" ? theme.error : theme.primary }}>↳ {label()} {state()}</span>
+        <Show when={description()}><span> · {description()}</span></Show>
       </text>
     </box>
   )
@@ -1001,10 +1039,10 @@ function PartView(props                                           ) {
         <TextPartView part={props.part            } />
       </Match>
       <Match when={props.part.type === "reasoning"}>
-        <ReasoningView part={props.part                 } />
+        <ReasoningView part={props.part} grouped={props.grouped} />
       </Match>
       <Match when={props.part.type === "tool"}>
-        <ToolView part={props.part       } />
+        <ToolView part={props.part} grouped={props.grouped} />
       </Match>
     </Switch>
   )
@@ -1118,6 +1156,21 @@ function ReasoningView(props                         ) {
   const fg = () => (expanded() ? alpha(theme.warning, 0.6) : theme.warning)
   // No length when it isn't known: reopened conversations (and whole thinking blocks) get start = end, not "0ms".
   const elapsed = () => (props.part.end && props.part.start && props.part.end > props.part.start ? duration(props.part.end - props.part.start) : undefined)
+  if (props.grouped) return (
+    <box marginLeft={2} paddingLeft={1} paddingRight={1} border={["left"]} borderColor={theme.border} flexShrink={0}>
+      <box flexDirection="row" gap={1}>
+        <Show when={!done()}><Spinner color={theme.warning} /></Show>
+        <text fg={theme.warning} onMouseUp={event => {
+          if (!event.button && !renderer.getSelection()?.getSelectedText()) setToggled(!(toggled() ?? true))
+        }}>
+          {done() ? elapsed() ? "Thought: " + elapsed() : "Thought" : "Thinking"}
+          <Show when={toggled() === false}><span> +</span></Show>
+        </text>
+        <Show when={!done()}><Elapsed start={props.part.start} /></Show>
+      </box>
+      <Show when={toggled() !== false && content()}><text fg={theme.textMuted}>{content()}</text></Show>
+    </box>
+  )
   return (
     <box paddingLeft={3} paddingRight={1} flexDirection="column" flexShrink={0} overflow="hidden">
       <box flexDirection="row" gap={1} onMouseUp={(event) => {

@@ -20,9 +20,10 @@ const cards=readWorkflows([join(toolRoot,"workflows")])
 const mode={id:"possible",text:"When applicable"}
 test("Follow my request defaults cover an existing box, fresh config and minimal and video setups",()=>{
   for(const s of [{},freshProfileDefaults(),load(new URL("../box-template/box/settings.json",import.meta.url))]){
-    for (const id of ["clean","preset-clean","video"]){
+    for (const id of ["clean","preset-clean","video","gamedev"]){
       const ctx={...s,agentMix:useSetup({},builtInSetup(id))}
-      assert.deepEqual(sidebarChoice(ctx,null,"followBrief"),{enabled:false,level:"balanced"})
+      assert.deepEqual(sidebarChoice(ctx,null,"followBrief"),["video","gamedev"].includes(id)
+        ? {enabled:true,level:"strict"} : {enabled:false,level:"balanced"})
     }
   }
   for(const name of ["follow-brief","visual-prompt-review"]){
@@ -40,7 +41,7 @@ test("Follow my request defaults cover an existing box, fresh config and minimal
 })
 
 test("An opt-out follows Live across tabs and a setup can override it locally",()=>{
-  const cfg={agentMix:{},sessionAgentMix:{a:useSetup({},builtInSetup("video")),b:{}},askQuestions:false}
+  const cfg={agentMix:{},sessionAgentMix:{a:useSetup({},builtInSetup("build")),b:{}},askQuestions:false}
   saveSidebarChoice(cfg,"b","followBrief",{enabled:false,level:"ask"})
   assert.deepEqual(followBriefFor(cfg,"a"),{enabled:false,level:"ask"})
   assert.equal(followBriefFor(cfg,"a",{sidebar:{followBrief:{level:"strict"}}}).enabled,false)

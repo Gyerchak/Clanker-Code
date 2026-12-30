@@ -179,6 +179,10 @@ class Game {
     const auto focus=!picking && row<int(hall.agentKeys.size())?hall.agentKeys[row]:string{};
     hall={entry->id,entry->title,entry->status,entry->workers,entry->project};
     if(!hall.project.empty())hall.title=hall.project;
+    const auto count=feed.detailId==selected ? feed.crew.size()+1 : 1;
+    hall.agents.reserve(count);
+    hall.states.reserve(count);
+    hall.agentKeys.reserve(count);
     hall.agents.push_back(entry->agents.empty()?"Orchestrator":entry->agents[0]);
     hall.states.push_back(entry->status);
     hall.agentKeys.push_back("0");
@@ -191,7 +195,7 @@ class Game {
         if(worker.key==focus)row=int(hall.agents.size())-1;
       }
     }
-    world.updateRooms({hall});
+    world.updateRooms(std::span{&hall,1});
     clampRows();
   }
   void pickProject(bool on) {

@@ -4,7 +4,7 @@ Open **Styles** to choose a visual language. The first style leads. Give every a
 
 Ordinary sessions start with a blank workflow and Creative mode off. Video direction uses six Studio methods for assets, direction, look, animation, detail and comparison. Turning on Creative mode keeps your ordinary workflow choices. Choose **VideoCreator** in `/prebuild` or `/setups` to enable it with video settings. Use **Live** to return to the saved working mix.
 
-In Creative mode, open **Picture generation** (`/image-sources`) or **Video generation** (`/video-sources`). Pictures start with Local, GitHub Copilot and GPT checked. Video starts with Local and GPT. **Advanced** lists only checked sources. Right-click a checked source to edit its model and options for that medium. See [Generation sources and setup](generation.md) for connection requirements.
+In Creative mode, open **Picture generation** (`/image-sources`) or **Video generation** (`/video-sources`). Pictures start with Local, GitHub Copilot and GPT checked. Video starts with Local and GPT. The picker shows every source, with model and connection settings for enabled sources directly below. Right-click a checked source to edit its model and options for that medium. See [Generation sources and setup](generation.md) for connection requirements.
 
 | Choose | What changes |
 | --- | --- |
@@ -85,9 +85,9 @@ Use actual observations. For video include time or frame evidence. The latest at
 
 ## VideoCreator rehearsal
 
-Choose **VideoCreator** in `/setups` to load the built-in profile. It starts without an art style. If you have customized this setup, save a named copy first when you want to keep those edits. Choosing the built-in setup again loads its defaults. The default profile for ordinary chats stays separate.
+Choose **VideoCreator** in `/setups` to load the built-in profile. It includes three bundled styles. Use Styles to change their order or pause them. If you have customized this setup, save a named copy first when you want to keep those edits. Choosing the built-in setup again loads its defaults. The default profile for ordinary chats stays separate.
 
-The preset uses C++23 with Vulkan, 1920 × 1080 at 24 fps, a six-second study, 16 samples for the finish, 24 reference samples, three rehearsals, strict review and silent output. Adapt the duration and medium to the brief. The three rehearsals are the baseline, a camera change with the action held constant and a timing change with the chosen camera locked. Keep the delivery that best communicates the intended change. The preset adds motion planning, a focused Anti-slop check and visual tests. It keeps research and production methods available on demand. It leaves service switches, access settings, credentials and model selection alone.
+The preset uses C++23 with Vulkan, 1920 × 1080 at 24 fps, a six-second study, 8 samples for the finish, 12 reference samples, three rehearsals, strict review and silent output. Adapt the duration and medium to the brief. The three rehearsals are the baseline, a camera change with the action held constant and a timing change with the chosen camera locked. Keep the delivery that best communicates the intended change. The preset adds motion planning, strict Anti-slop checks, Patch history and visual tests. It keeps research and production methods available on demand. It leaves service switches, access settings, credentials and model selection alone.
 
 From **Video Creator** open **3D & animation**, or type `/animation`. Choose **Vulkan camera** and **Action speed**. **Render diagnostic pass** offers a motion guide, depth or object IDs. **Compare guide and finish** uses the bundled Exchange exercise, compiles once and renders two small movies for the full selected duration. Click **Finished** to see the review location. **Render take** uses the master settings. Camera and tempo controls affect the included C++ scene. A custom shader must implement the same controls to respond to them.
 

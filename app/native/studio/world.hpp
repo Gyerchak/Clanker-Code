@@ -1,6 +1,8 @@
 #pragma once
 #include "renderer.hpp"
 #include <cstddef>
+#include <initializer_list>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -29,7 +31,8 @@ public:
   // Coordinates in logical pixels relative to the window. Keep state across resize, refresh.
   void resize(View area);
   void setExpanded(bool expanded); // switch before supplying the hall roster or returning to the catalog
-  void updateRooms(const std::vector<Room>& rooms);
+  void updateRooms(std::span<const Room> rooms);
+  void updateRooms(std::initializer_list<Room> rooms) { updateRooms(std::span<const Room>{rooms}); }
   void setBuddy(const Buddy& buddy);
   void setReducedMotion(bool reduced);
   void step(float dt, float dx, float dy); // dt seconds, each axis -1..1

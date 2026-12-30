@@ -13,7 +13,22 @@ import { inspectionReminders } from "../src/context/rea-policy.js"
 
 const video = useSetup({},coreSetups.find(row => row.id === "video"))
 
-test("VideoCreator uses the installed local runtime only in the active setup and never changes the global switch", () => {
+test("VideoCreator keeps media discovery independent of optional legacy cards", () => {
+  assert.equal(video.toolWorkflows.length,17)
+  assert.ok(video.toolWorkflows.includes("rea"))
+  assert.ok(!video.toolWorkflows.includes("rea-animation"))
+  const config={sessionAgentMix:{one:video}}
+  const never=()=>assert.fail("Do not probe for an explicit override or a removed REA card")
+  assert.equal(videoInspection(config,"one",()=>true).enabled,true)
+  assert.equal(videoInspection(config,"one",()=>false).enabled,false)
+  assert.equal(videoInspection({...config,reaAnimation:{enabled:false}},"one",never).enabled,false)
+  assert.equal(videoInspection({...config,reaAnimation:{enabled:true}},"one",never).enabled,true)
+  for(const override of [{sidebar:{}},{toolWorkflows:video.toolWorkflows.filter(c=>c!=="rea")},{preferencesPaused:true}])
+    assert.equal(videoInspection({agentMix:{...video,...override}},"two",never).enabled,undefined)
+})
+
+test("legacy VideoCreator uses the installed local runtime only in the active setup and never changes the global switch", () => {
+  const video = {...useSetup({},coreSetups.find(row => row.id === "video")),sidebar:{},toolWorkflows:["rea","rea-animation","bloodshot"]}
   const config = {reaAnimation:{analysis:"timing"},sessionAgentMix:{one:video}}
   const original = structuredClone(config)
   const cards = readWorkflows([join(toolRoot,"workflows")],video.toolWorkflows)

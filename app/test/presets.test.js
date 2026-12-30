@@ -143,3 +143,32 @@ test("first-use defaults leave installed profiles alone and catalog changes back
     assert.equal(readFileSync(file,"utf8"),"manual invalid contents")
   `)
 })
+
+test("GameDev and VideoCreator isolate the selected profile and preserve global choices",()=>{
+  const config={agentMix:{preferences:["previous"]},sessionAgentMix:{one:{},other:{role:["researcher"]}},
+    autoAllow:false,rea:{enabled:false},memoryLearn:false,patchHistory:false}
+  const before=structuredClone(config)
+  for(const id of ["gamedev","video"]){
+    const patch=presetChanges(config,id,"one")
+    assert.deepEqual(Object.keys(patch),["sessionAgentMix"])
+    assert.equal(patch.sessionAgentMix.other,config.sessionAgentMix.other)
+    const mix=patch.sessionAgentMix.one
+    assert.equal(mix.setupId,id)
+    assert.equal(mix.presetRuntime,undefined)
+    assert.equal(mix.sidebar.patchHistory,true)
+    assert.equal(mix.sidebar.antiSlop.level,id==="video"?"strict":"balanced")
+    assert.equal(mix.sidebar.antiSlop.enabled.length,6)
+    if(id==="gamedev"){
+      assert.deepEqual(mix.preferences,["language-order"])
+      assert.deepEqual(mix.toolWorkflows,["rea","likeness","assets","animation","detail","research","patch-history"])
+      assert.equal(mix.creative.enabled,false)
+      assert.equal(mix.creative.video,true)
+    }
+    mix.creative.generation.image.allowed.length=0
+    const defaults=presetChanges(config,id)
+    assert.deepEqual(Object.keys(defaults),["agentMix"])
+    assert.equal(defaults.agentMix.creative.generation.image.allowed.length,5)
+    assert.equal(presetChanges({builtInSetups:{[id]:{hidden:true}}},id),undefined)
+  }
+  assert.deepEqual(config,before)
+})

@@ -2,7 +2,7 @@
 
 Click **REA-Media** under **REA** to turn video inspection on or off. Right-click the row or use `/rea-media` to choose a mode, inspect a local clip, set a time limit or check the runtime. `/rea-animation` remains an alias. The two switches are independent. Ordinary sessions start with video inspection off.
 
-The built-in **VideoCreator** setup uses the installed local runtime by default for authorized workspace video and confirmed paired studies. Choosing it checks installation metadata without running Python or inspecting files. The setup adds no permissions. The default applies only while Video Creator and its REA-Media workflow are active and preferences are unpaused. Older saved mixes stay as they were. Select a fresh VideoCreator setup to use the new workflow.
+The built-in **VideoCreator** setup uses the installed local runtime by default for authorized workspace video and confirmed paired studies. Choosing it checks installation metadata without running Python or inspecting files. The setup adds no permissions. The current VideoCreator preset carries a media inspection default on its REA card. Older presets use the separate REA-Media card. The default applies only to video work while the matching card is selected and preferences are unpaused.
 
 An explicit global on or off takes precedence. Choose **Use setup default** in `/rea-media` to clear that override after checking the runtime. The analysis mode, time limit and Python path stay unchanged.
 

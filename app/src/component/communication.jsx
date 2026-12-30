@@ -1,8 +1,8 @@
-import { createMemo, createSignal } from "solid-js"
+import { createMemo } from "solid-js"
 import { PlanRow } from "./control-row"
 import { groupControl } from "../context/group-switches.js"
 import {
-  addCollection, answerLanguages, collections, communicationSettings, cycleDisplay,
+  addCollection, answerLanguages, saveAnswerStyle, collections, communicationSettings, cycleDisplay,
   dictionaryLanguages, displayEntry, editCollection, editEntry, emojiLevels, emojiPalettes,
   moveChoice, toggleChoice,
 } from "../context/communication.js"
@@ -42,7 +42,11 @@ function controller(mix, updateMix) {
     }
   }
   const answer = fn => change(s => ({ ...s, answers: fn(s.answers) }))
-  return { read, change, answer }
+  const edit = fn => answer(a => {
+    const next = fn(a)
+    return {...next,order:next.order.includes("current") ? next.order : [...next.order,"current"]}
+  })
+  return { read, change, answer, edit }
 }
 
 export function communicationAction(option, mix, updateMix, right = false, onClose) {
@@ -63,22 +67,10 @@ export function openCommunication(mix, updateMix, key = "dictionary", onClose) {
 }
 
 export function CommunicationControls(props) {
-  const [hover, setHover] = createSignal()
-  const answers = createMemo(() => communicationRows(props.mix()).find(item => item.value === prefix + "answers"))
   return <>
     <PlanRow {...groupControl(props.mix(), "dictionary")} color={theme.success} />
     <PlanRow {...groupControl(props.mix(), "expressions")} color={theme.success} />
-    <box paddingLeft={1} flexShrink={0}
-      backgroundColor={hover() ? theme.backgroundElement : theme.backgroundPanel}
-      onMouseOver={() => setHover(true)} onMouseOut={() => setHover(false)}
-      onMouseUp={event => {
-        if (event.button === 0 || event.button === 2)
-          communicationAction(answers(), props.mix, props.updateMix, event.button === 2, props.onClose)
-      }}>
-      <text fg={hover() ? theme.text : theme.textMuted} wrapMode="none" truncate>
-        <span style={{ fg: theme.primary }}>◇</span>  {answers().title} · {answers().footer}
-      </text>
-    </box>
+    <PlanRow {...groupControl(props.mix(), "answers")} color={theme.success} />
   </>
 }
 
@@ -105,7 +97,7 @@ function Languages(props) {
   const save = fn => dictionary ? control.change(s => {
     const languages = fn(s.languages)
     return { ...s, languages, display: languages.includes(s.display) ? s.display : "English" }
-  }) : control.answer(a => ({ ...a, languages: fn(a.languages) }))
+  }) : control.edit(a => ({ ...a, languages: fn(a.languages) }))
   const options = createMemo(() => {
     const choices = dictionary ? dictionaryLanguages : answerLanguages
     const list = selected()
@@ -139,10 +131,34 @@ function Languages(props) {
 
 function Answers(props) {
   const control = props.control
+  const saved = () => control.read().answers
+  const manage = ({value}) => {
+    const preset = saved().presets.find(p=>p.id === value)
+    if (!preset) return
+    dialog.push(() => <DialogSelect title={preset.name} options={[
+      row("Load settings to edit","load","Your saved preset stays intact"),
+      row("Replace with current settings","replace"),
+      row("Delete preset","remove"),
+    ]} onSelect={item=>{
+      if (item.value === "remove") return confirmRemoval(preset.name,()=>control.answer(a=>({...a,
+        presets:a.presets.filter(p=>p.id !== value),order:a.order.filter(id=>id!==value)})))
+      if (item.value === "load") control.answer(a=>({...a,languages:[...preset.languages],level:preset.level,palette:preset.palette,
+        order:a.order.filter(id=>id!==value && id!=="current").concat("current")}))
+      else if (!control.answer(a=>saveAnswerStyle(a,preset.name,preset.id))) return
+      dialog.pop()
+    }}/>)
+  }
   const options = createMemo(() => {
-    const { answers } = control.read()
+    const answers = saved()
+    const active = answers.order
+    const presets = [{id:"current",name:"Current settings",languages:answers.languages,level:answers.level,palette:answers.palette},...answers.presets]
+    const rank = id => active.includes(id) ? active.indexOf(id) : Infinity
     return [
-      row("Chat answer styling", "on", "Applies only to chat", mark(answers.on)),
+      row("Chat answer styling", "on", "Left-click Chat answers to pause or resume", mark(answers.on)),
+      ...presets.sort((a,b)=>rank(a.id)-rank(b.id)).map(p=>({...row(p.name,p.id,
+        [p.level !== "only" && p.languages.join(" → "),p.level !== "off" && emojiLevels[p.level],p.level !== "off" && emojiPalettes[p.palette]].filter(Boolean).join(" · ") || "Choose languages or emoji below",
+        active.includes(p.id) ? "#"+(1+rank(p.id)) : "off"),category:"Answer order · select multiple"})),
+      row("Save current as preset…","save","Save these language and emoji settings together"),
       row("Answer languages", "languages", answers.level === "only" ? "Saved while emoji only is active" : answers.languages.join(" → ") || "Follow the request", "choose"),
       ...Object.entries(emojiLevels).map(([id, title]) => ({ ...row(title, "level/" + id,
         id === "only" ? "Keep code and quotations intact" : undefined, answers.level === id ? "●" : ""), category: "Emoji frequency" })),
@@ -150,11 +166,23 @@ function Answers(props) {
         { basic: "✓  ✨  👍", emotion: "🙂  😕  😄", all: "🌊  🎸  💡" }[id], answers.palette === id ? "●" : ""), category: "Emoji palette" })),
     ]
   })
-  return <DialogSelect title="Chat answers" options={options()} onSelect={({ value }) => {
-    if (value === "languages") return dialog.push(() => <Languages control={control} />)
-    const [key, choice] = value.split("/")
-    control.answer(a => ({ ...a, [key]: key === "on" ? !a.on : choice }))
-  }} />
+  const move = (from,to)=>saved().order.includes(from) && saved().order.includes(to) &&
+    control.answer(a=>({...a,order:moveChoice(a.order,from,to)}))
+  const shift = (id,d)=>move(id,saved().order[saved().order.indexOf(id)+d])
+  return <DialogSelect title="Chat answers" options={options()} onReorder={move}
+    actions={[
+      { keybind:"ctrl+up", label:"move up", run:item=>shift(item.value,-1) },
+      { keybind:"ctrl+down", label:"move down", run:item=>shift(item.value,1) },
+      { keybind:"ctrl+o", label:"edit preset", run:manage },
+    ]} onRightClick={manage} onSelect={({ value }) => {
+      if (value === "languages") return dialog.push(() => <Languages control={control} />)
+      if (value === "save") return prompt("Answer preset name","",name=>control.answer(a=>saveAnswerStyle(a,name)))
+      if (value === "on") return control.answer(a=>({...a,on:!a.on}))
+      if (value === "current" || value.startsWith("reply-"))
+        return control.answer(a=>({...a,on:a.on || !a.order.includes(value),order:toggleChoice(a.order,value)}))
+      const [key, choice] = value.split("/")
+      control.edit(a => ({ ...a, [key]: choice }))
+    }} />
 }
 
 function Library(props) {

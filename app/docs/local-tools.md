@@ -14,6 +14,19 @@ Type **/setup-tools** or click the hint below the new-chat prompt. The hint appe
 
 The terminal accepts Tab or left/right to switch columns, arrows to move, Space or Enter to select, D for Recommended, A for All, N for None, and P to preview. In preview C copies, R runs and Esc goes back. From a feature-specific picker use F to show the full list. The web and desktop UI offer equivalent buttons.
 
+The `/box`, `/setup-tools` and `/prebuild` shortcuts stay above **Tips** on Home. When the local scan finds missing tools, the prompt hint opens a review of the recommended selection. You can go back to change the selection without losing your draft. Studio checks include the isolated 3D preview tools and local sound output.
+
+## Developer updates
+
+Open `/devupdate` directly in a local window. It lists Clanker-Code, integrated harnesses, REA, REA-Media, bot packages, runtime dependencies and local tools. Open a row for its installed version, latest known release and official source. Items without a reliable version feed are marked for manual review. Pinned dependencies that need compatibility work stay out of automatic upgrades.
+
+- **Manual** is the default. Use **Check now** to refresh. With web access off, only local detection runs.
+- **After every completed prompt** checks local installations after successful turns. A completed check can reuse release versions for one hour. Replays, interruptions and failed requests do not start a check.
+- **Auto** checks at startup and every six hours. **Auto-adjust all integrations** is a separate opt-in for the current tab and model until restart. A compatible update can trigger a model prompt when that chat is focused, connected, idle and free of drafts or queued messages. Automatic requests require web, downloads, installation and test access. Each detected version pair is requested once while armed.
+- Metadata checks contact official release feeds without sending chat content or consuming model tokens. **Review update prompt** lets you copy the proposed changes or explicitly send them. Sending a prompt uses the selected model and may install software. Checking versions does not verify tool operation or sign in to a provider.
+
+Use `/update` for Clanker-Code’s own checkout and `/setup-tools` to add missing components.
+
 ## What appears
 
 - **Voice** covers local speech, recording, playback, speech recognition, optional conversion and supported singer tooling. Use **/voice** to choose a language, voice or engine. Only supply voice models you are authorized to use.

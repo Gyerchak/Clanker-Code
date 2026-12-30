@@ -5748,7 +5748,7 @@ export function createSession(seed             ) {
     }
     // These local actions may be unavailable in a stripped-down client.
     // Never dispatch them to a provider, including a scheduled or restored prompt.
-    if (/^\/(?:preset|present|restore|restoreall|openutau|game|game-compact|game-visualisation|game-visualization|cleanvoice|cleanprojekts?|push-all|release-all|talk|talk-settings|speaker|speak)$/i.test(text.trim())) {
+    if (/^\/(?:preset|present|restore|restoreall|openutau|game|game-compact|game-visualisation|game-visualization|cleanvoice|cleanprojekts?|push-all|release-all|devupdate|newline|talk|talk-settings|speaker|speak)$/i.test(text.trim())) {
       pushNotice("Open "+text.trim()+" in a local Clanker-Code window.", "info")
       return
     }
@@ -7055,6 +7055,7 @@ export function createSession(seed             ) {
     endMainElapsed(info.elapsedMs)
     saveThinking()
     const turn = lastTurn()
+    const finishedPrompt = turn && turn.end === undefined && !turn.interrupted && !info.error
     batch(() => {
       if (turn && !turn.end) {
         setStore(
@@ -7083,6 +7084,7 @@ export function createSession(seed             ) {
       const queued = store.engine ? ocQueue.length > 0 : store.messages.some((m) => m.type === "user" && m.queued)
       setStore("status", queued ? "running" : "idle")
     })
+    if (finishedPrompt) emit("prompt.completed", { id:turn.id })
     if (store.status === "idle") {
       emit("idle", { error: info.error })
       emit("status", { status: "idle" })

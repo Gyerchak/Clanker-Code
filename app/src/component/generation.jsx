@@ -19,7 +19,7 @@ const mediums = {image:"Picture generation",video:"Video generation"}
 const notice = message => toast.show({variant:"info", message, duration:5000})
 
 export function sourceCommands(getMix,editCreator,scope) {
-  function open(kind,advanced) {
+  function open(kind) {
     if (isRemoteLinkInput()) return
     scope()
     const owner=active(), id=owner.store.sessionID
@@ -110,30 +110,30 @@ export function sourceCommands(getMix,editCreator,scope) {
           source==="gemini" && kind==="video" ? "Omni uses stored Google interactions for video delivery. Charges may apply." :
           "Auto prefers an enabled media MCP server, then the direct connection. No automatic retries on another service."}</text>}/>)
     }
-    const advancedList=()=>dialog.push(()=><DialogSelect localOnly title={title+" · Advanced"}
-      emptyText="Select a source first" options={allowed().map(source=>({title:sourceTitles[source],value:source,description:routeLabel(source)}))}
-      onSelect={row=>configure(row.value)}/>)
     const panel=()=>{
-      const rows=createMemo(()=>[
-        ...sourceOrder[kind].map(source=>{
-          const on=allowed().includes(source)
-          return {title:sourceTitles[source],value:source,description:on?routeLabel(source):"Off",
-            gutter:<text fg={on?theme.success:theme.textMuted}>{on?"[x]":"[ ]"}</text>}
-        }),
-        {title:"Advanced…",value:":advanced",description:"Models and settings for enabled sources",footer:String(allowed().length)},
-      ])
-      return <DialogSelect localOnly profilePicker title={title+" · Allowed sources"} options={rows()}
-        onSelect={row=>row.value===":advanced"?advancedList():save(row.value)}
-        onRightClick={row=>row.value===":advanced"?advancedList():configure(row.value)}
-        footer={<text fg={theme.textMuted}>{!allowed().length?"No generation allowed for this medium." :
-          "Enter toggles · Right-click for model and options · Only checked sources can run."}</text>}/>
+      const rows=createMemo(()=>{
+        const enabled=allowed()
+        return [
+          ...sourceOrder[kind].map(source=>{
+            const on=enabled.includes(source)
+            return {title:sourceTitles[source],value:source,category:"Allowed sources",description:on?routeLabel(source):"Off",
+              gutter:<text fg={on?theme.success:theme.textMuted}>{on?"[x]":"[ ]"}</text>}
+          }),
+          ...enabled.map(source=>({title:sourceTitles[source]+"…",category:"Models and settings",
+            value:"configure:"+source,source})),
+        ]
+      })
+      return <DialogSelect localOnly profilePicker title={title} options={rows()}
+        onSelect={row=>row.source?configure(row.source):save(row.value)}
+        onRightClick={row=>configure(row.source??row.value)}
+        footer={<text fg={theme.textMuted}>{!allowed().length?"Select a source to allow generation and edit its settings." :
+          "Enter toggles a source · Right-click a checked source for settings"}</text>}/>
     }
     dialog.push(panel,undefined,"large")
-    if (advanced) advancedList()
   }
   return ["image","video"].flatMap(kind=>[
     {name:kind+"-sources",title:mediums[kind]+" sources",category:"Agent",slashName:kind+"-sources",
-      slashAliases:kind==="image"?["picture-sources"]:[],run:()=>open(kind,false)},
-    {name:kind+"-sources.advanced",title:mediums[kind]+" advanced",category:"Agent",run:()=>open(kind,true)},
+      slashAliases:kind==="image"?["picture-sources"]:[],run:()=>open(kind)},
+    {name:kind+"-sources.advanced",title:mediums[kind]+" advanced",category:"Agent",run:()=>open(kind)},
   ])
 }

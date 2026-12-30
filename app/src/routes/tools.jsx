@@ -1,5 +1,6 @@
 import { RGBA, TextAttributes } from "@opentui/core"
 import { clankerToolId, formatToolName, isClankerToolLabel } from "../../phone/tool-names.js"
+import { shellTail } from "../context/transcriptrows"
 import { useRenderer, useTerminalDimensions } from "@opentui/solid"
 import { createMemo, createSignal, For, Match, Show, Switch,          } from "solid-js"
 import { createTwoFilesPatch } from "diff"
@@ -224,7 +225,7 @@ export function ToolView(props                    ) {
         <GenericTool part={props.part} />
       </Match>
       <Match when={name() === "Bash"}>
-        <Shell part={props.part} />
+        <Shell part={props.part} grouped={props.grouped} />
       </Match>
       <Match when={name() === "REPL" || name() === "Eval"}>
         <CodeStep part={props.part} />
@@ -383,28 +384,23 @@ function collapse(text        , maxLines        , maxChars        ) {
   return { text: out, overflow: out.length < text.length }
 }
 
-export function ShellDisplay(props
-
-
-
-
-
-
-
- ) {
+export function ShellDisplay(props) {
   const renderer = useRenderer()
-  const dimensions = useTerminalDimensions()
+  // Grouped previews have a line limit and share a fixed character cap.
+  // Avoid a terminal resize listener per command in a long open group.
+  const dimensions = props.grouped ? undefined : useTerminalDimensions()
   const [expanded, setExpanded] = createSignal(false)
   const output = createMemo(() => stripAnsi(props.output?.trim() ?? ""))
-  const input = createMemo(() => (props.command ? `${props.running ? "" : "$ "}${props.command}` : ""))
-  const maxChars = createMemo(() => 10 * Math.max(20, dimensions().width - dockedSidebarWidth(dimensions().width) - 12))
+  const input = createMemo(() => (props.command ? `${props.running && !props.grouped ? "" : "$ "}${props.command}` : ""))
+  const maxChars = createMemo(() => props.grouped ? 7 * 160 : 10 * Math.max(20, dimensions().width - dockedSidebarWidth(dimensions().width) - 12))
   const collapsedOutput = createMemo(() => {
+    if (props.grouped) return shellTail(output(), maxChars())
     if (!props.running) return collapse(output(), 10, maxChars())
     const text = output().slice(-maxChars()).split("\n").slice(-10).join("\n")
     return { text, overflow: text.length < output().length }
   })
   const shownOutput = createMemo(() => (expanded() ? output() : collapsedOutput().text))
-  const expandable = createMemo(() => collapsedOutput().overflow || input().split("\n", 3).length > 2)
+  const expandable = createMemo(() => collapsedOutput().overflow || (props.grouped && input().length > 0) || input().split("\n", 3).length > 2)
   return (
     <box border={["left"]} customBorderChars={SplitBorder.customBorderChars} borderColor={theme.background}
       paddingLeft={2} paddingTop={1} paddingBottom={1} gap={1} flexShrink={0} backgroundColor={theme.backgroundPanel}
@@ -433,14 +429,26 @@ export function ShellDisplay(props
             </box>
           </Show>
         </Show>
+        <Show when={props.grouped && props.truncated}><text fg={theme.textMuted}>… earlier output omitted</text></Show>
         <Show when={shownOutput()}>
-          <text fg={theme.textMuted}>{shownOutput()}</text>
+          <text fg={theme.textMuted}>
+            <Show when={!expanded() && collapsedOutput().earlier}>
+              <span>({collapsedOutput().earlier} earlier {collapsedOutput().earlier === 1 ? "line" : "lines"}){"\n"}</span>
+            </Show>
+            {shownOutput()}
+          </text>
         </Show>
-        <Show when={!expanded() && collapsedOutput().overflow}>
+        <Show when={!expanded() && collapsedOutput().overflow && !collapsedOutput().earlier}>
           <text fg={theme.textMuted}>… click to expand</text>
         </Show>
       </box>
       <Show when={props.error}><text fg={theme.error}>{props.error}</text></Show>
+      <Show when={props.exitCode != null || props.background}>
+        <box flexDirection="row" gap={1}>
+          <Show when={props.exitCode != null}><text fg={props.exitCode ? theme.error : theme.textMuted}>exit {props.exitCode}</text></Show>
+          <Show when={props.background}><StatusBadge raised>Background</StatusBadge></Show>
+        </box>
+      </Show>
     </box>
   )
 }
@@ -453,7 +461,13 @@ function Shell(props                    ) {
     }
     return props.part.output
   })
-  const command = () => str(props.part.input.command) || props.part.title
+  const command = () => str(props.part.input.command) || str(props.part.input.cmd) || props.part.title
+  if (props.grouped) return (
+    <ShellDisplay grouped command={command()} running={["pending", "running"].includes(props.part.status)}
+      output={output() === props.part.error ? undefined : output()} truncated={props.part.outputTruncated} exitCode={props.part.result?.exitCode}
+      error={props.part.error || (props.part.status === "error" && !props.part.result?.exitCode ? "Command failed" : undefined)}
+      background={props.part.background || props.part.wasBackground || props.part.input.run_in_background} />
+  )
   const label = () => props.part.input.description || (command() ? "$ " + command() : "Preparing command…")
   return (
     <ToolDisclosure part={props.part} label={label()} hasDetails={!!(command() || output())}>

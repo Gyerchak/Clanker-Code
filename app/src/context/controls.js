@@ -191,6 +191,7 @@ export function controlRows(s, phone) {
     briefControl(s),
     groupControl(mix, "dictionary"),
     groupControl(mix, "expressions"),
+    groupControl(mix, "answers"),
     ...[memory].filter((row) => row.available),
     { id:"auto-learn", icon:"◉", on:sidebarChoice(config, s.sessionID, "memoryLearn")!==false, label:"Auto-learn", click:"memory.learn", right:"memory.list" },
     ...(memory.available ? [

@@ -24,6 +24,14 @@ test("usage belongs to a session across remounts and follows reconciled figures 
     const [store, set] = createStore({ sessionID: "one", engine: "codex",
       ledger: { id: "one", total: row, providers: [{ provider: "openai", ...row }] } })
     const cache = createSessionUsage(store)
+    assert.equal(cache.read().cachePercent, undefined)
+    for (const [cached, expected] of [[0,0],[24,60],[40,100],[64,undefined]]) {
+      const current = { ...row, input:40, cached, write:3 }
+      const view = sessionUsage({ sessionID:"meter", engine:"codex",
+        ledger:{id:"meter",total:current,providers:[{provider:"openai",...current}]},
+        codexStream:{since:11,input:710,output:14,dollars:0} })
+      assert.equal(view.cachePercent,expected)
+    }
     const initial = createRoot(dispose => {
       const first = createMemo(() => cache.read(100))()
       dispose()

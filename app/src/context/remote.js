@@ -8,7 +8,7 @@ import { discardVoiceNote, storeVoicePCM } from "./voicenote.js"
 import { decodeVoicePCM, messageWav, voicePreview } from "./voiceweb.js"
 import { setupMissing } from "./setup-tools"
 import { providerAlert } from "./provideralerts.js"
-import { providerLoginNeeded } from "./provider-login"
+import { providerConnections, providerLoginNeeded } from "./provider-login"
 import { localRecordCommand, privateExhibit, remoteNotice } from "./localrecord.js"
 import { latestPlan } from "./current-plan.js"
 import { serverSnapshot, serverAction } from "./server-web.js"
@@ -862,6 +862,8 @@ async function handleApi(request, response, url, who) {
         // "/schedules", "/models"…: the terminal's own command (its dialog opens in the page), not a message.
         const command = !attachments.length && slashCommand(text)
         if (command) {
+          if (command.id === "auth.login" && (!who.local || !request.headers.authorization))
+            return json(response, 403, { error: "Use the local app to manage provider logins." })
           focusSession(session)
           if (who.local) runCommand(command.id)
           else withRemoteLinkInput(() => runCommand(command.id))
@@ -1908,6 +1910,7 @@ let webEnvSaved = {}
 // clanker-web's memory renderer (its mock keys and mouse); undefined in a terminal window.
 let screen
 let webServer
+export const headlessWindow = () => source?.kind === "headless" || !!webServer
 
 /** Switches the web settings page shows (the plain on/off ones; the rest live in the terminal view's Settings). */
 const WEB_SETTINGS = [
@@ -2125,6 +2128,12 @@ async function webApi(request, response, url, parts, who) {
   const { app, closeTab, tabCloseWarning, focusTab, openSession, refreshSessions, active } = await import("./tabs")
   const what = parts[2]
   if (request.method === "GET") {
+    if (what === "provider-connections") {
+      if (!who.local || !request.headers.authorization || parts.length !== 3)
+        return json(response, 403, { error: "Local desktop access required" })
+      response.setHeader("Cache-Control", "private, no-store")
+      return json(response, 200, await providerConnections())
+    }
     if (what === "boxes") {
       if (!who.local || !request.headers.authorization) return json(response,403,{error:"Local desktop access required"})
       const {listBoxes} = await import("./boxidentity.js")
@@ -2451,15 +2460,17 @@ async function webApi(request, response, url, parts, who) {
       } catch (error) { return json(response,400,{error:error.message}) }
     }
     case "command": {
-      if (["servers.show","work.memoryclean","settings.factory","settings.reset","settings.reset.new","setup.preset","setup.preset.new"].includes(body.id)) {
+      if (String(body.id) === "auth.login" && (!who.local || !request.headers.authorization))
+        return json(response, 403, { error: "Use the local app to manage provider logins." })
+      if (["app.devupdate","servers.show","work.memoryclean","settings.factory","settings.reset","settings.reset.new","setup.preset","setup.preset.new"].includes(body.id)) {
         if (!who.local) return json(response,403,{error:"Use the local app for this setting."})
         if (body.key && !session) return json(response,409,{error:"The selected chat is no longer open."})
       }
       if(String(body.id).startsWith("repo.") && (!who.local || !session || !request.headers.authorization))
         return json(response,403,{error:"Use the local app for Git actions."})
-      if (body.id === "tools.setup" && body.newChat === true) {
+      if (["tools.setup","tools.recommended"].includes(body.id) && body.newChat === true) {
         const { openToolSetup } = await import("../component/tool-setup")
-        openToolSetup(undefined, {model:String(body.model??""),agent:String(body.agent??"")})
+        openToolSetup(undefined, {model:String(body.model??""),agent:String(body.agent??"")}, body.id === "tools.recommended")
         return json(response, 200, {ok:true})
       }
       // A stale browser tab must never redirect a close command to the terminal's focused chat.

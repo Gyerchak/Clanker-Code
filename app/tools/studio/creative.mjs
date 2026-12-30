@@ -86,8 +86,7 @@ export const videoCards=Object.freeze(["assets","direct","look","animation","det
 
 // VideoCreator is opt-in. Keep the ordinary profile and the other media setups independent.
 export const videoQuality=Object.freeze({...defaults,enabled:true,video:true,renderer:"C++ / Vulkan",
-  output:"animation",renderSamples:16,samples:24,alternatives:3,finish:"reference-guided",
-  review:"strict",audio:"silent"})
+  output:"animation"})
 
 export const methods=Object.freeze({
   "match medium":"Let the brief decide. Use Blender for editable 3D assets or C++ for procedural motion.",

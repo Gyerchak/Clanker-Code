@@ -98,7 +98,7 @@ Use **Left/Right** to browse media, **Up/Down** to follow messages and **Enter**
 
 ## Starting small
 
-Fresh profiles start with automatic follow-ups and optional prompt guidance off. Click **Use recommended settings** above **Tips** or enter `/prebuild` (also `/preset` or `/present`). Apply **Coding · Recommended**, VideoCreator, Minimal or Investigation to one conversation or future chats. Expand **Tips** for `/setup-tools`.
+Fresh profiles start with automatic follow-ups and optional prompt guidance off. Click **Use recommended settings** above **Tips** or enter `/prebuild` (also `/preset` or `/present`). Apply **Coding · Recommended**, VideoCreator, GameDev, Minimal or Investigation to one conversation or future chats. Home keeps `/box` and `/setup-tools` visible above **Tips**.
 
 **Reset options** clears a conversation's working profile or restores starter defaults. **Factory reset** applies to the current user or the active box. Both save a backup first. A shared box switches to private settings and restarts. To recover hidden built-ins, use `/restore`. To back up edits and restore the originals, use `/restoreall`. See [Profiles and resets](app/docs/workspace.md#choose-a-starting-profile).
 
@@ -226,8 +226,14 @@ manual memory edits send no prompt. Model inference and content sent with a futu
 - In the terminal, **Ctrl+X H** or `/prompt-history` searches submitted text from this session. Enter appends a result to the draft, preserving any attached files. Queued prompts, commands and turns with attachments or collapsed pastes are excluded. The key binding is `prompt.history.search`.
 - Clanker-Code shares confirmed usage readings between windows and boxes using the same login and reset window.
   It keeps the precision supplied by the provider and displays up to two decimal places. A **~** marks a local estimate.
-- Click the arrow beside a tool, progress update or thinking summary to open or close it. In Settings,
-  **Transcript detail** cycles between low (group successful tools), medium (list steps) and high
+- Open **Connections** above MCP servers to see local sign-ins. A green dot means the provider reported a connection. Right-click the heading or choose **/login** to manage it. The list starts collapsed.
+- Type `/devupdate` to check integrated harnesses and tools. **Manual** is the default. Choose **After every completed prompt** or **Auto** for ongoing checks. Auto-adjust requires separate confirmation and uses model tokens.
+- The context footer shows **Cache** when the current provider has reported input usage. It divides cache reads by total input tokens for this chat. The calculation uses existing usage data and sends no request.
+- In `/usage`, point at a coloured segment to see its session or category, amount and share. Hold on a touch screen. In the terminal, **F** and **Shift+F** move between contributions.
+- Left-click **Chat answers** to pause or resume the saved choices. Right-click or use `/answers` to save and reorder multiple reply presets.
+- Press **Enter** to send. **Shift+Enter** inserts a new line without sending. In terminals that treat the two keys alike, use **Ctrl+J** or type `/newline` and press **Enter**.
+- Click **+** beside the command and thought counts to expand the group. **−** collapses it. Shell blocks show recent output with an earlier-line count. Open a row for the full recorded details. In Settings,
+  **Transcript detail** cycles between low (group commands and available summaries), medium (list steps) and high
   (open details). Use `/thinking` to hide or show thinking rows. When Codex supplies reasoning usage
   without a summary, the row shows the reported count where it can be matched to the turn.
 - `/fast` shows the speed tiers offered by the active adapter. Faster tiers can change usage.
@@ -365,7 +371,7 @@ manual memory edits send no prompt. Model inference and content sent with a futu
   Optional preferences cover delivery quality, local model fit, measured performance,
   interaction quality and reproducibility. **In-context knowledge** lists other preference names by default. Choose **None** to omit them or select keywords or full text separately for preferences, harness options and built-in profile choices. Reference entries never activate settings. See [Preference settings](app/docs/workspace.md#preference-settings).
 - Open **3D & animation** in Creative mode settings or with `/animation`. Choose Blender for editable 3D models and keyframes or C++23 with Vulkan for procedural animation on Linux. Use `/render-check` for a small local test.
-- **Creative mode** starts off. Right-click it below Styles or use `/creative` for [Creative mode settings](app/docs/creator.md). Choose sources separately in `/image-sources` and `/video-sources`. Related Video Creator settings are at `/video-creator`. **Advanced** shows checked providers only.
+- **Creative mode** starts off. Right-click it below Styles or use `/creative` for [Creative mode settings](app/docs/creator.md). Choose sources separately in `/image-sources` and `/video-sources`. Related Video Creator settings are at `/video-creator`. The same picker shows all sources and the settings for those enabled.
 - **Download fallback** in [`/rea`](app/docs/rea.md#download-fallback) starts on. When a requested download fails, the agent checks official alternatives before replying. This preference requires web and download access. It works independently of the local inspector.
 - [REA](app/docs/rea.md) has an independent **Patch history** toggle in `/rea`, also available with `/patch-history`. Below REA, [REA-Media](app/docs/rea-animation.md) inspects local videos. Right-click or use `/rea-media` to change the analysis. `/rea-animation` remains an alias. **Follow my request** starts off and first enables at **Key details** in `/brief`.
   - **/rea → Analysis** lets you search and check several readers. Press **Ctrl+S** to apply or **Esc** to cancel. Choose **Investigate one file** to run the compatible checks together. **Inspect source folder** asks you to confirm a local JavaScript or TypeScript project. The installed tool catalog shows which upstream readers Clanker-Code supports.

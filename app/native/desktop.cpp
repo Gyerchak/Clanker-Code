@@ -232,6 +232,13 @@ struct Window {
   }
   bool key(GdkEventKey *event) {
     const auto mods = event->state & gtk_accelerator_get_default_mod_mask();
+    // VTE can collapse Shift+Return to the same CR byte as a submit.
+    // Forward the modified key explicitly while the terminal has focus.
+    if (mods == GDK_SHIFT_MASK &&
+        (event->keyval == GDK_KEY_Return || event->keyval == GDK_KEY_KP_Enter)) {
+      vte_terminal_feed_child(terminal, "\033[13;2u", -1);
+      return true;
+    }
     if (event->keyval == GDK_KEY_F11 && !mods) {
       toggleFull();
       return true;

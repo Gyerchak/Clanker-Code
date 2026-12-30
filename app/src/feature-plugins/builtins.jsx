@@ -69,8 +69,13 @@ function HomeFooter() {
 }
 
 const recommended = ["prebuild","Use recommended settings","Choose a starter profile or reset settings for this window."]
+const essentials = [
+  recommended,
+  ["box","Create or open a Clanker-Box","Keep projects and conversations together in a named workspace."],
+  ["setup-tools","Set up local tools","Check this machine for missing tools and preview a recommended setup prompt."],
+]
 const tips = [
-  ["setup-tools","Check local tools","Checking is local. Sending an optional setup prompt uses model tokens."],
+  ["login","Connect a provider","Sign in to a harness or configure a provider key."],
   ["models","Find a model","Search by provider or model name, or jump to a group."],
   ["features","Explore features","Expand any topic to see how to use it."],
   ["shortcuts","Keyboard shortcuts","Release Ctrl+X, then press Right for the next tab. Ctrl+Shift+1–9 selects a tab."],
@@ -87,7 +92,7 @@ function tipAction(slash) {
 
 function showTips() {
   dialog.replace(()=><DialogSelect guide title="Getting started" filter={false} flatten
-    options={[recommended,...tips].map(([key,title,detail])=>({value:key,title:"/"+key,description:title,explanation:detail}))}
+    options={[...essentials,...tips].map(([key,title,detail])=>({value:key,title:"/"+key,description:title,explanation:detail}))}
     onSelect={row=>{dialog.clear(); queueMicrotask(()=>tipAction(row.value))}}/>,undefined,"large")
 }
 
@@ -95,15 +100,21 @@ function HomeTips(props) {
   const size=useTerminalDimensions()
   const [expanded, setExpanded]=createSignal(false)
   const room=()=>size().width-dockedSidebarWidth(size().width)
-  const fits=()=>size().height>=35 && room()>=56
+  const fits=()=>size().height>=37 && room()>=56
   const open=()=>expanded() && fits()
   const click=action=>event=>{ if (event.button===0) { event.stopPropagation();action() } }
   return <Show when={!props.hidden() && size().height>=12 && room()>=10}>
     <box width="100%" maxWidth={75} flexShrink={0}>
-      <box width="100%" height={1} flexShrink={0} flexDirection="row" gap={1}
-        ref={helpRef(recommended[1],recommended[2])} onMouseUp={click(()=>tipAction("prebuild"))}>
-        <text fg={theme.secondary} selectable={false} wrapMode="none">/prebuild</text>
-        <text fg={theme.text} selectable={false} wrapMode="none" truncate flexShrink={1}>{recommended[1]}</text>
+      <box flexDirection={size().height < 26 && room() >= 32 ? "row" : "column"} flexShrink={0}>
+        <For each={essentials}>{([key,title,detail]) =>
+          <box height={1} flexShrink={0} flexDirection="row" gap={1}
+            ref={helpRef(title,detail)} onMouseUp={click(()=>tipAction(key))}>
+            <text fg={theme.secondary} selectable={false} wrapMode="none" width={size().height < 26 && room() >= 32 ? key.length+3 : 13}>/{key}</text>
+            <Show when={size().height >= 26 || room() < 32}>
+              <text fg={theme.text} selectable={false} wrapMode="none" truncate flexShrink={1}>{title}</text>
+            </Show>
+          </box>
+        }</For>
       </box>
       <box width="100%" height={1} flexShrink={0}
         ref={helpRef("Getting started", "Open the tips for setup, models, shortcuts and other commands.")}

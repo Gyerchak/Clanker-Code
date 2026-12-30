@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import {test} from "node:test"
-import {usageBins, usagePeak, usageSeries, usageSources, usageSourceValue, visibleUsageSources} from "../phone/usagebins.js"
+import {stackedColumn} from "../src/component/usage-column.js"
+import {usageSegments, usageSegmentShare, usageBins, usagePeak, usageSeries, usageSources, usageSourceValue, visibleUsageSources} from "../phone/usagebins.js"
 
 const sources = [
   {id: "local", kind: "acode", name: "Clanker-Code", machineId: "workstation", machine: "Workstation", local: true},
@@ -53,4 +54,42 @@ test("session labels disambiguate equal titles and keep contrasting shades when 
   assert.ok(series.every(item => item.label.includes("Studio · Workstation")))
   assert.deepEqual(usageSeries({sources,split:"session",sessionSeries:[...sessionSeries].reverse()}).reverse(),series)
   assert.equal(new Set(series.map(item => item.sourceColor)).size,1)
+})
+
+test("visible segments retain session colors and exact cumulative and partial values", () => {
+  const sessionSeries = ["one","two","three"].map(id=>({id,sourceId:"first",name:id}))
+  const data = {sources, split:"session", sessionSeries}
+  const series = usageSeries(data)
+  const [bin] = usageBins([{bySession:{one:amount(3),two:amount(6,true)}}], "amount", true, {bySession:{one:amount(1)}})
+  const parts = usageSegments(data, bin, series, "amount")
+  assert.deepEqual(parts.map(p=>[p.sessionId,p.color,p.value,p.row.partial]), [
+    ["one", series[0].color, .001, false], ["two", series[1].color, .0015, true],
+  ])
+  assert.equal(usageSegmentShare(parts,parts[0]),"40%")
+  assert.deepEqual(usageSegments(data,{},series,"tokens"),[])
+})
+
+test("quota and category segments identify contributions, unallocated shares and missing readings", () => {
+  const data = {split:"model", groupSeries:[{id:"g",name:"Small"}]}
+  const series = usageSeries(data)
+  const bin = {byGroup:{g:amount(4)},quota:7,quotaSplit:{byGroup:{g:5}}}
+  const [model] = usageSegments(data,bin,series,"tokens")
+  assert.equal(model.label,"Small")
+  assert.deepEqual(usageSegments(data,bin,series,"quota").map(p=>[p.label,p.value,p.color]),
+    [["Unallocated",2,"#8793a7"],["Small",5,model.color]])
+  assert.equal(usageSegments(data,{quota:4},series,"quota")[0].reading,true)
+  assert.deepEqual(usageSegments(data,{quota:null},series,"quota"),[])
+})
+
+test("terminal hits match colored cells at boundaries and in sub-cell stacks", () => {
+  const parts = [{value:3},{value:1}]
+  const [top,bottom] = stackedColumn(parts,4,2,2)
+  assert.deepEqual(top.map(mark=>mark.part),parts)
+  assert.deepEqual(bottom,[{part:parts[0],cells:2,glyph:"█"}])
+  const [empty,small] = stackedColumn(parts,16,2,4)
+  assert.deepEqual(empty,[])
+  assert.deepEqual(small.map(mark=>[mark.part,mark.cells,mark.glyph]),[[parts[0],3,"▄"],[parts[1],1,"▄"]])
+  assert.deepEqual(stackedColumn([],0,2,2),[[],[]])
+  const crowded = stackedColumn(Array.from({length:80},()=>({value:1})),80,2,2)
+  assert.ok(crowded.every(row=>row.reduce((sum,mark)=>sum+mark.cells,0)===2))
 })

@@ -152,6 +152,15 @@ export async function scanCatalog({ home = homedir(), env = process.env, hardwar
     }
   }
   if (linux) {
+    // The local game decodes self-contained meshes through an isolated
+    // renderer. A regular Blender install alone is insufficient.
+    const absent = ["blender","bwrap","prlimit"].filter(bin=>!which(bin))
+    if (absent.length) add("studio-models","Images and video",["creator","desktop"],"Studio · 3D previews",
+      "Missing " + absent.join(", ") + " for isolated mesh rendering.",
+      ["Use the distribution packages for the missing Blender, Bubblewrap or util-linux programs only. Check for /usr/bin/blender, /usr/bin/bwrap with --ro-bind-fd and /usr/bin/prlimit. Never disable isolation or enable auto-execution in a scene."],
+      "Verify the game preview with a small self-contained OBJ in a disposable project.", {recommended:false})
+    if (!which("mpv") && !which("pw-play")) program("studio-sound","Audio",["creator","desktop","audio"],
+      "Studio audio playback",["mpv"],"Sound for audio files and videos in Studio","Check an isolated sound sink with mpv or pw-play.",{recommended:false})
     if (env.WAYLAND_DISPLAY || env.DISPLAY) {
       program("xdg", "Desktop", ["desktop"], "xdg-utils", ["xdg-open"], "Opening files and web previews", "xdg-open --version", { recommended: false })
       if (env.WAYLAND_DISPLAY) {
