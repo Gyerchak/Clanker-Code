@@ -43,7 +43,11 @@ async function reaDialog() {
   const config = { rea:{ enabled:false, analysis:"api" } }
   const saved = [], refreshed = []
   let dialog
-  const tab = {store:{sessionID:"one",cwd:"."}}
+  const reloaded = []
+  const all = ["one","two"].map(id => ({
+    store:{sessionID:id,cwd:"."}, refreshProfile:()=>refreshed.push(id), reloadMcp:()=>reloaded.push(id)
+  }))
+  const tab = all[0]
   const mocks = {
     "../context/rea-policy.js":policy,
     "../../tools/rea/formats.js":formats,
@@ -52,9 +56,9 @@ async function reaDialog() {
     "../context/config":{ config, configRevision() {}, saveConfig:() => saved.push({ ...config.rea }) },
     "../context/tabs":{
       active:() => tab,
-      tabs:() => ["one","two"].map(id => ({ refreshProfile:() => refreshed.push(id) })),
+      tabs:() => all,
     },
-    "../context/setupchoices.js":{ presetReaSettings:c => c.rea, presetOption:() => undefined },
+    "../context/setupchoices.js":{ presetReaSettings:(c,id) => c.sessionAgentMix?.[id]?.presetRuntime ?? c.rea, presetOption:() => undefined },
     "../context/setup-tools":{ setupOption:() => [] },
     "../../tools/rea/index.js":{ reaCapabilities:formats.reaCapabilities },
     "solid-js":{ createSignal:value => [() => value, next => { value = next }], onMount() {} },
@@ -71,11 +75,11 @@ async function reaDialog() {
   assert.ok(prompts.has("rea"))
   const extra = [...prompts].filter(([id]) => id !== "rea")
   assert.equal(extra.length, 1)
-  return { saved, refreshed, guidance:extra[0][1], open() { openRea(); return dialog } }
+  return { config, saved, refreshed, reloaded, guidance:extra[0][1], open() { openRea(); return dialog } }
 }
 
 test("/rea toggles a separate guidance prompt, saves and refreshes both profiles", async () => {
-  const { open, saved, refreshed, guidance } = await reaDialog()
+  const { open, saved, refreshed, reloaded, guidance } = await reaDialog()
   const access = { web:true, downloads:true }
   const context = { session:{ store:{ sessionID:"one", access } }, reaAvailable:false }
   assert.equal(guidance(context), policy.downloadGuidance({ enabled:false }))
@@ -92,6 +96,17 @@ test("/rea toggles a separate guidance prompt, saves and refreshes both profiles
     await dialog.onSelect(choice)
     assert.deepEqual(saved.splice(0), [{ enabled:false, analysis:"api", downloadFallback:enabled }])
     assert.deepEqual(refreshed.splice(0), ["one","two"])
+    assert.deepEqual(reloaded, [])
     assert.equal(Boolean(guidance(context)), enabled)
   }
+})
+
+test("/rea reconnects only tabs whose effective MCP selection changed", async () => {
+  const {config,open,reloaded} = await reaDialog()
+  config.rea.enabled = true
+  config.sessionAgentMix = {two:{presetRuntime:{rea:true}}}
+  const menu = open()
+  await menu.onSelect(menu.options.find(row => row.value === "enabled"))
+  assert.equal(config.rea.enabled,false)
+  assert.deepEqual(reloaded,["one"])
 })

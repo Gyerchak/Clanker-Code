@@ -1,5 +1,5 @@
 import { mcpSidebar } from "./mcp-sidebar.js"
-import { CLANKER_ENGINE } from "./identity.js"
+import { CLANKER_ENGINE, providerModel, canonicalEngine } from "./identity.js"
 import { clankerEnv } from "./environment.js"
 import { attachmentLimits, safeAttachmentName } from "../../phone/attachments.js"
 import { clankerToolId, formatClankerTool, formatToolName, isClankerToolLabel } from "../../phone/tool-names.js"
@@ -2011,7 +2011,7 @@ function planHistoryWindows() {
 
 function webQuota(s) {
   if (!s) return
-  const go = /^(acode\/)?opencode-go\//.test(s.model) && (!s.engine || s.engine === CLANKER_ENGINE)
+  const go = /^opencode-go\//.test(providerModel(s.model)) && (!s.engine || canonicalEngine(s.engine) === CLANKER_ENGINE)
   return go
     ? ["rolling", "weekly", "monthly"].filter(key => catalog.go?.[key]).map(key => withHistory("go", { name: key, ...catalog.go[key] }, key))
     : s.engine ? displayQuota(s).map(item => withHistory(s.engine, item)) : undefined
@@ -2559,7 +2559,7 @@ export function startWebServer(memory, env = {}) {
     webServer.listen(port, "127.0.0.1", () => {
       log("web server", `http://127.0.0.1:${port}/`)
       // The launcher waits for this line.
-      console.error(`${env.legacyReady ? "ACODE" : "CLANKER"}_WEB_READY ${port}`)
+      console.error(`CLANKER_WEB_READY ${port}`)
       resolve(port)
     })
   })

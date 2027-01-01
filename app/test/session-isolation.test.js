@@ -539,9 +539,9 @@ test("metadata refresh upgrades matching favorites without prompting, changing t
   const isolated = fixture(t, directWindow)
   isolated.check(`
     const { config, createSession, modelRoutes, providers, refreshModelLists, refreshProviders, saveKey } = await import("./window.mjs")
-    const old = "acode/ollama/qwen3:4b", next = "acode/ollama/qwen3.5:4b"
+    const old = "clanker/ollama/qwen3:4b", next = "clanker/ollama/qwen3.5:4b"
     Object.assign(config, {
-      model:old, providersImported:true, favoriteModels:[old, "acode/server/gpt-5.3-mini"],
+      model:old, providersImported:true, favoriteModels:[old, "clanker/server/gpt-5.3-mini"],
       favoriteVariants:{[old]:["high"]}, recentModels:[old], modelEffort:{[old]:"high"},
       providers:{server:{custom:true, protocol:"chat", name:"Server", baseURL:"http://localhost:9090", models:["gpt-6-mini"]}}
     })
@@ -559,17 +559,17 @@ test("metadata refresh upgrades matching favorites without prompting, changing t
     const tab=createSession({model:old,cwd:process.cwd()})
     try {
       await refreshProviders({discover:false})
-      assert.deepEqual(modelRoutes("local").map(m=>m.value).sort(),[old,"acode/server/gpt-6-mini"])
-      assert.deepEqual(config.favoriteModels,[old,"acode/server/gpt-5.3-mini"])
+      assert.deepEqual(modelRoutes("local").map(m=>m.value).sort(),[old,"clanker/server/gpt-6-mini"])
+      assert.deepEqual(config.favoriteModels,[old,"clanker/server/gpt-5.3-mini"])
       tags=["qwen3:4b","qwen3.5:4b","qwen3.6:14b"]
       await Promise.all([refreshModelLists(), refreshModelLists()])
-      assert.deepEqual(config.favoriteModels,[next,"acode/server/gpt-5.3-mini"])
+      assert.deepEqual(config.favoriteModels,[next,"clanker/server/gpt-5.3-mini"])
       assert.deepEqual(config.favoriteVariants,{[next]:["high"]})
       assert.equal(config.modelEffort[next],"high")
       assert.equal(tab.store.model,old)
       assert.equal(config.model,old)
       assert.deepEqual(config.recentModels,[old])
-      assert.ok(modelRoutes("acode").some(m=>m.value===next && m.version==="Latest installed"))
+      assert.ok(modelRoutes("clanker").some(m=>m.value===next && m.version==="Latest installed"))
       assert.equal(providers.statuses.server,"access denied")
       assert.ok(!JSON.stringify(providers).includes("only-for-metadata"))
       assert.equal(requests.filter(([url])=>url.endsWith("/api/tags")).length,2)
@@ -583,7 +583,7 @@ const clankerFixture = `
   import { setTimeout as sleep } from "node:timers/promises"
   import { existsSync, writeFileSync } from "node:fs"
   const { config, createSession, listHarnessSessions, modelInstalled, startupModel, flushConfig } = await import("./window.mjs")
-  const model = "acode/studio/test"
+  const model = "clanker/studio/test"
   Object.assign(config, {model,providersImported:true, memoryUse:false, planning:false, autoAllow:true,
     providers:{studio:{name:"Studio",baseURL:"http://127.0.0.1:1234",custom:true,protocol:"chat"}}})
   let tab = createSession({model,cwd:process.cwd()})
@@ -617,7 +617,7 @@ test("Clanker-Code runs a connected model without a CLI, changes models, records
       assert.equal(startupModel(),model)
       await tab.start({})
       assert.equal(tab.store.ready,true,tab.store.fatal)
-      assert.equal(tab.store.engine,"acode")
+      assert.equal(tab.store.engine,"clanker")
       tab.setAgent("chat")
       assert.equal(calls.length,0)
       queue.push({content:"first answer"})
@@ -629,15 +629,15 @@ test("Clanker-Code runs a connected model without a CLI, changes models, records
       assert.equal(replies()[0].parts[0].text,"first answer")
       assert.equal(replies()[0].clankerUsage[0].input,12)
       const id=tab.store.sessionID
-      assert.equal(listHarnessSessions(process.cwd()).find(row=>row.sessionId===id).engine,"acode")
-      await tab.setModel("acode/studio/second")
-      assert.equal(tab.store.model,"acode/studio/second")
+      assert.equal(listHarnessSessions(process.cwd()).find(row=>row.sessionId===id).engine,"clanker")
+      await tab.setModel("acode/studio/second") // a saved route from an older client
+      assert.equal(tab.store.model,"clanker/studio/second")
       assert.equal(calls.length,1)
       tab.dispose()
       flushConfig()
       tab=createSession({model,cwd:process.cwd()})
       assert.equal(await tab.load(id),true)
-      assert.equal(tab.store.model,"acode/studio/second")
+      assert.equal(tab.store.model,"clanker/studio/second")
       assert.equal(calls.length,1)
       queue.push({content:"second answer"})
       await send("again")
@@ -1416,7 +1416,7 @@ test("Box memory follows a chat across providers and scopes its notes to real pr
     m.setChatMemoryBudget("original",768)
     assert.equal(m.hasMemoryPreferences("original"),true)
     let id = store.sessionID
-    for (const [next,model] of [["sdk","claude"],["direct","acode/local"],["acp","opencode/demo"]]) {
+    for (const [next,model] of [["sdk","claude"],["direct","clanker/local"],["acp","opencode/demo"]]) {
       m.linkConversation(id,next)
       id = next
       const session = {store:{...store,sessionID:id,model}}
@@ -1454,7 +1454,7 @@ test("the built-in audio route sends the reviewed WAV once and never reinjects a
   isolated.check(`
     import {setTimeout as wait} from "node:timers/promises"
     const {createSession,storeVoicePCM,voiceNoteWav,config,saveKey}=await import("./window.mjs")
-    const model="acode/openai/gpt-audio-1.5"
+    const model="clanker/openai/gpt-audio-1.5"
     Object.assign(config,{model,providersImported:true,memoryUse:false,planning:false})
     saveKey("openai","fixture")
     const requests=[]
@@ -1627,5 +1627,108 @@ test("closing Claude on completion flushes the compact timing snapshot before re
       assert.equal(part.end-part.start,elapsed)
       assert.ok(next.store.messages[0].time > 0)
     } finally { next.dispose() }
+  `)
+})
+
+test("disabling REA during session/load drops the stale MCP plan without sending a prompt", t => {
+  const isolated = fixture(t, `
+    import "./tabs"
+    export { createSession } from "./session"
+    export { harnessById } from "./harnesses"
+    export { config } from "./config"
+  `)
+  isolated.write("mock.mjs", `
+    import {createInterface} from "node:readline"
+    import {appendFileSync,existsSync} from "node:fs"
+    import {setTimeout as sleep} from "node:timers/promises"
+    const send = msg => console.log(JSON.stringify({jsonrpc:"2.0", ...msg}))
+    for await(const line of createInterface({input:process.stdin})) {
+      const {id,method,params} = JSON.parse(line)
+      if (id == null) continue
+      let result = {}
+      if (method === "initialize") result={agentInfo:{name:"offline", version:"0.1"},agentCapabilities:{loadSession:true}}
+      if (method === "session/prompt") appendFileSync("calls","prompt\\n")
+      if (method==="session/load" || method==="session/new") {
+        const {sessionId,mcpServers} = params
+        appendFileSync("calls",method+" "+sessionId+" "+mcpServers.some(s=>s.name==="rea")+"\\n")
+        while (!existsSync("release")) await sleep(10)
+        send({method:"session/update",params:{sessionId,update:{sessionUpdate:"user_message_chunk",messageId:"q",content:{type:"text",text:"old"}}}})
+        result={sessionId,models:{currentModelId:"test",availableModels:[{modelId:"test",name:"Test"}]}}
+      }
+      send({id,result})
+    }
+  `)
+  isolated.check(`
+    import {existsSync,readFileSync,mkdirSync,writeFileSync} from "node:fs"
+    import {setTimeout as sleep} from "node:timers/promises"
+    const {createSession,harnessById,config} = await import("./window.mjs")
+    mkdirSync("scripts")
+    writeFileSync("package.json",JSON.stringify({name:"rea-agents",version:"7.2.0"}))
+    writeFileSync("scripts/rea.mjs","// inert fixture")
+    const nodePath=process.platform==="win32" ? process.execPath : path.resolve("fixture-node")
+    if (process.platform!=="win32") writeFileSync(nodePath,"#!/bin/sh\\necho v26.12.1\\n",{mode:0o755})
+    config.rea={enabled:true,cliPath:path.resolve("scripts/rea.mjs"),nodePath}
+    config.sessionModels={"test-rea":"codex/test"}
+    Object.assign(harnessById("codex"),{bin:path.basename(process.execPath),args:[path.resolve("mock.mjs")]})
+    const tab=createSession({model:"codex/test",cwd:process.cwd()})
+    try {
+      const first=tab.load("test-rea")
+      for(let i=0;i<300&&!existsSync("calls");i++)await sleep(12)
+      assert.equal(readFileSync("calls","utf8"),"session/load test-rea true\\n")
+      config.rea.enabled=false
+      const refresh=tab.reloadMcp()
+      writeFileSync("release","ok")
+      await Promise.all([first,refresh])
+      for(let i=0;i<300&&tab.store.booting;i++)await sleep(12)
+      assert.equal(tab.store.ready,true,tab.store.fatal)
+      assert.equal(tab.store.sessionID,"test-rea")
+      assert.equal(tab.store.mcp.some(row=>row.name==="rea"),false)
+      assert.equal(readFileSync("calls","utf8"),"session/load test-rea true\\nsession/load test-rea false\\n")
+    } finally {tab.dispose()}
+  `)
+})
+
+test("older built-in routes and indexes reopen as Clanker-Code without touching prompt text", t => {
+  const isolated = fixture(t, `
+    import "./tabs"
+    export { createSession, harnessSession, TODO_TOOL } from "./session"
+    export { config, saveConfig, flushConfig, reloadConfig } from "./config"
+    export { configDir, stateDir } from "./paths"
+    export { acpConversationIndex } from "./conversations"
+    export { harnessModel } from "./providers"
+    export { accessFor } from "./access"
+  `)
+  isolated.check(`
+    import {mkdirSync,writeFileSync,readFileSync} from "node:fs"
+    const app = await import("./window.mjs")
+    const file = path.join(app.configDir,"config.json")
+    const before = "acode/studio/test", after = "clanker/studio/test"
+    mkdirSync(app.configDir,{recursive:true})
+    writeFileSync(file,JSON.stringify({
+      model:before, sessionModels:{old:before}, sessionEngines:{old:"acode"},
+      sessionDrafts:{old:"acode/must-stay"}, harnessAccess:{acode:{runTests:false}},
+      mcpAccess:{acode:{example:false}}, promptHistory:["acode/must-stay"]
+    }))
+    app.reloadConfig()
+    const index = path.join(app.stateDir,"acp-index")
+    mkdirSync(index,{recursive:true})
+    writeFileSync(path.join(index,"old.json"),JSON.stringify({id:"old",engine:"acode",cwd:process.cwd()}))
+    assert.equal(app.acpConversationIndex(["old"])[0].engine,"clanker")
+    assert.equal(app.TODO_TOOL,"mcp__clanker__todowrite")
+    assert.equal(app.harnessSession("old"),"clanker")
+    assert.equal(app.harnessModel(before).harness.id,"clanker")
+    assert.equal(app.harnessModel(after).model,"studio/test")
+    assert.equal(app.accessFor("clanker").runTests,false)
+    const tab = app.createSession({model:before,cwd:process.cwd()})
+    assert.equal(tab.store.model,after)
+    tab.dispose()
+    app.saveConfig()
+    app.flushConfig()
+    const saved=JSON.parse(readFileSync(file,"utf8"))
+    assert.equal(saved.sessionModels.old,after)
+    assert.equal(saved.sessionEngines.old,"clanker")
+    assert.equal(saved.mcpAccess.clanker.example,false)
+    assert.equal(saved.sessionDrafts.old,"acode/must-stay")
+    assert.deepEqual(saved.promptHistory,["acode/must-stay"])
   `)
 })

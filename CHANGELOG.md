@@ -1,5 +1,17 @@
 # Changelog
 
+## v8.2.1 — 2027-01-01
+
+- The built-in MCP server now advertises `clanker` to Claude Code and ACP harnesses. Memory tools use names such as `mcp__clanker__memory_search`. Activity, permissions and replayed tool calls show Clanker-Code or Memory. Restart existing harnesses to pick up the new registration. External rules that name a specific built-in tool should use the new prefix.
+- New model routes, launcher variables, recovery processes, browser settings and usage records use the Clanker name. The app still recognizes earlier sessions, permissions, favorites and device pairings. Usage history keeps old totals and supports sync with earlier versions.
+
+## v8.2.0 — 2027-01-01
+
+- In **/rea → Guided workflows**, fill in the fields, preview the original REA template and press **Ctrl+S** to append it to your draft. Preview sends nothing to a model. Select a tool in the catalog to see its description.
+- The built-in client uses REA’s live instructions, keeps the catalog in sync during startup, gives long inspections more time and preserves warnings about untrusted content. Agents can open the installed upstream skill and its references when needed.
+- Changing REA settings reconnects only affected sessions. Changes made while a chat is loading apply before queued prompts are released.
+- REA checks Node compatibility again when a runtime changes. Separate launcher directories keep windows from overwriting one another. REA-Media refreshes the selected Python command and falls back to the module if the console script cannot run. Existing PATH entries keep their priority.
+
 ## v8.1.0 — 2027-01-01
 
 - Added the installed REA and REA-Media tool folders to the Clanker-Code session PATH. `rea-video` (with `videomd`) now resolves by name from the selected Python environment's scripts folder; `rea` and `rea-agents` resolve through managed launchers that pin the validated Node runtime. Existing PATH entries stay first, so system Python and other commands are not shadowed, and shell profiles are not edited.

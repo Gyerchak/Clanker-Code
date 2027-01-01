@@ -10,7 +10,7 @@ const hour=3600000, day=24*hour, start=Date.UTC(2024,0,1), end=start+365*day
 const query={range:"custom",from:start,to:end,timezone:"UTC",interval:"day",pageSize:7,scale:"global"}
 function archive(t){
   const dir=mkdtempSync(join(tmpdir(),"clanker-viewport-"))
-  const app=usageArchive(dir,"acode"),box=usageArchive(dir,"box/studio")
+  const app=usageArchive(dir,"clanker"),box=usageArchive(dir,"box/studio")
   box.peers.registerBox("studio","Studio")
   t.after(()=>{app.close();box.close();rmSync(dir,{recursive:true,force:true})})
   const put=(db,id,at,tokens,provider="openai",model="model-a")=>db.record({
@@ -39,10 +39,10 @@ test("all dates are reachable, including blank days and both ends of a long sele
   assert.equal(older.bins.at(-1).end,recent.bins.at(-1).start)
   assert.equal(oldest.viewport.start,start)
   assert.equal(oldest.viewport.offset,358)
-  assert.equal(oldest.bins[0].acode.tokens,12000)
+  assert.equal(oldest.bins[0].clanker.tokens,12000)
   assert.equal(oldest.before,undefined)
   assert.equal(empty.bins.length,7)
-  assert.ok(empty.bins.every(b=>!b.acode.tokens && !b.box.tokens))
+  assert.ok(empty.bins.every(b=>!b.clanker.tokens && !b.box.tokens))
   assert.equal(empty.total.tokens,12196)
   assert.equal(peak(empty),0)
   assert.equal(peak(empty,false),12000)
@@ -55,7 +55,7 @@ test("all dates are reachable, including blank days and both ends of a long sele
   assert.equal(dense.viewport.count,365*24)
   assert.equal(dense.bins.length,120)
   assert.equal(dense.viewport.start,start)
-  assert.equal(dense.bins[1].acode.tokens,10000)
+  assert.equal(dense.bins[1].clanker.tokens,10000)
 })
 
 test("session, provider, harness and model splits keep period totals and carry across pages",t=>{
@@ -71,7 +71,7 @@ test("session, provider, harness and model splits keep period totals and carry a
     assert.equal(peak(oldest,false,true),12196)
     const series=usageSeries(recent)
     const carry=usageBins(recent.bins,"tokens",true,recent.before)
-    assert.equal(carry[0].acode.tokens,12071)
+    assert.equal(carry[0].clanker.tokens,12071)
     for (const s of series) {
       assert.equal(usageSourceValue(carry.at(-1),s).tokens, usageSourceValue(recent,s).tokens)
     }
@@ -100,7 +100,7 @@ test("universal peak is independent of filters and refreshes on local and other-
 test("each chosen session keeps its color and an unambiguous name, even outside the top twelve",t=>{
   const {app,put}=archive(t)
   for(let i=0;i<80;i++)put(app,"test"+i,start+day+i,100+i)
-  const ids=Array.from({length:80},(_,i)=>sessionKey("acode","test"+i))
+  const ids=Array.from({length:80},(_,i)=>sessionKey("clanker","test"+i))
   const read=selection=>app.read({...query,split:"session",sessionIds:selection},end)
   const all=read(ids), some=read(ids.slice(0,2).join(",")), series=usageSeries(all)
   assert.equal(all.sessions.length,83)

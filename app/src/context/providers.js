@@ -1,4 +1,4 @@
-import { CLANKER_ENGINE, CLANKER_MODEL_PREFIX } from "./identity.js"
+import { CLANKER_ENGINE, CLANKER_MODEL_PREFIX, canonicalEngine, canonicalModel } from "./identity.js"
 import { clankerEnv } from "./environment.js"
 import { allowedProvider, eligibleEndpoint, excludedModel, eligibleModels, discoveredModels, routeExcluded, checkDispatch } from "./modelpolicy.js"
 import { currentProviderModels, providerOrder, selectableModels, upgradeFavorites } from "./modelpicker"
@@ -625,6 +625,7 @@ export function harnessStatus() {
  * "opencode/<provider/model>", and OpenCode Zen's free models (served only to opencode itself).
  */
 export function harnessModel(value                    ) {
+  value = canonicalModel(value)
   if (value?.startsWith(CLANKER_MODEL_PREFIX)) return { harness: harnessById(CLANKER_ENGINE), model: value.slice(CLANKER_MODEL_PREFIX.length) }
   const zen = opencodeModel(value)
   if (zen) return { harness: harnessById("opencode"), model: zen }
@@ -636,6 +637,7 @@ export function harnessModel(value                    ) {
 /** Split "ollama/qwen3:14b" into provider + model; Anthropic models return undefined. */
 export function splitModel(value                    )                                                                         {
   if (!value) return undefined
+  value = canonicalModel(value)
   // Keep the underlying provider for prices, local capabilities and variants.
   // harnessModel() alone decides who runs a turn.
   if (value.startsWith(CLANKER_MODEL_PREFIX) && value !== CLANKER_MODEL_PREFIX + "@current") value = value.slice(CLANKER_MODEL_PREFIX.length)
@@ -791,6 +793,7 @@ export const KIND_ICON                               = { anthropic: "✻", local
 // A connected model has two distinct session routes. New choices use Clanker-Code.
 // Keep saved Claude Code routes addressable without changing existing tabs.
 export function modelRoutes(scope = "all", hosted = claudeAvailable()) {
+  scope = canonicalEngine(scope)
   const saved = new Set([config.model, ...(config.favoriteModels ?? []), ...(config.recentModels ?? [])])
   const latest = new Map((providers.upgrades ?? []).map(({ from, to }) => [to, from]))
   const rows = []

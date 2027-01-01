@@ -1,3 +1,5 @@
+import { providerModel } from "./identity.js"
+
 // Treat identity fields as tokens. Do not search prompts, descriptions,
 // credentials or arbitrary substrings such as "precursor" and "grokking".
 const excluded = /(?:^|[^a-z0-9])(grok(?:[ ._-]?build|[0-9]+(?:fast|mini|beta)?|code)?|(?:space[ ._-]?)?x[. _-]?ai|cursor(?:[0-9]+|ai|agent|cli|acp|ide|composer)?)(?=$|[^a-z0-9])/i
@@ -70,7 +72,7 @@ export function routeBrand(value, providers = {}, choices) {
   const direct = modelBrand(value)
   if (direct || typeof value !== "string") return direct
   if (choices?.denied?.includes(value)) return choices.deniedBrands?.[value] ?? "Grok"
-  const path = value.replace(/^acode\//, "").split("#",1)[0].split("/")
+  const path = providerModel(value).split("#",1)[0].split("/")
   for (let i=0; i<(path[0]==="opencode" ? 2 : 1); i++) {
     const id = path[i], entry = providers?.[id]
     const kind = modelBrand(entry?.name) || endpointBrand(entry?.baseURL) || endpointBrand(entry?.options?.baseURL) ||
@@ -82,7 +84,7 @@ export function routeBrand(value, providers = {}, choices) {
 export function routeExcluded(value, providers = {}, choices) {
   if (excludedModel(value) || choices?.denied?.includes(value)) return true
   if (typeof value !== "string" || !value.includes("/")) return false
-  const route = value.replace(/^acode\//, "").split("#",1)[0]
+  const route = providerModel(value).split("#",1)[0]
   const id = route.split("/",1)[0]
   if (aliases.get(id)?.has(route.slice(id.length+1))) return true
   if (!allowedProvider(id, providers?.[id])) return true

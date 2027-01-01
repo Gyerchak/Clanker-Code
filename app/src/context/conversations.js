@@ -1,4 +1,4 @@
-import { CLANKER_ENGINE } from "./identity.js"
+import { CLANKER_ENGINE, canonicalEngine } from "./identity.js"
 import { applyVoiceLinks, voiceLinks } from "./voicelinks.js"
 import { discardVoiceNote, validateVoiceNote } from "./voicenote.js"
 // A native thread is one segment of an Clanker-Code conversation. Each segment
@@ -250,6 +250,7 @@ export function hasPortableBoxHistory(id, cwd) {
 
 export function writeConversation(id, cwd, engine, messages) {
   if (!id) return
+  engine = canonicalEngine(engine)
   try {
     const value = { version: 1, id, conversation: identity(id), cwd: path.resolve(cwd), engine: engine || "claude", messages, ...boxOwner(cwd) }
     atomicText(history(id), JSON.stringify(value))
@@ -275,6 +276,7 @@ export function acpConversationIndex(ids) {
     if (!name.endsWith(".json")) continue
     try {
       const row = JSON.parse(readFileSync(path.join(indexDir, name), "utf8"))
+      row.engine = canonicalEngine(row.engine)
       if (typeof row.id === "string" && row.id && (row.engine === CLANKER_ENGINE || acpClient(row.engine)) && path.basename(indexFile(row.id)) === name)
         rows.push(row)
     } catch {}

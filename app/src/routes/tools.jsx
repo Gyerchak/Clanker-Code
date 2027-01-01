@@ -1,5 +1,5 @@
 import { RGBA, TextAttributes } from "@opentui/core"
-import { clankerToolId, formatToolName, isClankerToolLabel } from "../../phone/tool-names.js"
+import { clankerLabelId, clankerToolId, formatToolName, isClankerToolLabel } from "../../phone/tool-names.js"
 import { shellTail } from "../context/transcriptrows"
 import { useRenderer, useTerminalDimensions } from "@opentui/solid"
 import { createMemo, createSignal, For, Match, Show, Switch,          } from "solid-js"
@@ -313,7 +313,8 @@ const MEMORY_VERBS = { memory_list: "list", memory_search: "search", memory_open
 
 function toolName(name        ) {
   const mcp = name.match(/^mcp__(.+?)__(.+)$/)
-  if (["clanker","acode"].includes(mcp?.[1]) && MEMORY_VERBS[mcp[2]]) return `Memory · ${MEMORY_VERBS[mcp[2]]}`
+  const id = clankerLabelId(name)
+  if (Object.hasOwn(MEMORY_VERBS, id)) return `Memory · ${MEMORY_VERBS[id]}`
   if (isClankerToolLabel(name)) return formatToolName(name)
   if (mcp) return `${mcp[1]}_${mcp[2]}`
   return name
@@ -321,7 +322,7 @@ function toolName(name        ) {
 
 /** A memory call's arguments in a few words: the names, the search, the memory saved. */
 function memorySummary(name, input) {
-  if (!/^mcp__(?:clanker|acode)__memory_/.test(name)) return undefined
+  if (!clankerLabelId(name)?.startsWith("memory_")) return undefined
   if (Array.isArray(input.names)) return input.names.join(", ")
   if (typeof input.query === "string") return `"${input.query}"`
   if (typeof input.name === "string") return input.name

@@ -1,8 +1,8 @@
 import { clankerEnv } from "../env.mjs"
 import { homedir } from "node:os"
-import { statSync } from "node:fs"
+import { constants } from "node:fs"
 import { dirname, isAbsolute, join } from "node:path"
-import { probes, reaAnimationPackage } from "../setup/probes.mjs"
+import { file, probes, reaAnimationPackage } from "../setup/probes.mjs"
 import { reaVideoSkillDir } from "./skill.js"
 
 const windows = process.platform === "win32"
@@ -21,8 +21,8 @@ export function quoteShell(value) {
 // always works and is the fallback for system or unusual virtual environments.
 export function reaVideoCli(python) {
   if (typeof python !== "string" || !isAbsolute(python)) return
-  const file = join(dirname(python), windows ? "rea-video.exe" : "rea-video")
-  try { if (statSync(file).isFile()) return file } catch {}
+  const script = join(dirname(python), windows ? "rea-video.exe" : "rea-video")
+  if (file(script, windows ? constants.R_OK : constants.X_OK)) return script
 }
 
 export function reaAnimationInfo(options = {}) {

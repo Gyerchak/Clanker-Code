@@ -140,7 +140,7 @@ export async function reaStatus(options = {}) {
   try {
     return await isolated(options, async (dir, signal) => {
       const runtime = await locate(options, dir, signal)
-      return {...runtime, catalog:await installedCatalog(runtime,signal)}
+      return {...runtime, catalog:await installedCatalog(runtime,signal,options.descriptions === true)}
     })
   } catch (error) {
     options.signal?.throwIfAborted()

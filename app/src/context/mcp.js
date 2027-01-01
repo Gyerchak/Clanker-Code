@@ -9,7 +9,7 @@ import { dataDir } from "./paths"
 import { harnessHome } from "./harnesshome"
 import { applyPersonalSeed } from "./personal"
 import { findBinary } from "./platform"
-import { CLANKER_ENGINE } from "./identity"
+import { CLANKER_ENGINE, canonicalEngine } from "./identity"
 import { presetReaSettings } from "./setupchoices.js"
 import { isMediaServer, mcpPlan, mcpRows, parseGeminiMcpConfig, validMcpName } from "./mcp-routing.js"
 import { REA_SERVER_NAME, reaMcpServer } from "../../tools/rea/server.js"
@@ -177,13 +177,22 @@ const resolveCommand = name => path.isAbsolute(name)
   : findBinary(name,{refresh:true})
 
 export function sessionMcpPlan(engine = "claude", requested = false, sessionId) {
+  engine = canonicalEngine(engine)
   applyPersonalSeed()
   const plan = mcpPlan(read(), config, engine, requested, resolveCommand)
   const settings = presetReaSettings(config, sessionId)
   const rea = settings?.enabled === true
     ? reaMcpServer(settings, { hotCold: engine === CLANKER_ENGINE })
     : undefined
-  if (!rea) return plan
+  if (settings?.enabled !== true) return plan
+  if (!rea) {
+    // Surface a selected, missing runtime instead of reporting an empty
+    // server list or silently using a different server with the same name.
+    delete plan.entries[REA_SERVER_NAME]
+    plan.rows = mcpRows([...plan.rows.filter(row => row.name !== REA_SERVER_NAME),
+      { name:REA_SERVER_NAME, managed:true, scope:"REA", access:"enabled", status:"missing", rea:true }])
+    return plan
+  }
   if (engine === "claude") {
     plan.entries[REA_SERVER_NAME] = { type: "stdio", command: rea.command, args: rea.args, env: rea.env }
   } else {

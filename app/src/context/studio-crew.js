@@ -40,7 +40,7 @@ export function studioWorkers(store, indexed=[], live=true, archived=[]) {
     const role=label(row.role,40)
     const name=label(row.name || row.task && store.tasks?.[row.task]?.name || !row.indexed && role || row.title?.split(" — ")[0] || role || "Worker",40)
     return {
-      key:studioWorkerKey(row.key), name, role, model:label(row.model || row.harness,64).replace(/^acode(?=\/|$)/,"Clanker-Code"),
+      key:studioWorkerKey(row.key), name, role, model:label(row.model || row.harness,64).replace(/^(?:clanker|acode)(?=\/|$)/,"Clanker-Code"),
       title:label(row.title,144), detail:label(row.detail || row.activity,240),
       status:row.failed ? "Failed" : running ? (store.pause ? "Paused" : "Running") : row.end ? "Done" : "Recorded",
       running, time:time(row.end || row.start), order:row.order,

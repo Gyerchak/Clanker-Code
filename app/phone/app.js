@@ -1,3 +1,4 @@
+import { localStore, sessionStore } from "./storage.js"
 import { renderRecord, renderProviderAlert, messageTime, thoughtLabel, replyTiming } from "./transcript.js"
 import { formatToolName } from "./tool-names.js"
 import { queueActions, mergeChoice, queueMergeToolbar, patchChat, sameSnapshot, originalButton, showOriginal } from "./transcript.js"
@@ -12,24 +13,18 @@ import { attachmentBytes, attachmentLimit, createAttachmentQueue, MiB, transferF
 
 const $ = (id) => document.getElementById(id)
 
-// Phones paired before the rename kept their token under "occ.…": carry it over once, so they stay paired.
-for (const key of ["token", "tab", "showFiles", "showTools"]) {
-  const old = localStorage.getItem(`occ.${key}`)
-  if (old !== null && localStorage.getItem(`acode.${key}`) === null) localStorage.setItem(`acode.${key}`, old)
-  localStorage.removeItem(`occ.${key}`)
-}
-const state = { token: "", tabs: [], current: localStorage.getItem("acode.tab") ?? "", detail: undefined, files: [], serverFiles: true }
+const state = { token: "", tabs: [], current: localStore.getItem("clanker.tab") ?? "", detail: undefined, files: [], serverFiles: true }
 const prefs = {
-  showFiles: localStorage.getItem("acode.showFiles") !== "0",
-  showTools: localStorage.getItem("acode.showTools") !== "0",
-  showThinking: (localStorage.getItem("acode.showThinking") ?? localStorage.getItem("acode.showTools")) !== "0",
+  showFiles: localStore.getItem("clanker.showFiles") !== "0",
+  showTools: localStore.getItem("clanker.showTools") !== "0",
+  showThinking: (localStore.getItem("clanker.showThinking") ?? localStore.getItem("clanker.showTools")) !== "0",
 }
 
-const REMOTE_KEY = "acode.remote.token"
+const REMOTE_KEY = "clanker.remote.token"
 const link = new URLSearchParams(location.hash.slice(1))
 if (location.hash) history.replaceState(null, "", location.pathname)
-if (link.get("t")) localStorage.setItem("acode.token", link.get("t"))
-state.token = sessionStorage.getItem("acode.web.t") || sessionStorage.getItem(REMOTE_KEY) || localStorage.getItem(REMOTE_KEY) || localStorage.getItem("acode.token") || ""
+if (link.get("t")) localStore.setItem("clanker.token", link.get("t"))
+state.token = sessionStore.getItem("clanker.web.t") || sessionStore.getItem(REMOTE_KEY) || localStore.getItem(REMOTE_KEY) || localStore.getItem("clanker.token") || ""
 
 async function api(path, body) {
   const response = await fetch(`api/${path}`, {
@@ -407,7 +402,7 @@ function switchTo(key) {
     drafts.set(state.current, { text: $("prompt").value, files: state.files })
   else drafts.delete(state.current)
   state.current = key
-  localStorage.setItem("acode.tab", key)
+  localStore.setItem("clanker.tab", key)
   state.detail = undefined
   latestTab++
   $("work-view").close()
@@ -550,7 +545,7 @@ async function send() {
     if (!key) {
       state.newChat = false
       state.current = response.key
-      localStorage.setItem("acode.tab", response.key)
+      localStore.setItem("clanker.tab", response.key)
       await refreshState(true)
     } else await refreshTab()
   } catch (error) {
@@ -612,8 +607,8 @@ function openFullClient(panel) {
     return showError("Allow this site to open a tab for the full app")
   }
   target.opener = null
-  target.sessionStorage.setItem("acode.phone.view", JSON.stringify({ key: state.current, panel }))
-  if (!sessionStorage.getItem("acode.web.t") && !sessionStorage.getItem(REMOTE_KEY) && !localStorage.getItem(REMOTE_KEY))
+  target.sessionStorage.setItem("clanker.phone.view", JSON.stringify({ key: state.current, panel }))
+  if (!sessionStore.getItem("clanker.web.t") && !sessionStore.getItem(REMOTE_KEY) && !localStore.getItem(REMOTE_KEY))
     target.sessionStorage.setItem(REMOTE_KEY, state.token)
   target.location.replace("../")
   return true
@@ -624,17 +619,17 @@ $("studio-workflows").onclick = () => openFullClient("studio")
 $("studio-styles").onclick = () => openFullClient("styles")
 $("show-files").onchange = (event) => {
   prefs.showFiles = event.target.checked
-  localStorage.setItem("acode.showFiles", prefs.showFiles ? "1" : "0")
+  localStore.setItem("clanker.showFiles", prefs.showFiles ? "1" : "0")
   renderChat()
 }
 $("show-tools").onchange = (event) => {
   prefs.showTools = event.target.checked
-  localStorage.setItem("acode.showTools", prefs.showTools ? "1" : "0")
+  localStore.setItem("clanker.showTools", prefs.showTools ? "1" : "0")
   renderChat()
 }
 $("show-thinking").onchange = (event) => {
   prefs.showThinking = event.target.checked
-  localStorage.setItem("acode.showThinking", prefs.showThinking ? "1" : "0")
+  localStore.setItem("clanker.showThinking", prefs.showThinking ? "1" : "0")
   renderChat()
 }
 $("close-settings").onclick = () => $("settings").close()
@@ -649,20 +644,20 @@ function signedOut(reason) {
   events = undefined
   latestState++
   latestTab++
-  for (const storage of [sessionStorage, localStorage]) {
+  for (const storage of [sessionStore, localStore]) {
     if (storage.getItem(REMOTE_KEY) === state.token) storage.removeItem(REMOTE_KEY)
   }
-  if (sessionStorage.getItem("acode.web.t") === state.token) sessionStorage.removeItem("acode.web.t")
-  localStorage.removeItem("acode.token")
-  sessionStorage.setItem("acode.phone.notice", reason || "")
+  if (sessionStore.getItem("clanker.web.t") === state.token) sessionStore.removeItem("clanker.web.t")
+  localStore.removeItem("clanker.token")
+  sessionStore.setItem("clanker.phone.notice", reason || "")
   location.reload()
 }
 
 async function pairing() {
   $("pairing").hidden = false
   document.body.classList.add("pairing")
-  $("login-error").textContent = sessionStorage.getItem("acode.phone.notice") ?? ""
-  sessionStorage.removeItem("acode.phone.notice")
+  $("login-error").textContent = sessionStore.getItem("clanker.phone.notice") ?? ""
+  sessionStore.removeItem("clanker.phone.notice")
   let info
   try { info = await api("remote/info") }
   catch {
@@ -689,7 +684,7 @@ async function pairing() {
     try {
       const result = await api("remote/login", { ...body, device: "Clanker-Code · Phone" })
       state.token = result.token
-      ;(remember ? localStorage : sessionStorage).setItem(REMOTE_KEY, result.token)
+      ;(remember ? localStore : sessionStore).setItem(REMOTE_KEY, result.token)
       $("password").value = $("code").value = ""
       $("pairing").hidden = true
       document.body.classList.remove("pairing")

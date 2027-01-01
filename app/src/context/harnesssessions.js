@@ -1,4 +1,4 @@
-import { CLANKER_ENGINE } from "./identity.js"
+import { CLANKER_ENGINE, canonicalEngine } from "./identity.js"
 import { spawn } from "node:child_process"
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
@@ -563,6 +563,7 @@ function run(file, args, env, cwd, timeout = 60_000) {
 
 /** Delete a harness session from this window's store. */
 export async function deleteHarnessSession(id, engine = harnessSessionEngine(id)) {
+  engine = canonicalEngine(engine)
   if (!id) return false
   if (engine === CLANKER_ENGINE || acpClient(engine)) {
     // The caller forgets Clanker-Code's index and transcript. Native deletion

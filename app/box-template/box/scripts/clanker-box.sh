@@ -75,7 +75,7 @@ set_box_paths() {
   if [ -f "$BOX_DIR/box/id" ] && [ ! -L "$BOX_DIR/box/id" ]; then
     read -r candidate < "$BOX_DIR/box/id" || true
     if [[ "${candidate:-}" =~ ^[0-9a-f]{32}$ ]]; then
-      export CLANKER_BOX_ID="$candidate" ACODE_BOX_ID="$candidate"
+      export CLANKER_BOX_ID="$candidate"
       SCRATCH_DIR="${TMPDIR:-/tmp}/clanker-box/$candidate"
       LOCKFILE="$SESSIONS_DIR/state/launcher-$candidate.lock"
     fi
@@ -125,7 +125,8 @@ fi
 # Inherited launches (for example opening another box from /box) keep the
 # same machine-wide registry even when their parent has isolated XDG state.
 export CLANKER_SHARED_STATE="${CLANKER_SHARED_STATE:-${CCODE_SHARED_STATE:-${ACODE_SHARED_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/clanker-code}}}"
-export ACODE_SHARED_STATE="$CLANKER_SHARED_STATE"
+export CLANKER_MAIN_CONFIG="$main_config"
+unset ACODE_SHARED_STATE ACODE_MAIN_CONFIG ACODE_BOX_DIR ACODE_BOX_SCRATCH ACODE_STUDIO
 resolved_bin="$(python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$clanker_bin" 2>/dev/null || printf '%s' "$clanker_bin")"
 creator="$(dirname "$resolved_bin")/clanker-box"
 if [ -x "$creator" ]; then
@@ -197,10 +198,6 @@ export XDG_STATE_HOME="$SESSIONS_DIR/state"
 export CLANKER_BOX_DIR="$BOX_DIR"
 export CLANKER_STUDIO="$(dirname "$resolved_bin")/../tools/studio.mjs"
 export CLANKER_BOX_SCRATCH="$SCRATCH_DIR"
-export CLANKER_MAIN_CONFIG="$main_config"
-# A box can carry its own older launcher in box/bin.
-export ACODE_BOX_DIR="$CLANKER_BOX_DIR" ACODE_STUDIO="$CLANKER_STUDIO"
-export ACODE_BOX_SCRATCH="$CLANKER_BOX_SCRATCH" ACODE_MAIN_CONFIG="$CLANKER_MAIN_CONFIG"
 
 cd "$BOX_DIR"
 # The box in the web app (clanker-web): the same box settings, sessions and memory, in a browser window.

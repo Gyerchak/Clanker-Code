@@ -5212,7 +5212,7 @@ export function App() {
     { id: "gemini.settings", title: "Configure Gemini options", category: "Agent", slash: "gemini", slashAliases: ["gemini-settings", "gemini-config"], run: () => dialog.replace(() => <DialogGeminiSettings />, undefined, "large") },
     { id: "harness.status", title: "Harness and session details", category: "Agent", slash: "harness", slashAliases: ["codex"], run: () => dialog.replace(() => <DialogHarness />, undefined, "large") },
     { id: "context.limit", title: "Context limit for session or model", category: "Agent", slash: "context-limit", run: () => openContextLimit() },
-    { id: "model.clanker", title: "Clanker-Code · connected models", category: "Agent", slash: "clanker", slashAliases:["ccode","acode"], run: () => dialog.replace(() => <DialogModels scope="acode" />, undefined, "large") },
+    { id: "model.clanker", title: "Clanker-Code · connected models", category: "Agent", slash: "clanker", slashAliases:["ccode","acode"], run: () => dialog.replace(() => <DialogModels scope={CLANKER_ENGINE} />, undefined, "large") },
     { id: "model.list", title: "Switch model", category: "Agent", slash: "models", slashAliases: ["model"], run: () => dialog.replace(() => <DialogModels />, undefined, "large") },
     {
       id: "model.cycle_recent",

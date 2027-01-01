@@ -1,5 +1,7 @@
+import { providerModel } from "./identity.js"
+
 // Gemini-specific defaults, thinking configuration and JSON Schema helpers.
-// Kept dependency-free so proxy, transport, variants, UI and offline tests
+// No runtime dependencies, so proxy, transport, variants, UI and offline tests
 // can all share the same validation and mapping rules.
 
 export const GEMINI_BASE_URL = "https://generativelanguage.googleapis.com"
@@ -100,14 +102,14 @@ export function resolveGeminiSettings(settings) {
 
 export function geminiModelName(value) {
   if (typeof value !== "string") return ""
-  const clean = value.replace(/^acode\//, "").split("#", 1)[0].trim()
+  const clean = providerModel(value).split("#", 1)[0].trim()
   const parts = clean.split("/")
   return (parts.at(-1) ?? "").replace(/^models\//i, "").toLowerCase()
 }
 
 export function isGeminiModel(value) {
   if (typeof value !== "string" || !value) return false
-  const clean = value.replace(/^acode\//, "").split("#", 1)[0].toLowerCase()
+  const clean = providerModel(value).split("#", 1)[0].toLowerCase()
   if (/^(?:opencode\/)?google\//.test(clean)) return true
   return /(?:^|\/)gemini(?:[-.]|$)/.test(clean)
 }

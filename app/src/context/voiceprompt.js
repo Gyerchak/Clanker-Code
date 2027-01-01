@@ -1,5 +1,5 @@
 import { pathToFileURL } from "node:url"
-import { CLANKER_ENGINE, CLANKER_MODEL_PREFIX } from "./identity.js"
+import { CLANKER_ENGINE, CLANKER_MODEL_PREFIX, canonicalEngine, canonicalModel } from "./identity.js"
 
 export const audioMessage = "Respond to the attached voice message."
 export const directRecording = notes => Array.isArray(notes) && notes.some(note => note?.mode === "audio")
@@ -11,7 +11,8 @@ export function openAIRecordedInput(model) {
 }
 export function audioTransportFor(model, harness, caps, fileTools) {
   if (typeof model !== "string" || !model) return
-  if (harness === CLANKER_ENGINE) {
+  if (canonicalEngine(harness) === CLANKER_ENGINE) {
+    model = canonicalModel(model)
     if (!model.startsWith(CLANKER_MODEL_PREFIX)) return
     const name = model.slice(CLANKER_MODEL_PREFIX.length)
     if (name.startsWith("openai/") && openAIRecordedInput(name.slice(7))) return "audio"
@@ -24,7 +25,7 @@ export function audioTransportFor(model, harness, caps, fileTools) {
 }
 
 export function acceptsRecording(note, model, transport) {
-  return !!note && note.mode === "audio" && !!model && model === note.model &&
+  return !!note && note.mode === "audio" && !!model && canonicalModel(model) === canonicalModel(note.model) &&
     (transport === "audio" || transport === "file") && note.transport === transport
 }
 

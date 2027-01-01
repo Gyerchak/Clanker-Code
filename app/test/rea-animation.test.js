@@ -1,11 +1,11 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { existsSync, readFileSync } from "node:fs"
-import { mkdtemp, rm } from "node:fs/promises"
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { execFileSync, spawnSync } from "node:child_process"
-import { reaAnimationInfo, reaAnimationInstalled, quoteShell } from "../tools/rea-animation/runtime.js"
+import { reaAnimationInfo, reaAnimationInstalled, reaVideoCli, quoteShell } from "../tools/rea-animation/runtime.js"
 import { reaVideoSkill, reaVideoSkillDir } from "../tools/rea-animation/skill.js"
 import { reaAnimationStatus } from "../tools/rea-animation/index.js"
 import { readWorkflows, toolRoot, workflowPrompt } from "../tools/catalog.mjs"
@@ -75,16 +75,20 @@ test("video and file switches independently repeat only the short instruction pe
   assert.equal(reaAnimationInstructions({enabled:false}),undefined)
   assert.match(short,/^# REA-Media · upstream rea-video/)
   assert.match(short,/\/opt\/rea\/bin\/rea-video/)
-  assert.match(short,/on PATH as `rea-video`/)
+  assert.match(short,/PATH resolves to this script/)
   assert.match(short,/\/opt\/rea\/bin\/python -m rea_video/)
   assert.match(short,/Workspace directory: \/work\/project/)
   assert.match(short,/24 fps/)
   assert.doesNotMatch(short,/rea_animation_inspect/)
   assert.match(full,/^# REA-Media · upstream rea-video skill/)
-  assert.match(full,/also on PATH as `rea-video`/)
+  assert.match(full,/PATH resolves to this script/)
   assert.match(full,/rea-video survey/)
   assert.match(full,/references\/taxonomy\.md/)
-  assert.ok(full.includes(reaVideoSkill().method))
+  assert.equal(full.split(reaVideoSkill().method).length,2)
+  const moduleOnly = {...runtimeInfo,cliPath:undefined,command:runtimeInfo.fallback}
+  const modulePrompt = reaVideoInstructions(config.reaAnimation,true,{info:moduleOnly})
+  assert.match(modulePrompt,/Use the installed command above wherever the skill says `rea-video`/)
+  assert.doesNotMatch(modulePrompt,/from PATH when available/)
   assert.match(reaAnimationInstructions(config.reaAnimation,false),/unavailable/)
   assert.equal(reaVideoInstructions({enabled:false}),undefined)
   assert.equal(reaVideoInstructions(config.reaAnimation,false),undefined)
@@ -103,6 +107,7 @@ test("bundled upstream skill and references are complete and license-attributed"
   const source = join(reaVideoSkillDir(),"SKILL.md")
   const raw = readFileSync(source,"utf8")
   assert.match(raw,/^---\nname: rea-video\n/)
+  assert.equal(skill.method,raw.slice(raw.indexOf("\n---\n")+5).trim())
   assert.ok(skill.method.includes("# rea-video"))
   for(const [,file] of skill.method.matchAll(/\]\(((?:references|scripts)\/[^)]+)\)/g))
     assert.ok(existsSync(join(reaVideoSkillDir(),file)),file)
@@ -110,6 +115,24 @@ test("bundled upstream skill and references are complete and license-attributed"
     assert.ok(existsSync(join(reaVideoSkillDir(),file)),file)
   assert.match(readFileSync(join(reaVideoSkillDir(),"LICENSE"),"utf8"),/Apache License/)
   assert.match(readFileSync(join(reaVideoSkillDir(),"NOTICE"),"utf8"),/JuneYaooo/)
+})
+
+test("only usable console scripts take priority over the module fallback", async t => {
+  const dir = await mkdtemp(join(tmpdir(),"rea video "))
+  t.after(()=>rm(dir,{recursive:true,force:true}))
+  const windows = process.platform === "win32"
+  const python = join(dir,windows ? "python.exe" : "python")
+  const script = join(dir,windows ? "rea-video.exe" : "rea-video")
+  assert.equal(reaVideoCli(python),undefined)
+  await writeFile(script,"",{mode:0o755})
+  assert.equal(reaVideoCli(python),undefined)
+  await writeFile(script,"metadata only")
+  if (!windows) {
+    await chmod(script,0o644)
+    assert.equal(reaVideoCli(python),undefined)
+    await chmod(script,0o755)
+  }
+  assert.equal(reaVideoCli(python),script)
 })
 
 test("runtime status is static and rejects relative interpreters", async t => {

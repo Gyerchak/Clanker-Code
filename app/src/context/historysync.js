@@ -9,12 +9,12 @@ export function answerHistory(peers, body) {
   const local = peers.machine()
   if (body?.version !== 1 || !identity(body.from) || local.id === body.from)
     throw new RangeError("Choose another computer running a compatible version.")
-  const info = () => ({version:1,machine:local,want:peers.cursor(body.from)})
+  const info = () => ({version:1,clankerIds:true,machine:local,want:peers.cursor(body.from)})
   if (body.hello === true) return info()
   if (body.target !== local.id || body.page?.machine?.id !== body.from || !index(body.after))
     throw new RangeError("The paired computer has changed.")
   const received = peers.ingest(body.page)
-  return {...info(),received,page:peers.page(body.after)}
+  return {...info(),received,page:peers.page(body.after, body.clankerIds === true)}
 }
 
 export async function exchangePages(peers, call, expectedId) {
@@ -27,8 +27,8 @@ export async function exchangePages(peers, call, expectedId) {
   // Bound a single pass so a large first import can be resumed in chunks.
   for (let turn=0;turn<128;turn++) {
     const after=peers.cursor(target)
-    const page=peers.page(want)
-    const result=await call({version:1,from,target,after,page})
+    const page=peers.page(want, hello.clankerIds === true)
+    const result=await call({version:1,clankerIds:true,from,target,after,page})
     if (result?.version!==1 || result.machine?.id!==target || result.page?.machine?.id!==target ||
         result.page.after!==after || !index(result.want) || result.want < (page.rows.at(-1)?.seq ?? want) ||
         !index(result.received) || result.received>page.rows.length) throw new Error("Incomplete sync response. Retry to continue.")

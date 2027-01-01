@@ -20,7 +20,7 @@ const resolve = command => "/bin/"+command
 
 test("configured servers connect on first start in every supported harness without a prompt", () => {
   const configured = {...servers, gmail:{command:"mail"}, youtube:{command:"video"}}
-  for (const engine of ["acode","claude","codex","opencode","dsh","vibe","hermes","antigravity","omp"]) {
+  for (const engine of ["clanker","claude","codex","opencode","dsh","vibe","hermes","antigravity","omp"]) {
     const {entries,rows} = mcpPlan(configured,{},engine,[],resolve)
     assert.deepEqual(Object.keys(entries).sort(),["github","gmail","remote","youtube","zeta"],engine)
     for (const prompt of ["@github list issues","@gmail list mail","@youtube list videos"])
@@ -41,7 +41,7 @@ test("disabled or incomplete managed entries do not reach the adapter", () => {
     clanker:{command:"reserved"}, failed:{command:"secret"}, fal:{}, figma:{command:"configured"},
   }
   assert.equal(mcpLabel("figma"),"Figma")
-  for (const engine of ["acode","claude","codex"]) {
+  for (const engine of ["clanker","claude","codex"]) {
     const config = {mcpAccess:{[engine]:{failed:"request",off:"startup"}}}
     const {entries,rows} = mcpPlan(configured,config,engine,[],resolve)
     assert.deepEqual(Object.keys(entries),["figma"])
@@ -81,7 +81,7 @@ test("explicit on-request grants defer startup even when sharing is enabled", ()
 
 test("one GitHub grant shares no other servers and never overrides a disabled entry", () => {
   const grant = {codexMcp:false,opencodeMcp:false,clankerMcp:false,mcpAccess:{codex:{github:true,alpha:true}}}
-  for (const [engine,github,expected] of [["codex",false,[]],["codex",true,["github"]],["opencode",true,[]],["acode",true,[]]]) {
+  for (const [engine,github,expected] of [["codex",false,[]],["codex",true,["github"]],["opencode",true,[]],["clanker",true,[]]]) {
     const {entries} = mcpPlan(servers,grant,engine,github,resolve)
     assert.deepEqual(Object.keys(entries),expected)
     if (expected.length) assert.deepEqual(entries.github.env,[{name:"TOKEN",value:"secret-test-only"}])
@@ -101,6 +101,7 @@ test("status distinguishes active, deferred, unsupported, missing and disabled w
   assert.deepEqual(mcpSummary(rows),{active:1,failed:1,total:5,label:"1/5 · 1 needs attention"})
   const updated = mcpRows(rows,[
     {name:"acode",status:"connected"},
+    {name:"clanker",status:"connected"},
     {name:"github",status:"connected",config:servers.github},
     {name:"files",status:"failed",error:"secret-test-only"},
   ])
@@ -157,7 +158,7 @@ test("legacy Google, YouTube and GitHub grants retain independent on-request acc
 
   // Ordinary turn: GitHub, Google and YouTube all remain deferred as "request"
   const legacy = { mcpAccess:{ acode:{ github:true, gdrive:true, gmail:true, youtube:true } } }
-  const ordinary = mcpPlan(all, legacy, "acode", [], resolve)
+  const ordinary = mcpPlan(all, legacy, "clanker", [], resolve)
   assert.deepEqual(Object.keys(ordinary.entries).sort(), ["remote", "zeta"])
   for (const name of ["github", "gdrive", "gmail", "youtube"]) {
     assert.equal(ordinary.rows.find(row => row.name === name).status, "request")
@@ -165,13 +166,13 @@ test("legacy Google, YouTube and GitHub grants retain independent on-request acc
   assert(!JSON.stringify(ordinary.rows).includes("secret-"))
 
   // Explicit YouTube request shares only YouTube, never Google Drive/Gmail or GitHub
-  const ytOnly = mcpPlan(all, legacy, "acode", ["youtube"], resolve)
+  const ytOnly = mcpPlan(all, legacy, "clanker", ["youtube"], resolve)
   assert.deepEqual(Object.keys(ytOnly.entries).sort(), ["remote", "youtube", "zeta"])
   assert.equal(ytOnly.rows.find(row => row.name === "gdrive").status, "request")
   assert.equal(ytOnly.rows.find(row => row.name === "github").status, "request")
 
   // Explicit Google request shares Google servers without activating YouTube or GitHub
-  const googleOnly = mcpPlan(all, { clankerMcp:false, mcpAccess: { acode: { gdrive: true, gmail: true, youtube: true } } }, "acode", ["google"], resolve)
+  const googleOnly = mcpPlan(all, { clankerMcp:false, mcpAccess: { acode: { gdrive: true, gmail: true, youtube: true } } }, "clanker", ["google"], resolve)
   assert.deepEqual(Object.keys(googleOnly.entries).sort(), ["gdrive", "gmail"])
   assert.equal(googleOnly.entries.gmail.type, "http")
   assert.equal(sameScopes(["google", "youtube"], ["youtube", "google"]), true)
@@ -236,15 +237,16 @@ test("parseGeminiMcpConfig normalizes Gemini CLI and Antigravity MCP entries saf
   assert.deepEqual(parsed.gcal, { type: "http", url: "https://cal.mcp.invalid/mcp", disabled: true })
   assert.equal(validMcpName("youtube"), true)
   assert.equal(validMcpName("acode"), false)
+  assert.equal(validMcpName("clanker"), false)
   assert.equal(validMcpName("../escape"), false)
 })
 
 test("media connectors stay out of on-request Google, GitHub and YouTube turns",()=>{
   const media={"media-gpt":{command:"media"}, "media-google":{disabled:true,command:"disabled"}}
   const opts={clankerMcp:true}
-  const plan=mcpPlan({...media,gmail:{command:"mail"},youtube:{command:"yt"}},opts,"acode",["google","youtube"],x=>x)
+  const plan=mcpPlan({...media,gmail:{command:"mail"},youtube:{command:"yt"}},opts,"clanker",["google","youtube"],x=>x)
   assert.deepEqual(Object.keys(plan.entries),["gmail","youtube"])
   assert.equal(plan.rows.find(row=>row.name==="media-gpt").media,true)
-  const direct=mcpPlan(media,opts,"acode",[],x=>x,"media-gpt")
+  const direct=mcpPlan(media,opts,"clanker",[],x=>x,"media-gpt")
   assert.equal(direct.entries["media-gpt"].command,"media")
 })

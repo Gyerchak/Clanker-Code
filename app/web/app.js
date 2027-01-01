@@ -1,3 +1,4 @@
+import { localStore, sessionStore } from "./phone/storage.js"
 import { newlineRange } from "./phone/newline.js"
 import { escape, markdown } from "./markdown.js"
 import { formatToolName } from "./phone/tool-names.js"
@@ -17,13 +18,13 @@ import { attachmentBytes, attachmentLimit, createAttachmentQueue, MiB, transferF
 // Clanker-Code; this page shows them and sends what you type. The "terminal view" shows Clanker-Code's own screen.
 const $ = (id) => document.getElementById(id)
 document.querySelector("#empty .hello")?.append(wordmarkSVG())
-const REMOTE_KEY = "acode.remote.token"
+const REMOTE_KEY = "clanker.remote.token"
 const hashArgs = new URLSearchParams(location.hash.slice(1))
 // "web": the launcher's key (this window only); "remote": a device's sign-in to a Remote server.
-let token = sessionStorage.getItem("acode.web.t") || ""
+let token = sessionStore.getItem("clanker.web.t") || ""
 let tokenKind = token ? "web" : ""
 if (!token) {
-  token = sessionStorage.getItem(REMOTE_KEY) || localStorage.getItem(REMOTE_KEY) || ""
+  token = sessionStore.getItem(REMOTE_KEY) || localStore.getItem(REMOTE_KEY) || ""
   if (token) tokenKind = "remote"
 }
 const onThisComputer = ["127.0.0.1", "localhost", "[::1]", "::1"].includes(location.hostname)
@@ -35,8 +36,8 @@ let info
 
 async function claimKey() {
   // A pairing code from the QR is kept for this tab until it is used (a reload must not lose it).
-  if (hashArgs.get("pair")) sessionStorage.setItem("acode.remote.pair", hashArgs.get("pair"))
-  if (hashArgs.get("user")) sessionStorage.setItem("acode.remote.user", hashArgs.get("user"))
+  if (hashArgs.get("pair")) sessionStore.setItem("clanker.remote.pair", hashArgs.get("pair"))
+  if (hashArgs.get("user")) sessionStore.setItem("clanker.remote.user", hashArgs.get("user"))
   history.replaceState(null, "", location.pathname)
   // The address carries a one-time code (other users can see a browser's command line); the page swaps it for the
   // key once and keeps the key for this window only.
@@ -51,7 +52,7 @@ async function claimKey() {
       tokenKind = "web"
     } else if (!token) throw new Error(data.error || "This link was used already: start clanker-web again.")
   }
-  if (tokenKind === "web") sessionStorage.setItem("acode.web.t", token)
+  if (tokenKind === "web") sessionStore.setItem("clanker.web.t", token)
 }
 
 // ---------------------------------------------------------------------------------------------------- signing in
@@ -70,9 +71,9 @@ function signedOut(reason) {
   if (tokenKind === "web") throw new Error("This page's key is old: open Clanker-Code again from clanker-web.")
   if (leaving) return
   leaving = true
-  localStorage.removeItem(REMOTE_KEY)
-  sessionStorage.removeItem(REMOTE_KEY)
-  sessionStorage.setItem("acode.remote.reason", reason || "Please sign in again.")
+  localStore.removeItem(REMOTE_KEY)
+  sessionStore.removeItem(REMOTE_KEY)
+  sessionStore.setItem("clanker.remote.reason", reason || "Please sign in again.")
   location.reload()
 }
 
@@ -88,8 +89,8 @@ function showLogin() {
     const box = $("login")
     box.classList.remove("hidden")
     $("login-server").textContent = info ? `${info.name}${info.window === "box" ? " · box" : ""} · ${info.folder}` : ""
-    const reason = sessionStorage.getItem("acode.remote.reason")
-    sessionStorage.removeItem("acode.remote.reason")
+    const reason = sessionStore.getItem("clanker.remote.reason")
+    sessionStore.removeItem("clanker.remote.reason")
     $("login-reason").textContent = reason ?? ""
     $("login-reason").classList.toggle("hidden", !reason)
     const mode = info?.auth ?? "code"
@@ -98,9 +99,9 @@ function showLogin() {
     $("login-note").textContent = mode === "users" ? "Your first sign-in sets your password." : mode === "single" ? "Signing in here signs every other device out." : ""
     $("login-fp").textContent = info?.tls ? `Certificate ${info.tls.slice(0, 23)}…` : location.protocol === "http:" && !onThisComputer ? "Not encrypted (http): use it on a network you trust." : ""
     $("login-fp").title = info?.tls ? `SHA-256 fingerprint of the server's certificate: ${info.tls}` : ""
-    $("code-input").value = sessionStorage.getItem("acode.remote.pair") ?? ""
-    $("user-input").value = sessionStorage.getItem("acode.remote.user") ?? ""
-    $("remember-input").checked = localStorage.getItem("acode.remote.remember") === "1"
+    $("code-input").value = sessionStore.getItem("clanker.remote.pair") ?? ""
+    $("user-input").value = sessionStore.getItem("clanker.remote.user") ?? ""
+    $("remember-input").checked = localStore.getItem("clanker.remote.remember") === "1"
     const first = mode === "code" ? ($("code-input").value ? $("login-submit") : $("code-input")) : $("user-input").value ? $("password-input") : $("user-input")
     setTimeout(() => first.focus(), 0)
     $("login-form").onsubmit = async (event) => {
@@ -116,9 +117,9 @@ function showLogin() {
         if (response.ok && data.token) {
           token = data.token
           tokenKind = "remote"
-          if (mode !== "code") localStorage.setItem("acode.remote.remember", remember ? "1" : "0")
-          ;(remember ? localStorage : sessionStorage).setItem(REMOTE_KEY, token)
-          sessionStorage.removeItem("acode.remote.pair")
+          if (mode !== "code") localStore.setItem("clanker.remote.remember", remember ? "1" : "0")
+          ;(remember ? localStore : sessionStore).setItem(REMOTE_KEY, token)
+          sessionStore.removeItem("clanker.remote.pair")
           $("password-input").value = ""
           box.classList.add("hidden")
           return resolve()
@@ -128,7 +129,7 @@ function showLogin() {
           await loadInfo().catch(() => {})
           return resolve(showLogin())
         }
-        if (response.status === 401 && mode === "code") sessionStorage.removeItem("acode.remote.pair")
+        if (response.status === 401 && mode === "code") sessionStore.removeItem("clanker.remote.pair")
         error.textContent = data.error || `Sign-in failed (HTTP ${response.status})`
       } catch {
         error.textContent = "The server can't be reached."
@@ -1004,7 +1005,7 @@ function renderUsage() {
 let updatingStyle
 let lastInteraction = Date.now()
 let pendingPage
-const viewKey = "acode.web.liveView"
+const viewKey = "clanker.web.liveView"
 for (const type of ["keydown", "pointerdown", "input", "wheel"]) {
   document.addEventListener(type, () => { lastInteraction = Date.now() }, { passive: true, capture: true })
 }
@@ -1037,7 +1038,7 @@ function followBuild(release) {
       document.querySelector(".overlay:not(.hidden)") || window.getSelection()?.toString()) return
   for (const [key, draft] of drafts) if (key !== state.active && (draft.text || draft.files.length)) return
   const chat = $("chat")
-  sessionStorage.setItem(viewKey, JSON.stringify({
+  sessionStore.setItem(viewKey, JSON.stringify({
     user: state.boot.users.current, key: state.active, fresh: state.composingNew, model: state.newModel,
     agent: state.newAgent, bottom: chat.scrollHeight - chat.clientHeight - chat.scrollTop,
   }))
@@ -1045,9 +1046,9 @@ function followBuild(release) {
 }
 
 function restoreView() {
-  const raw = sessionStorage.getItem(viewKey)
+  const raw = sessionStore.getItem(viewKey)
   if (!raw) return
-  sessionStorage.removeItem(viewKey)
+  sessionStore.removeItem(viewKey)
   try {
     const saved = JSON.parse(raw)
     if (saved.user !== state.boot.users.current) return
@@ -2608,7 +2609,7 @@ function wireWorkspace() {
     for (const part of ["left", "right"]) {
       // Older versions saved chats on the left and session controls on the right.
       const legacy = part === "left" ? "right" : "left"
-      const preference = localStorage.getItem(sidebarKey(part)) ?? localStorage.getItem(`acode.web.${legacy}`)
+      const preference = localStore.getItem(sidebarKey(part)) ?? localStore.getItem(`clanker.web.${legacy}`)
       setSidebarHidden(part, narrow() || (preference ? preference === "hidden" : part === "left"))
     }
   }
@@ -2618,7 +2619,7 @@ function wireWorkspace() {
 
 function toggleTheme() {
   const light = document.documentElement.classList.toggle("light")
-  localStorage.setItem("acode.web.theme", light ? "light" : "dark")
+  localStore.setItem("clanker.web.theme", light ? "light" : "dark")
 }
 
 // Drafts and pending uploads are local to this page and tab, never browser storage.
@@ -2656,7 +2657,7 @@ function activate(key, carryDraft = false) {
 }
 
 function sidebarKey(part) {
-  return part === "left" ? "acode.web.sessionPanel" : "acode.web.chatsPanel"
+  return part === "left" ? "clanker.web.sessionPanel" : "clanker.web.chatsPanel"
 }
 
 function setSidebarHidden(part, hidden) {
@@ -2673,7 +2674,7 @@ function layout(part, hidden) {
   if (narrow() && !hidden) setSidebarHidden(part === "left" ? "right" : "left", true)
   setSidebarHidden(part, hidden)
   // What a phone does is not what the computer's window should remember.
-  if (!narrow()) localStorage.setItem(sidebarKey(part), hidden ? "hidden" : "shown")
+  if (!narrow()) localStore.setItem(sidebarKey(part), hidden ? "hidden" : "shown")
 }
 
 function wire() {
@@ -2798,7 +2799,7 @@ function wire() {
       }
     }
   })
-  document.documentElement.classList.toggle("light", localStorage.getItem("acode.web.theme") !== "dark")
+  document.documentElement.classList.toggle("light", localStore.getItem("clanker.web.theme") !== "dark")
   $("setup-tools").onclick = () => void runCommandId("tools.setup")
   $("setup-prompt-hint").onclick = () => void runCommandId("tools.recommended")
   $("start-box").onclick = () => void runCommandId("boxes.manage")
@@ -2972,8 +2973,8 @@ function wire() {
   $("sign-out").onclick = async () => {
     if (!confirm("Sign this device out?")) return
     await post("remote/logout").catch(() => {})
-    localStorage.removeItem(REMOTE_KEY)
-    sessionStorage.removeItem(REMOTE_KEY)
+    localStore.removeItem(REMOTE_KEY)
+    sessionStore.removeItem(REMOTE_KEY)
     location.reload()
   }
   // Stay in this tab so a session-only login keeps its original lifetime.
@@ -3128,8 +3129,8 @@ async function main() {
       $("remote-who").textContent = `${info.name} · ${info.folder}`
     }
     await refreshBoot()
-    const handoff = sessionStorage.getItem("acode.phone.view")
-    sessionStorage.removeItem("acode.phone.view")
+    const handoff = sessionStore.getItem("clanker.phone.view")
+    sessionStore.removeItem("clanker.phone.view")
     let target
     try { if (handoff) target = JSON.parse(handoff) } catch {}
     const view = !target && restoreView()

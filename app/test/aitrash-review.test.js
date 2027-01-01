@@ -4,14 +4,14 @@ import { stat } from "node:fs/promises"
 import { reviewTrash } from "../src/context/aitrash-review.js"
 
 const item = {id:23,path:"/sensitive/run.log",size:78,mtimeMs:0,rootId:"sensitive",category:"logs",reason:"sensitive",confidence:"high"}
-const input = {model:"acode/local/test",prompt:"Old logs",items:[item]}
+const input = {model:"clanker/local/test",prompt:"Old logs",items:[item]}
 const reply = text=>({stop_reason:"end_turn",content:[{type:"text",text}]})
 function fake(streamProvider) {
   return {
     config:{providers:{}}, streamProvider,
     providers:{
       harnessModel(value) {
-        if (value.startsWith("acode/")) return {harness:{builtin:true},model:value.slice(6)}
+        if (value.startsWith("clanker/")) return {harness:{builtin:true},model:value.slice("clanker/".length)}
         if (value.includes("/")) return {harness:{id:value.split("/")[0]},model:"test"}
       },
       directProvider:model=>({model,upstream:{}}),

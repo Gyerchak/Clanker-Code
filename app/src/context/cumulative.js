@@ -1,6 +1,6 @@
 // Cost and token totals for one logical conversation. A model change can make
 // a new native thread, but never turns the replay copy into new API usage.
-import { CLANKER_ENGINE } from "./identity.js"
+import { CLANKER_ENGINE, canonicalEngine, providerModel } from "./identity.js"
 import { catalog, codexPrice, modelMeta } from "./catalog"
 import { config } from "./config"
 import { readConversation, sessionChain } from "./conversations"
@@ -20,7 +20,7 @@ export const providerLabel = (key) => names.get(key) ?? config.providers?.[key]?
 const normalize = (id) => id === "deepseek-official" ? "deepseek" : id === "opencode-zen" ? "opencode" : id === "gemini" ? "google" : id
 
 function source(engine, value) {
-  const raw = String(value ?? "").split("#")[0].replace(/^acode\//, "")
+  const raw = providerModel(String(value ?? "").split("#")[0])
   if (engine === "codex") return ["openai", raw.replace(/^codex\//, "")]
   if (engine === "dsh") {
     const name = raw.replace(/^dsh\//, "")
@@ -156,7 +156,7 @@ export async function cumulativeSpend(id, cwd, engine, model, resolveEngine, pen
   for (const part of ids) {
     const valid = typeof part === "string" && /^[\w-]{1,160}$/.test(part)
     if (!valid) { total.partial = true; continue }
-    const kind = part === id ? engine : resolveEngine?.(part) ?? config.sessionEngines?.[part]
+    const kind = canonicalEngine(part === id ? engine : resolveEngine?.(part) ?? config.sessionEngines?.[part])
     const value = part === id ? model : config.sessionModels?.[part]
     const [defaultProvider, defaultModel] = source(kind, value)
     const segment = { ...empty(), id: part }

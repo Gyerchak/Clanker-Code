@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { build } from "esbuild"
 import { presetReaSettings } from "../src/context/setupchoices.js"
-import { inspectionReminders, projectActions, projectActionGuidance, reaInstructions } from "../src/context/rea-policy.js"
+import { inspectionReminders, projectActions, projectActionGuidance, reaInstructions, reaConnectionKey } from "../src/context/rea-policy.js"
 import { reaRuntime, reaServerAvailable, reaServerInstructions, reaMcpServer } from "../tools/rea/server.js"
 
 async function fixture(t) {
@@ -22,7 +22,9 @@ async function fixture(t) {
     tools:[],
     prompts:[],
   }))
-  return { cliPath:join(cwd,"scripts","rea.mjs"), nodePath:process.execPath }
+  const nodePath = join(cwd, "test-node")
+  if (process.platform !== "win32") await writeFile(nodePath, "#!/bin/sh\necho v26.12.1\n", {mode:0o755})
+  return { cliPath:join(cwd,"scripts","rea.mjs"), nodePath:process.platform === "win32" ? process.execPath : nodePath }
 }
 
 test("REA uses the upstream MCP instructions only while enabled and reports missing access", async t => {
@@ -39,13 +41,18 @@ test("REA uses the upstream MCP instructions only while enabled and reports miss
   assert.match(reaInstructions(settings, false), /unavailable.*\/rea/)
   assert.doesNotMatch(reaInstructions(settings, false), /UPSTREAM/)
   assert.equal(reaServerInstructions(settings), "UPSTREAM REA MCP INSTRUCTIONS")
+  const live = reaInstructions(settings, true, access, store, "LIVE SERVER")
+  assert.match(live, /^LIVE SERVER/)
+  assert.doesNotMatch(live, /UPSTREAM REA MCP INSTRUCTIONS/)
+  assert.doesNotMatch(reaInstructions(settings, false, access, store, "LIVE SERVER"), /LIVE SERVER/)
+  assert.equal(reaServerAvailable({...settings,needsCheck:true}), false)
   assert.equal(reaServerAvailable(settings), true)
   assert.equal(reaRuntime({ ...runtime, cliPath: runtime.cliPath + "-missing" }), undefined)
   assert.equal(reaRuntime({ ...runtime, cliPath: "relative/rea.mjs" }), undefined)
   assert.equal(reaServerAvailable({ ...runtime, nodePath: "relative/node" }), false)
   const server = reaMcpServer(settings, { hotCold:true, env:{KEEP:"1", REA_MCP_TOOL_CATALOG_PROFILE:""} })
   assert.equal(server.name, "rea")
-  assert.equal(server.command, process.execPath)
+  assert.equal(server.command, runtime.nodePath)
   assert.deepEqual(server.args, [runtime.cliPath, "mcp"])
   assert.equal(server.env.KEEP, "1")
   assert.equal(server.env.REA_MCP_TOOL_CATALOG_PROFILE, "hot-cold")
@@ -71,6 +78,12 @@ test("a runtime edit suspends REA for all profiles until verification", () => {
   settings.rea.needsCheck=false
   for (const key of ["one","two","inherited"]) assert.equal(presetReaSettings(settings,key).enabled,true)
   assert.equal(presetReaSettings(settings,"off").enabled,false)
+  const before = reaConnectionKey(settings,"one")
+  settings.sessionAgentMix.two = settings.sessionAgentMix.off
+  assert.equal(reaConnectionKey(settings,"one"),before)
+  assert.equal(reaConnectionKey(settings,"two"),undefined)
+  settings.rea.nodePath = "/changed"
+  assert.notEqual(reaConnectionKey(settings,"one"),before)
 })
 
 test("ordinary prompts repeat active REA instructions when the harness did not receive them", () => {
@@ -80,6 +93,19 @@ test("ordinary prompts repeat active REA instructions when the harness did not r
   assert.deepEqual(inspectionReminders(config, parts, "upstream", "one"), [])
   config.rea.enabled = false
   assert.deepEqual(inspectionReminders(config, parts, "", "one"), [])
+})
+
+test("runtime discovery revalidates replaced binaries and rejects unusable overrides", {skip:process.platform==="win32"}, async t => {
+  const cfg = await fixture(t)
+  assert.equal(reaRuntime({...cfg,nodePath:tmpdir()}),undefined)
+  assert.equal(reaRuntime({...cfg,nodePath:cfg.cliPath}),undefined)
+  assert.equal(reaRuntime({}, {CLANKER_REA_CLI:cfg.cliPath,CLANKER_REA_NODE:cfg.nodePath}).nodePath,cfg.nodePath)
+  await writeFile(cfg.nodePath, "#!/bin/sh\necho v20.0.10\n")
+  assert.equal(reaRuntime(cfg),undefined)
+  await writeFile(cfg.nodePath, "#!/bin/sh\necho v24.22.1\n# fixed\n")
+  assert.equal(reaRuntime(cfg)?.nodePath,cfg.nodePath)
+  await rm(cfg.nodePath)
+  assert.equal(reaRuntime(cfg),undefined)
 })
 
 // Load the real client with provider modules stubbed, as in the offline tests,

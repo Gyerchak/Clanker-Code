@@ -9,7 +9,9 @@ async function ui(){
   const mocks = {
     config:"export const config={sessionAgentMix:{one:{setupId:'video',creative:{enabled:true}},two:{}}}; export const configRevision=()=>0; export function saveConfig(){}",
     tabs:"export const sessions=['one','two'].map(sessionID=>({store:{sessionID,mcp:[]},modelLabel:()=>'Local test model',refreshProfile(){this.changes=(this.changes||0)+1}}));let which=0;export const tabs=()=>sessions,active=()=>sessions[which],focus=n=>which=n",
-    dialog:"export const stack=[],dialog={push:f=>stack.push(f()),pop:()=>stack.pop(),replace:f=>stack.splice(0,stack.length,f())}, DialogSelect=props=>props,DialogPrompt=DialogSelect",
+    dialog:"export const stack=[],dialog={push:f=>stack.push(f()),pop:()=>stack.pop(),replace:f=>stack.splice(0,stack.length,f())}, DialogSelect=props=>props,DialogPrompt=DialogSelect,DialogText=DialogSelect",
+    prompt:"export function setPromptText(){throw Error('Unexpected draft edit')}",
+    "rea-prompt.js":"export function requestReaPrompt(){throw Error('Unexpected REA prompt request')}",
     "solid-js":"export const Show=props=>props.when?props.children:null,createMemo=f=>f,createSignal=v=>[()=>v,n=>{v=n}],onMount=()=>{},createEffect=()=>{}",
     "control-row":"export const PlanRow=props=>props",
     "rea-animation":"export const reaAnimationControl=()=>({label:'REA-Media'})",
@@ -69,6 +71,7 @@ async function ui(){
     plugins:[{name:"test-host",setup(b){
       b.onResolve({filter:/.*/},arg=>{
         const name=arg.path.split("/").pop()
+        if(arg.path.startsWith(".") && name==="index.js" && arg.path!=="../../tools/rea/index.js")return
         if(Object.hasOwn(mocks,name))return {path:name,namespace:"test-host"}
       })
       b.onLoad({filter:/.*/,namespace:"test-host"},arg=>({contents:mocks[arg.path]}))

@@ -1,5 +1,5 @@
 // The same read-only report runs in the browser sidebar and the phone workflow.
-import { calendarCells, usageSegments, usageSegmentShare, usageBins, usageIntervals, usageScalePeak, usageScopes, usageSeries, usageSessionColors, usageSources, usageSourceValue, usageSplits, visibleUsageSources } from "./usagebins.js"
+import { calendarCells, usageSegments, usageSegmentShare, usageBins, usageIntervals, usageLabel, usageScalePeak, usageScopes, usageSeries, usageSessionColors, usageSources, usageSourceValue, usageSplits, visibleUsageSources } from "./usagebins.js"
 
 const ranges = ["1h", "5h", "24h", "3d", "7d", "30d", "90d", "365d", "all"]
 const metrics = { quota: "Quota", tokens: "Tokens", amount: "API value" }
@@ -219,8 +219,8 @@ function drawCalendar(root, data, metric, selected) {
     button.type = "button"
     button.style.gridArea = `${day+1} / ${week+1}`
     button.dataset.level = level
-    const reading = metric==="amount" ? price({amount:bin.acode.amount+bin.box.amount,partial:bin.acode.partial||bin.box.partial}) :
-      number(bin.acode.tokens+bin.box.tokens)+" tokens"
+    const reading = metric==="amount" ? price({amount:bin.clanker.amount+bin.box.amount,partial:bin.clanker.partial||bin.box.partial}) :
+      number(bin.clanker.tokens+bin.box.tokens)+" tokens"
     button.title = calendarDate.format(date)+" · "+reading
     button.setAttribute("aria-label",button.title)
     button.tabIndex = -1
@@ -274,7 +274,7 @@ export function openUsageHistory(get, meter = "") {
     <div class="wf-scroll">
       <div class="uh-filters">
         <select aria-label="Provider"><option value="">All providers</option></select>
-        <select aria-label="Activity source"><option value="all">All sources</option><option value="acode">Clanker-Code</option><option value="box">All boxes</option></select>
+        <select aria-label="Activity source"><option value="all">All sources</option><option value="clanker">Clanker-Code</option><option value="box">All boxes</option></select>
         <select aria-label="Harness"><option value="">All harnesses</option></select>
         <select aria-label="Model"><option value="">All models</option></select>
         <select aria-label="Quota window"><option value="">All plans</option></select>
@@ -569,7 +569,7 @@ export function openUsageHistory(get, meter = "") {
       if (query.split === "session") title.style.color = colors.get(session.id)
       append(button, "span", summary(session))
       const owner = sources.find(item => item.id === (session.sourceId ?? session.source))
-      append(button, "small", [owner?.label ?? usageScopes[session.source], session.engine, date.format(session.last)].filter(Boolean).join(" · "))
+      append(button, "small", [owner?.label ?? usageScopes[session.source], usageLabel("engine",session.engine), date.format(session.last)].filter(Boolean).join(" · "))
       append(button, "small", detail(session))
       button.onclick = () => selectSessions(ids.size === 1 && ids.has(session.id) ? "" : session.id)
     }
@@ -621,7 +621,7 @@ export function openUsageHistory(get, meter = "") {
       status.textContent = data.error || ""
       for (const [select, key] of [[provider, "provider"], [engine, "engine"], [model, "model"]]) {
         select.length = 1
-        for (const value of data[key + "s"]) select.add(new Option(value, value))
+        for (const value of data[key + "s"]) select.add(new Option(usageLabel(key,value), value))
         select.value = query[key] = data[key]
         select.disabled = select.length === 1
       }

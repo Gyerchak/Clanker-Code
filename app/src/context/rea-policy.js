@@ -1,6 +1,6 @@
 import { videoInspection } from "./rea-animation-policy.js"
 import { presetReaSettings } from "./setupchoices.js"
-import { reaServerInstructions } from "../../tools/rea/server.js"
+import { reaRuntime, reaServerInstructions, reaSkillPath } from "../../tools/rea/server.js"
 
 // This is an instruction for authorized downloads. File inspection remains local.
 export const downloadFallback = settings => settings?.downloadFallback !== false
@@ -61,17 +61,27 @@ export function projectActionGuidance(settings, access, store) {
 
 // Use REA's own MCP server instructions verbatim. Clanker-Code only adds its
 // optional project-action guidance; it does not define a second tool policy.
-export function reaInstructions(settings, available = true, access, store) {
+export function reaInstructions(settings, available = true, access, store, liveInstructions) {
   if (settings?.enabled !== true) return
   if (!available) return "# REA\nREA is selected but unavailable in this session. For applicable work report this limitation and mention /rea. Do not claim inspection or bypass tool permissions."
-  const instructions = reaServerInstructions(settings)
+  const instructions = liveInstructions?.trim() ? liveInstructions : reaServerInstructions(settings)
   if (!instructions) return "# REA\nREA is selected but its MCP server is unavailable in this session. For applicable work report this limitation and mention /rea. Do not claim inspection or bypass tool permissions."
+  const skill = reaSkillPath(reaRuntime(settings))
   const workspace = typeof store?.cwd === "string" ? store.cwd.replace(/[\r\n\0]+/g, "") : ""
   return [
     instructions,
+    skill ? "For a REA investigation, open the installed upstream skill at " + JSON.stringify(skill) +
+      ". Resolve its references relative to that file." : "",
     workspace ? "Workspace directory: " + workspace : "",
     projectActionGuidance(settings, access, store),
   ].filter(Boolean).join("\n\n")
+}
+
+// A profile-specific toggle must not disconnect unrelated sessions, which
+// would discard the evidence retained by their running REA servers.
+export function reaConnectionKey(config, id) {
+  const settings = presetReaSettings(config, id)
+  return settings?.enabled === true ? JSON.stringify([settings.cliPath, settings.nodePath]) : undefined
 }
 
 // ACP and Claude keep earlier instructions. Repeat only the short active

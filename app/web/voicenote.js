@@ -1,3 +1,5 @@
+import { localStore } from "../phone/storage.js"
+
 const rate = 16000
 const limit = 120
 
@@ -64,13 +66,13 @@ export function voiceFields(note) {
   return {voicePCM: note.pcm, voiceMode: "audio", voiceTransport: note.target.transport, voiceModel: note.target.model}
 }
 
-const preferenceKey = "acode.web.record"
+const preferenceKey = "clanker.web.record"
 const sttKeys = ["language", "sttModel", "sttDevice"]
 
 // Never persist audio, a destination or permission to send a recording.
 export function recordingPreferences() {
   let saved
-  try { saved = JSON.parse(localStorage.getItem(preferenceKey)) } catch {}
+  try { saved = JSON.parse(localStore.getItem(preferenceKey)) } catch {}
   const device = typeof saved?.device === "string" ? saved.device : ""
   const settings = {}
   for (const key of sttKeys) {
@@ -140,7 +142,7 @@ export function recordingSettings(preferences, route, attach, save) {
     const settings = {}
     for (const key of sttKeys) if (field(key).value) settings[key] = field(key).value
     const next = {device: device.value, settings}
-    try { localStorage.setItem(preferenceKey, JSON.stringify(next)) } catch {}
+    try { localStore.setItem(preferenceKey, JSON.stringify(next)) } catch {}
     save(next, mode.value === "audio")
   }
   dialog.showModal()

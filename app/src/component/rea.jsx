@@ -6,22 +6,36 @@ import { openToolSetup } from "./tool-setup"
 import { createSignal, onMount } from "solid-js"
 import path from "node:path"
 import { reaStatus } from "../../tools/rea/index.js"
+import { reaServerAvailable } from "../../tools/rea/server.js"
+import { requestReaPrompt } from "../context/rea-prompt.js"
+import { setPromptText } from "./prompt"
 import { config, configRevision, saveConfig } from "../context/config"
 import { presetOption, presetReaSettings } from "../context/setupchoices.js"
 import { patchHistoryCommand, patchHistoryControl } from "../context/patch-history"
 import { accessFor } from "../context/access.js"
-import { downloadFallback, downloadGuidance, reaInstructions, projectActions, projectActionState } from "../context/rea-policy.js"
+import { downloadFallback, downloadGuidance, reaConnectionKey, reaInstructions, projectActions, projectActionState } from "../context/rea-policy.js"
 import { active, tabs } from "../context/tabs"
-import { dialog, DialogPrompt, DialogSelect } from "../ui/dialog"
+import { dialog, DialogPrompt, DialogSelect, DialogText } from "../ui/dialog"
 import { toast } from "../ui/toast"
 
 const activeId = () => active()?.store.sessionID
 export const reaOn = (id = activeId()) => (configRevision(), presetReaSettings(config,id)?.enabled === true)
 const settings = () => ({ cliPath: config.rea?.cliPath, nodePath: config.rea?.nodePath })
 let revision = 0
+let previewTool
+
+async function checkRuntime(descriptions = false) {
+  const options = settings()
+  const info = await reaStatus({...options, descriptions})
+  if (info.available && !reaServerAvailable(info))
+    return { available:false, error:"Choose a compatible Node runtime for REA." }
+  return info
+}
 
 function save(change,id = activeId()) {
   revision++
+  const reconnect = ["enabled","cliPath","nodePath","needsCheck"].some(key => Object.hasOwn(change,key))
+  const before = reconnect && new Map(tabs().map(tab => [tab, reaConnectionKey(config,tab.store.sessionID)]))
   const {enabled,...runtime} = change
   const mix = (id ? config.sessionAgentMix?.[id] : undefined) ?? config.agentMix
   if (typeof enabled==="boolean" && presetOption(config,id,"rea")!==undefined && mix) {
@@ -31,10 +45,9 @@ function save(change,id = activeId()) {
   } else if (typeof enabled==="boolean") runtime.enabled = enabled
   if (Object.keys(runtime).length) config.rea = { ...config.rea, ...runtime }
   saveConfig()
-  const reconnect = ["enabled","cliPath","nodePath"].some(key=>Object.hasOwn(change,key))
   for (const tab of tabs()) {
     tab.refreshProfile?.()
-    if (reconnect) void tab.reloadMcp?.()
+    if (before && before.get(tab) !== reaConnectionKey(config,tab.store.sessionID)) void tab.reloadMcp?.()
   }
 }
 
@@ -46,9 +59,10 @@ export const reaControl = () => ({
 
 export async function toggleRea(id = activeId()) {
   if (reaOn(id)) return save({ enabled:false },id)
+  const tab = active()
   const generation = ++revision
-  const info = await reaStatus(settings())
-  if (generation !== revision || activeId()!==id) return
+  const info = await checkRuntime()
+  if (generation !== revision || activeId()!==id || active()!==tab) return
   if (!info.available) {
     toast.show({variant:"warning",message:"REA unavailable. Check the CLI and Node paths in /rea."})
     return openRea()
@@ -93,6 +107,56 @@ function ProjectChecks(props) {
   }}/>
 }
 
+// Hold values in the dialog stack, not in the component that gets
+// unmounted when the argument editor opens. Never submit automatically.
+function openWorkflow(prompt) {
+  const tab = active(), id = activeId(), version = revision
+  const current = () => tab === active() && id === activeId() && version === revision
+  const [values,setValues] = createSignal({})
+  const [loading,setLoading] = createSignal(false)
+  const controller = new AbortController()
+  const args = prompt.arguments ?? []
+  function options() {
+    const filled = values()
+    return [
+      ...args.map(arg => ({
+        title:arg.name.replaceAll("_"," "), value:arg.name,
+        description:filled[arg.name] || arg.description, footer:filled[arg.name] ? "✓" : arg.required ? "required" : "optional",
+      })),
+      { title:loading() ? "Rendering…" : "Preview prompt", value:":preview", description:"Fetch the upstream template and edit it before adding it to this chat." },
+    ]
+  }
+  async function select(item) {
+    if (loading() || !current()) return
+    const arg = args.find(arg=>arg.name===item.value)
+    if (arg) return dialog.push(() => <DialogPrompt localOnly title={item.title}
+      placeholder={arg.description} value={values()[arg.name] ?? ""}
+      onConfirm={text => { setValues(old=>({...old,[arg.name]:text})); dialog.pop() }} />)
+    const missing = args.find(a=>a.required && !values()[a.name]?.trim())
+    if (missing) return toast.error("Enter "+missing.name.replaceAll("_"," ")+" first")
+    const owner = dialog.top
+    setLoading(true)
+    try {
+      const text = await requestReaPrompt({settings:presetReaSettings(config,id), cwd:tab.store.cwd,
+        name:prompt.name, args:values(), signal:controller.signal})
+      if (!current() || controller.signal.aborted || dialog.top !== owner) return
+      dialog.push(() => <DialogText localOnly title={prompt.title} value={text} confirmLabel="Add to draft"
+        onConfirm={edited=>{
+          if (!current() || !edited.trim()) return
+          const existing = tab.draft.text
+          const draft = existing ? existing+"\n\n"+edited : edited
+          dialog.clear()
+          setPromptText(draft)
+          tab.saveDraft?.(draft)
+        }}/>)
+    } catch (error) {
+      if (!controller.signal.aborted && current() && dialog.top === owner) toast.error(error.message)
+    } finally { setLoading(false) }
+  }
+  dialog.push(() => <DialogSelect localOnly filter={false} title={prompt.title}
+    options={options()} onSelect={select} footer={<text>Enter to edit · Esc to cancel</text>}/>, () => controller.abort())
+}
+
 function CatalogSettings(props) {
   const { tools, commands, prompts, entries, promptList } = props.catalog
   return <DialogSelect title="REA · Upstream tool catalog" localOnly
@@ -104,7 +168,11 @@ function CatalogSettings(props) {
         title:prompt.title, value:"prompt:"+prompt.name, category:"Prompts", description:prompt.description, footer:"MCP prompt",
       })),
     ]}
-    onSelect={() => {}}
+    onSelect={item=>{
+      if (item.value.startsWith("prompt:")) return openWorkflow(promptList.find(p=>p.name===item.value.slice(7)))
+      const entry = entries.find(e=>e.name===item.value)
+      if (entry) previewTool?.(entry.name,JSON.stringify(entry,null,2))
+    }}
     footer={<text wrapMode="word" flexShrink={1}>{tools+" tools · "+commands+" commands · "+prompts+" prompts · served by the upstream REA MCP server"}</text>} />
 }
 
@@ -114,12 +182,18 @@ function PromptSettings(props) {
     options={prompts.map(prompt=>({
       title:prompt.title, value:prompt.name, description:prompt.description, footer:"MCP prompt",
     }))}
-    onSelect={() => {}} />
+    onSelect={item=>openWorkflow(prompts.find(p=>p.name===item.value))} />
 }
 
 function ReaSettings(props) {
   const [info, setInfo] = createSignal()
-  const check = () => reaStatus(settings()).then(setInfo)
+  let sequence = 0
+  async function check() {
+    const request = ++sequence
+    setInfo(undefined)
+    const result = await checkRuntime(true)
+    if (request === sequence && props.sessionId === activeId() && tab === active()) setInfo(result)
+  }
   onMount(() => void check())
   const tab = active()
   function choosePath(key, title) {
@@ -148,7 +222,7 @@ function ReaSettings(props) {
       { title:"Project checks…", value:"checks", footer:selected+" / "+checks.length,
         description:"Optional guidance for source, builds, CI, app, simulations, tests and installer checks" },
       ...(catalog?.promptList?.length ? [{ title:"Guided workflows…", value:"prompts", footer:catalog.promptList.length+" prompts",
-        description:"Upstream REA MCP prompt templates" }] : []),
+        description:"Fill in the arguments, preview the upstream prompt and add it to your draft" }] : []),
       ...setupOption("rea"),
       { title:"Check installation", value:"check", category:"Runtime",
         description:info()?.error || info()?.cliPath || "Detecting REA…", footer:info()?.version },
@@ -189,7 +263,8 @@ function ReaSettings(props) {
   }} />
 }
 
-export function registerRea(api, _registerToolPart, registerPromptPart, _preview) {
+export function registerRea(api, _registerToolPart, registerPromptPart, preview) {
+  previewTool = preview
   // An ordinary profile part, separate from the repeated local inspection reminders.
   api.lifecycle.onDispose(registerPromptPart("rea-download", context => {
     const access = accessFor(context?.session?.store)
@@ -198,6 +273,6 @@ export function registerRea(api, _registerToolPart, registerPromptPart, _preview
   api.lifecycle.onDispose(registerPromptPart("rea", context => {
     const id = context?.sessionId ?? context?.session?.store?.sessionID
     const store = context?.session?.store ?? tabs().find(tab=>tab.store.sessionID===id)?.store
-    return reaInstructions(presetReaSettings(config,id),context?.reaAvailable,accessFor(store),store)
+    return reaInstructions(presetReaSettings(config,id),context?.reaAvailable,accessFor(store),store,context?.reaInstructions)
   }))
 }

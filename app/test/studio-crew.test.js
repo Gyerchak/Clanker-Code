@@ -10,7 +10,7 @@ function entry(i,active=false) {
     input:{description:"Check "+i,prompt:"PRIVATE INSTRUCTION"},output:"PRIVATE TOOL RESULT"}]}
 }
 test("Studio shows only running workers up to the configured count and then falls back to recent workers", () => {
-  const data={engine:"acode",messages:[entry(1,true),entry(4),entry(2,true),entry(6),entry(3,true)]}
+  const data={engine:"clanker",messages:[entry(1,true),entry(4),entry(2,true),entry(6),entry(3,true)]}
   const workers=studioWorkers(data)
   assert.deepEqual(studioSeats("Lead","Running",workers,2).agents,["Lead","Unit 3","Unit 2"])
   assert.deepEqual(studioSeats("Lead","Running",workers,5).agents,["Lead","Unit 3","Unit 2","Unit 1"])
@@ -47,7 +47,7 @@ test("live and indexed entries for the same worker stay on one seat", () => {
 })
 
 test("restored tabs merge saved launches without replaying archived workers as active",()=>{
-  const crew=studioWorkers({engine:"acode",messages:[entry(2,true)]},[],true,[entry(1,true),entry(2)])
+  const crew=studioWorkers({engine:"clanker",messages:[entry(2,true)]},[],true,[entry(1,true),entry(2)])
   assert.deepEqual(crew.map(w=>[w.name,w.status]),[["Unit 2","Running"],["Unit 1","Recorded"]])
   assert.deepEqual(studioSeats("Lead","Running",crew,3).agents,["Lead","Unit 2"])
 })

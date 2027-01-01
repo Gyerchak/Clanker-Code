@@ -98,7 +98,7 @@ test("creates anywhere and opens a moved desktop launcher without replacing user
   writeFileSync(path.join(bin, "gio"), "#!/bin/sh\nexit 0\n", { mode: 0o700 })
   writeFileSync(path.join(bin, "clanker"), [
     "#!/bin/sh",
-    'printf "%s\\n" "$ACODE_BOX_ID" "$ACODE_BOX_DIR" "$ACODE_SHARED_STATE" "$ACODE_BOX_SCRATCH"',
+    'printf "%s\\n" "$CLANKER_BOX_ID" "$CLANKER_BOX_DIR" "$CLANKER_SHARED_STATE" "$CLANKER_BOX_SCRATCH"',
     "",
   ].join("\n"), { mode: 0o700 })
   const parent = path.join(root, "My projects")

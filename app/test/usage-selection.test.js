@@ -7,7 +7,7 @@ import { sessionKey, usageArchive } from "../src/context/usagearchive.js"
 import { usageBins, usageSeries, usageSourceValue } from "../phone/usagebins.js"
 
 const hour = 3600000, now = Date.UTC(2026, 1, 16, 13)
-const keys = ["acode", "box/a", "box/b"]
+const keys = ["clanker", "box/a", "box/b"]
 function fixture(t) {
   const dir = mkdtempSync(path.join(tmpdir(), "history-"))
   const stores = keys.map(key => usageArchive(dir, key))
@@ -78,7 +78,7 @@ test("per-workspace remainders preserve all usage, and a selection can bring any
     assert.equal(series.filter(s=>!s.other).length,12)
     for (const bin of [data,...data.bins]) {
       const shown = series.reduce((sum,s)=>sum + usageSourceValue(bin,s).tokens,0)
-      assert.equal(shown,bin.acode.tokens+bin.box.tokens)
+      assert.equal(shown,bin.clanker.tokens+bin.box.tokens)
     }
     const selected = app.read({...query,sessionIds:[sessionKey("box/a","1"),sessionKey("box/b","2")]},now)
     assert.equal(selected.total.tokens,3)

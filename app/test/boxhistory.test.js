@@ -170,7 +170,7 @@ test("a moved box restores its own tabs, portable replay, voice links and isolat
     run(ordinary, `
       w.setApp("cwd", cwd)
       const children = ["edge", "nested", "source"]
-      for (const id of children) w.writeConversation(id, cwd, "acode", [{type:"user", text:"Worker task"}])
+      for (const id of children) w.writeConversation(id, cwd, "clanker", [{type:"user", text:"Worker task"}])
       const portable = new Set(w.listHarnessSessions(cwd).map(row => row.sessionId))
       assert.ok(children.every(id => portable.has(id)))
       const catalog = await w.officeCatalog()

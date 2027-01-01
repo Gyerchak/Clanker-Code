@@ -1,4 +1,4 @@
-import { CLANKER_ENGINE } from "./identity.js"
+import { CLANKER_ENGINE, canonicalEngine } from "./identity.js"
 import { clankerEnv } from "./environment.js"
 import path from "node:path"
 import { screenCandidates,screenSources } from "./studio-image.js"
@@ -21,7 +21,7 @@ import { speakerState, speakerSlots } from "./companion.js"
 // append context to a prompt, or connect to a harness.
 const clean = (s,n=96) => String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f]+/g," ").trim().slice(0,n)
 const stamp = t => Number.isFinite(t) ? t : Date.parse(t) || 0
-const agentName = engine => ({[CLANKER_ENGINE]:"Clanker",codex:"Codex",opencode:"OpenCode",claude:"Claude",dsh:"DeepSeek"})[engine] || clean(engine||"Claude",28)
+const agentName = engine => ({[CLANKER_ENGINE]:"Clanker",codex:"Codex",opencode:"OpenCode",claude:"Claude",dsh:"DeepSeek"})[canonicalEngine(engine)] || clean(engine||"Claude",28)
 function projectOf(title, messages=[], cwd=app.cwd) {
   for(const value of [title,...messages.slice(-20).reverse().flatMap(row=>[
     row.text,...(row.parts??[]).slice(-10).flatMap(p=>[p.input?.file_path,p.input?.path,p.input?.cwd])])]){

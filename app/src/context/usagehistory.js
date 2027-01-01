@@ -11,7 +11,7 @@ import { currentBox, listBoxes } from "./boxidentity.js"
 
 let activeBox
 try { activeBox = currentBox() } catch (error) { log("Cannot identify this box",error.code) }
-const source = activeBox ? "box/" + activeBox.id : clankerEnv("BOX_DIR") ? "box" : "acode"
+const source = activeBox ? "box/" + activeBox.id : clankerEnv("BOX_DIR") ? "box" : "clanker"
 export const usageSessionId = id => sessionKey(source, id)
 let database, lastError
 function history() {

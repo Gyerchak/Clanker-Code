@@ -1,3 +1,4 @@
+import { canonicalModel } from "../context/identity.js"
 import { clankerEnv } from "../context/environment.js"
 import path from "node:path"
 import { createSignal } from "solid-js"
@@ -242,7 +243,7 @@ export function openGitSettings(picker) {
         {title:"Wait for idle",value:"idle",description:s.idle?"On · wait for all tabs":"Off · work during active turns"},
         {title:"Commit writer",value:"writer",description:writers[writerKey(s)],category:"Commit messages"},
         ...(writerKey(s)==="agent"?[
-          {title:"Writer model",value:"model",description:s.model.replace(/^acode\//,"clanker/"),category:"Commit messages"},
+          {title:"Writer model",value:"model",description:canonicalModel(s.model),category:"Commit messages"},
           {title:"Reasoning effort",value:"effort",description:s.effort,category:"Commit messages"},
         ]:[]),
         ...(ui.status?[{title:ui.status,category:ui.error?"Stopped":"Last activity",value:"status"}]:[]),

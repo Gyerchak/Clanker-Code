@@ -1,3 +1,4 @@
+import { canonicalEngine } from "./identity.js"
 import { providerOrder } from "./modelpicker"
 // Access settings, per harness (sidebar, above the harness line; Settings → Access…): what the agent may do —
 // permission prompts, installing software, downloading files, the web, tests, questions. Claude Code, opencode,
@@ -36,8 +37,8 @@ export function accessEngines() {
  * Code → that provider; Claude itself → "claude".
  */
 export function accessEngine(target) {
-  if (target && typeof target === "object") return target.engine || splitModel(target.model)?.provider.id || "claude"
-  return target || "claude"
+  if (target && typeof target === "object") return canonicalEngine(target.engine) || splitModel(target.model)?.provider.id || "claude"
+  return canonicalEngine(target) || "claude"
 }
 export const accessEngineName = (target) => {
   const id = accessEngine(target)

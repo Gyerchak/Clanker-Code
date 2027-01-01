@@ -1,10 +1,10 @@
-import { CLANKER_ENGINE } from "./identity.js"
+import { CLANKER_ENGINE, canonicalEngine, canonicalModel } from "./identity.js"
 import { acpClient } from "./acpclients.js"
 
 // Engine IDs describe the host, even when a worker uses a third-party model.
 export function workerHarness(engine) {
   if (!engine || engine === "claude") return "Claude Code"
-  if (engine === CLANKER_ENGINE) return "Clanker-Code"
+  if (canonicalEngine(engine) === CLANKER_ENGINE) return "Clanker-Code"
   if (engine === "codex") return "Codex"
   if (engine === "opencode") return "OpenCode"
   if (engine === "dsh") return "DeepSeek Harness"
@@ -16,7 +16,7 @@ export function workerHarness(engine) {
 const value = raw => typeof raw === "string" && raw.trim() ? raw.trim().slice(0,256) : undefined
 
 export function workerSettings(record) {
-  const name = value(record?.model) ?? value(record?.modelId)
+  const name = canonicalModel(value(record?.model) ?? value(record?.modelId))
   const hash = name?.lastIndexOf("#")
   const model = hash > 0 ? name.slice(0,hash) : name
   const variant = (hash > 0 && value(name.slice(hash+1))) || value(record?.variant) ||

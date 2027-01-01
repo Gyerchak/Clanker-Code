@@ -4,7 +4,7 @@ import { join, resolve } from "node:path"
 
 // The installed inventory is informational. The upstream REA MCP server owns
 // the tool definitions and advertises them directly to the connected harness.
-export async function installedCatalog(runtime, signal) {
+export async function installedCatalog(runtime, signal, descriptions = false) {
   const file = join(resolve(runtime.cliPath, "../.."), "dist", "mcp-catalog.json")
   try {
     if (await realpath(file) !== file) return
@@ -27,14 +27,24 @@ export async function installedCatalog(runtime, signal) {
           typeof family !== "string" || !/^[a-z][a-z0-9-]{0,47}$/.test(family) || seen.has(name)) return
       families.set(family,(families.get(family) ?? 0)+1)
       seen.add(name)
-      entries.push({name, family})
+      const entry = {name, family}
+      if (descriptions && typeof tool.description === "string")
+        entry.description = tool.description.replace(/[\p{Cc}\p{Cf}]+/gu, " ").trim().slice(0, 1000)
+      entries.push(entry)
     }
     const promptList = []
     for (const prompt of catalog.prompts) {
       const name = prompt?.name
       if (typeof name !== "string" || !/^[a-z][a-z0-9_]{0,99}$/.test(name) || promptList.some(row=>row.name===name)) return
+      const args = []
+      for (const arg of prompt.arguments ?? []) {
+        if (typeof arg?.name !== "string" || !/^[a-z][a-z0-9_]{0,99}$/.test(arg.name) ||
+            args.some(a => a.name === arg.name) || args.length >= 32) return
+        args.push({ name:arg.name, required:arg.required === true, description: typeof arg.description === "string"
+          ? arg.description.replace(/[\p{Cc}\p{Cf}]+/gu, " ").trim().slice(0, 500) : "" })
+      }
       promptList.push({
-        name,
+        name, arguments:args,
         title: typeof prompt.title === "string" && prompt.title.trim() ? prompt.title.trim().slice(0, 120) : name,
         description: typeof prompt.description === "string"
           ? prompt.description.replace(/[\p{Cc}\p{Cf}]+/gu, " ").trim().slice(0, 300) : "",

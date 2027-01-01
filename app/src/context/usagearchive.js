@@ -1,5 +1,5 @@
-import { CLANKER_ENGINE } from "./identity.js"
-import { usagePeers } from "./usagepeers.js"
+import { CLANKER_ENGINE, LEGACY_ENGINE, canonicalEngine, canonicalModel } from "./identity.js"
+import { usagePeers, legacyCode, legacyKey } from "./usagepeers.js"
 import { calendarYear, intervalAxis, quotaAttribution } from "./usagecalendar.js"
 // Local history uses the same state root as the shared quota cache. Store
 // numeric readings and short session labels only. Never copy a transcript.
@@ -23,7 +23,7 @@ function label(value) {
 }
 const integer = n => Number.isSafeInteger(n) && n > 0 ? n : 0
 const field = (value, min, max, fallback) => Number.isInteger(Number(value)) ? Math.max(min, Math.min(max, Number(value))) : fallback
-export const sessionKey = (source, id) => id ? hash(source + "/" + id) : undefined
+export const sessionKey = (source, id) => id ? hash(legacyCode(source) + "/" + id) : undefined
 
 // Meter names can be localized, shortened or changed by the provider. A
 // known period identifies a Codex window across live and recorded samples.
@@ -89,6 +89,7 @@ function sameRow(a, b) {
 }
 
 export function usageArchive(directory, source) {
+  source = canonicalEngine(source)
   const db = open(directory)
   const recent = new Map(), latest = new Map()
   const putSession = db.prepare(`INSERT INTO sessions VALUES (?,?,?,?)
@@ -177,12 +178,12 @@ export function usageArchive(directory, source) {
     if (!changes.length && !samples.length && previous?.title === title) return
     transaction(() => {
       if (rows.length) {
-        putSession.run(sid, source === "acode" ? "acode" : "box", short(engine, 40), title)
+        putSession.run(sid, source === CLANKER_ENGINE ? CLANKER_ENGINE : "box", canonicalEngine(short(engine, 40)), title)
         peers.attribute(sid,source)
       }
       for (const r of changes) {
         const amount = Number.isFinite(r.amount) && r.amount >= 0 ? r.amount : null
-        putEvent.run(hash(r.key), sid, r.time, short(r.provider), short(r.model, 180), integer(r.tokens),
+        putEvent.run(hash(legacyKey(r.key)), sid, r.time, short(r.provider), canonicalModel(short(r.model, 180)), integer(r.tokens),
           integer(r.input), integer(r.output), integer(r.cached), integer(r.write), Number(!!r.child), amount,
           Number(!!r.partial || amount === null))
       }
@@ -266,11 +267,22 @@ function historyKey(filters, time) {
   if (key.length <= 16384) return key
 }
 
+// Read both generations without rewriting old rows (updates to activity
+// trigger peer sync). Normalize before filtering, ranking and grouping.
+const engineSQL = `CASE engine WHEN '${LEGACY_ENGINE}' THEN '${CLANKER_ENGINE}' ELSE engine END`
+const modelSQL = `CASE WHEN model GLOB '${LEGACY_ENGINE}/*' THEN '${CLANKER_ENGINE}' || substr(model,${LEGACY_ENGINE.length+1}) ELSE model END`
+const sourceSQL = `coalesce(replace(history_origin.code, ':${LEGACY_ENGINE}', ':${CLANKER_ENGINE}'),
+  CASE sessions.source WHEN '${LEGACY_ENGINE}' THEN '${CLANKER_ENGINE}' ELSE sessions.source END)`
+function sourceId(id) {
+  return typeof id === "string" && id.endsWith(":"+LEGACY_ENGINE)
+    ? id.slice(0,-LEGACY_ENGINE.length) + CLANKER_ENGINE : canonicalEngine(id)
+}
+
 function historyCatalog(db, peers) {
   // Discover choices across periods so an empty interval keeps its filter.
   return {
     locations: peers.locations(),
-    routes: db.prepare(`SELECT DISTINCT provider, engine, model
+    routes: db.prepare(`SELECT DISTINCT provider, ${engineSQL} AS engine, ${modelSQL} AS model
       FROM activity JOIN sessions ON sessions.id=activity.session`).all(),
     windows: db.prepare("SELECT id,name,provider,engine FROM meters ORDER BY name").all(),
   }
@@ -289,10 +301,10 @@ function sliceWindow(data, limit, pan) {
   const bins = data.bins.slice(left,left+size)
   const viewport = {count,size,max,offset:skip,start:bins[0].start,end:bins.at(-1).end}
   if (!left) return {...data,bins,viewport}
-  const before = {acode:totals(),box:totals(),bySource:{}}
+  const before = {clanker:totals(),box:totals(),bySource:{}}
   for (const row of [data.before,...data.bins.slice(0,left)]) {
     if (!row) continue
-    add(before.acode,row.acode)
+    add(before.clanker,row.clanker)
     add(before.box,row.box)
     for (const kind of ["bySource","byGroup","bySession"]) {
       if (!row[kind]) continue
@@ -318,7 +330,7 @@ const placeholders = keys => keys.map(() => "?").join(",")
 // A new breakdown never alters request ownership or the workspace and
 // session filters. Only these fixed expressions can enter the SQL statement.
 const dimensions = new Map([
-  ["provider","provider"], ["engine","engine"], ["model","model"], ["role","child"],
+  ["provider","provider"], ["engine",engineSQL], ["model",modelSQL], ["role","child"],
   ["machine",null], ["total",null],
   // Test consistency per request. A partial legacy record with no category
   // counts must not erase the cache breakdown of another request in its bin.
@@ -333,7 +345,7 @@ const display = {
 }
 function groupLabel(split, value) {
   if (!value) return "Unknown " + (split === "engine" ? "harness" : split)
-  if (split === "model") return value.replace(/^acode[/]/,"Clanker-Code/")
+  if (split === "model") return value.replace(/^clanker[/]/,"Clanker-Code/")
   return display[value] || value
 }
 
@@ -389,8 +401,9 @@ function queryHistory(db, {locations,routes,windows}, query, now, calendar) {
   const span = custom ? until - first : ranges.get(range)
   const offset = span ? field(query.offset, 0, Math.floor((custom ? first : now) / span), 0) : 0
   const sources = [...locations.values()].map(item => ({...item}))
-  const source = ["acode", "box"].includes(query.source) || sources.some(item => item.id === query.source) ? query.source : "all"
-  const sourceIds = selectedIds(query.sourceIds, 48, /^[a-zA-Z0-9:_\/-]{1,160}$/)
+  const requestedSource = sourceId(query.source)
+  const source = [CLANKER_ENGINE, "box"].includes(requestedSource) || sources.some(item => item.id === requestedSource) ? requestedSource : "all"
+  const sourceIds = [...new Set(selectedIds(query.sourceIds, 48, /^[a-zA-Z0-9:_\/-]{1,160}$/).map(sourceId))]
   const sessionIds = selectedIds(query.sessionIds, 80, /^[a-f0-9]{32}$/)
   const session = !sessionIds.length && /^[a-f0-9]{32}$/.test(query.session) ? query.session : ""
   const focus = session ? [session] : sessionIds
@@ -398,8 +411,8 @@ function queryHistory(db, {locations,routes,windows}, query, now, calendar) {
   const requestedInterval = ["hour","day","week","month"].includes(query.interval) ? query.interval : "auto"
   const choices = values => [...new Set(values.filter(Boolean))].sort()
   const provider = short(query.provider)
-  const engine = short(query.engine, 40)
-  const model = short(query.model, 180)
+  const engine = canonicalEngine(short(query.engine, 40))
+  const model = canonicalModel(short(query.model, 180))
   const providers = choices([...routes.map(r => r.provider), ...windows.map(w => w.provider)])
   const matching = routes.filter(r => !provider || r.provider === provider)
   const engines = choices(matching.map(r => r.engine))
@@ -414,16 +427,16 @@ function queryHistory(db, {locations,routes,windows}, query, now, calendar) {
   if (source !== "all" || sourceIds.length) {
     const keys = [...locations].filter(([,item]) => (source === "all" || item.kind === source || item.id === source)
       && (!sourceIds.length || sourceIds.includes(item.id))).map(([key]) => key)
-    where.push(keys.length ? "coalesce(history_origin.code,sessions.source) IN (" + placeholders(keys) + ")" : "0")
+    where.push(keys.length ? sourceSQL + " IN (" + placeholders(keys) + ")" : "0")
     args.push(...keys)
   }
   if (provider) { where.push("provider=?"); args.push(provider) }
-  if (engine) { where.push("engine=?"); args.push(engine) }
-  if (model) { where.push("model=?"); args.push(model) }
+  if (engine) { where.push(engineSQL+"=?"); args.push(engine) }
+  if (model) { where.push(modelSQL+"=?"); args.push(model) }
   // An OpenAI API key and a Codex login are different billing routes.
   // Never claim that tokens in a session imply a specific quota percentage.
   if (selected) {
-    if (selected.engine !== "go") { where.push("engine=?"); args.push(selected.engine) }
+    if (selected.engine !== "go") { where.push(engineSQL+"=?"); args.push(selected.engine) }
     if (["go", "claude", "codex"].includes(selected.engine)) {
       where.push("provider=?")
       args.push(selected.provider)
@@ -446,7 +459,7 @@ function queryHistory(db, {locations,routes,windows}, query, now, calendar) {
   const edge = i => calendar?.edges[i] ?? axis?.edge(i) ?? start + Math.ceil((end-start)*i/count)
   const edges = Array.from({length:size+1},(_,i)=>edge(left+i))
   const viewport = {offset:pan,max,count,size,start:edges[0],end:edges.at(-1)}
-  const empty = () => ({bySource:{},acode:totals(),box:totals()})
+  const empty = () => ({bySource:{},clanker:totals(),box:totals()})
   const bins = Array.from({length:size}, (_,i) => ({
     start:edges[i], end:edges[i+1], ...(calendar ? {date:calendar.dates[i]} : {}),
     quota:null, estimated:false, reset:false, ...empty(),
@@ -456,17 +469,17 @@ function queryHistory(db, {locations,routes,windows}, query, now, calendar) {
     requestedInterval, interval:calendar ? "day" : resolution, viewport,
     ...(query.scale==="global" && !calendar ? archiveScale(db,axis,Math.ceil((end-start)/count)) : {}),
     ...(calendar ? {year:calendar.year,currentYear:calendar.currentYear,timezone:calendar.timezone} : {}),
-    bins, sources, bySource:{}, acode: totals(), box: totals(), total: totals() }
+    bins, sources, bySource:{}, clanker: totals(), box: totals(), total: totals() }
   const interval = from + "at>=? AND at<?" + filter
   const params = [start, end, ...args]
   // A page or selection must never hide other sessions in this period.
-  const sessions = db.prepare(`SELECT session AS id, coalesce(history_origin.code,sessions.source) AS source, engine, name, max(at) AS last, ${aggregate}` +
+  const sessions = db.prepare(`SELECT session AS id, ${sourceSQL} AS source, ${engineSQL} AS engine, name, max(at) AS last, ${aggregate}` +
     interval + " GROUP BY session ORDER BY tokens DESC, last DESC, session").all(...params)
   const names = new Map()
   for (const {name} of sessions) names.set(name,(names.get(name) ?? 0)+1)
   result.sessions = sessions.map(s => {
     const origin = locations.get(s.source)
-    const name = s.name || s.engine + " · " + s.id.slice(0,8)
+    const name = s.name || (s.engine === CLANKER_ENGINE ? "Clanker-Code" : s.engine) + " · " + s.id.slice(0,8)
     return { ...s, source:origin?.kind ?? "box", sourceId:origin?.id, name,
       ...(s.name && names.get(s.name)>1 ? {label:name+" · "+s.id.slice(-6)} : {}), partial:!!s.partial }
   })
@@ -484,7 +497,7 @@ function queryHistory(db, {locations,routes,windows}, query, now, calendar) {
   }
   const column = divide ? "session" : dimension
   const selector = leaders.length ? "CASE WHEN " + column + " IN (" + placeholders(leaders) + ") THEN " + column + " END" : column
-  const grouped = db.prepare(`SELECT coalesce(history_origin.code,sessions.source) AS source, ` +
+  const grouped = db.prepare(`SELECT ${sourceSQL} AS source, ` +
     (selector ? selector + " AS series, " : "") + aggregate + scoped +
     " GROUP BY 1" + (selector ? ", series" : ""))
   const series = new Map()
@@ -562,7 +575,7 @@ function queryHistory(db, {locations,routes,windows}, query, now, calendar) {
     const breakdown = divide || split==="machine" || !!dimension && split!=="tokens"
     const breakdownSQL = breakdown ? ", " + (column || "NULL") + " AS part, " +
       "sum(CASE WHEN 1" + filter + focused + " THEN tokens ELSE 0 END) AS included" : ""
-    const weightsQuery = attributable && db.prepare("SELECT coalesce(history_origin.code,sessions.source) AS source, sum(tokens) AS tokens" +
+    const weightsQuery = attributable && db.prepare(`SELECT ${sourceSQL} AS source, sum(tokens) AS tokens` +
       breakdownSQL + from + "at>? AND at<=? AND provider=?" + (selected.engine==="go" ? "" : " AND engine=?") +
       " GROUP BY 1" + (breakdown ? ", part" : ""))
     const selectedArgs = breakdown ? [...args,...focus] : []

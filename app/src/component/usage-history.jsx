@@ -1,7 +1,7 @@
 import { RGBA, TextAttributes } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { batch, createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
-import { calendarCells, usageSegments, usageSegmentShare, usageBins, usageIntervals, usageScalePeak, usageScopes, usageSeries, usageSessionColors, usageSources, usageSourceValue, usageSplits } from "../../phone/usagebins.js"
+import { calendarCells, usageSegments, usageSegmentShare, usageBins, usageIntervals, usageLabel, usageScalePeak, usageScopes, usageSeries, usageSessionColors, usageSources, usageSourceValue, usageSplits } from "../../phone/usagebins.js"
 import { stackedColumn } from "./usage-column.js"
 import { useLayer } from "../context/keymap"
 import { theme } from "../context/theme"
@@ -154,7 +154,7 @@ function Calendar(props) {
     }
     return labels.join("")
   }
-  const amount=()=>({amount:cursor().bin.acode.amount+cursor().bin.box.amount,partial:cursor().bin.acode.partial||cursor().bin.box.partial})
+  const amount=()=>({amount:cursor().bin.clanker.amount+cursor().bin.box.amount,partial:cursor().bin.clanker.partial||cursor().bin.box.partial})
   return <box flexDirection="column">
     <text fg={theme.textMuted} wrapMode="none">{"     "}{months()}</text>
     <For each={["Sun","","Tue","","Thu","","Sat"]}>{(name,row)=><box flexDirection="row" height={1}>
@@ -169,7 +169,7 @@ function Calendar(props) {
       }}</For>
     </box>}</For>
     <text fg={theme.text} wrapMode="none" truncate>{cursor().bin.date}{" · "}
-      {props.metric==="amount"?money(amount()):tokens(cursor().bin.acode.tokens+cursor().bin.box.tokens)+" tokens"}
+      {props.metric==="amount"?money(amount()):tokens(cursor().bin.clanker.tokens+cursor().bin.box.tokens)+" tokens"}
     </text>
     <SourceLegend width={props.width} limit={props.compact ? 1 : 2} sources={props.sources} value={source=>{
       const row=usageSourceValue(cursor().bin,source)
@@ -547,7 +547,7 @@ export function UsageHistory(props) {
       {value:"@apply",title:ids.size ? "Apply selection · "+ids.size : "Show all sessions"},
       ...(ids.size ? [{value:"@clear", title:"Clear selection"}] : []),
       ...rows().map(s=>({ value:s.id, title:s.label ?? s.name,
-        description:[sourceFor(s)?.label ?? usageScopes[s.source],s.engine].join(" · "),
+        description:[sourceFor(s)?.label ?? usageScopes[s.source],usageLabel("engine",s.engine)].join(" · "),
         footer:ids.has(s.id) ? "✓ Selected" : value(s) }))
     ]
   }
@@ -647,7 +647,7 @@ export function UsageHistory(props) {
   const roomy = () => width() >= 86
   const summary = s => {
     const n = width() >= 112 ? tokens : compact.format
-    return [sourceFor(s)?.label ?? usageScopes[s.source], width() >= 65 && s.engine, width() >= 96 && stamp(s.last, true, true),
+    return [sourceFor(s)?.label ?? usageScopes[s.source], width() >= 65 && usageLabel("engine",s.engine), width() >= 96 && stamp(s.last, true, true),
       n(s.input) + " in", n(s.output) + " out", width() >= 52 && n(s.cached) + " cached",
       width() >= 72 && n(s.write) + " writes", width() >= 86 && n(s.subTokens) + " worker tokens"].filter(Boolean).join(" · ")
   }
@@ -676,7 +676,7 @@ export function UsageHistory(props) {
         {sessionDraft().length+"/80 · Enter toggles · Apply (Ctrl+S)"}
       </text> : field.key==="sources" ? <text fg={theme.textMuted} wrapMode="none" truncate>Toggle rows, then apply · up to 48 workspaces</text> :
         field.key==="interval" ? <text fg={theme.textMuted} wrapMode="none" truncate>Fits {count()} bars · Wheel over graph to browse dates</text> : undefined}
-      options={field.key==="sessions"?sessionOptions():field.key==="source"?workspaceOptions():field.key==="sources"?checkboxes():["year","split","interval"].includes(field.key) ? field.options : [{title:field.label,value:""}, ...field.options.map(value=>({title:value,value}))]}
+      options={field.key==="sessions"?sessionOptions():field.key==="source"?workspaceOptions():field.key==="sources"?checkboxes():["year","split","interval"].includes(field.key) ? field.options : [{title:field.label,value:""}, ...field.options.map(value=>({title:usageLabel(field.key,value),value}))]}
       onDismiss={()=>setPicker()} onSelect={option=>field.key === "sessions" ? chooseSession(option.value) : field.key === "year" ? chooseYear(option.value) :
         ["split","interval"].includes(field.key) ? chooseGraph(field.key,option.value) :
         ["source","sources"].includes(field.key) ? changeSource(option.value) : pickActivity(field.key,option.value)}
@@ -703,7 +703,7 @@ export function UsageHistory(props) {
       <For each={dimensions}>{d =>
         <text fg={filters()[d.key] ? theme.primary : data()?.[d.key + "s"].length ? theme.secondary : theme.textMuted} wrapMode="none" truncate
           onMouseUp={e => e.button === 2 ? cycleActivity(d.key) : browse(d)}>
-          {d.shortcut + " " + truncate(filters()[d.key] || d.label, Math.max(2, Math.floor((width() - 2) / 3) - 4)) + " ▾"}
+          {d.shortcut + " " + truncate(usageLabel(d.key,filters()[d.key]) || d.label, Math.max(2, Math.floor((width() - 2) / 3) - 4)) + " ▾"}
         </text>
       }</For>
     </box>

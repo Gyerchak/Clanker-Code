@@ -10,8 +10,8 @@ import { quotaSources, usageBins, usageSeries, usageSourceValue, usageSplits } f
 const hour=3600000, now=Date.UTC(2025,9,26,13,35)
 function fixture(t) {
   const dir=mkdtempSync(path.join(tmpdir(),"usage-groups-"))
-  const app=usageArchive(dir,"acode"), box=usageArchive(dir,"box/studio")
-  const remote=usageArchive(path.join(dir,"other"),"acode")
+  const app=usageArchive(dir,"clanker"), box=usageArchive(dir,"box/studio")
+  const remote=usageArchive(path.join(dir,"other"),"clanker")
   t.after(()=>{
     for(const db of [app,box,remote])db.close()
     rmSync(dir,{recursive:true,force:true,maxRetries:3})
@@ -24,7 +24,7 @@ function fixture(t) {
       tokens:100,input:80,output:20,cached:40,write:10,amount:1,...props}]})
   }
   add(app,"alpha","codex",{})
-  add(box,"bravo","acode",{provider:"anthropic",model:"model-b",input:60,output:40,write:0,cached:30,child:true,amount:3})
+  add(box,"bravo","clanker",{provider:"anthropic",model:"model-b",input:60,output:40,write:0,cached:30,child:true,amount:3})
   add(remote,"charlie","codex",{time:now-2*hour,amount:2})
   app.peers.ingest(remote.peers.page(0))
   return {app,add}
@@ -49,10 +49,10 @@ test("each split preserves the same events, prices, filters and running totals",
     for(const metric of split==="tokens"?["tokens"]:["tokens","amount"]) {
       const cumulative=usageBins(data.bins,metric,true)
       for(const row of [data,...data.bins])
-        assert.equal(series.reduce((a,s)=>a+usageSourceValue(row,s)[metric],0),row.acode[metric]+row.box[metric])
+        assert.equal(series.reduce((a,s)=>a+usageSourceValue(row,s)[metric],0),row.clanker[metric]+row.box[metric])
       for(const s of series)assert.equal(usageSourceValue(cumulative.at(-1),s)[metric],usageSourceValue(data,s)[metric])
     }
-    const ids=[sessionKey("acode","alpha"), sessionKey("box/studio","bravo")]
+    const ids=[sessionKey("clanker","alpha"), sessionKey("box/studio","bravo")]
     const selected=read(split,{sessionIds:ids.join(","),provider:"anthropic",source:"box"})
     assert.equal(selected.total.tokens,100)
     assert.equal(Object.values(sums(selected)).reduce((a,b)=>a+b,0),100)
@@ -66,7 +66,7 @@ test("each split preserves the same events, prices, filters and running totals",
 
 test("missing and inconsistent token categories cannot inflate the chart",t=>{
   const {app,add}=fixture(t)
-  add(app,"legacy","acode",{tokens:77,input:0,output:0,write:0,cached:0,amount:null})
+  add(app,"legacy","clanker",{tokens:77,input:0,output:0,write:0,cached:0,amount:null})
   add(app,"inconsistent","codex",{tokens:15,input:15,output:0,cached:14,write:6})
   const data=app.read({split:"tokens"},now)
   assert.equal(sums(data).Unclassified,92)
@@ -132,7 +132,7 @@ test("quota groups apportion only observed local increases and leave unrelated u
   }
   assert.deepEqual(portions("model"),{Unallocated:30,alpha:3,beta:7})
   assert.deepEqual(portions("role"),{Unallocated:30,"Main agent":3,Subagents:7})
-  assert.deepEqual(portions("role",{session:sessionKey("acode","new-main")}),{Unallocated:37,"Main agent":3})
+  assert.deepEqual(portions("role",{session:sessionKey("clanker","new-main")}),{Unallocated:37,"Main agent":3})
   assert.deepEqual(portions("machine"),{Unallocated:30,Desk:10})
   assert.deepEqual(portions("session"),{Unallocated:30,"Chat new-main · Clanker-Code · Desk":3,"Chat new-worker · Clanker-Code · Desk":7})
   assert.deepEqual(portions("total"),{})

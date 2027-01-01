@@ -31,22 +31,22 @@ test("usage snapshots retain inference identity across windows, forks and correc
     const line = value => JSON.stringify(value) + "\\n"
     const read = async (id, engine, sample = cumulativeSpend) => {
       const events = []
-      const { total } = await sample(id, cwd, engine, "", () => "acode", [], undefined, value => events.push(value))
+      const { total } = await sample(id, cwd, engine, "", () => "clanker", [], undefined, value => events.push(value))
       return { events, total, rows: events.at(-1).rows }
     }
 
     const usage = { provider: "ollama", model: "local", input: 5, cached: 3, write: 3, output: 2, extra: "private" }
     const turns = [{ type: "assistant", id: "turn", start: time-1, end: time,
       acodeUsage: [usage, { ...usage, time: time+1 }] }]
-    writeConversation("first", cwd, "acode", turns)
-    writeConversation("fork", cwd, "acode", turns.map(({acodeUsage,...turn})=>({...turn,clankerUsage:acodeUsage})))
-    const original = await read("first", "acode")
-    assert.deepEqual(original.rows[0], { key: "acode/turn/0", time, provider: "ollama", model: "local",
+    writeConversation("first", cwd, "clanker", turns)
+    writeConversation("fork", cwd, "clanker", turns.map(({acodeUsage,...turn})=>({...turn,clankerUsage:acodeUsage})))
+    const original = await read("first", "clanker")
+    assert.deepEqual(original.rows[0], { key: "clanker/turn/0", time, provider: "ollama", model: "local",
       input: 5, output: 2, cached: 3, write: 2, tokens: 7, amount: 0, child: false, partial: false })
     assert.equal(original.rows[1].time, time+1)
     assert.notEqual(original.rows[1].key, original.rows[0].key)
-    assert.deepEqual((await read("fork", "acode")).rows, original.rows)
-    assert.deepEqual(original.total, (await cumulativeSpend("first", cwd, "acode", "")).total)
+    assert.deepEqual((await read("fork", "clanker")).rows, original.rows)
+    assert.deepEqual(original.total, (await cumulativeSpend("first", cwd, "clanker", "")).total)
 
     linkConversation("first", "second")
     const { main } = sessionFiles(cwd, "second")
@@ -55,7 +55,7 @@ test("usage snapshots retain inference identity across windows, forks and correc
       id:"msg", model:"fixture", content:"private", usage:{ input_tokens:5, output_tokens } } })
     writeFileSync(main, claude(1))
     const initial = await read("second")
-    assert.deepEqual(initial.events.map(e => [e.id,e.engine]), [["first","acode"],["second","claude"]])
+    assert.deepEqual(initial.events.map(e => [e.id,e.engine]), [["first","clanker"],["second","claude"]])
     appendFileSync(main, claude(8))
     const updated = await read("second")
     assert.equal(updated.rows.length, 1)

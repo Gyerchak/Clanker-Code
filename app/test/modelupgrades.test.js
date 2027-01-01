@@ -30,7 +30,7 @@ test("gateway routes, including Clanker-Code from either catalogue format, stay 
   ]
   const favorites = ["opencode/openai/gpt-6.2-sol", "acode/openai/gpt-6.2-sol", "acode/codex/gpt-6.2-sol", "openai/gpt-6.2-sol"]
   assert.deepEqual(upgradeFavorites(favorites, {}, sources).favorites,
-    ["opencode/openai/gpt-6.3-sol", "acode/openai/gpt-6.4-sol", "acode/codex/gpt-6.5-sol", "openai/gpt-6.2-sol"])
+    ["opencode/openai/gpt-6.3-sol", "clanker/openai/gpt-6.4-sol", "clanker/codex/gpt-6.5-sol", "openai/gpt-6.2-sol"])
 })
 
 test("Claude versions preserve context and snapshot choices, ignoring aliases and deprecated models", () => {

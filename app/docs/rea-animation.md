@@ -12,7 +12,7 @@ With REA-Media on, tool-capable agents receive two prompt parts: a short operati
 
 Agents run every upstream subcommand directly through the harness shell tool (for example Bash) with normal permission approvals. The process inherits the session working directory, your environment, user home, network access and preferences, like standalone `rea-video`. That includes VLM and provider configuration (`GEMINI_API_KEY`, `REA_VLM_BASE_URL`, `REA_VLM_API_KEY`, `REA_VLM_MODEL`), model cache selection (`REA_VIDEO_MODELS`), upstream preferences and correction memory under `~/.rea-video`, and browser configuration for PDF output. Use an upstream `--env-file` when a provider file is needed; never paste secrets into the conversation.
 
-Clanker-Code appends the selected Python environment's scripts folder (`.../.venv/bin` on Linux and macOS, `.../.venv/Scripts` on Windows) to the app session PATH. The upstream `rea-video` and `videomd` commands resolve by name in agent shells and child harnesses, while existing PATH entries stay first so system Python commands are not shadowed. Shell profiles are not edited. Changing **Python runtime** refreshes the app PATH; external harness processes that were already running need a restart to inherit it. The prompt still includes the absolute command as a fallback.
+When the selected environment provides executable commands, Clanker-Code appends its scripts folder to the app session PATH. Your original PATH entries stay first. Use the absolute command shown in **/rea-media** if another installation takes precedence. Restart running external harnesses after changing Python so they inherit the updated PATH.
 
 All 29 upstream subcommands are available, including `survey`, `decompose`, `probe`, `summary`, `review`, `apply-review`, `moments`, `tiles`, `frames`, `compare`, `plan`, `models`, `remake`, `remake-plan`, `remake-run`, `drive`, `code-remake`, `capsule`, `pdf`, `prefs`, `memory`, `stems`, `asr`, `eval` and `correct`. A typical flow from the upstream skill is:
 
@@ -36,7 +36,7 @@ Chat has no tools. External agents control their own tool calls. Clanker-Code no
 - **Set up missing tools…** opens `/setup-tools` scoped to REA-Media when the runtime or FFmpeg is missing.
 - **Check installation** reads installation metadata without starting Python. It reports the Python path, version and any missing package or FFmpeg/ffprobe error.
 - **Python runtime** selects an absolute Python executable. Leave it blank to auto-detect. `CLANKER_REA_ANIMATION_PYTHON` supplies an environment override. Changing Python turns REA-Media off until the next successful check.
-- **CLI command** copies the detected command — the console script beside the interpreter (`/path/to/.venv/bin/rea-video`) or the fallback `python -m rea_video`. Both that console script and `videomd` are also appended to the session PATH via the interpreter's scripts folder.
+- **CLI command** copies the executable `rea-video` script beside the selected interpreter. If the script is missing or cannot run, it copies the selected Python command with `-m rea_video`.
 - **Setup and upstream skill** explains the runtime, scope and access rules.
 
 The custom analysis mode picker, time limit, local options, model inventory, local report preview and `Copy last report path` controls were removed. Use the upstream CLI flags and `rea-video prefs` / `rea-video memory` for those choices. The offline helper remains:

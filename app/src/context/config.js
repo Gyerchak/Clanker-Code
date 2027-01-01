@@ -1,4 +1,5 @@
 import { clankerEnv } from "./environment.js"
+import { normalizeClankerSettings } from "./identity.js"
 import { randomUUID } from "node:crypto"
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import path from "node:path"
@@ -105,7 +106,7 @@ export { configDir }
 const file = path.join(configDir, "config.json")
 
 function read()         {
-  return JSON.parse(readFileSync(file, "utf8"))
+  return normalizeClankerSettings(JSON.parse(readFileSync(file, "utf8")))
 }
 
 function load()         {
@@ -228,7 +229,7 @@ export function restoreSettings(file) {
     }))
   }
   saveSettings("before-restore")
-  replaceSettings(data.settings)
+  replaceSettings(normalizeClankerSettings(data.settings))
 }
 
 // A shared box resets a private copy. Never merge its changes into this process's main config on exit.
@@ -372,6 +373,7 @@ function writeConfigFile(destination,merged) {
 }
 
 function commitConfig(merged) {
+  normalizeClankerSettings(merged)
   writeConfigFile(file,merged)
   for (const key of Object.keys(config)) if (!(key in merged)) delete config[key]
   Object.assign(config, copy(merged))

@@ -1076,7 +1076,7 @@ export function DialogText(props) {
   let input
   const owner = {}
   const save = () => props.onConfirm(input?.plainText ?? "")
-  mirror(owner, { kind:"prompt", multiline:true, confirmLabel:props.confirmLabel, title:plain(props.title), placeholder:props.placeholder, value:props.value ?? "" },
+  mirror(owner, { kind:"prompt", multiline:true, localOnly:!!props.localOnly, confirmLabel:props.confirmLabel, title:plain(props.title), placeholder:props.placeholder, value:props.value ?? "" },
     { confirm:({text}) => props.onConfirm(String(text ?? "")), close:() => dialog.pop() })
   onCleanup(() => unmirror(owner))
   useLayer({ priority:101, commands:()=>[], handler:event => {

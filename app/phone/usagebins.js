@@ -19,7 +19,7 @@ export function usageBins(bins, metric, cumulative, before) {
   }
   // A page is a view into the selected period. Carry earlier activity into
   // its first column, including series with no events on this page.
-  const clanker = running(before?.acode), box = running(before?.box)
+  const clanker = running(before?.clanker), box = running(before?.box)
   const init = rows => new Map(Object.entries(rows ?? {}).map(([id,row])=>[id,running(row)]))
   const sources = init(before?.bySource), sessions = init(before?.bySession), groups = init(before?.byGroup)
   function roll(series, rows) {
@@ -28,15 +28,18 @@ export function usageBins(bins, metric, cumulative, before) {
   }
   return bins.map(b => {
     const bySource = roll(sources, b.bySource), bySession = roll(sessions, b.bySession), byGroup = roll(groups, b.byGroup)
-    // The archive uses "acode" as the stable source ID for Clanker-Code.
-    return { ...b, acode: clanker(b.acode), box: box(b.box),
+    return { ...b, clanker: clanker(b.clanker), box: box(b.box),
       ...(bySource && {bySource}), ...(bySession && {bySession}), ...(byGroup && {byGroup}) }
   })
 }
 
 const emptyUsage = {tokens: 0, amount: 0, partial: false, input: 0, output: 0, cached: 0, write: 0, subTokens: 0}
 const ownRow = (rows, key) => rows && Object.hasOwn(rows, key) ? rows[key] : undefined
-export const usageScopes = {all: "All sources", acode: "Clanker-Code", box: "All boxes"}
+export function usageLabel(key, value) {
+  if (key === "engine" && value === "clanker") return "Clanker-Code"
+  return key === "model" ? value.replace(/^clanker[/]/, "Clanker-Code/") : value
+}
+export const usageScopes = {all: "All sources", clanker: "Clanker-Code", box: "All boxes"}
 const palette = ["#4c94e8", "#db784f", "#35a985", "#af78d4", "#c79b33", "#d3658a", "#28a2b5", "#839b44",
   "#dc683c", "#9e88ee", "#349784", "#c268b7", "#5a9ed2", "#b48735", "#477bb4", "#dd897c"]
 
@@ -48,14 +51,14 @@ function hash(text) {
 
 export function usageSources(data) {
   if (!data?.sources?.length) return [
-    {id: "acode", kind: "acode", name: "Clanker-Code", label: "Clanker-Code", color: palette[0], aggregate: true},
+    {id: "clanker", kind: "clanker", name: "Clanker-Code", label: "Clanker-Code", color: palette[0], aggregate: true},
     {id: "box", kind: "box", name: "Clanker-Box", label: "Clanker-Box", color: palette[3], aggregate: true},
   ]
   const taken = new Set()
   const colors = new Map()
   // Give local Clanker-Code the first blue. Use contrasting hues before
   // repeating a color family, independent of filters or result ordering.
-  const order = item => !item.local ? 2 : item.kind === "acode" ? 0 : 1
+  const order = item => !item.local ? 2 : item.kind === "clanker" ? 0 : 1
   for (const source of [...data.sources].sort((a, b) => order(a)-order(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
     const seed = hash((source.machineId ?? "") + "\0" + source.id)
     const color = seriesColor(taken, seed)
@@ -168,10 +171,10 @@ export function usageScalePeak(data, bins, sources, metric, mode, local = true, 
 
 export function calendarCells(bins, metric) {
   const first = new Date(bins[0]?.date + "T00:00:00Z").getUTCDay() || 0
-  const peak = bins.reduce((top,bin)=>Math.max(top,bin.acode[metric]+bin.box[metric]),0)
+  const peak = bins.reduce((top,bin)=>Math.max(top,bin.clanker[metric]+bin.box[metric]),0)
   return bins.map((bin,index)=>{
     const column = first+index
-    const value = bin.acode[metric]+bin.box[metric]
+    const value = bin.clanker[metric]+bin.box[metric]
     return {bin,index,week:Math.floor(column/7),day:column%7,
       level:value>0 ? Math.max(1,Math.ceil(4*Math.sqrt(value/peak))) : 0}
   })

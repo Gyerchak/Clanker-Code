@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process"
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs"
+import { accessSync, constants, readFileSync, realpathSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, dirname, isAbsolute, join } from "node:path"
 import { clankerEnv } from "../env.mjs"
@@ -9,7 +9,32 @@ export const REA_SERVER_NAME = "rea"
 
 let remembered
 
+// Settings, startup and the prompt builder share discovery. A path alone
+// cannot identify a runtime after an upgrade or a virtual environment move.
 const nodeChecks = new Map()
+const metadata = new Map()
+
+function signature(stat) {
+  return [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join("/")
+}
+
+function remember(cache, key, value) {
+  if (!cache.has(key) && cache.size >= 24) cache.delete(cache.keys().next().value)
+  cache.set(key, value)
+}
+
+function packageData(file, select) {
+  try {
+    const stat = statSync(file)
+    if (!stat.isFile() || stat.size > 2 * 1024 * 1024) return
+    const key = signature(stat)
+    const previous = metadata.get(file)
+    if (previous?.key === key) return previous.value
+    const value = select(JSON.parse(readFileSync(file, "utf8")))
+    remember(metadata, file, { key, value })
+    return value
+  } catch { metadata.delete(file) }
+}
 
 function nodeVersion(version) {
   return String(version ?? "").trim().replace(/^v/, "").match(/^(\d+)\.(\d+)\.(\d+)/)?.slice(1).map(Number)
@@ -26,21 +51,30 @@ export function nodeSupportsRea(version) {
 
 function nodeAvailable(nodePath) {
   if (typeof nodePath !== "string" || !isAbsolute(nodePath)) return false
-  if (nodeChecks.has(nodePath)) return nodeChecks.get(nodePath)
-  let available = false
   try {
+    const stat = statSync(nodePath)
+    if (!stat.isFile()) return false
+    const key = signature(stat)
+    const previous = nodeChecks.get(nodePath)
+    if (previous?.key === key) return previous.available
+    accessSync(nodePath, process.platform === "win32" ? constants.R_OK : constants.X_OK)
+    let available
     if (nodePath === process.execPath) available = nodeSupportsRea(process.versions.node)
-    else if (existsSync(nodePath)) {
-      const result = spawnSync(nodePath, ["-v"], { encoding: "utf8", timeout: 1500, windowsHide: true })
-      available = result.status === 0 && nodeSupportsRea(result.stdout)
+    else {
+      const result = spawnSync(nodePath, ["-v"], {
+        encoding:"utf8", timeout:1500, maxBuffer:4096, windowsHide:true, stdio:["ignore","pipe","ignore"],
+        env:{ PATH:process.env.PATH, SystemRoot:process.env.SystemRoot },
+      })
+      if (result.status !== 0) return false
+      available = nodeSupportsRea(result.stdout)
     }
-  } catch {}
-  nodeChecks.set(nodePath, available)
-  return available
+    remember(nodeChecks, nodePath, { key, available })
+    return available
+  } catch { nodeChecks.delete(nodePath); return false }
 }
 
-export function defaultReaCliPath() {
-  const data = isAbsolute(process.env.XDG_DATA_HOME || "") ? process.env.XDG_DATA_HOME : join(homedir(), ".local/share")
+export function defaultReaCliPath(env = process.env) {
+  const data = isAbsolute(env.XDG_DATA_HOME || "") ? env.XDG_DATA_HOME : join(env.HOME || env.USERPROFILE || homedir(), ".local/share")
   return join(data, "clanker-code/tools/rea/node_modules/rea-agents/scripts/rea.mjs")
 }
 
@@ -55,23 +89,23 @@ export function rememberReaRuntime(runtime) {
 function installedPackage(cliPath) {
   if (typeof cliPath !== "string" || !isAbsolute(cliPath)) return
   try {
-    const cli = realpathSync(cliPath)
+    const cli = realpathSync.native(cliPath)
     if (!statSync(cli).isFile() || basename(cli) !== "rea.mjs" || basename(dirname(cli)) !== "scripts") return
     const root = dirname(dirname(cli))
-    const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
-    if (pkg?.name !== "rea-agents" || pkg.version !== REA_VERSION) return
-    return { cliPath: cli, root, version: pkg.version }
+    const version = packageData(join(root, "package.json"), pkg => pkg?.name === "rea-agents" && pkg.version)
+    if (version === REA_VERSION) return { cliPath: cli, root, version }
   } catch {}
 }
 
-export function reaRuntime(settings = {}) {
-  const cliPath = settings?.cliPath || clankerEnv("REA_CLI") || defaultReaCliPath()
+export function reaRuntime(settings = {}, env = process.env) {
+  if (settings?.needsCheck) return
+  const cliPath = settings?.cliPath || clankerEnv("REA_CLI", env) || defaultReaCliPath(env)
   const pkg = installedPackage(cliPath)
   if (!pkg) return
-  const explicitNode = settings?.nodePath || clankerEnv("REA_NODE")
+  const explicitNode = settings?.nodePath || clankerEnv("REA_NODE", env)
   let nodePath
   if (explicitNode !== undefined && explicitNode !== "") {
-    if (typeof explicitNode !== "string" || !isAbsolute(explicitNode) || !existsSync(explicitNode)) return
+    if (!nodeAvailable(explicitNode)) return
     nodePath = explicitNode
   } else if (remembered?.cliPath === pkg.cliPath && nodeAvailable(remembered.nodePath)) {
     nodePath = remembered.nodePath
@@ -86,31 +120,22 @@ export function reaServerAvailable(settings = {}) {
   return !!reaRuntime(settings)
 }
 
-const catalogs = new Map()
-
-function cachedCatalog(runtime) {
-  const file = join(runtime.root, "dist", "mcp-catalog.json")
-  let stat
-  try { stat = statSync(file) } catch { return }
-  const key = `${stat.mtimeMs}:${stat.size}`
-  const previous = catalogs.get(file)
-  if (previous?.key === key) return previous.catalog
-  let catalog
+export function reaSkillPath(runtime) {
+  if (!runtime?.root) return
+  const skill = join(runtime.root, "skills", "reverse-engineer-anything", "SKILL.md")
   try {
-    const parsed = JSON.parse(readFileSync(file, "utf8"))
-    if (parsed?.info?.name === "rea" && parsed.info.version === REA_VERSION &&
-        typeof parsed.instructions === "string" && parsed.instructions.trim()) catalog = parsed
+    if (statSync(skill).isFile() && realpathSync.native(skill) === skill) return skill
   } catch {}
-  catalogs.set(file, { key, catalog })
-  return catalog
 }
 
 // The upstream MCP server sends this same text in its initialize response.
 export function reaServerInstructions(settings = {}) {
   const runtime = reaRuntime(settings)
   if (!runtime) return
-  const catalog = cachedCatalog(runtime)
-  return catalog?.instructions?.trim() || undefined
+  return packageData(join(runtime.root, "dist", "mcp-catalog.json"), parsed => {
+    if (parsed?.info?.name === "rea" && parsed.info.version === REA_VERSION &&
+        typeof parsed.instructions === "string" && parsed.instructions.trim()) return parsed.instructions
+  })
 }
 
 // A stdio MCP server is spawned exactly like standalone rea-agents: the

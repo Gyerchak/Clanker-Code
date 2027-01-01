@@ -100,7 +100,7 @@ In the paired phone client open **Settings → Studio workflows** or **Creative 
 
 ## Reuse a private reference
 
-Run these commands from the tools directory. For the box library, run the box's own `tools/studio.mjs` wrapper or set `CLANKER_BOX_DIR` to its root. The box uses `$CLANKER_BOX_DIR/assets` exclusively. Outside a box the default is `$XDG_DATA_HOME/clanker-code/assets`, normally `~/.local/share/clanker-code/assets`. The workspace's `assets` shortcut points there. Studio accepts the corresponding legacy `ACODE_*` settings when the `CLANKER_*` variable is unset.
+Run these commands from the tools directory. For the box library, run the box's own `tools/studio.mjs` wrapper or set `CLANKER_BOX_DIR` to its root. The box uses `$CLANKER_BOX_DIR/assets` exclusively. Outside a box the default is `$XDG_DATA_HOME/clanker-code/assets`, normally `~/.local/share/clanker-code/assets`. The workspace's `assets` shortcut points there. Studio gives `CLANKER_*` values priority over settings from earlier versions.
 
 ```sh
 node studio.mjs assets init

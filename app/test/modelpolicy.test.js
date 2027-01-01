@@ -36,6 +36,7 @@ test("route exclusions cover gateway prefixes, tagged local models, tuple select
   const providers = { bridge:{ baseURL:"https://test.invalid/grok/v1" } }
   assert.ok(routeExcluded("opencode/bridge/opaque", providers))
   assert.ok(routeExcluded("acode/bridge/opaque", providers))
+  assert.ok(routeExcluded("clanker/bridge/opaque", providers))
   assert.throws(() => fallbackModels("plain, x-ai/opaque"))
 })
 
@@ -97,7 +98,7 @@ test("ACP aliases, automatic metadata refresh, custom routes and streams reject 
     await p.refreshProviders({discover:false})
     assert.ok(requests.every(url=>!url.includes("x.ai")))
     assert.ok(p.routeExcluded("opencode/mock/opaque"))
-    assert.deepEqual(p.modelRoutes("acode").filter(r=>r.value.startsWith("acode/mock/")).map(r=>r.value),["acode/mock/plain"])
+    assert.deepEqual(p.modelRoutes("clanker").filter(r=>r.value.startsWith("clanker/mock/")).map(r=>r.value),["clanker/mock/plain"])
     requests.length=0
     assert.deepEqual(p.modelVariants("ollama/grok:latest"),[])
     for (const call of [

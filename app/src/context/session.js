@@ -1,4 +1,4 @@
-import { CLANKER_ENGINE, CLANKER_MODEL_PREFIX, CLANKER_MCP } from "./identity.js"
+import { CLANKER_ENGINE, CLANKER_MODEL_PREFIX, CLANKER_MCP, canonicalEngine, canonicalModel } from "./identity.js"
 import { clankerEnv } from "./environment.js"
 import { assignmentFile, projectInstructions } from "./workerfiles.js"
 import { inspectionReminders } from "./rea-policy.js"
@@ -620,6 +620,7 @@ export function errorMessage(error         ) {
 }
 
 export function prettyModel(id        ) {
+  id = canonicalModel(id)
   // DeepSeek Harness's model ids are opaque selectors ("[\"deepseek-official\",\"deepseek-v4-flash\"]"): read as
   // the name it lists for that model, or as its plain model part.
   if (id.startsWith("[")) {
@@ -2400,7 +2401,7 @@ function subagentHooks(main              , effort                               
 /** The harness a stored conversation belongs to (by the model it was saved with), or undefined for Claude Code. */
 export function harnessSession(id                    ) {
   if (!id) return undefined
-  const made = config.sessionEngines?.[id]
+  const made = canonicalEngine(config.sessionEngines?.[id])
   if (made) return made === "claude" ? undefined : made
   if (id.startsWith("ses_")) return "opencode"
   // Older sessions have no record: one Claude Code wrote a transcript for is Claude Code's, whatever its model now.
@@ -2637,8 +2638,8 @@ export function createSession(seed             ) {
     permissions: [],
     questions: [],
     elicitations: [],
-    model: seed.model ?? config.model ?? DEFAULT_MODEL,
-    effort: seed.effort ?? storedEffort(seed.model ?? config.model ?? DEFAULT_MODEL),
+    model: canonicalModel(seed.model ?? config.model ?? DEFAULT_MODEL),
+    effort: seed.effort ?? storedEffort(canonicalModel(seed.model ?? config.model ?? DEFAULT_MODEL)),
     mode: seed.mode ?? "default",
     models: from ? [...from.models] : [...claudeModels],
     nativeOptions: [],
@@ -3122,6 +3123,7 @@ export function createSession(seed             ) {
     ]
     const own = clankerServer(api)
     const requestedScopes = [...normalizeScopes(options.mcpScopes ?? options.github)]
+    const offeredAt = mcpRevision
     const mcp = sessionMcpPlan("claude", requestedScopes, sessionKey)
     showMcp(mcp.rows)
     log("start", JSON.stringify({ model: store.model, resume: options.resume, resumeAt: options.resumeAt, sessionId: options.sessionId, fork: options.fork, continue: options.continue }))
@@ -3193,6 +3195,7 @@ export function createSession(seed             ) {
     try {
       const init = await q.initializationResult()
       if (gen !== generation) return
+      if (offeredAt !== mcpRevision) return restart()
       // What this conversation's recorded prompt holds now (under its own id, a fork's new one included). A note that
       // couldn't go out isn't counted: the next start tries again.
       if (!goneNote || noteSent) rememberPromptParts(store.sessionID ?? sessionKey, instructionParts)
@@ -3372,6 +3375,7 @@ export function createSession(seed             ) {
 
   /** Restart the Claude Code process keeping the conversation (used when behaviour settings change). */
   let restartAfterTurn = false
+  let mcpRevision = 0
   async function restart(force = false) {
     if (force) {
       // From any state (stuck, dead, starting forever): end the process and start again with the conversation.
@@ -3428,6 +3432,7 @@ export function createSession(seed             ) {
     if (harness.id === "codex") startCodexLedger(codexActivity, allSessions)
     setStore("commands", [])
     const requestedScopes = [...normalizeScopes(options.mcpScopes ?? options.github)]
+    const offeredAt = mcpRevision
     const mcp = sessionMcpPlan(harness.id, requestedScopes, resume ?? store.sessionID)
     showMcp(mcp.rows)
     setStore("agents", [])
@@ -3833,6 +3838,7 @@ export function createSession(seed             ) {
           config.harnessTitles = { ...config.harnessTitles, [id]:config.harnessTitles[source] }
         handedFrom = undefined
       }
+      const reconnect = offeredAt !== mcpRevision
       batch(() => {
         setStore("sessionID", id)
         if (resume) setStore("restoreID", id)
@@ -3840,8 +3846,8 @@ export function createSession(seed             ) {
         setStore("modelId", model.slice(model.lastIndexOf("/") + 1))
         if (harness.id === "codex" && !oc.contextReported)
           predictCodexContext(model, resume === id ? restored ?? store.context?.tokens ?? 0 : 0)
-        setStore("ready", true)
-        setStore("booting", false)
+        setStore("ready", !reconnect)
+        setStore("booting", reconnect)
         setStore("authRequired", undefined)
       })
       // The adapter may have replaced an empty or unavailable native thread.
@@ -3860,6 +3866,9 @@ export function createSession(seed             ) {
       rememberSessionEffort(id, store.effort)
       markHarnessSession(harness.id, id)
       if (resume !== id && (resume || unsent.length || draft.text || config.harnessTitles?.[id])) emit("replaced")
+      // Settings may have changed during session/load. Keep held prompts
+      // queued until the replacement has the requested server list.
+      if (reconnect) return start({ resume:id, mcpScopes:requestedScopes })
       // One read subscribes this connection to subsequent quota/status_update events.
       if (caps.quota) {
         const refresh = async () => {
@@ -4834,10 +4843,17 @@ export function createSession(seed             ) {
     }
     if (!bridge || !tools.some((t) => t.name === "todowrite")) skip.add("planning")
     const reaSettings = presetReaSettings(config, id)
+    // The built-in client has a real initialize response. Use it after
+    // connection and do not claim access when discovery failed.
+    const direct = store.engine === CLANKER_ENGINE && oc?.client?.mcp
+    const hasRea = reaSettings?.enabled === true && (direct
+      ? direct.statuses().some(row => row.name === "rea" && row.status === "connected")
+      : reaServerAvailable(reaSettings))
     const context = {
       sessionId: id, session: api,
       serverAvailable: !!bridge && tools.some(t => t.name === "server_start"),
-      reaAvailable: reaSettings?.enabled === true && reaServerAvailable(reaSettings),
+      reaAvailable: hasRea,
+      reaInstructions: hasRea && direct ? direct.instructions().find(row => row.name === "rea")?.instructions : undefined,
       // Shell access is supplied by the active harness, not by a Clanker tool.
       // Built-in Chat skips these prompt parts below.
       reaAnimationAvailable: true,
@@ -6075,6 +6091,7 @@ export function createSession(seed             ) {
 
   let switchingModel = false
   async function setModel(value) {
+    value = canonicalModel(value)
     if (disposed) return false
     if (routeExcluded(value, config.providers)) {
       alertProvider(routeBrand(value, config.providers))
@@ -6305,15 +6322,16 @@ export function createSession(seed             ) {
   // Reconnect only the affected harness. A running task must finish with
   // its current tool list, even if a different tab changed the settings.
   function reloadMcp() {
+    if (store.booting) { mcpRevision++; return }
     if (!current && !oc) return refreshMcp()
     if (store.status === "running") { restartAfterTurn = true; return }
-    if (store.booting || store.pause || store.authRequired || store.fatal) return refreshMcp()
+    if (store.pause || store.authRequired || store.fatal) return refreshMcp()
     return restart()
   }
 
   async function toggleMcp(name, enabled) {
     const server = store.mcp.find(item => item.name === name)
-    if (!server) return
+    if (!server || server.rea) return
     if (server.managed) {
       const engine = store.engine || "claude"
       const selected = {...config.mcpAccess?.[engine]}
@@ -6475,7 +6493,7 @@ export function createSession(seed             ) {
     if (engine) {
       resetTranscript()
       title = config.harnessTitles?.[id] ?? title
-      const used = config.sessionModels?.[id]
+      const used = canonicalModel(config.sessionModels?.[id])
       const indexed = !used && engine === "codex" ? codexStats(id, store.cwd) : undefined
       modeNote = undefined
       instructed = !!config.sessionAgentMode?.[id]
@@ -6528,7 +6546,7 @@ export function createSession(seed             ) {
       setStore("title", title)
       // A Claude transcript without a model must not inherit the previous
       // tab's native engine. A deliberate "use current model" is applied below.
-      setStore("model", config.sessionModels?.[id] ?? "default")
+      setStore("model", canonicalModel(config.sessionModels?.[id]) ?? "default")
       setStore("view", "session")
       // An existing conversation keeps its own mode (none saved: Build).
       setStore("agentMode", config.sessionAgentMode?.[id])

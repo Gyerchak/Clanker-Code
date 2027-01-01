@@ -1,16 +1,22 @@
 // A trusted pair exchanges dated accounting rows only. Machine and box
 // names are labels. Paths, session titles, prompts and credentials stay local.
 import { randomBytes, createHash } from "node:crypto"
+import { CLANKER_ENGINE, CLANKER_MODEL_PREFIX, LEGACY_ENGINE, canonicalEngine, canonicalModel } from "./identity.js"
 import { hostname } from "node:os"
 
 const batch = 512
 const idPattern = /^[a-f0-9]{32}$/
-const sourcePattern = /^(acode|box(?:\/[a-zA-Z0-9_-]{1,96})?)$/
+// V1 peers without clankerIds still require the original source code. The
+// same spelling is part of the pre-existing session and event hash inputs.
+export const legacyCode = code => code === CLANKER_ENGINE ? LEGACY_ENGINE : code
+export const legacyKey = key => typeof key === "string" && key.startsWith(CLANKER_MODEL_PREFIX)
+  ? LEGACY_ENGINE + key.slice(CLANKER_ENGINE.length) : key
+const validSource = code => canonicalEngine(code) === CLANKER_ENGINE || /^box(?:\/[a-zA-Z0-9_-]{1,96})?$/.test(code)
 const valid = n => Number.isSafeInteger(n) && n >= 0
 const clean = (s, max=80) => typeof s === "string" ? s.replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, " ").trim().slice(0,max) : ""
 const digest = s => createHash("sha256").update(s).digest("hex").slice(0,32)
-const localLabel = code => code === "acode" ? "Clanker-Code" : code === "box" ? "Earlier boxes" : "Box"
-const kind = code => code === "acode" ? "acode" : "box"
+const localLabel = code => code === CLANKER_ENGINE ? "Clanker-Code" : code === "box" ? "Earlier boxes" : "Box"
+const kind = code => code === CLANKER_ENGINE ? CLANKER_ENGINE : "box"
 const fail = () => { throw new RangeError("Invalid usage history page") }
 
 export function usagePeers(db, transaction) {
@@ -25,7 +31,7 @@ export function usagePeers(db, transaction) {
   // windows while they wait for their own live update.
   const link = db.prepare("INSERT OR IGNORE INTO history_origin VALUES (?,?)")
   function attribute(session,code) {
-    if (code !== "acode" && code !== "box") link.run(session,code)
+    if (code !== CLANKER_ENGINE && code !== "box") link.run(session,code)
   }
   const getMachine = db.prepare("SELECT id,label FROM history_machine WHERE slot=1")
   function machine() {
@@ -41,12 +47,12 @@ export function usagePeers(db, transaction) {
     DO UPDATE SET label=excluded.label WHERE excluded.label!=label`)
   function registerBox(id,name) {
     const code = "box/" + id
-    if (sourcePattern.test(code) && clean(name)) register.run(code,clean(name))
+    if (validSource(code) && clean(name)) register.run(code,clean(name))
   }
   function localSources() {
-    const sources = new Map([["acode","Clanker-Code"]])
+    const sources = new Map([[CLANKER_ENGINE,"Clanker-Code"]])
     for (const {source} of db.prepare("SELECT DISTINCT coalesce(o.code,s.source) AS source FROM sessions s LEFT JOIN history_origin o ON o.session_id=s.id WHERE o.code IS NULL OR o.code NOT LIKE 'peer:%'").iterate())
-      if (sourcePattern.test(source)) sources.set(source,localLabel(source))
+      if (validSource(source)) sources.set(canonicalEngine(source),localLabel(canonicalEngine(source)))
     for (const {code,label} of db.prepare("SELECT * FROM history_boxes ORDER BY code").iterate()) sources.set(code,label)
     return Array.from(sources, ([code,name])=>({code,name}))
   }
@@ -54,6 +60,8 @@ export function usagePeers(db, transaction) {
     const home = machine()
     const rows = new Map()
     const put = (id,machine,code,name,local) => {
+      code = canonicalEngine(code)
+      if (code === CLANKER_ENGINE) name = localLabel(code)
       const key = local ? code : "peer:"+id+":"+code
       rows.set(key, {id:id+":"+code,name,kind:kind(code),machineId:id,machine,local})
     }
@@ -89,7 +97,7 @@ export function usagePeers(db, transaction) {
     if (!idPattern.test(id) || id === machine().id) throw new RangeError("Select a different Clanker-Code computer")
     return last.get(id)?.cursor ?? 0
   }
-  function page(after) {
+  function page(after, clankerIds=true) {
     if (!valid(after)) fail()
     journal()
     const rows = db.prepare(`SELECT c.seq,a.event,a.session,coalesce(o.code,s.source) AS source,s.engine,a.at,a.provider,a.model,
@@ -98,7 +106,14 @@ export function usagePeers(db, transaction) {
       WHERE c.seq>? ORDER BY c.seq LIMIT ?`).all(after,batch + 1)
     const more = rows.length > batch
     if (more) rows.pop()
-    return {version:1,machine:machine(),sources:localSources(),after,more,rows}
+    const code = clankerIds ? canonicalEngine : legacyCode
+    const sources = localSources().map(s => ({...s,code:code(s.code)}))
+    for (const row of rows) {
+      row.source = code(row.source)
+      row.engine = code(row.engine)
+      row.model = clankerIds ? canonicalModel(row.model) : legacyKey(row.model)
+    }
+    return {version:1,machine:machine(),sources,after,more,rows}
   }
 
   function ingest(packet) {
@@ -108,12 +123,12 @@ export function usagePeers(db, transaction) {
       !Array.isArray(packet.sources) || packet.sources.length > 4096) fail()
     const codes = new Map()
     for (const s of packet.sources) {
-      if (typeof s?.code !== "string" || !sourcePattern.test(s.code) || !clean(s.name) || codes.has(s.code)) fail()
-      codes.set(s.code,clean(s.name))
+      if (typeof s?.code !== "string" || !validSource(s.code) || !clean(s.name) || codes.has(canonicalEngine(s.code))) fail()
+      codes.set(canonicalEngine(s.code),clean(s.name))
     }
     let previous = packet.after
     for (const row of packet.rows) {
-      if (!row || !valid(row.seq) || row.seq <= previous || !codes.has(row.source) ||
+      if (!row || !valid(row.seq) || row.seq <= previous || !codes.has(canonicalEngine(row.source)) ||
         typeof row.event !== "string" || !idPattern.test(row.event) ||
         typeof row.session !== "string" || !idPattern.test(row.session) ||
         !valid(row.at) || !row.at || row.at > Date.now()+60000 ||
@@ -134,12 +149,13 @@ export function usagePeers(db, transaction) {
       const activity = db.prepare("INSERT OR REPLACE INTO activity VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
       for (const r of packet.rows) {
         if (r.seq <= latest) continue
-        const sid = digest("peer:"+id+":"+r.source+":"+r.session)
-        session.run(sid,kind(r.source),clean(r.engine,40))
-        attribute(sid,"peer:"+id+":"+r.source)
+        const source = canonicalEngine(r.source)
+        const sid = digest("peer:"+id+":"+legacyCode(source)+":"+r.session)
+        session.run(sid,kind(source),canonicalEngine(clean(r.engine,40)))
+        attribute(sid,"peer:"+id+":"+source)
         // Prefix all imported IDs. They cannot overwrite or be exported
         // as local rows, even if a peer sends an identical native ID.
-        activity.run(id+":"+r.event,sid,r.at,clean(r.provider,100),clean(r.model,180),
+        activity.run(id+":"+r.event,sid,r.at,clean(r.provider,100),canonicalModel(clean(r.model,180)),
           r.tokens,r.input,r.output,r.cached,r.written,r.child,r.amount,r.partial)
         imported++
       }

@@ -1,3 +1,5 @@
+import { localStore } from "./storage.js"
+
 // The PC on the phone: its screen (H.264, decoded with WebCodecs) and sound (Opus) live, touches as the mouse, the
 // phone keyboard and voice typing into the focused place, the phone microphone as a PC microphone, screens and
 // virtual desktops, open windows, apps and files, and game controls. Everything runs only while this view is open:
@@ -20,13 +22,13 @@ const DEFAULT_GAME_KEYS = ["space", "shift", "e", "r", "q", "esc"]
 
 const store = (key, fallback) => {
   try {
-    const value = localStorage.getItem(`acode.desk.${key}`)
+    const value = localStore.getItem(`clanker.desk.${key}`)
     return value === null ? fallback : JSON.parse(value)
   } catch {
     return fallback
   }
 }
-const save = (key, value) => localStorage.setItem(`acode.desk.${key}`, JSON.stringify(value))
+const save = (key, value) => localStore.setItem(`clanker.desk.${key}`, JSON.stringify(value))
 
 const prefs = {
   mode: store("mode", "touchpad"), // touchpad | touch

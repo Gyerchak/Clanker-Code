@@ -23,6 +23,12 @@ export function videoInspection(config, id, installed = reaAnimationInstalled) {
 const clean = value => typeof value === "string" ? value.replace(/[\r\n\0]+/g,"") : ""
 const unavailable = "/rea-media"
 
+function installedCommand(info) {
+  const fallback = info.fallback && info.fallback !== info.command ? " Fallback: `" + info.fallback + "`." : ""
+  const onPath = info.cliPath ? " Use the bare `rea-video` name only if PATH resolves to this script." : ""
+  return "Installed command: `" + info.command + "`." + onPath + fallback
+}
+
 // Short operational guidance. Claude's SDK receives this reminder on each
 // ordinary prompt; the full upstream skill is sent separately once per profile.
 export function reaAnimationInstructions(settings, available = true, context = {}) {
@@ -38,12 +44,10 @@ export function reaAnimationInstructions(settings, available = true, context = {
   if (!skill)
     return "# REA-Media\nThe bundled rea-video skill is unavailable. Check the installation and mention " + unavailable + "."
   const workspace = clean(context.cwd)
-  const fallback = info.fallback && info.fallback !== info.command ? "Fallback: `" + info.fallback + "`." : ""
-  const onPath = info.cliPath ? " (on PATH as `rea-video`)" : ""
   const lines = [
     "# REA-Media · upstream rea-video",
     "Use the installed upstream `rea-video` CLI and its bundled skill for relevant authorized workspace videos before drawing conclusions about their production, motion, shot timing, edits or remake plans. Run it as a local command through the harness shell tool (for example Bash) with normal permission approvals. It inherits this session's working directory, environment (including VLM/provider configuration), user home, preferences, memory and network access, like standalone `rea-video`.",
-    "Installed command: `" + info.command + "`" + onPath + "." + (fallback ? " " + fallback : ""),
+    installedCommand(info),
     workspace ? "Workspace directory: " + workspace : "",
     "Upstream skill and references: `" + skill.dir + "` (resolve relative links such as `references/taxonomy.md` under this folder). The full upstream method is supplied in this session under “REA-Media · upstream rea-video skill”; follow it, including its review and verification rules.",
     Number.isFinite(settings?.guideFps) && settings.guideFps > 0
@@ -65,10 +69,9 @@ export function reaVideoInstructions(settings, available = true, context = {}) {
   const workspace = clean(context.cwd)
   return [
     "# REA-Media · upstream rea-video skill",
-    "Installed CLI command: `" + info.command + "`" + (info.cliPath ? " (also on PATH as `rea-video`)" : "") + "." +
-      (info.fallback && info.fallback !== info.command ? " Fallback: `" + info.fallback + "`." : ""),
+    installedCommand(info),
     workspace ? "Workspace directory: " + workspace : "",
-    "In the upstream skill below, run `rea-video` directly from PATH when available; otherwise use the installed command above wherever the text says `rea-video`. Resolve this skill’s relative links under " + JSON.stringify(skill.dir) + ".",
+    "Use the installed command above wherever the skill says `rea-video`. Resolve this skill’s relative links under " + JSON.stringify(skill.dir) + ".",
     skill.method,
   ].filter(Boolean).join("\n\n")
 }

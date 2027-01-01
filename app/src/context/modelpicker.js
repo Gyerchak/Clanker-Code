@@ -1,10 +1,10 @@
-import { CLANKER_ENGINE, CLANKER_MODEL_PREFIX } from "./identity.js"
+import { CLANKER_ENGINE, CLANKER_MODEL_PREFIX, canonicalEngine, canonicalModel, providerModel } from "./identity.js"
 import { allowedProvider, eligibleModels, excludedModel } from "./modelpolicy.js"
 
 // Picker and favorite policy. Session, billing and transcript layers still understand historical ids.
 const ranks = new Map(["openai", "codex", "anthropic", "claude", "google", "antigravity", "opencode", "opencode-zen", "opencode-go", "deepseek", "dsh"].map((id, i) => [id, i]))
 function rank(id) {
-  id = id.replace(/^acode\//, "")
+  id = providerModel(id)
   if (/^(?:opencode\/)?ollama(?:-local)?(?:\/|$)/.test(id)) return 100
   return ranks.get(id.split("/")[0]) ?? 50
 }
@@ -133,8 +133,10 @@ function favoriteRelease(value) {
 }
 
 export function upgradeFavorites(favorites = [], favoriteVariants = {}, providers = [], claudeModels = []) {
-  favorites = eligibleModels(favorites)
-  favoriteVariants = Object.fromEntries(Object.entries(favoriteVariants).filter(([id]) => !excludedModel(id)))
+  favorites = eligibleModels(favorites).map(canonicalModel)
+  favoriteVariants = Object.fromEntries(Object.entries(favoriteVariants).filter(([id]) =>
+    !excludedModel(id) && (canonicalModel(id) === id || !Object.hasOwn(favoriteVariants, canonicalModel(id))))
+    .map(([id, variants]) => [canonicalModel(id), variants]))
   if (!favorites.length) return { favorites, favoriteVariants, upgrades: [] }
   const newest = new Map()
   const usesClanker = favorites.some(value => typeof value === "string" && value.startsWith(CLANKER_MODEL_PREFIX))
@@ -146,9 +148,9 @@ export function upgradeFavorites(favorites = [], favoriteVariants = {}, provider
     if (!allowedProvider(provider.id, provider)) continue
     for (const model of provider.models) {
       if (model.deprecated || !model.id || excludedModel(model)) continue
-      const value = provider.id + "/" + model.id
+      const value = canonicalEngine(provider.id) + "/" + model.id
       offer(value)
-      if (usesClanker && provider.id !== CLANKER_ENGINE) offer(CLANKER_MODEL_PREFIX + value)
+      if (usesClanker && canonicalEngine(provider.id) !== CLANKER_ENGINE) offer(CLANKER_MODEL_PREFIX + value)
     }
   }
   for (const model of claudeModels) {

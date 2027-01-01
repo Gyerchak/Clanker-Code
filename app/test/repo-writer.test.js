@@ -7,15 +7,15 @@ import { commitMessage } from "../src/context/repo-auto.js"
 import { copilotModel, draftCommit } from "../src/context/repo-writer.js"
 
 const input = {action:"commit",count:2,files:["src/nav.js","test/nav.js"]}
-const options = {model:"acode/local/test",effort:"medium"}
+const options = {model:"clanker/local/test",effort:"medium"}
 function fake() {
   const calls = []
   const api = {
     config:{providers:{}},
     providers:{
       harnessModel(model) {
-        if (model.startsWith("codex/")) return {harness:{id:"codex",name:"Codex"},model:model.slice(6)}
-        if (model.startsWith("acode/")) return {harness:{builtin:true},model:model.slice(6)}
+        if (model.startsWith("codex/")) return {harness:{id:"codex",name:"Codex"},model:model.slice("codex/".length)}
+        if (model.startsWith("clanker/")) return {harness:{builtin:true},model:model.slice("clanker/".length)}
       },
       async directProvider(model,id,effort) { return {model,upstream:{id,effort}} },
     },

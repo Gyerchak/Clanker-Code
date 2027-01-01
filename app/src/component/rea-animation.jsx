@@ -1,8 +1,8 @@
 import path from "node:path"
 import { useRenderer } from "@opentui/solid"
-import { createSignal, onMount } from "solid-js"
+import { createMemo, createSignal } from "solid-js"
 import { copyText } from "../context/clipboard"
-import { reaAnimationStatus } from "../../tools/rea-animation/index.js"
+import { reaAnimationInfo } from "../../tools/rea-animation/runtime.js"
 import { config, configRevision, saveConfig } from "../context/config"
 import { reaAnimationInstructions, reaVideoInstructions, videoInspection } from "../context/rea-animation-policy.js"
 import { setupOption } from "../context/setup-tools"
@@ -14,10 +14,8 @@ import { openToolSetup } from "./tool-setup"
 const policy = (tab = active()) => (configRevision(), videoInspection(config, tab?.store.sessionID))
 const enabled = tab => policy(tab).enabled === true
 const settings = () => ({ pythonPath: config.reaAnimation?.pythonPath })
-let revision = 0
 
 function save(change) {
-  revision++
   config.reaAnimation = { ...config.reaAnimation, ...change }
   saveConfig()
   for (const tab of tabs()) tab.refreshProfile?.()
@@ -35,10 +33,8 @@ export function toggleReaAnimation() {
   return activate(true)
 }
 
-async function activate(value) {
-  const generation = ++revision
-  const info = await reaAnimationStatus(settings())
-  if (generation !== revision) return
+function activate(value) {
+  const info = reaAnimationInfo(settings())
   if (info.available) return save({ enabled:value })
   toast.show({variant:"warning",message:info.error || "Check the Python runtime or use /setup-tools."})
   openReaAnimation()
@@ -62,9 +58,12 @@ function choosePython() {
 function AnimationSettings(props) {
   const id = props.tab.store.sessionID
   const renderer = useRenderer()
-  const [info, setInfo] = createSignal()
-  const check = () => reaAnimationStatus(settings()).then(setInfo)
-  onMount(() => void check())
+  const [checks, setChecks] = createSignal(0)
+  const info = createMemo(() => {
+    configRevision()
+    checks()
+    return reaAnimationInfo(settings())
+  })
   const items = () => {
     configRevision()
     const current = info()
@@ -85,7 +84,7 @@ function AnimationSettings(props) {
     if (item.value==="enabled") return toggleReaAnimation()
     if (item.value==="automatic") return activate(undefined)
     if (item.value===":setup-tools") return openToolSetup("rea-animation")
-    if (item.value==="check") return check()
+    if (item.value==="check") return setChecks(count => count + 1)
     if (item.value==="pythonPath") return choosePython()
     if (item.value==="command") {
       const command = info()?.command
@@ -95,7 +94,7 @@ function AnimationSettings(props) {
     }
     if (item.value==="help") dialog.push(() => <DialogSelect title="REA-Media · setup" filter={false}
       options={[
-        {title:"Upstream CLI and skill",value:"cli",description:"The installed rea-video command is added to the session PATH and runs through the harness shell with the workspace directory and inherited environment."},
+        {title:"Upstream CLI and skill",value:"cli",description:"Use the selected command in the harness shell. Earlier PATH entries can point to another installation."},
         {title:"Runtime",value:"runtime",description:"Python 3.10+ with JuneYaooo/rea-video, FFmpeg and ffprobe. Check /setup-tools or docs/rea-animation.md."},
         {title:"Scope",value:"scope",description:"On adds the upstream skill, CLI command and workspace to agent prompts. Off removes them; VideoCreator can use the installed setup default."},
         {title:"Access and reports",value:"access",description:"Normal shell permissions and approvals apply. Inspect only authorized clips and review generated reports and frames."},

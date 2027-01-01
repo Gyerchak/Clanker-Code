@@ -15,7 +15,7 @@ const clean = value => JSON.parse(JSON.stringify(value))
 function setup(t, label) {
   const dir=mkdtempSync(path.join(tmpdir(),"clanker-pair-"))
   const handles=[]
-  const connect = (code="acode") => {
+  const connect = (code="clanker") => {
     const db=usageArchive(dir,code)
     handles.push(db)
     return db
@@ -40,7 +40,7 @@ test("source picker keeps names across filters and renames without changing box 
   const q={range:"1h",bins:6}, view=main.read(q)
   assert.equal(view.total.tokens,400)
   assert.equal(view.box.tokens,300)
-  assert.equal(view.acode.tokens,100)
+  assert.equal(view.clanker.tokens,100)
   assert.equal(view.sources.length,4)
   const first=view.sources.find(row=>row.name==="Studio")
   assert.equal(view.bins.at(-1).bySource[first.id].tokens,100)
@@ -138,4 +138,34 @@ test("LAN pairing prioritizes physical interfaces, skips public and loopback add
   interfaces.wlan0=[ip("192.168.2.8")]
   assert.equal(lanInterfaces(interfaces)[0].address,"192.168.2.8")
   assert.equal(lanInterfaces({eth0:interfaces.eth0}).length,0)
+})
+
+test("paired history switches from old to current source IDs without splitting corrected sessions",async t=>{
+  const a=setup(t,"Desk").main, b=setup(t,"Laptop").main
+  const record = tokens => {
+    const sample=data("thread","title","clanker/turn/0",tokens)
+    sample.rows[0].model="clanker/local/test"
+    a.record({...sample,engine:"clanker"})
+  }
+  record(100)
+  await exchangePages(a.peers,async body=>{
+    if (body.page) {
+      const row=body.page.rows[0]
+      assert.deepEqual([row.source,row.engine,row.model],["acode","acode","acode/local/test"])
+    }
+    const result=answerHistory(b.peers,clean(body))
+    delete result.clankerIds
+    return clean(result)
+  })
+  const before=b.read().sessions[0]
+  record(150)
+  await exchangePages(a.peers,async body=>{
+    assert.doesNotMatch(JSON.stringify(body),/acode/)
+    return clean(answerHistory(b.peers,clean(body)))
+  })
+  const after=b.read({source:a.peers.machine().id+":acode"})
+  assert.equal(after.total.tokens,150)
+  assert.equal(after.sessions[0].id,before.id)
+  assert.equal(after.sources.length,2)
+  assert.doesNotMatch(JSON.stringify(after),/acode/)
 })

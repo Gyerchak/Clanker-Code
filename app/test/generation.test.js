@@ -50,6 +50,7 @@ test("Only checked choices can affect a request, direction or native tool permis
   apply("gpt")
   assert.throws(()=>apply("gpt",{model:"incorrect"}),/Enable/)
   assert.throws(()=>generationPlan(state,"image","gpt"),/disabled/)
+  assert.ok(generationDenial(state,"mcp__clanker__creative_generate",request))
   assert.ok(generationDenial(state,"mcp__acode__creative_generate",request))
   assert.ok(generationDenial(state,"mcp__unrelated__generate_video",{}))
   assert.equal(generationDenial(state,"Bash",{}),undefined)
@@ -71,7 +72,7 @@ test("Only checked choices can affect a request, direction or native tool permis
 
 test("the enabled dedicated MCP is preferred, stays private and never falls back on error",async()=>{
   const servers={"media-gpt":{command:"test",env:{token:"private"}}}
-  for (const engine of ["codex","acode","claude"]) {
+  for (const engine of ["codex","clanker","claude"]) {
     const plan=media=>mcpPlan(servers,{mcpAccess:{[engine]:{"media-gpt":true}}},engine,true,x=>x,media)
     assert.equal(plan().entries["media-gpt"],undefined)
     assert.doesNotMatch(JSON.stringify(plan().rows),/private/)

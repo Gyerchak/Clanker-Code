@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
+import { formatToolName, clankerToolId } from "../phone/tool-names.js"
 import { workerRows } from "../src/context/codexworkers.js"
 import { TASK_KINDS, recentWork, taskEntries, taskOutput, workCounts } from "../src/context/tasklist.js"
 
@@ -29,8 +30,20 @@ test("the built-in MCP label is consistent without relabeling real shell command
   assert.deepEqual(rows.map(row=>row.title), ["Clanker-Code · rea_inspect","Clanker-Code · rea_inspect","$ echo hello"])
 })
 
+test("old and current adapter labels render as Clanker-Code without rewriting command text", () => {
+  for (const id of ["mcp__acode__memory_search", "acode.memory_search", "acodememory_search",
+    "acode__memory_search","clanker_memory_search","clanker: memory_search","mcp__clanker__memory_search"]) {
+    assert.equal(formatToolName(id), "Clanker-Code · memory_search")
+    assert.equal(clankerToolId({name:"Bash",title:id}),"memory_search")
+    assert.equal(clankerToolId({name:"Bash",title:id,input:{command:"printf hi"}}),undefined)
+  }
+  assert.equal(formatToolName("acodememory"), "Clanker-Code · memory")
+  for (const value of ["myacodememory", "acodememory_backup", "echo acode", "mcp__other__memory_search"])
+    assert.equal(formatToolName(value), value)
+})
+
 test("ordinary tools stay inspectable without exposing arguments or results in lists", () => {
-  const search = tool("s", "mcp__acode__memory_search", {
+  const search = tool("s", "mcp__clanker__memory_search", {
     status: "running", title: "Search confidential", input: { description: "confidential", query: "confidential" },
     output: "confidential result", taskSummary: "confidential summary",
   })

@@ -59,7 +59,7 @@ test("Gemini model detection, effort levels and thinkingConfig adapt to Gemini 2
   assert.equal(isGeminiModel("acode/google/gemini-3-flash-preview#medium"), true)
   assert.equal(isGeminiModel("opencode/google/gemini-2.5-flash"), true)
   assert.equal(isGeminiModel("openai/gpt-5"), false)
-  assert.equal(geminiModelName("acode/google/models/gemini-3.1-pro-preview#high"), "gemini-3.1-pro-preview")
+  assert.equal(geminiModelName("clanker/google/models/gemini-3.1-pro-preview#high"), "gemini-3.1-pro-preview")
   assert.equal(isGemini3("google/gemini-3-flash-preview"), true)
   assert.equal(isGemini3("google/gemini-2.5-pro"), false)
   assert.equal(isGemini25("google/gemini-2.5-pro"), true)

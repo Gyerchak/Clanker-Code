@@ -125,7 +125,7 @@ clearClankerEnv(process.env, "BACKGROUND")
 const headless = background || clankerEnv("HEADLESS") === "1"
 // What clanker-web passed in, read once: then gone from the environment, so programs started from here (a new terminal
 // window, a harness) don't start headless on the same port too.
-const webEnv = { legacyReady: process.env.CLANKER_WEB_PORT == null && process.env.ACODE_WEB_PORT != null }
+const webEnv = {}
 for (const key of ["HEADLESS", "WEB_COLS", "WEB_ROWS", "WEB_PORT", "WEB_TOKEN", "WEB_CODE", "WEB_CONTROL", "WEB_USERS", "WEB_USER"]) {
   webEnv["CLANKER_" + key] = clankerEnv(key)
   clearClankerEnv(process.env, key)

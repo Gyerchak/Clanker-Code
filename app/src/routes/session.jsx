@@ -834,8 +834,8 @@ function AssistantView(props                               ) {
 
 const stepName = (part) => {
   const mcp = part.name.match(/^mcp__(.+?)__(.+)$/)
-  if (["clanker","acode"].includes(mcp?.[1]) && mcp[2].startsWith("memory_")) return "Memory"
   const builtIn = clankerToolId(part)
+  if (builtIn?.startsWith("memory_")) return "Memory"
   if (builtIn) return formatClankerTool(builtIn)
   return mcp ? mcp[2] : part.name
 }

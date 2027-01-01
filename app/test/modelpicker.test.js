@@ -11,7 +11,7 @@ const free = {
   title: "Flash", value: "opencode/flash-free", category: "Free", provider: "OpenCode API",
   aliases: ["Flash stable"], description: "Free · 128K context",
 }
-const other = { title: "Sol", value: "acode/gateway/sol", provider: "Gateway", category: "Gateway" }
+const other = { title: "Sol", value: "clanker/gateway/sol", provider: "Gateway", category: "Gateway" }
 
 test("model picker searches model names, providers, route IDs, and aliases in any word order", () => {
   const rows = [other, sol, free]

@@ -157,10 +157,10 @@ test("unsupported input does not start capture and a stale target cannot read th
   assert.equal(audioTransportFor("codex/test","codex",{audio:true},false),"audio")
   assert.equal(audioTransportFor("codex/test","codex",{},true),"file")
   assert.equal(audioTransportFor("codex/test","codex",{},false),undefined)
-  assert.equal(audioTransportFor("acode/openai/gpt-audio-1.5","acode",{},false),"audio")
+  assert.equal(audioTransportFor("clanker/openai/gpt-audio-1.5","clanker",{},false),"audio")
   assert.equal(audioTransportFor("acode/google/gemini-2.5-flash","acode",{},false),"audio")
   for(const name of ["openai/gpt-5","google/gemini-2.5-flash-image","google/gemini-3.1-pro-tts","other/test"])
-    assert.equal(audioTransportFor("acode/"+name,"acode",{},true),undefined)
+    assert.equal(audioTransportFor("clanker/"+name,"clanker",{},true),undefined)
   const model="codex/test"
   const input={...note,mode:"audio",model,transport:"audio"}
   assert.deepEqual(recordingBlocks([note],model,"audio",assert.fail),[])

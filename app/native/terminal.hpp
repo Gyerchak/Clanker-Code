@@ -102,8 +102,7 @@ inline int launch(char **argv) {
       // A failed fork can still proceed via direct exec.
       sigprocmask(SIG_SETMASK, &previous, nullptr);
       if (attempt) {
-        if (chdir(directory.c_str()) || setenv("CLANKER_CRASH_RECOVERY", "1", 1) ||
-            setenv("ACODE_CRASH_RECOVERY", "1", 1)) _exit(1);
+        if (chdir(directory.c_str()) || setenv("CLANKER_CRASH_RECOVERY", "1", 1)) _exit(1);
         argv[4] = nullptr;
         execv(argv[0], argv);
         // Never fall through to the source shell with the old arguments.

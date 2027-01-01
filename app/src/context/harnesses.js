@@ -1,4 +1,4 @@
-import { CLANKER_ENGINE } from "./identity.js"
+import { CLANKER_ENGINE, canonicalEngine } from "./identity.js"
 import { mkdirSync, statSync, readFileSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -58,7 +58,7 @@ export const HARNESSES = [
   ...acpClients,
 ]
 
-export const harnessById = (id) => HARNESSES.find((harness) => harness.id === id)
+export const harnessById = (id) => HARNESSES.find((harness) => harness.id === canonicalEngine(id))
 
 export function harnessSetup(harness) {
   const command = harness.setup && findBinary(harness.bin)

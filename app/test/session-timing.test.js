@@ -82,7 +82,7 @@ test("durable Codex timing stays with its segment, and mixed active timing keeps
     assert.ok(children.every(row=>!row.revision))
     linkConversation("codex-first", "codex-second")
     linkConversation("codex-second", "router")
-    const ledger = await cumulativeSpend("router", cwd, "acode", "acode/deepseek/reasoner", id => "codex")
+    const ledger = await cumulativeSpend("router", cwd, "clanker", "clanker/deepseek/reasoner", id => "codex")
     assert.equal(ledger.codexTiming["codex-first"].thinking.main, 1000)
     assert.equal(ledger.codexTiming["codex-first"].elapsed.main, 2000)
     assert.equal(ledger.codexTiming["codex-first"].thinking.sub, 1500)
@@ -90,7 +90,7 @@ test("durable Codex timing stays with its segment, and mixed active timing keeps
     assert.equal(ledger.codexTiming["codex-first"].elapsedPartial.sub, true)
     assert.equal(ledger.codexTiming["codex-second"], undefined)
     const view = sessionUsage({
-      sessionID: "router", engine: "acode", model: "acode/deepseek/reasoner", ledger,
+      sessionID: "router", engine: "clanker", model: "clanker/deepseek/reasoner", ledger,
       timingHistory: [
         { id: "codex-first", providers: { ":codex": { main: 400 } }, elapsed: { ":codex": { main: 1000, sub: 5000 } } },
         { id: "codex-second", providers: { ":codex": { main: 700 } }, elapsed: { ":codex": { main: 1200 } } }

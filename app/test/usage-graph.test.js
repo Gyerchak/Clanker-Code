@@ -4,17 +4,17 @@ import {stackedColumn} from "../src/component/usage-column.js"
 import {usageSegments, usageSegmentShare, usageBins, usagePeak, usageSeries, usageSources, usageSourceValue, visibleUsageSources} from "../phone/usagebins.js"
 
 const sources = [
-  {id: "local", kind: "acode", name: "Clanker-Code", machineId: "workstation", machine: "Workstation", local: true},
+  {id: "local", kind: "clanker", name: "Clanker-Code", machineId: "workstation", machine: "Workstation", local: true},
   {id: "first", kind: "box", name: "Studio", machineId: "workstation", machine: "Workstation", local: true},
   {id: "second", kind: "box", name: "Studio", machineId: "laptop", machine: "Laptop", local: false},
 ]
 const amount = (tokens, partial = false) => ({tokens, amount: tokens / 4000, partial})
 const bins = [
-  {start: 0, end: 100, acode: amount(8), box: amount(10), quota: 40,
+  {start: 0, end: 100, clanker: amount(8), box: amount(10), quota: 40,
     bySource: {local: amount(8), first: amount(10)}},
-  {start: 100, end: 200, acode: amount(2), box: amount(41), quota: 2, reset: true,
+  {start: 100, end: 200, clanker: amount(2), box: amount(41), quota: 2, reset: true,
     bySource: {local: amount(2), second: amount(41, true)}},
-  {start: 200, end: 300, acode: amount(0), box: amount(0), quota: null},
+  {start: 200, end: 300, clanker: amount(0), box: amount(0), quota: null},
 ]
 
 test("usage charts name same-named boxes by machine and keep colors across scope and ordering", () => {

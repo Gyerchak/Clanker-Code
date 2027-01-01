@@ -1,76 +1,124 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { delimiter, dirname, join } from "node:path"
 import { tmpdir } from "node:os"
-import { applyToolPath, toolPathDirs, writeToolShims } from "../src/context/tool-path.js"
+import { syncToolPath, writeToolShims } from "../src/context/tool-path.js"
 
-test("session PATH exposes installed REA and REA-Media commands without replacing existing entries", () => {
-  const root = join(tmpdir(), "clanker tool path")
-  const data = join(root, "data")
-  const home = join(root, "home")
-  const base = ["/usr/bin", "/bin"].join(delimiter)
-  const env = { PATH: base, HOME: home, XDG_DATA_HOME: data }
-  const settings = {
-    rea: {
-      cliPath: join(data, "clanker-code/tools/rea/node_modules/rea-agents/scripts/rea.mjs"),
-      nodePath: join(root, "node/bin/node"),
-    },
-    reaAnimation: {
-      pythonPath: join(data, "clanker-code/tools/rea-animation/.venv/bin/python"),
-    },
+const windows = process.platform === "win32"
+const commandSuffix = windows ? ".exe" : ""
+const base = dirname(process.execPath)
+
+function fixture(t) {
+  const root = mkdtempSync(join(tmpdir(), "clanker tool path "))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  return { root, env: { HOME: root, XDG_DATA_HOME: join(root, "data"), PATH: base } }
+}
+
+function script(file, text = "fixture") {
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, text, { mode: 0o755 })
+  return file
+}
+
+function reaFixture(root, label) {
+  const packageRoot = join(root, label, "rea-agents")
+  const cliPath = script(join(packageRoot, "scripts", "rea.mjs"), "console.log(JSON.stringify({ file: import.meta.filename, args: process.argv.slice(2) }))")
+  writeFileSync(join(packageRoot, "package.json"), JSON.stringify({ name: "rea-agents", version: "7.2.0" }))
+  const nodePath = windows ? process.execPath : script(join(root, "fixture node"),
+    "#!/bin/sh\nif [ \"$1\" = -v ]; then echo v26.12.1; exit; fi\nexec " +
+    "'" + process.execPath.replaceAll("'", "'\\''") + "' \"$@\"\n")
+  return { cliPath, nodePath }
+}
+
+function mediaFixture(dir) {
+  const pythonPath = script(join(dir, "python" + commandSuffix))
+  script(join(dir, "rea-video" + commandSuffix))
+  script(join(dir, "videomd" + commandSuffix))
+  return { pythonPath }
+}
+
+test("PATH refresh preserves user entries, including empty segments and a preselected media directory", t => {
+  const { root, env } = fixture(t)
+  const media = join(root, "media")
+  const userPath = [base, "", media, base, ""].join(delimiter)
+  env.PATH = userPath
+  const reaAnimation = mediaFixture(media)
+  assert.deepEqual(syncToolPath({ reaAnimation }, env), [])
+  assert.equal(env.PATH, userPath)
+  assert.deepEqual(syncToolPath({}, env), [])
+  assert.equal(env.PATH, userPath)
+})
+
+test("PATH refresh replaces inherited managed paths and removes unavailable runtimes", { skip: windows }, t => {
+  const { root, env } = fixture(t)
+  const mediaA = join(root, "media-a")
+  const mediaB = join(root, "media-b")
+  const rea = reaFixture(root, "a")
+  const first = syncToolPath({ rea, reaAnimation: mediaFixture(mediaA) }, env)
+  assert.equal(first.length, 2)
+  assert.equal(first[1], mediaA)
+
+  const settings = { reaAnimation: mediaFixture(mediaB) }
+  const moduleUrl = new URL("../src/context/tool-path.js", import.meta.url)
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e",
+    'import { syncToolPath } from ' + JSON.stringify(moduleUrl.href) +
+    '; syncToolPath(JSON.parse(process.argv[1])); console.log(process.env.PATH)', JSON.stringify(settings)],
+    { env, encoding: "utf8" })
+  assert.equal(child.status, 0, child.stderr)
+  assert.equal(child.stdout.trimEnd(), [base, mediaB].join(delimiter))
+
+  const inherited = { ...env }
+  assert.deepEqual(syncToolPath(settings, inherited), [mediaB])
+  assert.equal(inherited.PATH, [base, mediaB].join(delimiter))
+  rmSync(join(mediaB, "rea-video" + commandSuffix))
+  rmSync(join(mediaB, "videomd" + commandSuffix))
+  assert.deepEqual(syncToolPath({ reaAnimation: { pythonPath: join(mediaB, "python" + commandSuffix) } }, inherited), [])
+  assert.equal(inherited.PATH, base)
+  assert.equal(env.PATH, [base, ...first].join(delimiter))
+  assert.deepEqual(syncToolPath({ rea: { ...rea, needsCheck: true } }, env), [])
+  assert.equal(env.PATH, base)
+})
+
+test("parallel REA configurations keep distinct launchers and forward arguments", { skip: windows }, t => {
+  const { root, env } = fixture(t)
+  const reaA = reaFixture(root, "first's directory")
+  const reaB = reaFixture(root, "second")
+  const firstDir = writeToolShims({ rea: reaA }, env)
+  const file = join(firstDir, "rea")
+  const initialStat = statSync(file)
+  assert.equal(writeToolShims({ rea: reaA }, env), firstDir)
+  assert.equal(statSync(file).ctimeMs, initialStat.ctimeMs)
+  const secondDir = writeToolShims({ rea: reaB }, { ...env })
+  assert.notEqual(firstDir, secondDir)
+  for (const [dir, rea] of [[firstDir, reaA], [secondDir, reaB]]) {
+    const args = ["a space", "a'quote", ""]
+    const childEnv = { ...env, PATH: [base, dir].join(delimiter) }
+    for (const command of ["rea", "rea-agents"]) {
+      const result = spawnSync(command, args, { env: childEnv, encoding: "utf8" })
+      assert.equal(result.status, 0, result.stderr)
+      assert.deepEqual(JSON.parse(result.stdout), { file: rea.cliPath, args })
+    }
   }
-  const dirs = [
-    join(data, "clanker-code/tools/bin"),
-    join(data, "clanker-code/tools/rea-animation/.venv/bin"),
-  ]
-  assert.deepEqual(toolPathDirs(settings, env), dirs)
-  assert.deepEqual(applyToolPath(settings, env), dirs)
-  assert.equal(env.PATH, [base, ...dirs].join(delimiter))
-  assert.deepEqual(applyToolPath(settings, env), dirs)
-  assert.equal(env.PATH, [base, ...dirs].join(delimiter))
-
-  const next = { ...settings, reaAnimation: { pythonPath: join(root, "other/.venv/bin/python") } }
-  const nextDirs = [dirs[0], join(root, "other/.venv/bin")]
-  assert.deepEqual(applyToolPath(next, env), nextDirs)
-  assert.equal(env.PATH, [base, ...nextDirs].join(delimiter))
 })
 
-test("default tool folders are derived from the data directory and selected Python overrides", () => {
-  const root = join(tmpdir(), "clanker default path")
-  const data = join(root, "data")
-  const home = join(root, "home")
-  const env = { HOME: home, XDG_DATA_HOME: data, PATH: [ "/usr/bin" ].join(delimiter) }
-  const defaults = toolPathDirs({}, env)
-  assert.deepEqual(defaults, [
-    join(data, "clanker-code/tools/bin"),
-    join(data, "clanker-code/tools/rea-animation/.venv", process.platform === "win32" ? "Scripts" : "bin"),
-  ])
-  const overridden = toolPathDirs({}, {
-    ...env,
-    CLANKER_REA_ANIMATION_PYTHON: join(root, "venv/bin/python"),
-  })
-  assert.deepEqual(overridden, [
-    join(data, "clanker-code/tools/bin"),
-    join(root, "venv/bin"),
-  ])
-})
+test("available default and overridden media commands append without changing an unset user PATH", t => {
+  const { root, env } = fixture(t)
+  delete env.PATH
+  const defaultDir = join(env.XDG_DATA_HOME, "clanker-code/tools/rea-animation/.venv", windows ? "Scripts" : "bin")
+  mediaFixture(defaultDir)
+  assert.deepEqual(syncToolPath({}, env), [defaultDir])
+  assert.equal(env.PATH, defaultDir)
 
-test("REA command shims pin the configured Node runtime and package entry point", t => {
-  const root = mkdtempSync(join(tmpdir(), "clanker-shims-"))
-  t.after(()=>rmSync(root,{recursive:true,force:true}))
-  const node = join(root, "node/bin/node")
-  mkdirSync(dirname(node),{recursive:true})
-  writeFileSync(node,"")
-  const cli = join(root, "tools/rea/node_modules/rea-agents/scripts/rea.mjs")
-  mkdirSync(dirname(cli),{recursive:true})
-  writeFileSync(cli,"")
-  writeFileSync(join(dirname(dirname(cli)),"package.json"), JSON.stringify({ name:"rea-agents", version:"7.2.0" }))
-  const env = { HOME:root, XDG_DATA_HOME:join(root,"data"), PATH:"/usr/bin" }
-  const dir = writeToolShims({ rea:{ cliPath:cli, nodePath:node } }, env)
-  assert.equal(dir, join(root,"data/clanker-code/tools/bin"))
-  const file = join(dir, process.platform === "win32" ? "rea.cmd" : "rea")
-  const text = readFileSync(file,"utf8")
-  assert.match(text, /rea\.mjs/)
-  assert.match(text, /node/)
+  const overrideDir = join(root, "override")
+  const { pythonPath } = mediaFixture(overrideDir)
+  rmSync(join(overrideDir, "rea-video" + commandSuffix))
+  env.CCODE_REA_ANIMATION_PYTHON = pythonPath
+  assert.deepEqual(syncToolPath({}, env), [overrideDir])
+  assert.equal(env.PATH, overrideDir)
+
+  rmSync(pythonPath)
+  assert.deepEqual(syncToolPath({}, env), [])
+  assert.equal(Object.hasOwn(env, "PATH"), false)
 })

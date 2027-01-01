@@ -1,6 +1,6 @@
 import { acpClient } from "./acpclients.js"
 import { serviceName } from "./mcp-catalog.js"
-import { CLANKER_ENGINE, CLANKER_MCP } from "./identity.js"
+import { CLANKER_ENGINE, CLANKER_MCP, LEGACY_MCP, LEGACY_ENGINE, canonicalEngine, isClankerMcp } from "./identity.js"
 // Runtime reports are distinct from configured servers. In particular ACP's
 // session/new accepts a list, but doesn't confirm individual connections.
 export const isMediaServer = name => /^media-(local|copilot|gpt|gemini|qwen|other)$/.test(name)
@@ -153,14 +153,22 @@ export function sameScopes(a, b) {
 const defaultHarnesses = new Set([CLANKER_ENGINE, "claude", "dsh", "codex", "opencode"])
 
 export function mcpByDefault(config, engine, media = false) {
+  engine = canonicalEngine(engine)
   const saved = engine === CLANKER_ENGINE ? config.clankerMcp ?? config.acodeMcp : config[engine+"Mcp"]
   const initial = media ? engine === "claude" || engine === "dsh" : defaultHarnesses.has(engine) || !!acpClient(engine)
   return (saved ?? initial) === true
 }
 
+function accessChoices(config, engine) {
+  const key = canonicalEngine(engine)
+  const choices = config.mcpAccess?.[key]
+  const older = key === CLANKER_ENGINE && config.mcpAccess?.[LEGACY_ENGINE]
+  return older ? { ...older, ...choices } : choices
+}
+
 export function mcpAccess(config, engine, name, disabled) {
   if (disabled) return "disabled"
-  const overrides = config.mcpAccess?.[engine]
+  const overrides = accessChoices(config, engine)
   if (overrides && Object.hasOwn(overrides, name)) {
     const choice = overrides[name]
     return choice === true || choice === "startup" || (choice === "request" && isOnRequestMcp(name)) ? "enabled" : "disabled"
@@ -175,7 +183,7 @@ const SCOPE_ORDER = { github: 3, google: 2, youtube: 1 }
 export function mcpRows(configured, reported = []) {
   const rows = new Map(configured.map(row => [row.name, row]))
   for (const {name,status,scope} of reported) {
-    if (!name || name === CLANKER_MCP) continue
+    if (!name || isClankerMcp(name)) continue
     const saved = rows.get(name)
     rows.set(name, { ...saved, name, status:status || "pending", scope:saved?.scope || scope })
   }
@@ -203,7 +211,7 @@ export function mcpPlan(servers, config, engine, requested, resolveCommand, medi
     const access = mcpAccess(config,engine,name,locked)
     // The old "Allow on request" control saved true for scoped servers.
     // Preserve those grants. An explicit "startup" opts into persistent use.
-    const choice = config.mcpAccess?.[engine]?.[name]
+    const choice = accessChoices(config, engine)?.[name]
     const onRequest = isOnRequestMcp(name) && (choice === true || choice === "request")
     const row = {name, managed:true, scope:"Clanker-Code", locked, access, onRequest, status:access}
     rows.push(row)
@@ -243,7 +251,7 @@ export function acpMcpRows(rows, offered, accepted = false) {
     {...row, status:!names.has(row.name) ? "unsupported" : accepted ? "shared" : "pending"}))
 }
 
-const RESERVED_MCP_NAMES = new Set([CLANKER_MCP, "clanker", ...Object.getOwnPropertyNames(Object.prototype)])
+const RESERVED_MCP_NAMES = new Set([CLANKER_MCP, LEGACY_MCP, ...Object.getOwnPropertyNames(Object.prototype)])
 export function validMcpName(name) {
   return typeof name === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(name) && !RESERVED_MCP_NAMES.has(name)
 }
