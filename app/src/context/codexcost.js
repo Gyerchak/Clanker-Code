@@ -1,4 +1,5 @@
 import { realpath, stat } from "node:fs/promises"
+import { addThoughtTime } from "./transcriptparts.js"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { codexPrice } from "./catalog"
@@ -80,7 +81,7 @@ function parseUsage(bytes, rows) {
       String(p.item?.type).toLowerCase() === "reasoning" && p.item?.id) {
     // Codex exposes item timings even when there is no public summary.
     // Keep only identifiers and the elapsed duration.
-    rows.push({ timing: p.item.id, thread: p.thread_id, first: p.type === "item_started",
+    rows.push({ timing: p.item.id, timingTurn: p.turn_id, thread: p.thread_id, first: p.type === "item_started",
       start: p.started_at_ms ?? p.item.started_at_ms, end: p.completed_at_ms ?? p.item.completed_at_ms, time: at })
     return
   }
@@ -141,6 +142,11 @@ async function ingest(file, thread, key) {
         state.timed.add(row.timing)
         state.opened.delete(row.timing)
         state.thinkingMs += end - start
+        const active = state.started
+        if (active?.owned && (!row.timingTurn || row.timingTurn === active.started)) {
+          active.info ??= { start: active.time }
+          addThoughtTime(active.info, start, end)
+        }
       }
       continue
     }
@@ -160,7 +166,8 @@ async function ingest(file, thread, key) {
       // These totals already include all earlier inferences in this turn.
       // Associate both ACP and provider tool ids without retaining arguments.
       if (row.thread === thread.id && Number.isSafeInteger(row.reasoning) && row.reasoning >= 0) {
-        const info = state.turns.get(row.turn) ?? { start: state.started?.started === row.turn ? state.started.time : undefined }
+        const info = state.turns.get(row.turn) ?? (state.started?.started === row.turn
+          ? state.started.info ??= { start: state.started.time } : {})
         info.reasoning = row.reasoning
         info.output = row.output
         state.turns.set(row.turn, info)

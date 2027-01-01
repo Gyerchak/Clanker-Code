@@ -7,7 +7,6 @@ import { toolRoot } from "../catalog.mjs"
 import { acpClients } from "../../src/context/acpclients.js"
 import { inventoryRoot, localInventory } from "../../src/context/toolprofile.js"
 import { file, hasOllamaModel, json, names, probes, reaAnimationPackage, read } from "./probes.mjs"
-import { savedMediaOptions } from "../rea-animation/options.js"
 import { scanVoice } from "./voice.mjs"
 import { scanCreative } from "./creative.mjs"
 
@@ -21,61 +20,6 @@ function reaPackage(path) {
     const pkg = json(join(dirname(cli), "../package.json"))
     return pkg.name === "rea-agents" && pkg.version === "7.2.0"
   } catch { return false }
-}
-
-// Offer optional, selected analysis features only. Discovery never starts
-// Python, reads model contents or downloads a file.
-function mediaExtras(add, local, python, settings, data) {
-  if (settings?.enabled !== true) return
-  const options = savedMediaOptions(settings)
-  const sites = local.pythonLibraries(python, true)
-  const present = names => sites.some(site => names.some(name =>
-    file(join(site, name, "__init__.py"), undefined, true) || file(join(site,name + ".py"))))
-  const inventory = json(join(toolRoot,"rea-animation/models.json"))
-  const library = join(data,"tools/rea-animation/models")
-  function ready(feature) {
-    const ids = inventory.features?.[feature]
-    if (!Array.isArray(ids)) return false
-    return ids.every(id => {
-      const row = inventory.models?.find(item=>item.id===id)
-      return row?.files?.length && row.files.every(({target})=>{
-        if (typeof target!=="string" || !/^[\w./-]+$/.test(target) || isAbsolute(target) || target.split("/").includes("..")) return false
-        const path = join(library,target)
-        try { return file(path) && realpathSync(path) === path } catch { return false }
-      })
-    })
-  }
-  const features = ["rea-animation","analysis"]
-  const source = "https://github.com/JuneYaooo/rea-video/tree/ca688a72c921df6c8f0a9bcf2b6016641b468df3"
-  const verify = "Check /rea-media → Text and audio and node tools/studio.mjs rea-media status. Report missing models separately."
-  const packages = [
-    ["ocr", options.ocr, ["rapidocr","rapidocr_onnxruntime"], "RapidOCR", "ocr"],
-    ["speech", options.asr || options.speakers, ["sherpa_onnx"], "sherpa-onnx", "asr"],
-  ]
-  for (const [id, wanted, modules, label, extra] of packages) {
-    if (!wanted || present(modules)) continue
-    add("rea-media-"+id, "Analysis", features, "REA-Media · "+label,
-      "The selected Python environment lacks the "+extra+" extra.",
-      ["Use the isolated REA-Media runtime from docs/rea-animation.md. Keep its pinned source and the existing OpenCV installation.",
-        "Check the upstream pyproject.toml ["+extra+"] requirements for this Python version. Install only missing packages from official registries within the approved size limit. Model downloads are separate."],
-      verify, {recommended:false,depends:["rea-animation"],source})
-  }
-  const required = [
-    [options.ocr, "ocr."+options.ocrLang, "text recognition", "ocr"],
-    [options.asr, "asr."+options.asrLang, "speech recognition", "speech"],
-    [options.speakers, "speakers", "speaker separation", "speech"],
-    [options.stems, "stems", "audio separation"],
-    [options.stems, "effects", "sound effects"],
-  ]
-  for (const [wanted, key, label, pkg] of required) {
-    if (!wanted || ready(key)) continue
-    add("rea-model-"+key.replace(".", "-"), "Analysis", features, "REA-Media · "+label+" models",
-      "Model files for "+key+" are missing, empty or linked.",
-      ["Use the "+key+" entry in the bundled tools/rea-animation/models.json and the dedicated models folder described in docs/rea-animation.md.",
-        "Check local files first. Confirm sources, licenses, download permissions and size before acquiring anything. For referenceOnly entries ask about the source first.",
-        "Verify each original download against its pinned SHA-256. For archives, use only the listed regular members. Preserve existing files. Never start the video analyzer to fetch a model."],
-      verify, {kind:"setup",recommended:false,depends:["rea-animation",...(pkg ? ["rea-media-"+pkg] : [])],source})
-  }
 }
 
 export async function scanCatalog({ home = homedir(), env = process.env, hardware = {},
@@ -243,15 +187,14 @@ export async function scanCatalog({ home = homedir(), env = process.env, hardwar
   const animationPython = config?.reaAnimation?.pythonPath || clankerEnv("REA_ANIMATION_PYTHON", env) || defaultPython
   if (!reaAnimationPackage(animationPython, local)) {
     const reuse = [clankerEnv("REA_ANIMATION_PYTHON", env), defaultPython].some(path => path !== animationPython && reaAnimationPackage(path, local))
-    add("rea-animation", "Analysis", ["rea-animation", "analysis"], "REA-Media 0.1.0 runtime",
+    add("rea-animation", "Analysis", ["rea-animation", "analysis"], "REA-Media · rea-video 0.1.0",
       "The selected Python environment lacks the expected JuneYaooo/rea-video package or its dependencies.",
       ["Follow docs/rea-animation.md. Check for an existing compatible isolated environment first.",
-        ...(reuse ? [] : ["If missing, create the dedicated clanker-code/tools/rea-animation/.venv and install the official source at commit ca688a72c921df6c8f0a9bcf2b6016641b468df3 there. The PyPI project named rea-video is unrelated. Skip optional models."]),
+        ...(reuse ? [] : ["If missing, create the dedicated clanker-code/tools/rea-animation/.venv and install the official source at commit ca688a72c921df6c8f0a9bcf2b6016641b468df3 there. The PyPI project named rea-video is unrelated. Add optional OCR/ASR extras only when requested; upstream manages its own model cache."]),
         "Use the absolute interpreter path in reaAnimation.pythonPath or CLANKER_REA_ANIMATION_PYTHON. Leave activation to the user."],
-      "Run node tools/studio.mjs rea-animation status with CLANKER_REA_ANIMATION_PYTHON set to the chosen path. Check FFmpeg and ffprobe.",
+      "Run node tools/studio.mjs rea-media status with CLANKER_REA_ANIMATION_PYTHON set to the chosen path. Expect available true, the installed CLI command and FFmpeg/ffprobe.",
       { recommended: false, kind: reuse || file(animationPython) ? "setup" : "install", depends: reuse ? ["node", "ffmpeg"] : ["node", "python", "ffmpeg"], source: "https://github.com/JuneYaooo/rea-video" })
   }
-  mediaExtras(add, local, animationPython, config?.reaAnimation, data)
   for (const [id, title, dir] of [["discord", "Discord bot and voice libraries", "tools/bots"], ["minecraft", "Minecraft companion", "tools/bots/minecraft"]]) {
     const deps = json(join(root, dir, "package.json")).dependencies
     if (!deps || !file(join(root, dir, "package-lock.json"))) continue

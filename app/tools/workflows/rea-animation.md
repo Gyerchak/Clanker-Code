@@ -1,17 +1,17 @@
 ---
-title: REA-Media · reference timing
-summary: Verify timing, movement and identity across edits
+title: REA-Media · upstream rea-video
+summary: Inspect video production and plan remakes
 category: Moving image
 medium: animation
 tools: node ffmpeg ffprobe
 example: node studio.mjs rea-media status
 technical: delivery-quality reproducible-work
-keywords: REA video reference timing shot cuts beats likeness revision feedback
+keywords: REA video reference timing shot cuts beats likeness revision feedback decompose survey review remake
 ---
 
 Start with the latest request. Record the subject and count, identifying features, action, required reveals, exclusions, duration and framing. For each reference name its job, such as timing, camera or appearance. With no style selected derive the look from the brief and authorized references. Keep the requested subject when borrowing staging.
 
-For relevant permitted workspace clips use rea_animation_inspect when enabled. Reuse unchanged reports. Respect the selected mode and permissions. If off or unavailable, state any missing evidence and continue from the brief and permitted observations. Never run the CLI to bypass a disabled inspection.
+For relevant permitted workspace clips, turn on REA-Media in /rea-media and use the installed upstream rea-video CLI with its bundled skill. The switch supplies the CLI command, workspace directory and full upstream method. Follow the skill’s survey, decompose, summary, review, apply-review and remake workflow. Reuse unchanged reports. Respect permissions and approvals. If the switch is off or unavailable, state any missing evidence and continue from the brief and permitted observations. Never run the CLI to bypass a disabled inspection.
 
 Verify a typical beat and the hardest change against playback. Check the estimated frames at the requested fps and speed. Put confirmed shot starts and contact frames in shots.json as start and check. Record the subject’s screen position and height as fractions of the frame, a fixed background landmark and a distinctive silhouette or lighting cue. Test a new angle for identity drift.
 

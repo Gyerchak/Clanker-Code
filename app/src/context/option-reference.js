@@ -37,7 +37,7 @@ const sections = [
   ]],
   ["Tools and integrations", [
     ["toolkit", "Machine and tools", "Use /toolkit to inspect the local tools and /setup-tools to review missing installations and configuration."],
-    ["rea", "REA file inspection", "In /rea → Analysis select compatible readers and press Ctrl+S. Open /rea for local file or source folder reports, the tool catalog, project checks and Download fallback. Use /rea-media for timing, frame sheets, speech and OCR. Use /references to gather authorized inputs for a task."],
+    ["rea", "REA MCP tools", "Turn on the upstream REA MCP server in /rea. Its own tools, prompts, Evidence, sessions and providers are offered directly to the active harness. /rea also has project checks, Patch history, Download fallback and the installed tool catalog. Use /rea-media for timing, frame sheets, speech and OCR. Use /references to gather authorized inputs for a task."],
     ["patch-history", "Patch history", "Open Patch history inside /rea or use /patch-history to compare earlier fixes and check for regressions. Works independently of file inspection."],
     ["memory", "Memory and auto-learn", "Right-click Memory or use /memories for relevance, recency, summaries, budgets, conflicts, archive and Box project selection. Auto-forget closes inactive notes in this chat. Auto-learn controls lesson saving separately."],
     ["quality", "Anti-slop", "Use /anti-slop to select quality checks, guidance, and review settings."],

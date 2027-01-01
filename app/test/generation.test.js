@@ -52,7 +52,7 @@ test("Only checked choices can affect a request, direction or native tool permis
   assert.throws(()=>generationPlan(state,"image","gpt"),/disabled/)
   assert.ok(generationDenial(state,"mcp__acode__creative_generate",request))
   assert.ok(generationDenial(state,"mcp__unrelated__generate_video",{}))
-  assert.equal(generationDenial(state,"rea_animation_inspect",{}),undefined)
+  assert.equal(generationDenial(state,"Bash",{}),undefined)
   apply("local");apply("copilot")
   assert.match(generationInstruction(state),/images: none/)
   assert.deepEqual(allowedSources(state,"video"),["local","gpt"])

@@ -128,7 +128,9 @@ export class AcpClient {
         this.handlers.quota?.(message.params)
       } else if (message.method === "session/update") {
         try {
-          this.handlers.update(message.params?.sessionId, message.params?.update ?? {})
+          const { sessionId, update = {}, timestamp, _meta } = message.params ?? {}
+          const at = timestamp ?? _meta?.timestamp
+          this.handlers.update(sessionId, at == null ? update : { timestamp: at, ...update })
         } catch (error) {
           log("acp update error", message.params?.update?.sessionUpdate, error)
         }

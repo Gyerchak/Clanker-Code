@@ -22,6 +22,7 @@ export const activeMcp = row => row.status === "connected" || row.status === "sh
 
 const LABELS = [
   [/^(?:acode|clanker)$/i, "Clanker-Code"],
+  [/^rea$/i, "REA"],
   [/^(?:github(?:[-_]mcp(?:[-_]server)?)?|mcp[-_]github)$/i, "GitHub"],
   [/^(?:(?:google[-_])?youtube(?:[-_]mcp(?:[-_]server)?)?|mcp[-_]youtube|yt(?:[-_]mcp)?)$/i, "YouTube"],
   [/^(?:google(?:[-_]mcp(?:[-_]server)?)?|mcp[-_]google)$/i, "Google"],

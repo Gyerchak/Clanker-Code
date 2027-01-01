@@ -1,4 +1,4 @@
-import { renderRecord, renderProviderAlert } from "./transcript.js"
+import { renderRecord, renderProviderAlert, messageTime, thoughtLabel, replyTiming } from "./transcript.js"
 import { formatToolName } from "./tool-names.js"
 import { queueActions, mergeChoice, queueMergeToolbar, patchChat, sameSnapshot, originalButton, showOriginal } from "./transcript.js"
 import { agentIdentity } from "./tree.js"
@@ -127,8 +127,7 @@ function renderParts(message, level = "low") {
     else if (part.type === "compaction") rows.push(`<div class="compaction">${escape(part.text)}</div>`)
     else if (part.type === "reasoning") {
       if (!prefs.showThinking) continue
-      const label = part.done ? "Thought" + (part.ms ? " · " + Math.ceil(part.ms / 1000) + "s" : "") : "Thinking…"
-      const title = part.reasoningTokens ? label + " · " + Number(part.reasoningTokens).toLocaleString() + " tokens" : label
+      const title = thoughtLabel(part)
       const classes = part.done ? "thought" : "thought running"
       rows.push(part.text.trim()
         ? disclosure(key, classes, title, `<pre>${escape(part.text)}</pre>`, level === "high")
@@ -162,7 +161,8 @@ function renderMessage(message) {
     const tag = message.followup || (message.unsent ? "Not sent" : message.queued ? "Queued" : "")
     const text = message.promptPaused ? '<span class="paused-preview">' + escape(message.text) + '</span>' : escape(message.text)
     box.innerHTML = text + (tag ? '<div class="queue-state">' + escape(tag) + '</div>' : "") +
-      (message.attachments ?? []).map(item => fileLink(item.path, item.name)).join("")
+      (message.attachments ?? []).map(item => fileLink(item.path, item.name)).join("") +
+      '<div class="meta">' + (messageTime(message.time) || "Time unavailable") + '</div>'
     if (message.sendRevision !== undefined || message.retryRevision !== undefined) {
       const key = state.current
       box.append(queueActions(message, state.detail.sessionId, async body => {
@@ -191,7 +191,7 @@ function renderMessage(message) {
     box.className = "msg assistant"
     box.innerHTML = renderParts(message, state.detail.transcriptDetail) +
       (message.error ? '<div class="notice error">' + escape(message.error) + '</div>' : "") +
-      (message.done ? '<div class="meta">' + escape(message.model) + '</div>' : "")
+      (message.done ? '<div class="meta">' + [escape(message.model), replyTiming(message)].filter(Boolean).join(" · ") + '</div>' : "")
   } else {
     box.className = message.variant === "compaction" ? "msg compaction" : "msg notice" + (message.variant === "error" ? " error" : "")
     if (message.variant==="local-record") renderRecord(box,message)

@@ -1,6 +1,8 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { TranscriptReplay } from "../src/context/replay.js"
+import { compactReply, eventTime, missingTimes, recordChunk, restoreTimes } from "../src/context/replay-time.js"
+import { recordedDuration, recordedTime } from "../src/context/transcript-time.js"
 import { compactionNotice, hasCompaction, insertCompaction } from "../src/context/compaction.js"
 
 const turn = () => ({ type: "assistant", parts: [] })
@@ -75,4 +77,87 @@ test("a between-turn compaction belongs before queued and unsent inputs", () => 
   replay.compact(notice)
   replay.user("q", "next")
   assert.deepEqual(replay.messages.map(m => m.type), ["notice", "user"])
+})
+
+test("recorded clocks survive split ACP updates, worker closure and unknown historical times", () => {
+  const base = Date.UTC(2025, 6, 8)
+  for (const raw of [base, new Date(base).toISOString(), base / 1000, String(base * 1000), base * 1e6])
+    assert.equal(recordedTime(raw), base)
+  for (const raw of [0, 1, -1, null, "", "never", Infinity, NaN])
+    assert.equal(recordedTime(raw), undefined)
+  const replay = new TranscriptReplay()
+  replay.user("q", "hello", eventTime({ _meta: { timestamp: new Date(base).toISOString() } }).start)
+  replay.user("q", " again", base + 1)
+  for (const branch of [replay, replay.child("worker")]) {
+    branch.update(turn, t => {
+      const part = { type: "reasoning", text: "summary", start: 0, end: 0 }
+      t.parts.push(part)
+      recordChunk(t, part, { time: { start: base + 20, end: base + 40 } })
+      recordChunk(t, part, { timestamp: base + 90 })
+    })
+  }
+  const [user, reply] = replay.finish(s => s)
+  assert.equal(user.time, base)
+  for (const row of [reply, replay.childMessages().worker[0]]) {
+    assert.equal(recordedDuration(row), 70)
+    assert.equal(recordedDuration(row.parts[0]), 70)
+  }
+  assert.equal(recordedDuration({ start: base, end: base }), undefined)
+  assert.equal(recordedDuration({ start: base, end: base, durationMs: 0 }), 0)
+  assert.equal(recordedDuration({ start: base, end: base - 1 }), undefined)
+})
+
+test("compact Claude snapshots carry intervals without copying summary or tool contents", () => {
+  const saved = compactReply({ type: "assistant", sdkUuid: "sdk", start: 100, end: 400, parts: [
+    { type: "tool", input: "omitted" },
+    { type: "reasoning", text: "omitted", start: 150, end: 200 },
+    { type: "text", text: "done" },
+  ] })
+  assert.ok(!JSON.stringify(saved).includes("omitted"))
+  const row = { type: "assistant", sdkUuid: "sdk", start: 350, end: 350, parts: [
+    { type: "reasoning", text: "visible", start: 200, end: 200 },
+    { type: "text", text: "done" },
+  ] }
+  restoreTimes([row], [saved])
+  assert.deepEqual([row.start, row.end, recordedDuration(row.parts[0])], [100, 400, 50])
+  assert.equal(row.parts[0].text, "visible")
+})
+
+test("native IDs recover each thought across a compaction without changing visible content", () => {
+  const rows = [
+    { type: "user", text: "one\ntwo" },
+    { type: "assistant", start: 0, end: 0, parts: [
+      { type: "reasoning", text: "first", id: "a#0", start: 0, end: 0 },
+      { type: "compaction" },
+      { type: "reasoning", text: "second", id: "b#2", start: 0, end: 0 },
+    ] },
+  ]
+  const native = [
+    { type: "user", text: "onetwo", time: 20 },
+    { type: "assistant", start: 30, end: 100, parts: [{ type: "reasoning", id: "a", start: 31, end: 71 }] },
+    { type: "assistant", start: 120, end: 210, parts: [{ type: "reasoning", id: "b", start: 141, end: 191 }] },
+  ]
+  assert.equal(missingTimes(rows), true)
+  restoreTimes(rows, native, true)
+  assert.equal(missingTimes(rows), false)
+  assert.equal(rows[0].time, 20)
+  assert.equal(recordedDuration(rows[1]), 180)
+  assert.deepEqual(rows[1].parts.map(recordedDuration), [40, undefined, 50])
+  assert.deepEqual(rows[1].parts.map(p => p.text), ["first", undefined, "second"])
+  const copy = structuredClone(rows)
+  restoreTimes(rows, [{ ...native[1], start: 500, end: 900 }], true)
+  assert.deepEqual(rows, copy)
+})
+
+test("incomplete or unrelated replay leaves unknown clocks alone", () => {
+  const prompt = { type: "user", text: "again" }
+  const answer = { type: "assistant", start: 0, end: 0, parts: [{ type: "text", text: "ok" }] }
+  const rows = [prompt, answer]
+  const saved = [100, 300].flatMap(time => [{ ...prompt, time }, { ...answer, start: time, end: time + 40 }])
+  restoreTimes(rows, saved, true)
+  assert.equal(prompt.time, undefined)
+  assert.equal(answer.end, 0)
+  restoreTimes(rows, [{ ...prompt, text: "different", time: 400 }, { ...answer, start: 400, end: 450 }])
+  assert.equal(prompt.time, undefined)
+  assert.equal(answer.end, 0)
 })

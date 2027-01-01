@@ -72,8 +72,8 @@ export function CreatorDialog(props) {
     {title:"Bloodshot…",value:"blood.studio",description:"Editable motion graphics, rendering and picture checks"},
     {title:"Continuity review…",value:"creative.continuity",description:"Check a cut, overlap or change of camera against a reference"},
     ...(props.video?[
-      {title:"REA-Media…",value:"rea-animation",description:"Inspect clips and paired studies",footer:reaAnimationControl().on?"on":"off"},
-      {title:"REA…",value:"rea",description:"Inspect local source formats",footer:reaControl().on?"on":"off"},
+      {title:"REA-Media…",value:"rea-animation",description:"Upstream rea-video CLI and skill",footer:reaAnimationControl().on?"on":"off"},
+      {title:"REA…",value:"rea",description:"Upstream REA MCP tools and local settings",footer:reaControl().on?"on":"off"},
     ]:[]),
     {title:"Check renderers and drivers",value:"drivers",description:"Test Blender, H.264 and Vulkan locally"},
     ...setupOption("creator"),

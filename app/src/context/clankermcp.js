@@ -64,6 +64,83 @@ export class ClankerMcp {
     return this.statusList.map(row => ({ ...row }))
   }
 
+  instructions() {
+    return this.connections
+      .filter(connection => typeof connection.instructions === "string" && connection.instructions.trim())
+      .map(connection => ({ name: connection.name, instructions: connection.instructions }))
+  }
+
+  async listAllTools(connection, revision) {
+    const tools = []
+    let cursor
+    do {
+      const listed = await withTimeout(
+        connection.client.listTools(cursor === undefined ? {} : { cursor }),
+        15_000,
+        `MCP ${connection.name} tools`,
+      )
+      if (revision !== this.revision || connection.closed) throw new Error("Connection replaced")
+      for (const tool of listed?.tools ?? []) if (tool?.name) tools.push(tool)
+      cursor = listed?.nextCursor
+    } while (cursor)
+    return tools
+  }
+
+  scheduleRefresh(connection, revision) {
+    if (revision !== this.revision || connection.closed) return
+    if (connection.refresh) {
+      connection.refreshAgain = true
+      return connection.refresh
+    }
+    connection.refresh = (async () => {
+      do {
+        connection.refreshAgain = false
+        try {
+          const tools = await this.listAllTools(connection, revision)
+          if (revision !== this.revision || connection.closed) break
+          connection.tools = tools
+          this.rebuildTools()
+        } catch {}
+      } while (connection.refreshAgain && revision === this.revision && !connection.closed)
+      connection.refresh = undefined
+    })()
+    return connection.refresh
+  }
+
+  toolFor(connection, tool) {
+    const readOnly = tool.annotations?.readOnlyHint === true
+    return {
+      name: mcpToolName(connection.name, tool.name),
+      kind: readOnly ? "read" : "other",
+      mcpServer: connection.name,
+      readOnly,
+      description: `[MCP: ${connection.name}] ${tool.description ?? tool.name}`.trim(),
+      input_schema: tool.inputSchema && typeof tool.inputSchema === "object"
+        ? tool.inputSchema
+        : { type: "object", properties: {} },
+      async run(input, extra) {
+        const result = await connection.client.callTool(
+          { name: tool.name, arguments: input ?? {} },
+          undefined,
+          extra?.signal ? { signal: extra.signal } : undefined,
+        )
+        if (connection.refresh) await connection.refresh.catch(() => {})
+        const text = formatMcpResult(result)
+        if (result?.isError) throw new Error(text || `MCP tool ${tool.name} failed`)
+        return text
+      },
+    }
+  }
+
+  rebuildTools() {
+    const list = []
+    for (const connection of this.connections) {
+      if (connection.closed) continue
+      for (const tool of connection.tools ?? []) list.push(this.toolFor(connection, tool))
+    }
+    this.toolList = list
+  }
+
   async connect(servers, { cwd } = {}) {
     const closed = this.close()
     const revision = this.revision
@@ -71,11 +148,12 @@ export class ClankerMcp {
     if (revision !== this.revision) return []
     const list = (servers ?? []).filter(server => server && server.name && server.name !== CLANKER_MCP)
     if (!list.length) return this.statuses()
-    const [{ Client }, { StdioClientTransport }, { StreamableHTTPClientTransport }, { SSEClientTransport }] = await Promise.all([
+    const [{ Client }, { StdioClientTransport }, { StreamableHTTPClientTransport }, { SSEClientTransport }, { ToolListChangedNotificationSchema }] = await Promise.all([
       import("@modelcontextprotocol/sdk/client/index.js"),
       import("@modelcontextprotocol/sdk/client/stdio.js"),
       import("@modelcontextprotocol/sdk/client/streamableHttp.js"),
       import("@modelcontextprotocol/sdk/client/sse.js"),
+      import("@modelcontextprotocol/sdk/types.js"),
     ])
     if (revision !== this.revision) return []
     const version = appVersion()
@@ -83,6 +161,7 @@ export class ClankerMcp {
       const client = new Client({ name: "clanker-code", version }, { capabilities: {} })
       let transport
       let needsAuth = false
+      let connection
       try {
         if ((server.type === "http" || server.type === "sse") && typeof server.url === "string") {
           const headers = pairsToObject(server.headers)
@@ -119,40 +198,24 @@ export class ClankerMcp {
           this.statusList.push({ name: server.name, status: "unsupported" })
           return
         }
-        const connection = { name: server.name, client, transport }
+        connection = { name: server.name, client, transport, tools: [], closed: false, instructions: undefined, refresh: undefined, refreshAgain: false }
         this.connections.push(connection)
         await withTimeout(client.connect(transport), 15_000, `MCP ${server.name}`)
         if (revision !== this.revision) throw new Error("Connection replaced")
-        const listed = await withTimeout(client.listTools(), 15_000, `MCP ${server.name} tools`)
+        client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
+          if (revision !== this.revision || connection.closed) return
+          void this.scheduleRefresh(connection, revision)
+        })
+        connection.instructions = client.getInstructions?.()
+        connection.tools = await this.listAllTools(connection, revision)
         if (revision !== this.revision) throw new Error("Connection replaced")
+        this.rebuildTools()
         this.statusList.push({ name: server.name, status: "connected" })
-        for (const tool of listed?.tools ?? []) {
-          if (!tool?.name) continue
-          const readOnly = tool.annotations?.readOnlyHint === true
-          this.toolList.push({
-            name: mcpToolName(server.name, tool.name),
-            kind: readOnly ? "read" : "other",
-            mcpServer: server.name,
-            readOnly,
-            description: `[MCP: ${server.name}] ${tool.description ?? tool.name}`.trim(),
-            input_schema: tool.inputSchema && typeof tool.inputSchema === "object"
-              ? tool.inputSchema
-              : { type: "object", properties: {} },
-            async run(input, extra) {
-              const result = await client.callTool(
-                { name: tool.name, arguments: input ?? {} },
-                undefined,
-                extra?.signal ? { signal: extra.signal } : undefined,
-              )
-              const text = formatMcpResult(result)
-              if (result?.isError) throw new Error(text || `MCP tool ${tool.name} failed`)
-              return text
-            },
-          })
-        }
       } catch (error) {
+        if (connection) connection.closed = true
         if (revision === this.revision) {
           this.connections = this.connections.filter(entry => entry.client !== client)
+          this.rebuildTools()
           log("Clanker MCP connection failed", server.name)
           this.statusList.push({ name: server.name, status: needsAuth ? "needs-auth" : "failed" })
         }
@@ -169,6 +232,10 @@ export class ClankerMcp {
     this.connections = []
     this.toolList = []
     this.statusList = []
+    for (const connection of existing) {
+      connection.closed = true
+      connection.refreshAgain = false
+    }
     await Promise.allSettled(existing.map(async ({ client, transport }) => {
       await client.close().catch(() => {})
       await transport?.close?.().catch(() => {})

@@ -50,8 +50,12 @@ test("a worker shows only public summary text and labels commentary", async t =>
   const file = path.join(dir, "worker.jsonl")
   const rows = [
     ["event_msg", { type: "task_started", thread_id: "child" }],
-    ["response_item", { type: "reasoning", summary: [{ type: "summary_text", text: "Public" }], content: ["excluded"], encrypted_content: "excluded" }],
+    ["response_item", { type: "reasoning", id: "r1", summary: [{ type: "summary_text", text: "Public" }], content: ["excluded"], encrypted_content: "excluded" }],
+    ["event_msg", { type: "item_completed", thread_id: "other", item: { id: "r1", type: "Reasoning" }, started_at_ms: 20, completed_at_ms: 33 }],
+    ["event_msg", { type: "item_completed", thread_id: "child", item: { id: "r1", type: "Reasoning" }, started_at_ms: 50, completed_at_ms: 120 }],
+    ["event_msg", { type: "item_completed", thread_id: "child", item: { id: "r2", type: "Reasoning" }, started_at_ms: 200, completed_at_ms: 350 }],
     ["response_item", { type: "message", role: "assistant", phase: "commentary", content: [{ type: "output_text", text: "Progress" }] }],
+    ["response_item", { type: "reasoning", id: "r2", summary: [{ type: "summary_text", text: "More" }] }],
     ["token_usage_record", { thread_id: "child", turn_token_usage: { reasoning_output_tokens: 12, output_tokens: 30 } }],
   ]
   await writeFile(file, rows.map(([type, payload]) => JSON.stringify({ type, payload, timestamp: new Date().toISOString() })).join("\n") + "\n")
@@ -60,5 +64,8 @@ test("a worker shows only public summary text and labels commentary", async t =>
   const [turn] = workerTranscript(worker)
   assert.equal(transcriptParts(turn)[0].text, "Public")
   assert.equal(transcriptParts(turn)[1].progress, true)
+  assert.deepEqual([turn.parts[0].start, turn.parts[0].end], [50, 120])
+  assert.deepEqual([turn.parts[2].start, turn.parts[2].end], [200, 350])
+  assert.equal(turn.reasoningActivity.durationMs, 220)
   assert.equal(JSON.stringify(turn).includes("excluded"), false)
 })

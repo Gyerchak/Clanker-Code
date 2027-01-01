@@ -15,11 +15,18 @@ export function reasoningActivity(id, counts) {
   ]
   if (Number.isSafeInteger(counts.output) && counts.output >= n)
     lines.splice(1, 0, "Total output · " + counts.output.toLocaleString("en-US") + " tokens")
-  return { type: "reasoning", id: id + ":usage", reasoningTokens: n, output: counts.output, text: lines.join("\n"), start: 0, end: 0 }
+  return { type: "reasoning", id: id + ":usage", reasoningTokens: n, output: counts.output, text: lines.join("\n"),
+    start: counts.thoughtAt ?? 0, end: counts.thoughtEnd ?? 0, durationMs: counts.thoughtMs }
 }
 
-// Replayed turns have no timestamps. Join on exact call ids, never order.
-// For a live reply without tools, accept a single start inside its time span.
+// Sum measured intervals only. Gaps between items may include tool execution.
+export function addThoughtTime(info, start, end) {
+  info.thoughtAt = Math.min(info.thoughtAt ?? start, start)
+  info.thoughtEnd = Math.max(info.thoughtEnd ?? end, end)
+  info.thoughtMs = (info.thoughtMs ?? 0) + end - start
+}
+
+// Prefer exact call ids. Without tools, accept one start inside the reply.
 export function reasoningForTurn(state, turn) {
   if (turn.parts.some(p => p.type === "reasoning" && p.text?.trim())) return
   for (const part of turn.parts) {

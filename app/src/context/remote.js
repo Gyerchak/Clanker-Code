@@ -21,6 +21,7 @@ import { hasRenderedFileLink, openLinkedFile, withRemoteLinkInput } from "./file
 import { claudeAvailable } from "./claudesdk"
 import { currentClaudeModels, modelOrder } from "./modelpicker"
 import { transcriptParts } from "./transcriptparts"
+import { recordedDuration, recordedTime } from "./transcript-time.js"
 import { createRemoteView, followupSnapshot, transcriptWindow, screenReader, taskSnapshot, workflowTasks } from "./remoteview.js"
 import { waitingPrompt, changeQueuedPrompt } from "./promptqueue.js"
 import { followupNotes, followupModes } from "./followups"
@@ -292,7 +293,7 @@ function visiblePart(part, session) {
 function remoteThought(part, limit, session) {
   const done = part.end !== undefined
   const text = part.text.length <= limit ? part.text : done ? part.text.slice(0, limit) + "…" : "…" + part.text.slice(-limit)
-  return { type: "reasoning", expanded: sidebarChoice(config, session.store.sessionID, "thinkingExpanded") ?? undefined, id: part.id, reasoningTokens: part.reasoningTokens, text, done, ms: part.end && part.start ? part.end - part.start : 0, at: part.start || part.end || undefined }
+  return { type: "reasoning", expanded: sidebarChoice(config, session.store.sessionID, "thinkingExpanded") ?? undefined, id: part.id, reasoningTokens: part.reasoningTokens, text, done, ms: recordedDuration(part), at: recordedTime(part.start) ?? recordedTime(part.end) }
 }
 
 function attachmentLinks(message,phone=false) {
@@ -342,6 +343,7 @@ function plainMessages(session) {
       return {
         type: "user",
         id: message.id,
+        time: recordedTime(message.time),
         text: message.text, ...queueFields(message, session),
         attachments: attachmentLinks(message,true),
       }
@@ -351,7 +353,8 @@ function plainMessages(session) {
         id: message.id,
         model: message.model,
         done: message.end !== undefined,
-        time: message.end || message.start || undefined,
+        time: recordedTime(message.end) ?? recordedTime(message.start),
+        ms: recordedDuration(message),
         error: message.error,
         parts: transcriptParts(message)
           .filter(part => visiblePart(part, session))
@@ -1942,7 +1945,7 @@ const WEB_SETTINGS = [
 function webMessages(session, messages, local = false) {
   return (messages ? messages.slice(-300) : recentMessages(session, 300)).filter((message) => !message.repeat).map((message) => {
     if (message.type === "user")
-      return { type: "user", id: message.id, time: message.time, text: message.text, ...queueFields(message, session),
+      return { type: "user", id: message.id, time: recordedTime(message.time), text: message.text, ...queueFields(message, session),
         voiceNotes: local ? message.voiceNotes?.map(note => ({duration:note.duration,peaks:note.peaks})) : undefined,
         attachments: attachmentLinks(message) }
     if (message.type === "assistant")
@@ -1954,8 +1957,8 @@ function webMessages(session, messages, local = false) {
         agent: message.agent,
         effort: message.effort,
         done: message.end !== undefined,
-        time: message.end || message.start || undefined,
-        ms: message.end && message.start ? message.end - message.start : 0,
+        time: recordedTime(message.end) ?? recordedTime(message.start),
+        ms: recordedDuration(message),
         error: message.error,
         parts: transcriptParts(message).filter(part => visiblePart(part, session)).map((part) => {
           if (part.type === "compaction") return { type: "compaction", id: part.id, text: part.text }

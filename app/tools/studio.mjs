@@ -54,7 +54,7 @@ const help = `Clanker-Code Studio · all file arguments are relative to your wor
   rea status | list | catalog
   rea run auto|ID|ID,ID FILE [--option VALUE]
   rea project FOLDER [--option VALUE]
-  rea-media status | list | options | run breakdown|timing|probe VIDEO [--option VALUE]  (alias: rea-animation)
+  rea-media status | --help             show the upstream rea-video runtime and CLI command (alias: rea-animation)
   audio | vst | voice | replace | utility | film  …     pass --help for tool options
   No installs, account changes or uploads occur when browsing. See tools/README.md.`
 const config=join(process.env.XDG_CONFIG_HOME || join(homedir(),".config"),"clanker-code")

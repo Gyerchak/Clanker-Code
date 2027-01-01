@@ -20,6 +20,7 @@ import { refreshProviders } from "./context/providers"
 import { setExitHandler } from "./context/app"
 import { log } from "./context/log"
 import { config, flushConfig } from "./context/config"
+import { syncToolPath } from "./context/tool-path.js"
 import { active, adoptTabs, app, continueLast, flushTabs, handoffTabs, initTabs, disposeAll, openSession, refreshSessions, restoreHandoff, restoreTabs, setApp, startFresh, tabs } from "./context/tabs"
 import { repoBusy } from "./context/repo-actions.js"
 import { studioRunning, closeStudio } from "./context/nativegame.js"
@@ -34,6 +35,8 @@ import { provideHostModules } from "./plugin/loader"
 import { registerBuiltin, reportSlotError, startPlugins, stopPlugins } from "./plugin/runtime"
 import { setupSlots } from "./plugin/slots"
 import * as remote from "./context/remote"
+
+syncToolPath(config)
 
 // The Remote server's functions, looked up by name: remote.js and this file can land in either order (an older
 // remote.js has the phone names instead), and a missing one is simply skipped.

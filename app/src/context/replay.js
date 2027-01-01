@@ -1,4 +1,5 @@
 import { appendCompaction } from "./compaction.js"
+import { recordedTime } from "./transcript-time.js"
 
 // session/load replays a stream of historical events. Build the transcript
 // outside the reactive store so a tool delta never repaints prior turns.
@@ -14,14 +15,17 @@ export class TranscriptReplay {
   }
 
   childMessages() {
+    for (const child of this.children.values()) child.closeTurn()
     return Object.fromEntries([...this.children].map(([key, child]) => [key, child.messages]))
   }
 
-  user(id, text) {
+  user(id, text, time) {
     this.closeTurn()
     const previous = this.messages.at(-1)
-    if (previous?.type === "user" && previous.id === id) previous.text += text
-    else this.messages.push({ type: "user", id, text, files: [] })
+    if (previous?.type === "user" && previous.id === id) {
+      previous.text += text
+      previous.time ??= recordedTime(time)
+    } else this.messages.push({ type: "user", id, time: recordedTime(time), text, files: [] })
   }
 
   update(create, apply) {
@@ -45,10 +49,14 @@ export class TranscriptReplay {
 
   closeTurn() {
     if (!this.turn) return
-    this.turn.start = this.turn.end = 0
+    this.turn.start ??= 0
+    this.turn.end ??= this.turn.start
     for (const part of this.turn.parts) {
       if (part.type === "text") part.done = true
-      if (part.type === "reasoning") part.start = part.end = 0
+      if (part.type === "reasoning") {
+        part.start ??= 0
+        part.end ??= part.start
+      }
     }
     this.turn = undefined
   }

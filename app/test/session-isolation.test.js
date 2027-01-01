@@ -1492,3 +1492,140 @@ test("the built-in audio route sends the reviewed WAV once and never reinjects a
     }finally{tab.dispose()}
   `)
 })
+
+test("reopening and appending does not erase old message and thought clocks", t => {
+  const isolated = fixture(t, `
+    import "./tabs"
+    export { createSession } from "./session"
+    export { harnessById } from "./harnesses"
+    export { readConversation, writeConversation } from "./conversations"
+  `)
+  isolated.write("clock.mjs", `
+    import { createInterface } from "node:readline"
+    const send = msg => console.log(JSON.stringify({ jsonrpc:"2.0", ...msg }))
+    for await (const line of createInterface({input:process.stdin})) {
+      const {id,method,params} = JSON.parse(line)
+      if (id == null) continue
+      const {sessionId} = params ?? {}
+      let result = {}
+      if (method === "initialize") result = { agentInfo:{ name:"offline", version:"0.1" }, agentCapabilities:{ loadSession:true } }
+      if (method === "session/load" || method === "session/prompt") {
+        const chunk = (sessionUpdate,text) => send({method:"session/update", params:{sessionId,update:{
+          sessionUpdate,content:{type:"text",text}
+        }}})
+        if (method === "session/load") {
+          result = { sessionId, models:{currentModelId:"test", availableModels:[{modelId:"test",name:"Test"}]} }
+          for (const n of [1,2]) {
+            chunk("user_message_chunk", "again")
+            chunk("agent_thought_chunk","summary " + n)
+            chunk("agent_message_chunk","answer " + n)
+          }
+        } else {
+          chunk("agent_message_chunk", "new answer")
+          result = { stopReason:"end_turn" }
+        }
+      }
+      send({id,result})
+    }
+  `)
+  isolated.check(`
+    import { setTimeout as sleep } from "node:timers/promises"
+    const {createSession,harnessById,writeConversation,readConversation} = await import("./window.mjs")
+    const cwd = process.cwd(), id = "test-clock"
+    Object.assign(harnessById("codex"), {bin:path.basename(process.execPath),args:[path.resolve("clock.mjs")]})
+    const original = [1,2].flatMap(n => {
+      const time = Date.UTC(2020,0,n)
+      return [{type:"user", text:"again", id:"u"+n, time, files:[]},
+        {type:"assistant", id:"a"+n, start:time+10, end:time+5000, parts:[
+          {type:"reasoning", text:"summary "+n, start:time+20, end:time+20+n*1000},
+          {type:"text", text:"answer "+n}
+        ]}]
+    })
+    writeConversation(id,cwd,"codex",original)
+    const tab=createSession({model:"codex/test",cwd})
+    const clocks = rows => rows.slice(0,4).map(m => m.type==="user" ? m.time : [m.start,m.end,m.parts[0].start,m.parts[0].end])
+    try {
+      tab.setStore("engine","codex")
+      tab.setStore("sessionID",id)
+      await tab.start({resume:id})
+      assert.equal(tab.store.ready,true,tab.store.fatal)
+      assert.deepEqual(clocks(tab.store.messages),clocks(original))
+      tab.send("append",{manual:true})
+      for (let i=0;i<200 && readConversation(id,cwd).length<6;i++) await sleep(15)
+      const written = readConversation(id,cwd)
+      assert.equal(written.at(-1).parts.at(-1).text,"new answer")
+      assert.deepEqual(clocks(written),clocks(original))
+      assert.ok(written.at(-1).start > original.at(-1).end)
+    } finally { tab.dispose() }
+  `)
+})
+
+test("closing Claude on completion flushes the compact timing snapshot before restart", t => {
+  const isolated = fixture(t, `
+    import "./tabs"
+    export { createSession, onSessionEvent } from "./session"
+    export { readConversation } from "./conversations"
+  `)
+  isolated.write("mock-sdk.cjs", `
+    const {setTimeout:sleep} = require("node:timers/promises")
+    const msg = {id:"test", model:"offline", content:[{type:"thinking",thinking:"summary"},{type:"text",text:"finished"}]}
+    const answer = {type:"assistant",uuid:"answer",message:msg}
+    exports.getSessionMessages = async () => [
+      {type:"user",uuid:"user",timestamp:Date.now()-400,message:{content:"test"}},
+      {...answer,timestamp:new Date().toISOString()}
+    ]
+    exports.tool = exports.createSdkMcpServer = () => ({})
+    exports.query = ({prompt}) => ({
+      close(){}, async initializationResult(){return {}}, async mcpServerStatus(){return []},
+      async *[Symbol.asyncIterator]() {
+        for await(const input of prompt){
+          const stream = (type,fields) => ({type:"stream_event",event:{type,index:0,...fields}})
+          yield stream("message_start",{message:{id:msg.id}})
+          yield stream("content_block_start",{content_block:msg.content[0]})
+          await sleep(20)
+          yield stream("content_block_stop")
+          yield answer
+          yield {type:"result",subtype:"success"}
+          return
+        }
+      },
+    })
+  `)
+  isolated.check(`
+    import {registerHooks} from "node:module"
+    import {pathToFileURL} from "node:url"
+    import {setTimeout as sleep} from "node:timers/promises"
+    const url = pathToFileURL(path.resolve("mock-sdk.cjs")).href
+    registerHooks({ resolve(specifier, context, next) {
+      return specifier === "@anthropic-ai/claude-agent-sdk" ? {url, shortCircuit:true} : next(specifier,context)
+    } })
+    process.env.CLAUDE_CODE_PATH = process.execPath
+    const {createSession,onSessionEvent,readConversation} = await import("./window.mjs")
+    const cwd = process.cwd(), id = "12345678-4321-4321-4321-123456789abc"
+    const tab = createSession({model:"default",cwd})
+    let elapsed
+    const off = onSessionEvent(e => {
+      if(e.type !== "prompt.completed") return
+      const part = tab.store.messages.find(m => m.type==="assistant").parts[0]
+      elapsed = part.end-part.start
+      tab.dispose()
+    })
+    await tab.start({sessionId:id})
+    assert.equal(tab.store.ready,true,tab.store.fatal)
+    tab.send("test",{manual:true})
+    for(let i=0;i<200 && elapsed===undefined;i++)await sleep(15)
+    off()
+    assert.ok(elapsed > 0)
+    const saved = readConversation(id,cwd)
+    assert.equal(saved?.length,2)
+    assert.ok(!JSON.stringify(saved).includes("summary"))
+    const next = createSession({model:"default",cwd})
+    try {
+      await next.load(id,"old",false)
+      const row = next.store.messages.find(m=>m.type==="assistant")
+      const part = row.parts.find(p=>p.type==="reasoning")
+      assert.equal(part.end-part.start,elapsed)
+      assert.ok(next.store.messages[0].time > 0)
+    } finally { next.dispose() }
+  `)
+})

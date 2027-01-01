@@ -1,4 +1,3 @@
-import { checkFor } from "../../tools/rea/formats.js"
 import { TextAttributes,                         } from "@opentui/core"
 import { formatToolName, isClankerToolLabel } from "../../phone/tool-names.js"
 import { openCommand } from "../context/platform"
@@ -93,14 +92,6 @@ function Frame(props
 function describe(request                   )                                  {
   const input = request.input
   const builtIn = [request.tool, request.title, request.displayName].find(isClankerToolLabel)
-  const inspection = builtIn ? formatToolName(builtIn).split(" · ")[1]?.split(/[ (]/)[0] : request.tool
-  if (["rea_inspect","rea_animation_inspect"].includes(inspection) && typeof input?.file === "string") {
-    const name = inspection === "rea_inspect" ? "REA" : "REA-Media"
-    const checks = Array.isArray(input.analyses) && input.analyses.filter(id=>checkFor(id))
-    const analysis = checks ? (checks.length<=3 ? checks.join(", ") || "none" : checks.length+" checks")
-      : checkFor(input.analysis) || ["probe","timing","breakdown"].includes(input.analysis) ? input.analysis : "auto"
-    return { icon:"⚙", title:name + " · " + analysis + " · " + relative(input.file) }
-  }
   if (builtIn) return { icon: "⚙", title: formatToolName(builtIn) }
   switch (request.tool) {
     case "Bash":
@@ -129,7 +120,7 @@ function describe(request                   )                                  {
       return { icon: "◇", title: "Ready to code?" }
     default: {
       const mcp = request.tool.match(/^mcp__(.+?)__(.+)$/)
-      if (mcp) return { icon: "⚙", title: `${mcp[1]} · ${mcp[2]}` }
+      if (mcp) return { icon: "⚙", title: `${mcp[1] === "rea" ? "REA" : mcp[1]} · ${mcp[2]}` }
       return { icon: "⚙", title: request.title ?? request.displayName ?? request.tool }
     }
   }

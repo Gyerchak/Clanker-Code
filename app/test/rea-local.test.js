@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { reaCapabilities, reaStatus, runRea } from "../tools/rea/index.js"
+import { reaCapabilities, reaStatus, runRea, writableTempDir } from "../tools/rea/index.js"
 
 async function fixture(t, script) {
   const cwd = await mkdtemp(join(tmpdir(), "rea test "))
@@ -32,6 +32,16 @@ test("REA restricts commands and input types without requiring an installation",
   await assert.rejects(runRea("javascript", "example.json"), /Select a .js/)
   await assert.rejects(runRea("artifact", "."), /regular file/)
   assert.equal((await reaStatus({ cliPath: "./relative" })).available, false)
+})
+
+test("REA temporary folders use a writable fallback and report a clear failure", async t => {
+  const options = await fixture(t, "")
+  const blocked = join(options.cwd, "not-a-directory")
+  await writeFile(blocked, "x")
+  await assert.rejects(writableTempDir([blocked]), /writable temporary folder/)
+  const dir = await writableTempDir([blocked, tmpdir()])
+  t.after(() => rm(dir, { recursive:true, force:true }))
+  assert.ok(dir.includes("clanker-rea-"))
 })
 
 test("REA isolates a single input and returns only bounded structure", async t => {

@@ -45,6 +45,7 @@ main { flex: 1; overflow-y: auto; padding: 10px 12px 20px; }
 .tool summary { cursor: pointer; padding: 8px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tool[open] > summary { color: var(--accent); }
 .tool pre { margin: 0 0 6px; white-space: pre-wrap; max-height: 45dvh; overflow: auto; }
+.thought > summary { white-space: normal; }
 .thought pre { font-family: inherit; }
 .tool.error { border-color: var(--red); }
 .tool.running { border-color: var(--blue); }

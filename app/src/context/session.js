@@ -1,8 +1,8 @@
 import { CLANKER_ENGINE, CLANKER_MODEL_PREFIX, CLANKER_MCP } from "./identity.js"
 import { clankerEnv } from "./environment.js"
 import { assignmentFile, projectInstructions } from "./workerfiles.js"
-import { videoInspection } from "./rea-animation-policy.js"
 import { inspectionReminders } from "./rea-policy.js"
+import { reaServerAvailable } from "../../tools/rea/server.js"
 import { antiPolicy } from "./anti-slop"
 import { activeBrand, alertProvider, configuredBrand } from "./provideralerts.js"
 import { localRecordCommand, recordNotice } from "./localrecord.js"
@@ -14,6 +14,8 @@ import { creatorState } from "../../tools/studio/creative.mjs"
 import { optionalPart, profilePartMode } from "./profile-policy.js"
 import { waitingPrompt, setPromptPaused, moveWaiting, editWaiting, mergeRows } from "./promptqueue.js"
 import { TranscriptReplay } from "./replay.js"
+import { compactReply, eventTime, missingTimes, recordChunk, restoreTimes } from "./replay-time.js"
+import { recordedTime } from "./transcript-time.js"
 import { appendCompaction, compactionNotice, hasCompaction, insertCompaction } from "./compaction.js"
 import { breakEnd, nextWeekly, weeklyLabel } from "./weekly"
 import { eligibleModels, excludedClaudeRoute, excludedModel, routeBrand, routeExcluded } from "./modelpolicy.js"
@@ -66,7 +68,7 @@ import { localBranch } from "./files.js"
 import { apiKeyFor, harnessModel, opencodeModel, providerEnv, providerKind, providerName, providers, refreshHarnessModels, refreshProviders, routerEnv, splitModel, updateModelFavorites, workerModelOptions } from "./providers"
 import { codexModels, acpEffort, acpModels, acpModes, harnessById, harnessLaunch, harnessModelName, rememberHarnessModels } from "./harnesses"
 import { ensureHarnessSession, markHarnessSession } from "./harnesshome"
-import { codexStats, harnessSessionEngine, nativeHistory } from "./harnesssessions"
+import { codexStats, harnessSessionEngine, nativeHistory, nativeTimingHistory } from "./harnesssessions"
 import { chosenVariant, modelVariants } from "./variants"
 import { effortChoices, instantEffort, isSolInstant } from "./solinstant"
 import { acpWorkerSettings, mergeWorkerSettings, routedSettings, workerSettings } from "./workeridentity.js"
@@ -2796,8 +2798,18 @@ export function createSession(seed             ) {
   // The session the tab is moving away from (until the new engine's session exists): never reopened by the new
   // engine, and linked to the new session once there is one.
   let handedFrom
+  async function recoverTimes(id, engine, messages, saved) {
+    if (!messages?.length) return messages
+    restoreTimes(messages, saved)
+    // Only read the active conversation's native records when its local
+    // snapshot is incomplete. Never scan unopened tabs or session lists.
+    if (engine && missingTimes(messages))
+      restoreTimes(messages, await nativeTimingHistory(engine, id, store.cwd), true)
+    return messages
+  }
   function portableHistory(id, engine) {
-    return readConversation(id, store.cwd) ?? nativeHistory(engine, id, store.cwd)
+    const saved = readConversation(id, store.cwd)
+    return saved ? recoverTimes(id, engine, saved) : nativeHistory(engine, id, store.cwd)
   }
   /** A session with earlier parts but nothing of its own yet (e.g. after a restart): its first message carries them. */
   /** `sending`: how many of the tab's own messages are the ones going out now (already in the list). */
@@ -2850,7 +2862,8 @@ export function createSession(seed             ) {
     }
     for (const [index, earlier] of chain.entries()) {
       const engine = harnessSession(earlier)
-      let messages = portableHistory(earlier, engine)
+      let messages = await portableHistory(earlier, engine)
+      if (disposed || store.sessionID !== id) return
       if (!messages && !engine) {
         try {
           messages = convertHistory(await getSessionMessages(earlier, { dir: store.cwd, includeSystemMessages: true }))
@@ -3109,7 +3122,7 @@ export function createSession(seed             ) {
     ]
     const own = clankerServer(api)
     const requestedScopes = [...normalizeScopes(options.mcpScopes ?? options.github)]
-    const mcp = sessionMcpPlan("claude", requestedScopes)
+    const mcp = sessionMcpPlan("claude", requestedScopes, sessionKey)
     showMcp(mcp.rows)
     log("start", JSON.stringify({ model: store.model, resume: options.resume, resumeAt: options.resumeAt, sessionId: options.sessionId, fork: options.fork, continue: options.continue }))
     const q = query({
@@ -3250,8 +3263,7 @@ export function createSession(seed             ) {
     if (!own.some((m) => m.type === "user")) return
     // Claude keeps the full tool transcript itself. A compact text fallback
     // avoids duplicating large tool responses and thinking on every turn.
-    const replay = target ? own : own.map((m) => m.type === "assistant"
-      ? { ...m, parts: m.parts.filter((part) => part.type === "text" || part.type === "compaction") } : m)
+    const replay = target ? own : own.map(compactReply)
     writeConversation(id, store.cwd, target?.harness, replay)
   }
 
@@ -3272,7 +3284,15 @@ export function createSession(seed             ) {
   }
 
   let releasePlan
+  let pendingHistory
   function stop() {
+    // Completion listeners can close a tab before its deferred save runs.
+    // ACP already flushes below. Flush a pending SDK reply before teardown.
+    if (pendingHistory) {
+      clearTimeout(pendingHistory.timer)
+      if (current && !oc && pendingHistory.id === store.sessionID) saveHistory()
+      pendingHistory = undefined
+    }
     clearTimeout(draftTimer)
     clearTimeout(mcpPoll)
     pendingDraft?.()
@@ -3408,7 +3428,7 @@ export function createSession(seed             ) {
     if (harness.id === "codex") startCodexLedger(codexActivity, allSessions)
     setStore("commands", [])
     const requestedScopes = [...normalizeScopes(options.mcpScopes ?? options.github)]
-    const mcp = sessionMcpPlan(harness.id, requestedScopes)
+    const mcp = sessionMcpPlan(harness.id, requestedScopes, resume ?? store.sessionID)
     showMcp(mcp.rows)
     setStore("agents", [])
     setStore("engineVersion", undefined)
@@ -3462,8 +3482,7 @@ export function createSession(seed             ) {
       if (gen !== generation) return false
       if (name === "creative_generate" || name === "creative_review") return mediaPolicy().enabled && store.mode!=="plan" && store.approvalOption?.currentValue!=="read-only"
       if (name === "server_start" || name === "server_status") return availableServerMode(config,api,accessFor(store)) !== "off"
-      if (name === "rea_inspect") return presetReaSettings(config,store.sessionID)?.enabled === true
-      if (name === "rea_animation_inspect") return videoInspection(config, store.sessionID).enabled === true
+      if (name.startsWith("mcp__rea__")) return presetReaSettings(config,store.sessionID)?.enabled === true
       if (name === "anti_slop") return antiPolicy(store).on && antiPolicy(store).agent
       if (name === "todowrite") return config.planning
       if (name === "human_review") return accessFor(store).runTests
@@ -3578,7 +3597,7 @@ export function createSession(seed             ) {
         mode: () => store.mode === "plan" ? "plan" : currentAgent().id,
         effort: () => store.effort,
         enabled: toolEnabled,
-        reaSettings: () => presetReaSettings(config,store.sessionID),
+        reaEnabled: () => presetReaSettings(config,store.sessionID)?.enabled === true,
         web: () => accessFor(store).web,
         permission: (tool, input, id, signal) => requestPermission(tool.name, input, {
           toolUseID: id, signal, suppressAlwaysAllowRule: true, requireApproval: tool.kind === "execute" || (!!tool.mcpServer && (!tool.readOnly || store.mode === "plan")),
@@ -3673,7 +3692,8 @@ export function createSession(seed             ) {
       // that the native thread disappeared. Keep the ID and queue for retry.
       const restoreLocal = async () => {
         if (!store.messages.some(m => m.type === "user" && !m.unsent && !m.queued && !m.fromChain)) {
-          const kept = portableHistory(resume, harness.id)
+          const kept = await portableHistory(resume, harness.id)
+          if (gen !== generation || oc?.client !== client) return false
           if (kept?.length) setStore("messages", list => [...kept, ...list])
         }
         await prependChain(resume)
@@ -3699,7 +3719,8 @@ export function createSession(seed             ) {
       if (resume && !caps.loadSession && caps.sessionCapabilities?.resume) {
         try {
           learn(await authed(() => within(client.request("session/resume", { sessionId: resume, ...setup }), 90, "session/resume")))
-          const kept = portableHistory(resume, harness.id)
+          const kept = await portableHistory(resume, harness.id)
+          if (gen !== generation || oc?.client !== client) return
           // The kept chat, with anything typed while the harness started after it.
           if (kept && !store.messages.some((m) => m.type === "user" && !m.unsent && !m.fromChain)) setStore("messages", (list) => [...kept, ...list.filter((m) => m.unsent)])
         } catch (error) {
@@ -3713,7 +3734,10 @@ export function createSession(seed             ) {
           if (loaded?.sessionId && loaded.sessionId !== resume)
             throw new Error("The adapter returned a different session ID")
           learn(loaded)
-          const messages = restoreVoiceLinks(resume, store.cwd, replay.finish(cleanUserText))
+          const rows = replay.finish(cleanUserText)
+          if (rows.length) await recoverTimes(resume, harness.id, rows, readConversation(resume, store.cwd))
+          if (gen !== generation || oc?.client !== client) return
+          const messages = restoreVoiceLinks(resume, store.cwd, rows)
           if (harness.id === "codex" && !messages.some(m => m.type === "user") &&
               (unsent.length || await restoreLocal()))
             throw new Error("Codex returned empty history")
@@ -4342,6 +4366,7 @@ export function createSession(seed             ) {
           updateTool(key, (parent) => { parent.childTitle = type === "text" ? "Responding" : "Thinking" })
           if (!replaying) setStore("activityRevision", (value) => (value ?? 0) + 1)
         }
+        if (replaying) recordChunk(turn, turn.parts.at(-1), update)
       })
     } else if (kind === "tool_call" || kind === "tool_call_update") {
       const toolId = update.toolCallId
@@ -4388,7 +4413,7 @@ export function createSession(seed             ) {
       case "user_message_chunk": {
         if (!replaying) return
         const text = update.content?.type === "text" ? (update.content.text ?? "") : ""
-        replaying.user(update.messageId ?? randomUUID(), text)
+        replaying.user(update.messageId ?? randomUUID(), text, eventTime(update).start)
         if (!store.title && text.trim()) setStore("title", text.split("\n")[0].slice(0, 80))
         return
       }
@@ -4409,6 +4434,7 @@ export function createSession(seed             ) {
           const last = turn.parts.at(-1)
           if (last && !last.plan && last.type === kind && last.id.startsWith(source) && (replaying || last.end === undefined)) {
             last.text += text
+            if (replaying) recordChunk(turn, last, update)
             return
           }
           settleLastPart(turn)
@@ -4418,6 +4444,7 @@ export function createSession(seed             ) {
               ? { type: "text", id, text, done: !!replaying }
               : { type: "reasoning", id, text, start: replaying ? 0 : Date.now(), ...(replaying ? { end: 0 } : {}) },
           )
+          if (replaying) recordChunk(turn, turn.parts.at(-1), update)
         })
         return
       }
@@ -4806,16 +4833,20 @@ export function createSession(seed             ) {
       skip.add("clanker-memory-tools")
     }
     if (!bridge || !tools.some((t) => t.name === "todowrite")) skip.add("planning")
+    const reaSettings = presetReaSettings(config, id)
     const context = {
       sessionId: id, session: api,
       serverAvailable: !!bridge && tools.some(t => t.name === "server_start"),
-      reaAvailable: !!bridge && tools.some(t => t.name === "rea_inspect"),
-      reaAnimationAvailable: !!bridge && tools.some(t => t.name === "rea_animation_inspect"),
+      reaAvailable: reaSettings?.enabled === true && reaServerAvailable(reaSettings),
+      // Shell access is supplied by the active harness, not by a Clanker tool.
+      // Built-in Chat skips these prompt parts below.
+      reaAnimationAvailable: true,
     }
     if (store.engine === CLANKER_ENGINE) {
       if (!bridge) { // Chat has no tools.
         skip.add("rea")
         skip.add("rea-animation")
+        skip.add("rea-video")
       }
       return behaviourParts([], context, skip)
     }
@@ -5065,7 +5096,7 @@ export function createSession(seed             ) {
     if (result?.stopReason === "max_tokens") error = "Response hit the maximum output tokens"
     if (typeof result?.usage?.outputTokens === "number") {
       const turn = lastTurn()
-      if (turn && !turn.end) setStore("messages", (m) => m.id === turn.id, produce((m     ) => (m.outputTokens = result.usage.outputTokens)))
+      if (turn && turn.end === undefined) setStore("messages", (m) => m.id === turn.id, produce((m     ) => (m.outputTokens = result.usage.outputTokens)))
     }
     const interrupted = lastTurn()?.interrupted
     if (compact || interrupted || error) setStore("compacting", false)
@@ -6007,7 +6038,7 @@ export function createSession(seed             ) {
       log("interrupt error", error)
     }
     const turn = lastTurn()
-    if (turn && !turn.end) {
+    if (turn && turn.end === undefined) {
       setStore(
         "messages",
         (m) => m.id === turn.id,
@@ -6252,7 +6283,7 @@ export function createSession(seed             ) {
   async function refreshMcp() {
     const source = current
     const activeScopes = normalizeScopes((oc || source)?.mcpScopes ?? (oc || source)?.github)
-    const saved = sessionMcpPlan(store.engine, activeScopes).rows
+    const saved = sessionMcpPlan(store.engine, activeScopes, store.sessionID).rows
     if (!source) {
       const offered = new Set(saved.filter(row => row.status === "configured").map(row => row.name))
       const reported = oc?.mcp?.filter(row => offered.has(row.name) &&
@@ -6475,7 +6506,8 @@ export function createSession(seed             ) {
         return !disposed
       }
       if (withModel && target !== engine) {
-        const messages = portableHistory(id, engine)
+        const messages = await portableHistory(id, engine)
+        if (disposed || store.sessionID !== id) return false
         if (messages?.length) {
           setStore("messages", messages)
           await prependChain(id)
@@ -6519,9 +6551,11 @@ export function createSession(seed             ) {
       .catch((error) => log("session spend", error))
     try {
       const history = await getSessionMessages(id, { dir: store.cwd, includeSystemMessages: true })
-      if (disposed) return false
-      const messages = restoreVoiceLinks(id, store.cwd, convertHistory(history))
-      setStore("messages", messages.length ? messages : readConversation(id, store.cwd) ?? [])
+      if (disposed || store.sessionID !== id) return false
+      const saved = readConversation(id, store.cwd)
+      const rows = convertHistory(history)
+      restoreTimes(rows, saved)
+      setStore("messages", rows.length ? restoreVoiceLinks(id, store.cwd, rows) : saved ?? [])
       const used = savedModel(id, history         )
       if (used) setStore("model", used)
       setStore("effort", sessionEffort(id, store.model, history))
@@ -6531,6 +6565,7 @@ export function createSession(seed             ) {
       loadRevert()
     } catch (error) {
       log("history error", error)
+      if (disposed || store.sessionID !== id) return false
       const kept = readConversation(id, store.cwd)
       if (kept) setStore("messages", kept)
       else if (!boot) return false
@@ -6916,8 +6951,8 @@ export function createSession(seed             ) {
 
   function ensureTurn(delivered) {
     const existing = lastTurn()
-    // A replayed ACP turn ends at zero. A held message released after
-    // restore must get a new turn and clear its queued flag.
+    // Replayed turns have an end, even if unknown (zero). A held message
+    // released after restore needs a new turn and must clear its queued flag.
     if (existing && existing.end === undefined) return existing
     // The level this conversation runs on stays its own from here on.
     rememberSessionEffort(store.sessionID, store.effort)
@@ -7076,19 +7111,22 @@ export function createSession(seed             ) {
     setStore("codexStream", undefined)
     if (oc?.harness !== CLANKER_ENGINE) void readSessionSpend()
     const atEnd = generation
-    setTimeout(() => {
+    clearTimeout(pendingHistory?.timer)
+    const timer = setTimeout(() => {
+      pendingHistory = undefined
       if (atEnd === generation && !disposed && (current || oc)) {
         saveHistory()
         if (oc?.harness === CLANKER_ENGINE) void readSessionSpend()
       }
     }, 0)
+    pendingHistory = { id: store.sessionID, timer }
     thinkingEnds()
     endMainElapsed(info.elapsedMs)
     saveThinking()
     const turn = lastTurn()
     const finishedPrompt = turn && turn.end === undefined && !turn.interrupted && !info.error
     batch(() => {
-      if (turn && !turn.end) {
+      if (turn && turn.end === undefined) {
         setStore(
           "messages",
           (m) => m.id === turn.id,
@@ -7097,7 +7135,7 @@ export function createSession(seed             ) {
             if (info.error) m.error = info.error
             m.retry = undefined
             for (const part of m.parts) {
-              if (part.type === "reasoning" && !part.end) part.end = Date.now()
+              if (part.type === "reasoning" && part.end === undefined) part.end = Date.now()
               if (part.type === "text") part.done = true
               if (part.type === "tool" && (part.status === "pending" || part.status === "running") && !part.background) {
                 part.status = "error"
@@ -7840,7 +7878,8 @@ export function createSession(seed             ) {
         if (turn.type !== "assistant" || turn.fromChain) continue
         const counts = reasoningForTurn(state, turn)
         const previous = turn.reasoningActivity
-        if (!counts?.reasoning || (previous?.reasoningTokens === counts.reasoning && previous.output === counts.output)) continue
+        if (!counts?.reasoning || (previous?.reasoningTokens === counts.reasoning && previous.output === counts.output &&
+            (counts.thoughtMs === undefined || previous.durationMs === counts.thoughtMs))) continue
         setStore(...path, i, "reasoningActivity", reasoningActivity(turn.id, counts))
         changed = true
       }
@@ -8018,7 +8057,7 @@ export function createSession(seed             ) {
       if (!store.children[parent]) setStore("children", parent, [])
       const list = store.children[parent]
       const last = list.at(-1)
-      if (!last || last.type !== "assistant" || last.end) {
+      if (!last || last.type !== "assistant" || last.end !== undefined) {
         const parentPart = findToolPart(parent)
         setStore("children", parent, (items) => [
           ...items,
@@ -8137,7 +8176,7 @@ export function createSession(seed             ) {
       parent,
       produce((items       ) => {
         for (const m of items) {
-          if (m.type !== "assistant" || m.end) continue
+          if (m.type !== "assistant" || m.end !== undefined) continue
           m.end = Date.now()
           settleLastPart(m)
           for (const part of m.parts) {
@@ -8217,7 +8256,7 @@ export function createSession(seed             ) {
           }
           used.add(part.id)
           if (part.type === "text") part.done = true
-          if (part.type === "reasoning" && !part.end) part.end = Date.now()
+          if (part.type === "reasoning" && part.end === undefined) part.end = Date.now()
         }
       }
     })
@@ -8790,7 +8829,7 @@ function convertHistory(history                                                )
         const args = text.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1]
         if (turn) turn.end = turn.end ?? turn.start
         turn = undefined
-        out.push({ type: "user", id: entry.uuid, text: `${command[1]}${args ? " " + args : ""}`, files: [] })
+        out.push({ type: "user", id: entry.uuid, text: `${command[1]}${args ? " " + args : ""}`, files: [], time: recordedTime(entry.timestamp) })
         continue
       }
       const stdout = text.match(/<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/)
@@ -8802,18 +8841,19 @@ function convertHistory(history                                                )
       if (text.startsWith("<local-command-caveat>")) continue
       if (turn) turn.end = turn.end ?? turn.start
       turn = undefined
-      out.push({ type: "user", id: entry.uuid, text: cleanUserText(text), files: [], attachments: attachments.length ? attachments : undefined, time: Date.parse(entry.timestamp ?? "") || undefined })
+      out.push({ type: "user", id: entry.uuid, text: cleanUserText(text), files: [], attachments: attachments.length ? attachments : undefined, time: recordedTime(entry.timestamp) })
       continue
     }
     if (entry.type === "assistant") {
+      const at = recordedTime(entry.timestamp)
       if (!turn) {
-        const at = Date.parse(entry.timestamp ?? "") || 0
-        turn = { type: "assistant", id: randomUUID(), parts: [], agent: "build", model: msg?.model && msg.model !== "<synthetic>" ? msg.model : "", start: at, end: at }
+        turn = { type: "assistant", id: randomUUID(), parts: [], agent: "build", model: msg?.model && msg.model !== "<synthetic>" ? msg.model : "", start: at ?? 0, end: at ?? 0 }
         out.push(turn)
       }
       turn.sdkUuid = entry.uuid
       // The reply's last entry is when it ended.
-      turn.end = Date.parse(entry.timestamp ?? "") || turn.end
+      if (at && !turn.start) turn.start = at
+      turn.end = at ?? turn.end
       if (msg?.model === "<synthetic>") {
         // Claude Code's stand-in reply for a failed request (usage limit, API error): it is the turn's error.
         const text = syntheticText(msg)
@@ -8824,9 +8864,11 @@ function convertHistory(history                                                )
       for (const block of msg?.content ?? []) {
         if (block.type === "text" && block.text?.trim() && !NO_REPLY.test(block.text))
           turn.parts.push({ type: "text", id: randomUUID(), text: block.text, done: true })
-        else if (block.type === "thinking" && block.thinking?.trim())
-          turn.parts.push({ type: "reasoning", id: randomUUID(), text: block.thinking, start: Date.parse(entry.timestamp ?? "") || 0, end: Date.parse(entry.timestamp ?? "") || 0 })
-        else if (block.type === "tool_use") {
+        else if (block.type === "thinking" && block.thinking?.trim()) {
+          const clock = eventTime(block)
+          turn.parts.push({ type: "reasoning", id: randomUUID(), text: block.thinking,
+            start: clock.start ?? at ?? 0, end: clock.end ?? at ?? 0, durationMs: clock.durationMs })
+        } else if (block.type === "tool_use") {
           const part           = {
             type: "tool",
             id: block.id,

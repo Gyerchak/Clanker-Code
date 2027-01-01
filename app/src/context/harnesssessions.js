@@ -12,6 +12,8 @@ import { acpClient } from "./acpclients"
 import { acpConversationIndex, restoreVoiceLinks } from "./conversations"
 import { boxHistoryDirs, boxHistoryScope } from "./boxidentity.js"
 import { compactionNotice } from "./compaction.js"
+import { codexReplayTime } from "./codex-replay-time.js"
+import { recordedTime } from "./transcript-time.js"
 import { stateDir } from "./paths.js"
 
 // ---------------------------------------------------------------------------
@@ -693,20 +695,104 @@ export function codexStats(id, cwd) {
 // messages only, excluding tool output, environment instructions and reasoning.
 // This is used on demand when opening a chat, never while listing sessions.
 export function nativeHistory(engine, id, cwd) {
+  return readNativeHistory(engine, id, cwd, false)
+}
+
+// Match against the adapter replay only. This must not replace the visible
+// transcript or feed provider-specific metadata back into future prompts.
+export async function nativeTimingHistory(engine, id, cwd) {
+  try {
+    return await readNativeHistory(engine, id, cwd, true)
+  } catch (error) {
+    // Loss of an optional timing source must not prevent reopening a chat.
+    log("native conversation timing", engine, String(error))
+  }
+}
+
+// OpenCode keeps a separate assistant row per inference. The adapter
+// presents those rows together until the next prompt. Extract only timing
+// and matching fields from the blocks, never a tool payload or native data.
+function openCodeTiming(rows, msg, data, visible) {
+  const at = recordedTime(data.time?.created) ?? recordedTime(msg.time_created)
+  if (msg.type === "user") {
+    const text = visible("user", data.text ?? data.content)
+    if (text) rows.push({ type: "user", id: msg.id, text, time: at })
+    return
+  }
+  let turn = rows.at(-1)
+  if (turn?.type !== "assistant") {
+    turn = { type: "assistant", parts: [], start: at }
+    rows.push(turn)
+  }
+  turn.start ??= at
+  turn.end = recordedTime(data.time?.completed) ?? at ?? turn.end
+  const blocks = Array.isArray(data.content) ? data.content : [{ type: "text", text: data.text ?? data.content }]
+  for (const p of blocks) {
+    if (p?.type === "text" && typeof p.text === "string") turn.parts.push({ type: "text", text: p.text })
+    if (p?.type !== "tool" && p?.type !== "reasoning") continue
+    const start = recordedTime(p.time?.created ?? p.time?.start)
+    const end = recordedTime(p.time?.completed ?? p.time?.end)
+    if (p.type === "tool" && p.id) turn.parts.push({ type: "tool", id: p.id, start, end })
+    if (p.type === "reasoning" && typeof p.text === "string" && p.text.trim())
+      turn.parts.push({ type: "reasoning", text: p.text, start, end })
+  }
+}
+
+// DeepSeek records thinking boundaries as per-message stream events.
+// Pair the block index within that message only. No reasoning text is
+// needed here, since the adapter preserves the provider message ID.
+function deepSeekTiming(rows, event, visible) {
+  const { message, stream } = event.data ?? {}
+  if (!message) return
+  const at = recordedTime(event.time)
+  const parts = []
+  const starts = new Map()
+  let start
+  if (Array.isArray(stream)) for (const entry of stream) {
+    const chunk = entry?.chunk, time = recordedTime(entry?.time)
+    if (!chunk || !time || !Number.isInteger(chunk.index)) continue
+    if (chunk.type === "block-start") {
+      start ??= time
+      if (chunk.blockType === "reasoning") starts.set(chunk.index, time)
+    } else if (chunk.type === "block-end" && chunk.block?.type === "reasoning") {
+      const first = starts.get(chunk.index)
+      if (message.id && first && first <= time)
+        parts.push({ type: "reasoning", id: message.id, start: first, end: time, durationMs: time - first })
+      starts.delete(chunk.index)
+    }
+  }
+  const text = visible("assistant", message.content)
+  if (text) parts.push({ type: "text", text })
+  if (Array.isArray(message.content)) for (const p of message.content)
+    if (p?.type === "tool-call" && p.id) parts.push({ type: "tool", id: p.id })
+  if (parts.length) rows.push({ type: "assistant", parts, start: start ?? at, end: at })
+}
+
+function readNativeHistory(engine, id, cwd, timing) {
   if (!id || !/^[\w-]+$/.test(id)) return
   const messages = []
   const matches = historyMatcher(cwd)
-  function add(role, content, at) {
+  function visible(role, content) {
     if (role !== "assistant" && role !== "user") return
     const raw = typeof content === "string" ? content : Array.isArray(content)
       ? content.filter((part) => ["text", "input_text", "output_text"].includes(part?.type)).map((part) => part.text).join("\n")
       : ""
     const text = role === "user" ? cleanPrompt(raw) : raw
     if (!text.trim() || role === "user" && /^(<environment_context>|<system-reminder>|<permissions instructions>|<turn_aborted>|# AGENTS\.md instructions for )/.test(text)) return
+    return text
+  }
+  function add(role, content, at) {
+    const text = visible(role, content)
+    if (!text) return
+    const time = recordedTime(at) ?? 0
+    if (timing) {
+      if (role === "user") messages.push({ type: role, text, time })
+      else messages.push({ type: role, start: time, end: time, parts: [{ type: "text", text }] })
+      return
+    }
     const key = "history-" + id + "-" + messages.length
-    const time = Number(at) || Date.parse(at) || 0
     if (role === "user") messages.push({ type: "user", id: key, text, files: [], time })
-    else messages.push({ type: "assistant", id: key, start: time, end: time || 1, parts: [{ type: "text", id: key + "-text", text, done: true }] })
+    else messages.push({ type: "assistant", id: key, start: time, end: time, parts: [{ type: "text", id: key + "-text", text, done: true }] })
   }
   let db
   try {
@@ -724,17 +810,23 @@ export function nativeHistory(engine, id, cwd) {
         let event
         try { event = JSON.parse(line) } catch { continue }
         if (event.type === "user/message") add("user", event.data?.content, event.time)
-        if (event.type === "assistant/message") add("assistant", event.data?.message?.content, event.time)
+        if (event.type === "assistant/message") {
+          if (timing) deepSeekTiming(messages, event, visible)
+          else add("assistant", event.data?.message?.content, event.time)
+        }
       }
     } else if (engine === "opencode") {
       const file = path.join(harnessHome(engine), "opencode.db")
       db = new DatabaseSync(file, { readOnly: true })
       const row = db.prepare("select directory from session_v2 where id = ?").get(id)
       if (!matches(row?.directory, file)) return
-      const query = db.prepare("select type, data, time_created from session_message where session_id = ? and type in ('user','assistant') order by seq")
+      const query = db.prepare("select * from session_message where session_id = ? and type in ('user','assistant') order by seq")
       for (const msg of query.iterate(id)) {
-        const data = JSON.parse(msg.data)
-        add(msg.type, data.text ?? data.content, msg.time_created)
+        let data
+        try { data = JSON.parse(msg.data) } catch { continue }
+        if (!data) continue
+        if (timing) openCodeTiming(messages, msg, data, visible)
+        else add(msg.type, data.text ?? data.content, msg.time_created)
       }
     } else if (engine === "codex") {
       const home = harnessHome(engine)
@@ -744,6 +836,12 @@ export function nativeHistory(engine, id, cwd) {
       if (!matches(row?.cwd, index) || !row.rollout_path) return
       const file = codexRollout(home, cwd, row.rollout_path)
       if (!file) return
+      if (timing) {
+        const sessions = realpathSync(path.join(home, "sessions"))
+        const local = realpathSync(file)
+        if (!local.startsWith(sessions + path.sep)) return
+        return codexReplayTime(local, id, visible)
+      }
       for (const line of readFileSync(file, "utf8").split("\n")) {
         if (!line.includes('"compacted"') && (!line.includes('"response_item"') || !line.includes('"message"'))) continue
         let item
@@ -753,7 +851,7 @@ export function nativeHistory(engine, id, cwd) {
           add(item.payload.role, item.payload.content, item.timestamp)
       }
     }
-    if (messages.some((msg) => msg.type === "user")) return restoreVoiceLinks(id, cwd, messages)
+    if (messages.some((msg) => msg.type === "user")) return timing ? messages : restoreVoiceLinks(id, cwd, messages)
   } catch (error) {
     log("native conversation import", engine, String(error))
   } finally { db?.close() }

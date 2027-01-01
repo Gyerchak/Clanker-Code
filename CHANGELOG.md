@@ -1,5 +1,46 @@
 # Changelog
 
+## v8.1.0 — 2027-01-01
+
+- Added the installed REA and REA-Media tool folders to the Clanker-Code session PATH. `rea-video` (with `videomd`) now resolves by name from the selected Python environment's scripts folder; `rea` and `rea-agents` resolve through managed launchers that pin the validated Node runtime. Existing PATH entries stay first, so system Python and other commands are not shadowed, and shell profiles are not edited.
+- The app refreshes this PATH at startup and when runtime paths are saved or reloaded. Agent shell commands and child harnesses started afterward inherit it; already-running external harness processes need a restart. `/rea-media` now states that `rea-video` is on PATH while keeping the absolute command fallback, and the REA/REA-Media help and docs describe the session PATH additions.
+
+## v8.0.0 — 2027-01-01
+
+- Reworked REA-Media to use the upstream open-source `rea-video` CLI and agent skill directly. Clanker-Code bundles the upstream skill verbatim with its 14 reference files, license and notice under `skills/rea-video/`. With `/rea-media` on, tool-capable agents receive the full upstream method, the detected `rea-video` command (or `python -m rea_video` fallback), the skill/reference folder and the workspace directory. Agents run all 29 upstream subcommands through the harness shell with normal permission approvals, inheriting the workspace, environment, VLM/provider configuration, user home, preferences, correction memory, model cache and network access as standalone. Custom text summaries, isolated Python execution and option projection are gone.
+- `/rea-media` now shows the switch and setup default, scoped setup tools, static **Check installation**, **Python runtime**, a copyable **CLI command** and brief help instead of the custom analysis/mode/timeout/options/model screens and local report preview. Runtime checks no longer start Python, so status also works with a read-only temporary directory. Changing the Python path turns the switch off until the next check. VideoCreator's installed-runtime default is unchanged, and its prompt includes the selected study fps for frame projections; paired studies no longer run a hidden post-render inspection.
+- Removed the custom `rea_animation_inspect` agent tool, automatic video `Read` routing, paired-study inspection hook, custom adapter, option registry and bundled model inventory/setup entries. The offline `node tools/studio.mjs rea-media status` helper now prints static runtime metadata. This is a breaking change for saved analysis/mode/option preferences, agents that called `rea_animation_inspect` and setups expecting automatic post-render inspection.
+
+## v7.0.0 — 2027-01-01
+
+- Reworked the REA integration to use the upstream open-source REA MCP server directly. With `/rea` on, Clanker-Code starts the installed `rea-agents@7.2.0` server (`node scripts/rea.mjs mcp`) in the session workspace with the user's environment, and the active harness receives REA's own tools, schemas, results, Evidence, sessions and prompts without a Clanker-Code wrapper or summary projection. Provider settings such as `GHIDRA_INSTALL_DIR` and external tool paths now reach REA as they do standalone.
+- Tool calls expose the upstream names (`mcp__rea__open_binary`, `mcp__rea__inspect_artifact`, etc.). The built-in Clanker-Code harness asks REA for its own hot/cold progressive catalog and refreshes tools after `notifications/tools/list_changed`; other harnesses keep upstream defaults. Enabling or disabling REA reconnects the affected harness and resumes the conversation. `rea` also appears in `/mcps` and is controlled from `/rea`.
+- `/rea` now shows the upstream tool catalog and guided workflow prompts instead of the custom Analysis and Report options. Removed the `rea_inspect` agent tool, automatic post-Read inspections and the custom report/analysis UI; the offline `tools/rea` CLI helper remains for `tools/studio.mjs rea` and its tests. This is a breaking change for saved Analysis/Report preferences and agents that called `rea_inspect`.
+
+## v6.35.0 — 2026-12-31
+
+- `/rea` complete reports now surface bounded structural facts from upstream REA instead of counts alone: artifact member paths and sizes, SQLite tables and columns, API operations and GraphQL types, ELF libraries/imports/version needs, PE DLLs and imported functions, DWARF units, Go build metadata and Rust packages, Python wheel metadata and contents, release check results, firmware architecture candidates, protobuf descriptors, Flutter build facts, native toolchain candidates, ESP NVS entry metadata, up to 64 sanitized file-string samples, and upstream limitations.
+- Complete facts strip control characters, clip long values, cap each list at 128 items and mark the report truncated when a list is cut. Raw source code, SQL rows, descriptor/base64 payloads and extra string payloads remain omitted.
+
+## v6.34.0 — 2026-12-31
+
+- `/rea` JavaScript now defaults to 5,000 semantic nodes per file, with additional 2,500 and 10,000 choices. Folder reports cap the total at 16× the selected budget up to 20,000 nodes, and truncated reports list the upstream limit names.
+- Added the Release exposure reader for local executables and Electron ASAR files. It reports fixed check status and severity counts, exposed check IDs and coverage totals; sample values stay hidden.
+- Removed the Android package manifest reader from the isolated adapter because upstream requires a caller-supplied JADX provider. The catalog marks it upstream only, and provider-dependent failures now say that the check needs an additional provider.
+- Kernel module metadata is listed as uncompressed `.ko` only. Compressed containers require external decompression, matching upstream REA.
+
+## v6.33.0 — 2026-12-31
+
+- `/rea` JavaScript and TypeScript reports keep an unknown semantic coverage note without marking them truncated or blocking reuse. Repeated unchanged inspections reuse the cached report, and large graphs send fewer unused fields back to the adapter.
+- Source-folder inspections keep the chosen node budget per file with a bounded 16× total cap (4,000 / 8,000 / 16,000 nodes) instead of applying the per-file limit to the whole folder.
+- Added local readers for file string counts, native toolchains, Flutter builds, protobuf descriptors, ESP NVS, UEFI NVRAM and firmware architecture candidates. Results keep fixed counts and enum facts; raw string values, descriptor contents and candidate details are omitted.
+- Routing now recognizes kernel image headers, UEFI firmware-volume signatures, U-Boot uImage, Flutter APK payloads and OpenAPI JSON headers after Read. The installed tool catalog shows the integrated count and filters all, integrated or upstream-only tools. REA falls back to a writable temporary folder when `TMPDIR` is unusable.
+
+## v6.32.1 — 2026-12-30
+
+- Reopened conversations keep prompt and reply times and measured thinking durations, including after a Box move, compaction, or another message. When a replay omits timing, Clanker-Code checks the same conversation’s saved records and available local harness history.
+- The terminal, web app and phone show the recorded times, including folded activity and worker summaries. Missing measurements stay marked unavailable. Reopening an old conversation no longer starts a new timer for it.
+
 ## v6.32.0 — 2026-12-30
 
 - Right-click **Record** to choose a microphone and recording tool. Local transcription stays the default. Choose a faster-whisper model, language and compute device, or inherit your Voice settings. In the local web app, use the arrow beside Record to choose a browser microphone.

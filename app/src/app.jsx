@@ -2055,6 +2055,7 @@ function DialogMcp(props) {
   function serverAccess(server) {
     const name=server.name
     if (server.locked) return notify("Disabled in the MCP file. Use Ctrl+E to edit it locally.")
+    if (server.rea) return notify("REA is controlled by the /rea switch.")
     if (!server.managed) {
       void toggleMcp(name,server.status==="disabled" || server.status==="unshared")
       return
@@ -2113,7 +2114,7 @@ function DialogMcp(props) {
     const rows = store.mcp.map(server => ({
       title:mcpLabel(server.name), value:server.name,
       category:activeMcp(server) ? "Active" : "Servers",
-      description:server.locked ? "Off in MCP file" : server.media ? "Creative mode only" :
+      description:server.rea ? "Controlled by /rea" : server.locked ? "Off in MCP file" : server.media ? "Creative mode only" :
         server.onRequest && server.access==="enabled" ? "On request · "+mcpMention(server.name) :
         server.managed && server.access==="enabled" ? "At startup" : server.scope,
       footer:mcpStatus[server.status] ?? server.status,

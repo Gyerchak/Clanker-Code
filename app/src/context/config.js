@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from "node:util"
 import { createSignal } from "solid-js"
 import { log } from "./log"
 import { configDir } from "./paths"
+import { syncToolPath } from "./tool-path.js"
 import { freshProfileDefaults } from "./presetdefaults.js"
 
 
@@ -140,6 +141,7 @@ export function reloadConfig() {
   for (const key of Object.keys(config)) delete config[key]
   Object.assign(config, fresh)
   base = structuredClone(config)
+  syncToolPath(config)
   if (changedQueue) setRevision(n => n + 1)
 }
 
@@ -311,6 +313,7 @@ export function syncSavedQueue(id) {
 
 let timer
 export function saveConfig() {
+  syncToolPath(config)
   setRevision((n) => n + 1)
   scheduleWrite()
 }
@@ -373,6 +376,7 @@ function commitConfig(merged) {
   for (const key of Object.keys(config)) if (!(key in merged)) delete config[key]
   Object.assign(config, copy(merged))
   base = copy(merged)
+  syncToolPath(config)
 }
 
 /** Snapshot exactly the settings this explicit operation will change. */
@@ -437,8 +441,6 @@ function writeConfig() {
     timer = setTimeout(writeConfig, 3000)
   }
 }
-
-
 
 
 

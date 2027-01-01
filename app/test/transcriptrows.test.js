@@ -165,3 +165,21 @@ test("folding earlier steps or completed tools never buries a compaction", () =>
   assert.deepEqual(foldedHistory(parts, 1, 3), [2, first])
   assert.deepEqual(foldedHistory(parts, 1, 0), [])
 })
+
+test("low detail shows the first thought time and only totals measured reasoning", () => {
+  const first = { type: "reasoning", start: 2000, end: 2250 }
+  const second = { type: "reasoning", start: 3200, end: 3200, durationMs: 0 }
+  const group = [tool("prior"), first, tool("middle"), second]
+  const live = activityStatus([...group, { type: "reasoning", start: 4000 }])
+  assert.equal(live.thinkingStart, 4000)
+  assert.equal(live.thoughtMs, undefined)
+  const status = activityStatus(group)
+  assert.equal(status.thoughtAt, 2000)
+  assert.equal(status.thoughtMs, 250)
+  delete second.durationMs
+  assert.equal(activityStatus(group).thoughtMs, undefined)
+  second.durationMs = 500
+  assert.equal(activityStatus(group).thoughtMs, 750)
+  assert.equal(activityStatus([{ type: "reasoning", start: 0, end: 2250 }]).thoughtAt, 2250)
+  assert.equal(activityStatus([{ type: "reasoning", start: 0, end: 2250 }]).thoughtMs, undefined)
+})

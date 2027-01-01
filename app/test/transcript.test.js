@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { patchTranscript, sameSnapshot } from "../phone/transcript.js"
+import { patchTranscript, sameSnapshot, thoughtLabel, messageTime, replyTiming } from "../phone/transcript.js"
 
 function setup() {
   const elements = []
@@ -69,4 +69,33 @@ test("mode changes, ambiguous IDs and reordering never leave the wrong transcrip
   assert.deepEqual(view.elements.map(node => node.message), reversed)
   view.update([])
   assert.equal(view.elements.length, 0)
+})
+
+test("time-only snapshot updates refresh the affected row without moving the reader", () => {
+  const view = setup()
+  const messages = Array.from({ length: 10 }, (_, id) => ({ id, parts: [{ type: "reasoning", done: true }] }))
+  view.update(messages)
+  const before = [...view.elements]
+  view.scroller.scrollTop = 100
+  const corrected = structuredClone(messages)
+  Object.assign(corrected[2].parts[0], { at: Date.UTC(2021, 0), ms: 250 })
+  view.update(corrected)
+  assert.notEqual(view.elements[2], before[2])
+  assert.equal(view.elements[3], before[3])
+  assert.equal(view.scroller.scrollTop, 100)
+})
+
+test("completed thought and reply labels retain historical times and precise recorded durations", () => {
+  const at = Date.UTC(2021, 0, 3, 10, 20)
+  const day = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" }).format(at)
+  const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(at)
+  const when = day + " " + clock
+  assert.equal(messageTime(at), when)
+  assert.equal(thoughtLabel({ done: true, at, ms: 250 }), "Thought " + when + " · 250ms")
+  assert.equal(replyTiming({ time: at, ms: 7500 }), "7.5s · " + when)
+  assert.equal(thoughtLabel({ done: true, at }), "Thought " + when + " · duration unavailable")
+  assert.equal(thoughtLabel({ done: true, ms: 0 }), "Thought time unavailable · 0ms")
+  assert.equal(thoughtLabel({ done: true, at: 0, ms: -1 }), "Thought time unavailable")
+  assert.equal(thoughtLabel({ done: false, at }), "Thinking…")
+  assert.equal(replyTiming({ time: Infinity, ms: NaN }), "time unavailable")
 })

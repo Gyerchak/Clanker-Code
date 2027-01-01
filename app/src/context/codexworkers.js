@@ -1,6 +1,7 @@
 import { open, stat } from "node:fs/promises"
 import path from "node:path"
-import { reasoningActivity } from "./transcriptparts.js"
+import { addThoughtTime, reasoningActivity } from "./transcriptparts.js"
+import { recordedTime } from "./transcript-time.js"
 
 // codex-acp associates a child with the *root*, even for nested workers.
 // Use the actual thread id to join its live events with its local rollout.
@@ -85,7 +86,7 @@ function consume(state, row, line) {
   try { event = JSON.parse(line) } catch { return }
   const p = event?.payload
   if (!p) return
-  const at = Date.parse(event.timestamp)
+  const at = recordedTime(event.timestamp)
   const marker = event.type === "event_msg"
   if (p.thread_id && p.thread_id !== row.id) return
   if (!state.own) {
@@ -106,13 +107,34 @@ function consume(state, row, line) {
     state.settings = undefined
     state.start = at
     state.usage = undefined
+    state.turnId = p.turn_id
+    state.thoughts.clear()
+    state.times = {}
     state.end = undefined
     state.failed = false
     state.activity = "Working"
   } else if (marker && (p.type === "task_complete" || p.type === "turn_aborted")) {
-    state.end = at
+    state.end = at ?? 0
     state.failed = p.type === "turn_aborted"
     state.activity = undefined
+  } else if (marker && (p.type === "item_started" || p.type === "item_completed") &&
+      p.item?.id && String(p.item.type).toLowerCase() === "reasoning") {
+    if (p.turn_id && state.turnId && p.turn_id !== state.turnId) return
+    const id = p.item.id
+    const clock = state.thoughts.get(id) ?? {}
+    if (clock.end) return
+    clock.start = recordedTime(p.started_at_ms ?? p.item.started_at_ms) ?? clock.start ?? (p.type === "item_started" ? at : undefined)
+    if (p.type === "item_completed") {
+      const end = recordedTime(p.completed_at_ms ?? p.item.completed_at_ms) ?? at
+      if (clock.start && end >= clock.start) {
+        clock.end = end
+        addThoughtTime(state.times, clock.start, end)
+        const summary = state.parts.findLast(part => part.type === "reasoning" && part.id === id)
+        if (summary) Object.assign(summary, clock)
+      }
+    }
+    state.thoughts.set(id, clock)
+    if (state.thoughts.size > 256) state.thoughts.delete(state.thoughts.keys().next().value)
   } else if (event.type === "turn_context") {
     state.settings = turnSettings(p)
   } else if (event.type === "token_usage_record" && p.thread_id === row.id) {
@@ -144,7 +166,11 @@ function consume(state, row, line) {
       // Only the display summary is public. Do not retain content or encrypted fields.
       const summary = Array.isArray(p.summary) && p.summary.filter(s => s?.type === "summary_text" && typeof s.text === "string")
         .map(s => s.text).join("\n\n").trim()
-      if (summary) state.parts.push({ type: "reasoning", id: p.id || String(state.offset), text: summary.slice(0, 16384), start: at, end: at })
+      if (summary) {
+        const clock = state.thoughts.get(p.id)
+        state.parts.push({ type: "reasoning", id: p.id || String(state.offset), text: summary.slice(0, 16384),
+          start: clock?.end ? clock.start : at ?? 0, end: clock?.end ?? at ?? 0 })
+      }
     }
     if (state.parts.length > 128) state.parts.shift()
   }
@@ -154,7 +180,7 @@ async function ingest(file, row) {
   const { size, ino, mtimeMs } = await stat(file)
   let state = cache.get(row.id)
   if (!state || state.ino !== ino || state.size > size || state.offset + maxRead < size) {
-    state = { ino, offset: Math.max(0, size - maxRead), parts: [], calls: new Map() }
+    state = { ino, offset: Math.max(0, size - maxRead), parts: [], calls: new Map(), thoughts: new Map(), times: {} }
     cache.set(row.id, state)
   }
   if (state.size !== size) {
@@ -173,7 +199,7 @@ async function ingest(file, row) {
     } finally { await handle.close() }
   }
   // An "open" edge persists after the worker finishes, even across restarts.
-  const running = !!state.start && !state.end && !row.archived && row.status !== "closed" && Date.now() - mtimeMs < recent
+  const running = !!state.start && state.end === undefined && !row.archived && row.status !== "closed" && Date.now() - mtimeMs < recent
   const model = state.settings?.model ?? row.model
   const variant = state.settings?.variant ?? (!row.model || model === row.model ? row.variant : undefined)
   return { model, variant, running, failed: !!state.failed, start: state.start, end: state.end, tools: state.calls.size,
@@ -206,10 +232,10 @@ export async function workerRows(rows, roots, sessions) {
 export function workerTranscript(row) {
   const state = cache.get(row.id)
   const parts = state?.parts ?? []
-  const usage = reasoningActivity("worker-" + row.id, state?.usage)
+  const usage = state?.usage && reasoningActivity("worker-" + row.id, { ...state.usage, ...state.times })
   if (!parts.length && !usage) return []
   return [{ type: "assistant", id: "worker-" + row.id, model: row.model, variant: row.variant, effort: row.variant, start: row.start,
     reasoningActivity: usage,
-    end: row.end, agent: "build", parts: parts.map(part => part.status === "running" && !row.running
+    end: row.running ? undefined : row.end ?? 0, agent: "build", parts: parts.map(part => part.status === "running" && !row.running
       ? { ...part, end: row.end, status: row.failed ? "error" : "completed" } : { ...part }) }]
 }

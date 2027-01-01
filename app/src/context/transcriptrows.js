@@ -1,3 +1,4 @@
+import { recordedDuration, recordedTime } from "./transcript-time.js"
 import { isSubagentTool } from "./tasklist.js"
 import { createMemo, mapArray } from "solid-js"
 
@@ -81,10 +82,19 @@ export function transcriptRows(parts, detail) {
 export function activityStatus(parts) {
   let commands = 0, thoughts = 0, failed = 0, background = 0
   let last, running, thinking = false
+  let thinkingStart, thoughtAt, thoughtMs = 0
   for (const part of parts) {
     if (part.type === "reasoning") {
       thoughts++
-      if (part.end === undefined) thinking = true
+      const start = recordedTime(part.start)
+      if (part.end === undefined) {
+        thinking = true
+        thinkingStart ??= start
+      }
+      thoughtAt ??= start ?? recordedTime(part.end)
+      // Only display a total if every thought in the group was measured.
+      const ms = recordedDuration(part)
+      thoughtMs = thoughtMs === undefined || ms === undefined ? undefined : thoughtMs + ms
       continue
     }
     commands++
@@ -96,7 +106,7 @@ export function activityStatus(parts) {
   const labels = []
   if (commands) labels.push(commands + (commands === 1 ? " command" : " commands"))
   if (thoughts) labels.push(thoughts + (thoughts === 1 ? " thought" : " thoughts"))
-  return { label: labels.join(", "), running, last, thinking, thoughts, failed, background }
+  return { label: labels.join(", "), running, last, thinking, thinkingStart, thoughts, thoughtAt, thoughtMs, failed, background }
 }
 
 // Bound the preview even for a single huge line. Count omitted whole lines

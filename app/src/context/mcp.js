@@ -9,7 +9,10 @@ import { dataDir } from "./paths"
 import { harnessHome } from "./harnesshome"
 import { applyPersonalSeed } from "./personal"
 import { findBinary } from "./platform"
-import { isMediaServer, mcpPlan, parseGeminiMcpConfig, validMcpName } from "./mcp-routing.js"
+import { CLANKER_ENGINE } from "./identity"
+import { presetReaSettings } from "./setupchoices.js"
+import { isMediaServer, mcpPlan, mcpRows, parseGeminiMcpConfig, validMcpName } from "./mcp-routing.js"
+import { REA_SERVER_NAME, reaMcpServer } from "../../tools/rea/server.js"
 export { parseGeminiMcpConfig, validMcpName }
 
 // ---------------------------------------------------------------------------
@@ -173,8 +176,27 @@ const resolveCommand = name => path.isAbsolute(name)
   ? existsSync(name) ? name : undefined
   : findBinary(name,{refresh:true})
 
-export function sessionMcpPlan(engine = "claude", requested = false) {
+export function sessionMcpPlan(engine = "claude", requested = false, sessionId) {
   applyPersonalSeed()
-  return mcpPlan(read(), config, engine, requested, resolveCommand)
+  const plan = mcpPlan(read(), config, engine, requested, resolveCommand)
+  const settings = presetReaSettings(config, sessionId)
+  const rea = settings?.enabled === true
+    ? reaMcpServer(settings, { hotCold: engine === CLANKER_ENGINE })
+    : undefined
+  if (!rea) return plan
+  if (engine === "claude") {
+    plan.entries[REA_SERVER_NAME] = { type: "stdio", command: rea.command, args: rea.args, env: rea.env }
+  } else {
+    plan.entries[REA_SERVER_NAME] = {
+      name: REA_SERVER_NAME,
+      command: rea.command,
+      args: rea.args,
+      env: Object.entries(rea.env).map(([name, value]) => ({ name, value })),
+    }
+  }
+  plan.rows = mcpRows([
+    ...plan.rows.filter(row => row.name !== REA_SERVER_NAME),
+    { name: REA_SERVER_NAME, managed: true, scope: "REA", locked: false, access: "enabled", onRequest: false, status: "configured", rea: true },
+  ])
+  return plan
 }
-

@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { runRea } from "../tools/rea/index.js"
+import { runRea, runReaProject } from "../tools/rea/index.js"
 
 async function fixture(t, script) {
   const cwd = await mkdtemp(join(tmpdir(), "rea-settings-"))
@@ -47,7 +47,7 @@ test("detail and node caps isolate cached reports, even with identical source by
   const inspect = extra => runRea("javascript", "input.js", { ...options, ...extra })
   const standard = await inspect()
   assert.equal(JSON.parse(standard.output).functions.length, 64)
-  assert.equal((await inspect({detail:"standard",maxSemanticNodes:1000})).cached, true)
+  assert.equal((await inspect({detail:"standard",maxSemanticNodes:5000})).cached, true)
   const summary = await inspect({detail:"summary"})
   assert(!summary.cached)
   assert(!Object.hasOwn(JSON.parse(summary.output), "functions"))
@@ -55,7 +55,7 @@ test("detail and node caps isolate cached reports, even with identical source by
   assert.equal(JSON.parse(full.output).functions.length, 70)
   assert.equal(JSON.parse(full.output).node_kinds.literal, 1)
   assert.doesNotMatch(full.output, /private text/)
-  for (const maxSemanticNodes of [250, 500]) {
+  for (const maxSemanticNodes of [250, 500, 2500, 10000]) {
     const limited = await inspect({maxSemanticNodes})
     assert(!limited.cached)
     assert.equal(JSON.parse(limited.output).findings, maxSemanticNodes)
@@ -94,7 +94,7 @@ test("disabling local fallback rejects even a previously cached structure report
   await assert.rejects(inspect(false), /supported format/)
 })
 
-test("complete API output counts declared methods and omits operation paths and arbitrary labels", async t => {
+test("complete API output counts declared methods and includes bounded operation paths", async t => {
   const options = await fixture(t, `
     if (!option("--filter-output").includes("normalized_result.operations")) process.exit(1)
     emit({ format:"openapi-json", summary:{declared:2, unknown:1},
@@ -108,7 +108,61 @@ test("complete API output counts declared methods and omits operation paths and 
   assert.equal(result.partial, true)
   assert.equal(summary.path_entries_examined, 3)
   assert.deepEqual(summary.declared_methods, { GET:1 })
-  assert.doesNotMatch(result.output, /private/i)
+  assert.deepEqual(summary.operations, [{ method:"GET", path:"/private" }])
+  assert.doesNotMatch(result.output, /operation_id|source_pointer/)
+})
+
+test("unknown semantic coverage is a coverage note, not truncation or a cache blocker", async t => {
+  const options = await fixture(t, `
+    emit({statistics:{parsed_javascript_files:1},semantic_graph:{
+      nodes:[{kind:"function",label:"add",identity:{source_range:{start:{line:1}}}}],
+      coverage:{status:"unknown",truncated:false,omitted_nodes:0,omitted_relations:0}
+    }})
+  `)
+  const inspect = extra => runRea("javascript", "input.js", { ...options, ...extra })
+  const first = await inspect()
+  assert.equal(first.partial, undefined)
+  assert.equal(first.truncated, false)
+  const summary = JSON.parse(first.output)
+  assert.match(summary.coverage, /unknown/i)
+  assert.equal(summary.truncated, undefined)
+  assert.equal((await inspect()).cached, true)
+
+  const truncated = await fixture(t, `
+    emit({statistics:{parsed_javascript_files:1},semantic_graph:{
+      nodes:[],coverage:{status:"partial",truncated:true,omitted_nodes:1,omitted_relations:0,
+        limits:[{name:"javascript_semantic_nodes",value:1000,unit:"items"}]}
+    }})
+  `)
+  const partial = await runRea("javascript", "input.js", truncated)
+  assert.equal(partial.partial, true)
+  assert.equal(partial.truncated, true)
+  assert.deepEqual(JSON.parse(partial.output).limits,
+    [{ name:"javascript_semantic_nodes", value:1000, unit:"items" }])
+  assert.equal((await runRea("javascript", "input.js", truncated)).cached, undefined)
+})
+
+test("source folders keep the selected per-file node budget and a bounded total", async t => {
+  const options = await fixture(t, `
+    const total = Number(option("--max-semantic-nodes"))
+    const per = Number(option("--max-semantic-nodes-per-file"))
+    if (![1000,10000].includes(per) || total !== Math.min(20000, per * 16)) process.exit(1)
+    emit({statistics:{parsed_javascript_files:1},semantic_graph:{
+      nodes:[],coverage:{status:"unknown",truncated:false,omitted_nodes:0,omitted_relations:0}
+    }})
+  `)
+  const folder = join(options.cwd, "project")
+  await mkdir(folder)
+  await writeFile(join(folder, "main.js"), "export const value = 1")
+  const inspect = extra => runReaProject(folder, {
+    ...options, workspace:undefined, detail:"complete", cache:true, ...extra,
+  })
+  const first = await inspect({ maxSemanticNodes:1000 })
+  assert.equal(first.partial, undefined)
+  assert.equal(JSON.parse(first.output).project.files, 1)
+  assert.equal((await inspect({ maxSemanticNodes:1000 })).cached, true)
+  const capped = await inspect({ maxSemanticNodes:10000 })
+  assert.equal(capped.partial, undefined)
 })
 
 test("a skipped semantic worker can retry once without masking an encoding error",async t=>{

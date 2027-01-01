@@ -1,11 +1,8 @@
 // Clanker-Code owns the turn loop. Its in-process adapter uses the same session
 // events as external harnesses without spawning a CLI or a local API server.
 import { randomUUID } from "node:crypto"
-import { realpath } from "node:fs/promises"
 import { z } from "zod"
-import { isReaVideo } from "../../tools/rea-animation/formats.js"
-import { reaAfterRead } from "./rea-policy.js"
-import { resolveFile, workspaceTools } from "./clankerworkspace.js"
+import { workspaceTools } from "./clankerworkspace.js"
 import { ClankerMcp } from "./clankermcp.js"
 import { config } from "./config"
 import { geminiMaxOutputTokens } from "./geminidefaults.js"
@@ -113,45 +110,36 @@ export class ClankerClient {
     const mode = this.options.mode()
     if (mode === "chat") return []
     const workspace = this.workspace.filter(tool => mode !== "plan" || ["read", "search"].includes(tool.kind))
-    const mcpTools = this.mcp.tools().filter(tool => mode !== "plan" || tool.readOnly)
+    const mcpTools = this.mcp.tools().filter(tool =>
+      (mode !== "plan" || tool.readOnly) &&
+      (!tool.name.startsWith("mcp__rea__") || this.options.reaEnabled?.() !== false))
     return [...workspace, ...this.tools.filter(t => this.options.enabled(t.name) && (mode !== "plan" || t.name !== "memory_save")), ...mcpTools]
   }
 
-  async execute(block, tools, signal, afterRead) {
+  async execute(block, tools, signal) {
     signal.throwIfAborted()
-    // Read is text-only. Route video reads through the enabled tool's own
-    // permission check and retain the original call ID for the provider.
-    if (block.name === "Read" && isReaVideo(block.input?.file_path) && tools.some(t => t.name === "rea_animation_inspect"))
-      block = { id:block.id, name:"rea_animation_inspect", input:{file:block.input.file_path} }
     const tool = tools.find(t => t.name === block.name)
     const toolCallId = randomUUID() // provider IDs can be reused on the next turn
     const call = { toolCallId, kind: tool?.kind ?? "other", name: block.name, title: block.name, rawInput: block.input }
     this.update("tool_call", { ...call, status: "pending" })
     let output, failed = false
     try {
-      if (!tool || !this.availableTools().includes(tool)) throw new Error("Tool unavailable in the current mode.")
+      const available = () => this.availableTools().some(item => item.name === block.name)
+      if (!tool || !available()) throw new Error("Tool unavailable in the current mode.")
       // The local preview tool checks its plan and requests Bash approval itself,
       // just as it does through the ACP and Claude bridges.
       const inlineApproval = tool.name === "server_start" && this.tools.includes(tool)
       const decision = inlineApproval ? undefined : await this.options.permission(tool, block.input, toolCallId, signal)
       signal.throwIfAborted()
       if (!inlineApproval && decision?.behavior !== "allow") throw new Error(decision?.message || "Permission denied")
-      if (!this.availableTools().includes(tool)) throw new Error("The tool was disabled while waiting for permission.")
+      if (!available()) throw new Error("The tool was disabled while waiting for permission.")
       this.update("tool_call_update", { toolCallId, status: "in_progress" })
       const input = decision?.updatedInput ?? block.input
-      if (block.name === "rea_animation_inspect" || block.name === "rea_inspect")
-        await resolveFile(await realpath(this.cwd), input.file, signal)
       output = await tool.run(input, { signal })
-      if (afterRead && tools.some(t => t.name === "rea_inspect")) {
-        const report = await afterRead(block.name, input, args =>
-          this.execute({ id: randomUUID(), name: "rea_inspect", input: args }, tools, signal))
-        if (report) output = report + "\n\n" + output
-      }
     } catch (error) {
       failed = true
-      output = signal.aborted ? "Interrupted" : String(error.message || "Tool failed").slice(0, 2048)
-      if (block.name === "rea_inspect" && afterRead && !signal.aborted)
-        await afterRead(block.name, block.input, undefined, output)
+      const text = String(error.message || "Tool failed")
+      output = signal.aborted ? "Interrupted" : tool?.mcpServer ? text : text.slice(0, 2048)
     }
     this.update("tool_call_update", { toolCallId, status: failed ? "failed" : "completed",
       content: [{ type: "content", content: { type: "text", text: output } }] })
@@ -174,7 +162,6 @@ export class ClankerClient {
       const usage = { inputTokens: 0, outputTokens: 0 }
       const system = this.options.instructions()
       const seen = new Set()
-      const afterRead = reaAfterRead(this.cwd, this.options.reaSettings)
       // Only a tool request can trigger another inference. Bound runaway
       // local models and never repeat a tool call on transport failure.
       for (let round = 0; round < 20; round++) {
@@ -210,7 +197,7 @@ export class ClankerClient {
         }
         messages.push({ role: "assistant", content: result.content })
         const results = []
-        for (const call of calls) results.push(await this.execute(call, tools, signal, afterRead))
+        for (const call of calls) results.push(await this.execute(call, tools, signal))
         messages.push({ role: "user", content: results })
       }
       throw new Error("Clanker-Code stopped after 20 tool rounds. Review the steps before continuing.")

@@ -1,0 +1,4 @@
+interface:
+  display_name: "REA-Media"
+  short_description: "Reverse engineer video production and plan remakes"
+  default_prompt: "Use $rea-video to analyze this reference video and explain how it was made."

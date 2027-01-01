@@ -1,3 +1,46 @@
+const chatTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" })
+const chatWeekday = new Intl.DateTimeFormat(undefined, { weekday: "short" })
+const chatDate = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" })
+
+/** When a message was sent: "14:32" today, "Wed 14:32" this week, "19 Nov 14:32" before. */
+export function messageTime(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) return ""
+  const date = new Date(ms)
+  if (!Number.isFinite(date.getTime())) return ""
+  const now = new Date()
+  const clock = chatTime.format(date)
+  if (date.toDateString() === now.toDateString()) return clock
+  if (now.getTime() - date.getTime() < 6 * 86_400_000) return `${chatWeekday.format(date)} ${clock}`
+  return `${chatDate.format(date)} ${clock}`
+}
+
+export function duration(ms) {
+  if (ms < 1000) return `${ms}ms`
+  const seconds = ms / 1000
+  if (seconds < 60) return `${seconds.toFixed(1)}s`
+  const rounded = Math.round(seconds)
+  return `${Math.floor(rounded / 60)}m ${rounded % 60}s`
+}
+
+// A recorded duration can be zero. A missing duration is common in old
+// snapshots with just one timestamp, and cannot be inferred from that time.
+export function transcriptTiming(at, ms) {
+  const clock = messageTime(at)
+  const elapsed = Number.isFinite(ms) && ms >= 0 ? duration(ms) : ""
+  if (!clock && !elapsed) return "time unavailable"
+  return (clock || "time unavailable") + " · " + (elapsed || "duration unavailable")
+}
+
+export function thoughtLabel(part) {
+  const label = part.done ? "Thought " + transcriptTiming(part.at, part.ms) : "Thinking…"
+  return part.reasoningTokens ? label + " · " + Number(part.reasoningTokens).toLocaleString() + " tokens" : label
+}
+
+export function replyTiming(message) {
+  const clock = messageTime(message.time) || "time unavailable"
+  return Number.isFinite(message.ms) && message.ms >= 0 ? duration(message.ms) + " · " + clock : clock
+}
+
 // Inputs are immutable JSON snapshots. Comparing fields directly avoids
 // serializing the whole chat, including long tool outputs, on every update.
 export function sameSnapshot(a, b) {

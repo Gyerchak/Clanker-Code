@@ -5,7 +5,8 @@ import { createHash } from "node:crypto"
 import { apiInput, checkFor, javascriptInput, matchingAnalyses, reaAnalysis, reaCapabilities } from "./formats.js"
 import { stageProject } from "./project.js"
 import { installedCatalog } from "./catalog.js"
-import { staticSummary } from "./summary.js"
+import { rememberReaRuntime } from "./server.js"
+import { cleanFactText, staticSummary, takeFacts } from "./summary.js"
 import { imageStructure } from "./images.js"
 import { binaryStructure } from "./structures.js"
 import { lstat, mkdir, mkdtemp, open, readFile, realpath, rm, writeFile } from "node:fs/promises"
@@ -24,12 +25,21 @@ function settings(options) {
   return { cliPath, nodePath }
 }
 
+export async function writableTempDir(bases) {
+  const candidates = bases ?? [...new Set([tmpdir(), ...(process.platform === "win32" ? [] : ["/tmp"])])]
+  for (const base of candidates) {
+    if (typeof base !== "string" || !base) continue
+    try { return await mkdtemp(join(base, "clanker-rea-")) } catch {}
+  }
+  throw new Error("REA needs a writable temporary folder. Check TMPDIR.")
+}
+
 async function isolated(options, action) {
   const duration = Math.min(120000, Math.max(1, Math.floor(options.timeoutMs || 30000)))
   const timeout = AbortSignal.timeout(duration)
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout
   signal.throwIfAborted()
-  const dir = await mkdtemp(join(tmpdir(), "clanker-rea-"))
+  const dir = await writableTempDir()
   try {
     return await action(dir, signal)
   } catch (error) {
@@ -50,6 +60,8 @@ function cliFailure(text) {
     return Object.assign(new Error("REA could not recognize a supported format or valid structure in this file."), {code:"unsupported"})
   if (issue?.code === "provider_timeout" && issue.category === "timeout")
     return Object.assign(new Error("REA reached its analysis time limit."), {code:"workerTimeout"})
+  if (issue?.code === "capability_unavailable" && issue.category === "unsupported_provider")
+    return new Error("This REA check needs an additional local provider that Clanker-Code does not supply. Check /rea.")
   return new Error("REA could not inspect the file. Check its format and size in /rea.")
 }
 
@@ -116,7 +128,10 @@ async function locate(options, dir, signal) {
     const runtime = { cliPath: cli, nodePath: candidate }
     const result = await invoke(runtime, ["--version"], dir, signal).catch(() => null)
     signal.throwIfAborted()
-    if (result === version) return { ...runtime, available: true, version }
+    if (result === version) {
+      rememberReaRuntime(runtime)
+      return { ...runtime, available: true, version }
+    }
   }
   throw new Error("REA failed its version check. Set CLANKER_REA_NODE to a compatible Node executable (^22.23.4, ^24.22.1 or >=26.12.1).")
 }
@@ -138,15 +153,19 @@ export async function reaStatus(options = {}) {
 const choices = [
   ["detail", "--detail", ["standard", "summary", "complete"]],
   ["semanticAnalysis", "--semantic-analysis", ["auto", "semantic", "structure-only"]],
-  ["maxSemanticNodes", "--max-semantic-nodes", [1000, 500, 250]],
+  ["maxSemanticNodes", "--max-semantic-nodes", [250, 500, 1000, 2500, 5000, 10000]],
   ["artifactFallback", "--artifact-fallback", [true, false]],
   ["timeoutMs", "--timeout-ms", [30000, 15000, 60000, 120000]],
 ]
+const defaults = {
+  detail:"standard", semanticAnalysis:"auto", maxSemanticNodes:5000,
+  artifactFallback:true, timeoutMs:30000,
+}
 
 function preferences(options) {
   const values = {}
   for (const [key, flag, allowed] of choices) {
-    const value = options[key] === undefined ? allowed[0] : options[key]
+    const value = options[key] === undefined ? defaults[key] : options[key]
     // Programmatic callers can supply a shorter cancellation deadline.
     if (!(key === "timeoutMs" && Number.isSafeInteger(value) && value > 0 && value <= 120000) &&
         !allowed.includes(value)) throw new Error(`Invalid ${flag}. Choose ${allowed.join(", ")}.`)
@@ -170,7 +189,7 @@ function cliPreferences(args) {
 
 // Only a subset of the 7.2.0 CLI commands accept the --detail option.
 const fullDetail = new Set([
-  "inspect-android-package", "inspect-apk-signature", "inspect-baml",
+  "inspect-apk-signature", "inspect-baml",
   "inspect-byte-entropy", "inspect-deb-package", "inspect-devicetree",
   "inspect-elf-dependencies", "inspect-erlang-beam", "inspect-evtx-archive",
   "inspect-go-binary", "inspect-gpu-code-objects", "inspect-il2cpp-metadata",
@@ -182,36 +201,70 @@ const fullDetail = new Set([
   "inspect-vsix-package", "inventory-managed-features",
 ])
 
-function command(id, extension, input, prefs) {
+function command(id, extension, input, prefs, retry = false, project = false) {
   // REA's raw summary has a different schema. Retain the single-call filtered
   // result and project Clanker detail levels locally without retaining Evidence.
   const common = ["--json", "--no-retain", "--detail", "complete", "--filter-output"]
   const nodes = String(prefs.maxSemanticNodes)
+  // Upstream bounds the whole application and each source separately. Single
+  // files use one limit; folders keep the per-file choice and a bounded total.
+  const totalNodes = String(project ? Math.min(20000, prefs.maxSemanticNodes * 16) : prefs.maxSemanticNodes)
   const syntax = prefs.semanticAnalysis === "structure-only"
   switch (id) {
     case "artifact":
       return ["inspect-artifact", input, ...common,
-        "normalized_result.subject.root_format,normalized_result.substeps[0].evidence.normalized_result.occurrences"]
+        "normalized_result.subject.root_format,normalized_result.substeps[0].evidence.normalized_result.occurrences,normalized_result.limitations"]
     case "javascript":
       if (!javascriptInput(extension) && extension!==".asar") throw new Error("Select a .js, .mjs, .cjs, .jsx, .ts, .tsx, .mts, .cts or .asar file.")
+      const coverage = "normalized_result.semantic_graph.coverage.status,normalized_result.semantic_graph.coverage.truncated,normalized_result.semantic_graph.coverage.omitted_nodes,normalized_result.semantic_graph.coverage.omitted_relations,normalized_result.semantic_graph.coverage.limits[].name,normalized_result.semantic_graph.coverage.limits[].value,normalized_result.semantic_graph.coverage.limits[].unit"
+      const nodeFields = "normalized_result.semantic_graph.nodes[].kind,normalized_result.semantic_graph.nodes[].label,normalized_result.semantic_graph.nodes[].identity.source_range.start.line"
       return ["analyze-javascript-application", extension===".asar" ? input : "source", "--artifact-format", extension===".asar" ? "asar" : "directory",
-        "--max-semantic-nodes", nodes, "--max-semantic-nodes-per-file", nodes,
+        "--max-semantic-nodes", totalNodes, "--max-semantic-nodes-per-file", nodes,
         "--max-heap-mb", "256", "--analysis-timeout-ms", "10000",
         "--semantic-analysis", syntax ? "structure-only" : "complete", ...common,
-        "normalized_result.statistics" + (syntax ? "" : ",normalized_result.semantic_graph.coverage" +
-          (prefs.detail === "summary" ? "" : ",normalized_result.semantic_graph.nodes"))]
+        "normalized_result.statistics" + (syntax ? "" : "," + coverage +
+          (prefs.detail === "summary" ? "" : "," + nodeFields +
+            (prefs.detail === "complete" ? ",normalized_result.summary,normalized_result.limitations" : "")))]
     case "api": {
       if (!apiInput(extension)) throw new Error("Select a .json, .graphql, .graphqls or .gql file.")
       const openapi = extension === ".json"
-      const extra = openapi ? ",normalized_result.operations" : ",normalized_result.types"
+      const extra = (openapi ? ",normalized_result.operations" : ",normalized_result.types") +
+        (prefs.detail === "complete" ? ",normalized_result.limitations" : "")
       return ["inspect-api-contract", input, "--contract-format", openapi ? "openapi-json" : "graphql-sdl",
         ...common, "normalized_result.format,normalized_result.summary,normalized_result.source_coverage" +
           (prefs.detail === "complete" ? extra : "")]
     }
+    case "file-strings":
+      return ["inspect-file-strings", input, ...common,
+        "normalized_result.artifact.bytes,normalized_result.window.offset,normalized_result.window.length,normalized_result.min_length,normalized_result.encodings,normalized_result.encoding_counts" +
+        (prefs.detail === "complete" ? ",normalized_result.strings[0,64]" : "")]
+    case "release-exposure":
+      return ["audit-release-exposure", input, "--json", "--no-retain", "--filter-output",
+        "normalized_result.target.kind,normalized_result.target.format,normalized_result.checks[].id,normalized_result.checks[].status,normalized_result.checks[].severity,normalized_result.summary,normalized_result.coverage.inapplicable_checks"]
+    case "native-toolchain":
+      return ["identify-native-toolchain", input, "--json", "--no-retain", "--filter-output",
+        "normalized_result.artifact.bytes,normalized_result.format,normalized_result.bits,normalized_result.byte_order,normalized_result.architecture,normalized_result.verdict.status,normalized_result.verdict.language,normalized_result.verdict.confidence,normalized_result.verdict.unknown_reason,normalized_result.verdict.version,normalized_result.candidates[].language,normalized_result.candidates[].supported,normalized_result.candidates[].strong_markers,normalized_result.candidates[].weak_markers,normalized_result.markers[].language,normalized_result.markers[].strength,normalized_result.coverage.status,normalized_result.coverage.examined_bytes,normalized_result.coverage.image_bytes,normalized_result.coverage.strings_truncated"]
+    case "flutter-build":
+      return ["identify-flutter-build", input, "--json", "--no-retain", "--filter-output",
+        "normalized_result.target.bytes,normalized_result.flutter_detected,normalized_result.coverage,normalized_result.abis[].abi,normalized_result.abis[].libapp.present,normalized_result.abis[].libapp.snapshot_hash_sources,normalized_result.abis[].libapp.snapshot_hash,normalized_result.abis[].libflutter.present,normalized_result.abis[].libflutter.build_id,normalized_result.abis[].libflutter.dart_version"]
+    case "protobuf-descriptors":
+      return ["recover-protobuf-descriptors", input, ...common,
+        "normalized_result.artifact.bytes,normalized_result.descriptors[].bytes,normalized_result.descriptors[].file,normalized_result.descriptors[].package,normalized_result.descriptors[].syntax,normalized_result.descriptors[].message_types,normalized_result.descriptors[].enum_types,normalized_result.descriptors[].services[].name,normalized_result.descriptor_set.bytes,normalized_result.missing_dependencies,normalized_result.rejected[].type,normalized_result.coverage.status,normalized_result.coverage.static_constructors,normalized_result.coverage.decode_sites"]
+    case "esp-nvs":
+      return ["inspect-esp-nvs", input, ...common,
+        "normalized_result.artifact.bytes,normalized_result.partition_range.start,normalized_result.partition_range.end,normalized_result.partition_range.page_count,normalized_result.partition_range.trailing_unaligned_bytes,normalized_result.coverage.status,normalized_result.coverage.examined_pages,normalized_result.coverage.retained_entries,normalized_result.coverage.omitted_entries,normalized_result.pages[].page_index,normalized_result.namespaces[].namespace_id,normalized_result.entries[].namespace,normalized_result.entries[].key,normalized_result.entries[].data_type,normalized_result.entries[].span,normalized_result.entries[].crc_valid,normalized_result.entries[].completeness,normalized_result.entries[].blob_size,normalized_result.corrupt_entry_count,normalized_result.undecoded_page_count"]
+    case "uefi-nvram":
+      return ["inspect-uefi-nvram", input, "--json", "--no-retain", "--filter-output",
+        "normalized_result.input_size,normalized_result.coverage,normalized_result.stores[].offset,normalized_result.edk2_stores[].offset"]
+    case "firmware-architecture":
+      return ["inspect-firmware-architecture-candidates", input, "--json", "--no-retain", "--filter-output",
+        "normalized_result.artifact.bytes,normalized_result.status,normalized_result.coverage.status,normalized_result.coverage.examined_bytes,normalized_result.coverage.total_bytes,normalized_result.detectors[].detector,normalized_result.candidates[].rank,normalized_result.candidates[].cpu_family,normalized_result.candidates[].isa_mode,normalized_result.candidates[].word_size,normalized_result.candidates[].byte_order,normalized_result.candidates[].detector,normalized_result.candidates[].confidence,normalized_result.candidates[].raw_binary_support.admitted_today,normalized_result.uimage_headers.total,normalized_result.uimage_headers.omitted,normalized_result.elf_census.total_valid_headers,normalized_result.elf_census.omitted_tallies,normalized_result.elf_dynamic_tables.total,normalized_result.elf_dynamic_tables.omitted"]
     default: {
       const reader = checkFor(id)?.command
       if (!reader) throw new Error("Unknown REA inspection.")
-      const extra = reader==="inspect-evm-interface" ? [extension===".hex" ? "hex" : "raw"] : []
+      const extra = reader==="inspect-sqlite-database"
+        ? (prefs.detail === "complete" ? ["--schema-scope", "database"] : [])
+        : reader==="inspect-evm-interface" ? [extension===".hex" ? "hex" : "raw"] : []
       return [reader,input,...extra,"--json","--no-retain",
         ...(fullDetail.has(reader) ? ["--detail","complete"] : []),"--filter-output","normalized_result"]
     }
@@ -221,6 +274,10 @@ function command(id, extension, input, prefs) {
 function counts(values) {
   return Object.fromEntries(Object.entries(values ?? {}).filter(([key, value]) =>
     (key === "invalid_utf8_files" || /^[a-z_]{1,60}$/.test(key)) && Number.isSafeInteger(value) && value >= 0).slice(0, 40))
+}
+
+function count(out, key, value) {
+  if (Number.isSafeInteger(value) && value >= 0) out[key] = value
 }
 
 function tally(rows, key, allowed) {
@@ -258,12 +315,27 @@ function artifactReport(data, detail) {
   }
   summary.formats = Object.fromEntries(formats)
   if (detail === "complete") {
-    summary.members = rows.length - (root ? 1 : 0)
+    const members = rows.filter(row => row !== root)
+    summary.members = members.length
     summary.largest_member_bytes_by_format = Object.fromEntries(largest)
+    const contents = takeFacts(summary, members, 128).flatMap(row => {
+      const path = cleanFactText(row?.logical_path ?? row?.path)
+      if (!path) return []
+      const item = { path }
+      if (formatName(row?.artifact_format)) item.format = row.artifact_format
+      if (Number.isSafeInteger(row?.declared_size) && row.declared_size >= 0) item.bytes = row.declared_size
+      return [item]
+    })
+    if (contents.length) summary.contents = contents
   }
   const media = root?.format_metadata
   if (["ogg-opus", "riff-xma2", "bink2", "vulkan-pipeline-cache"].includes(media?.kind))
     summary.metadata = counts(media)
+  if (detail === "complete") {
+    const limitations = takeFacts(summary, data.limitations, 8)
+      .map(value => cleanFactText(value, 300)).filter(Boolean)
+    if (limitations.length) summary.limitations = limitations
+  }
   return summary
 }
 
@@ -281,19 +353,44 @@ function javascriptReport(data, prefs, retry) {
     if (skipped && !invalid && !failures) error.code = "workerSkipped"
     throw error
   }
-  if (summary.parse_failures || summary.invalid_utf8_files || summary.skipped_javascript_files)
+  if (summary.parse_failures || summary.invalid_utf8_files || summary.skipped_javascript_files) {
     summary.coverage = "Partial syntax results. Some input could not be parsed."
+    summary.truncated = true
+  }
   if (retry || prefs.semanticAnalysis === "structure-only") {
     summary.semantic_analysis = "structure-only"
-    if (retry) summary.coverage = "Syntax counts only. The semantic worker skipped the file or exceeded its time or output budget."
+    if (retry) {
+      summary.coverage = "Syntax counts only. The semantic worker skipped the file or exceeded its time or output budget."
+      summary.truncated = true
+    }
     return summary
   }
   const graph = data.semantic_graph
   if (prefs.semanticAnalysis === "semantic" && !graph?.coverage && !Array.isArray(graph?.nodes))
     throw new Error("REA returned no semantic graph. Choose Auto or structure-only in /rea.")
   const coverage = graph?.coverage
-  if (coverage?.truncated || ["partial", "unknown", "unavailable"].includes(coverage?.status))
+  const omittedNodes = coverage?.omitted_nodes
+  const omittedRelations = coverage?.omitted_relations
+  if (coverage?.truncated || ["partial", "unavailable"].includes(coverage?.status) ||
+      (Number.isSafeInteger(omittedNodes) && omittedNodes > 0) ||
+      (Number.isSafeInteger(omittedRelations) && omittedRelations > 0)) {
     summary.coverage ??= "Semantic coverage is incomplete or unknown."
+    summary.truncated = true
+  } else if (coverage?.status === "unknown") {
+    // Static semantic graphs intentionally report unknown coverage when no
+    // output was omitted. Keep that caveat without calling the report cut off.
+    summary.coverage ??= "Semantic coverage is unknown for static analysis."
+  }
+  if (Array.isArray(coverage?.limits)) {
+    const limits = coverage.limits.slice(0, 16).flatMap(limit => {
+      const name = limit?.name, value = limit?.value, unit = limit?.unit
+      return typeof name === "string" && /^[a-z0-9_]{1,60}$/.test(name) &&
+        Number.isSafeInteger(value) && value >= 0 &&
+        ["items", "bytes", "milliseconds", "depth", "other"].includes(unit)
+        ? [{ name, value, unit }] : []
+    })
+    if (limits.length) summary.limits = limits
+  }
   if (prefs.detail === "summary") return summary
   const nodes = Array.isArray(graph?.nodes) ? graph.nodes : []
   const functions = nodes.filter(node => node?.kind === "function")
@@ -314,6 +411,29 @@ function javascriptReport(data, prefs, retry) {
       "stdio", "signal", "config-source", "request", "response", "boundary", "resource", "unknown-frontier",
     ])
     Object.assign(summary, counts({ omitted_nodes:coverage?.omitted_nodes, omitted_relations:coverage?.omitted_relations }))
+    if (data.summary && typeof data.summary === "object") {
+      const facts = {}
+      for (const key of [
+        "browser_windows", "explicit_web_preferences", "preload_entrypoints", "context_bridge_apis",
+        "exposed_api_members", "sender_validation_observations", "utility_processes",
+        "resolved_utility_entrypoints", "native_addon_bindings", "resolved_native_addon_bindings",
+        "protocol_registrations", "v8_cached_data_compilations",
+      ]) count(facts, key, data.summary[key])
+      if (data.summary.ipc && typeof data.summary.ipc === "object") {
+        const ipc = {}
+        for (const key of [
+          "operations", "literal_channels", "dynamic_channel_operations",
+          "renderer_transmissions", "renderer_listeners", "main_handlers",
+          "paired_renderer_transmissions", "ambiguous_renderer_transmissions",
+          "unpaired_literal_renderer_transmissions",
+        ]) count(ipc, key, data.summary.ipc[key])
+        if (Object.keys(ipc).length) facts.ipc = ipc
+      }
+      if (Object.keys(facts).length) summary.application = facts
+    }
+    const limitations = takeFacts(summary, data.limitations, 8)
+      .map(value => cleanFactText(value, 300)).filter(Boolean)
+    if (limitations.length) summary.limitations = limitations
   }
   return summary
 }
@@ -325,7 +445,10 @@ function apiReport(data, detail) {
     throw new Error("REA returned no API contract summary.")
   const summary = { format:data.format, ...values }
   const coverage = data.source_coverage
-  if (coverage?.status === "partial") summary.coverage = "Partial declaration coverage."
+  if (coverage?.status === "partial") {
+    summary.coverage = "Partial declaration coverage."
+    summary.truncated = true
+  }
   if (detail === "summary") return summary
   if (openapi) {
     Object.assign(summary, counts({path_entries_examined:coverage?.path_entries_examined}))
@@ -333,11 +456,35 @@ function apiReport(data, detail) {
       const methods = data.operations.filter(op => op?.state === "declared" && typeof op.method === "string")
         .map(op => ({method:op.method.toUpperCase()}))
       summary.declared_methods = tally(methods, "method", ["GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS", "PATCH", "TRACE", "QUERY"])
+      const operations = takeFacts(summary, data.operations, 128).flatMap(op => {
+        if (op?.state !== "declared" || typeof op.method !== "string") return []
+        const method = op.method.toUpperCase()
+        if (!["GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS", "PATCH", "TRACE", "QUERY"].includes(method)) return []
+        const path = cleanFactText(op.path)
+        if (!path) return []
+        const row = { method, path }
+        const name = cleanFactText(op.declared_id, 120)
+        if (name) row.name = name
+        return [row]
+      })
+      if (operations.length) summary.operations = operations
     }
   } else {
     if (["constructed", "unavailable"].includes(coverage?.schema_model)) summary.schema_model = coverage.schema_model
-    if (detail === "complete" && Array.isArray(data.types))
+    if (detail === "complete" && Array.isArray(data.types)) {
       summary.type_kinds = tally(data.types, "kind", ["object", "interface", "input-object", "scalar", "enum", "union"])
+      const types = takeFacts(summary, data.types, 128).flatMap(item => {
+        const name = cleanFactText(item?.name)
+        const kind = ["object", "interface", "input-object", "scalar", "enum", "union"].includes(item?.kind) ? item.kind : undefined
+        return name && kind ? [{ name, kind }] : []
+      })
+      if (types.length) summary.types = types
+    }
+  }
+  if (detail === "complete") {
+    const limitations = takeFacts(summary, data.limitations, 8)
+      .map(value => cleanFactText(value, 300)).filter(Boolean)
+    if (limitations.length) summary.limitations = limitations
   }
   return summary
 }
@@ -351,8 +498,8 @@ function report(id, text, prefs, retry = false) {
     : id === "javascript" ? javascriptReport(data, prefs, retry)
     : id === "api" ? apiReport(data, prefs.detail)
     : staticSummary(checkFor(id).command,data,prefs.detail)
-  if (summary.coverage) summary.truncated = true
-  return { output:JSON.stringify(summary, null, 2), truncated:summary.truncated === true, ...(summary.coverage && {partial:true}) }
+  const truncated = summary.truncated === true
+  return { output:JSON.stringify(summary, null, 2), truncated, ...(summary.coverage && truncated && {partial:true}) }
 }
 
 const reports = new Map()
@@ -376,7 +523,7 @@ async function inspectSnapshot(id, ctx, project) {
     ctx.staged = true
   }
   async function analyze(retry = false) {
-    const args = command(id,extension,input,retry ? {...prefs,semanticAnalysis:"structure-only"} : prefs)
+    const args = command(id,extension,input,retry ? {...prefs,semanticAnalysis:"structure-only"} : prefs,retry,Boolean(project))
     return report(id,await invoke(runtime,args,dir,signal),prefs,retry)
   }
   let result
@@ -546,7 +693,7 @@ async function main(args) {
     for (const name of ["SIGINT", "SIGTERM"]) process.once(name, () => controller.abort())
     return runRea(id.includes(",") ? id.split(",") : id, file, { ...cliPreferences(args.slice(3)), signal: controller.signal })
   }
-  throw new Error("Usage: node tools/rea/index.js status | list | catalog | project <folder> | run <auto|id|id,id> <file> [--detail standard|summary|complete] [--semantic-analysis auto|semantic|structure-only] [--max-semantic-nodes 1000|500|250] [--artifact-fallback true|false] [--timeout-ms 30000|15000|60000|120000]")
+  throw new Error("Usage: node tools/rea/index.js status | list | catalog | project <folder> | run <auto|id|id,id> <file> [--detail standard|summary|complete] [--semantic-analysis auto|semantic|structure-only] [--max-semantic-nodes 250|500|1000|2500|5000|10000] [--artifact-fallback true|false] [--timeout-ms 30000|15000|60000|120000]")
 }
 
 // The TUI bundles this module into its main entry point.

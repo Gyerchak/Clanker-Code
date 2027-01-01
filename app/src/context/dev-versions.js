@@ -190,14 +190,14 @@ function inventory({root,dataDir,home,env,system,reaCli,mediaPython}) {
   const resolved=file(entry) && real(entry)
   const rea=resolved && basename(resolved)==="rea.mjs" && basename(dirname(resolved))==="scripts"
     ? manifest(dirname(dirname(resolved)),"rea-agents") : ""
-  add("rea","REA","Analysis",npm("rea-agents"),rea,!!resolved,null,"7.2.0","Adapter requires 7.2.0")
+  add("rea","REA","Analysis",npm("rea-agents"),rea,!!resolved,null,"7.2.0","Upstream REA MCP server requires 7.2.0")
   const python=mediaPython||clankerEnv("REA_ANIMATION_PYTHON",env)||interpreter(join(dataDir,"tools/rea-animation/.venv"))
   // The unrelated PyPI package has the same normalized name. Require
   // upstream's module layout and compare only against its GitHub releases.
   const media=distribution(pythonLibraries(python,true).filter(site=>file(join(site,"rea_video/videomd.py"))),"rea_video")
   add("rea-media","REA-Media","Analysis",{...github("JuneYaooo/rea-video"),
     url:"https://github.com/JuneYaooo/rea-video/tree/ca688a72c921df6c8f0a9bcf2b6016641b468df3"},
-    media,!!media,null,"0.1.0","Adapter targets 0.1.0 · source ca688a7")
+    media,!!media,null,"0.1.0","Upstream CLI and skill target 0.1.0 · source ca688a7")
   const manifests=new Map([["",app]])
   for(const [pkg,folder=""] of packages){
     const base=join(root,folder)

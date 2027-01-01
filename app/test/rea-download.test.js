@@ -22,7 +22,7 @@ test("download fallback defaults on independently of inspection and respects web
     assert.equal(policy.reaInstructions(off), policy.reaInstructions({ enabled }))
   }
   assert.equal(policy.reaInstructions({ enabled:false, downloadFallback:true }), undefined)
-  assert.doesNotMatch(policy.reaInstructions({ enabled:true }), /download|unofficial/i)
+  assert.doesNotMatch(policy.reaInstructions({ enabled:true, downloadFallback:false }), /Download fallback|official cross-posts|unofficial mirror/i)
 })
 
 test("fallback guidance limits escalation and requires verifiable downloads", () => {
@@ -67,7 +67,7 @@ async function reaDialog() {
   const { openRea, registerRea } = module.exports
   const prompts = new Map(), tools = []
   registerRea({ lifecycle:{ onDispose() {} } }, id => tools.push(id), (id, part) => prompts.set(id, part))
-  assert.deepEqual(tools, ["rea"])
+  assert.deepEqual(tools, [])
   assert.ok(prompts.has("rea"))
   const extra = [...prompts].filter(([id]) => id !== "rea")
   assert.equal(extra.length, 1)

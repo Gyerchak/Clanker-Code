@@ -9,7 +9,6 @@ import { outputMode, renderCommand } from "../../tools/studio/render.mjs"
 import { checkRenderers } from "../../tools/studio/render-check.mjs"
 import { active } from "../context/tabs"
 import { openCommand } from "../context/platform"
-import { pairedInspection } from "./rea-animation"
 import { openToolSetup } from "./tool-setup"
 import { dialog, DialogConfirm, DialogPrompt, DialogSelect } from "../ui/dialog"
 import { toast } from "../ui/toast"
@@ -50,10 +49,6 @@ export async function inspectRenderers(show) {
 }
 
 function stop() {
-  if(running?.inspection){
-    running.inspection.abort()
-    return
-  }
   const child=running?.child
   if(!child?.pid || child.exitCode!==null)return
   running.stopping=true
@@ -65,7 +60,7 @@ export function disposeRender() {
   if(running)stop()
 }
 
-function start(job,tab,out,args,inspect) {
+function start(job,tab,out,args) {
   if(running || active()!==tab || tab.disposed)return toast.error("Check the active tab and running render.")
   const proc=spawn(process.execPath,[join(toolRoot,"studio.mjs"),...args],{
     cwd:tab.store.cwd,stdio:["ignore","pipe","pipe"],detached:process.platform!=="win32",windowsHide:true,
@@ -85,22 +80,10 @@ function start(job,tab,out,args,inspect) {
     const ok=code===0 && !task.stopping
     job.status=ok?"Finished":task.stopping?"Cancelled":"Render failed"
     if(ok)job.folder=out
-    let inspection=""
-    if(ok && inspect && !tab.disposed && tab.store.sessionID===task.sessionId){
-      task.inspection=new AbortController()
-      job.status="Inspecting motion…"
-      changed()
-      try {
-        inspection=await inspect.run(join(out,"final","take.mp4"),task.inspection.signal)
-        job.status="Finished"
-      } catch(error) {
-        inspection=error.message
-        job.status="Rendered · inspection incomplete"
-      }
-    }
+    if(ok && !tab.disposed && tab.store.sessionID===task.sessionId) job.status="Finished"
     running=undefined
     const tail=stripVTControlCharacters(log).replace(/[\x00-\x09\x0b-\x1f\x7f]/g," ").trim()
-    job.detail=[job.status,out,tail,inspection].filter(Boolean).join("\n\n")
+    job.detail=[job.status,out,tail].filter(Boolean).join("\n\n")
     toast.show({variant:job.status==="Finished"?"success":"warning",message:job.status+" · "+basename(out)+" · /animation"})
     changed()
   })
@@ -124,16 +107,15 @@ export function openProduction(mix,change,show) {
     const dir=resolve(tab.store.cwd,"Studio-"+(blender()?"Blender":"Vulkan")+"-"+randomUUID().slice(0,8))
     const source=usesFile()?job.source:undefined
     const args=renderCommand(state(),{out:dir,draft,pass,paired,source,demo:!source})
-    const inspect=paired && pairedInspection(tab)
     const message=[
       source?"Trusted local input · "+source:"Included exercise · "+(blender()?"Meridian orrery":"Exchange pendulum"),
       blender()?"Blender runs locally with auto-run disabled. Linked files remain accessible.":"The bundled C++23 host and shader will compile and run locally.",
-      ...(paired?["Matched guide, finish and frame review"+(inspect?" · REA-Media "+inspect.mode:"")]:[]),
+      ...(paired?["Matched guide, finish and frame review"]:[]),
       "New folder · "+dir,
       "Options · "+args.slice(4).join(" "),
     ].join("\n")
     dialog.push(()=><DialogConfirm title={"Create "+(paired?"paired study":pass??(draft?"preview":"output"))+" · "+mode()+"?"} message={message}
-      onConfirm={()=>{dialog.pop();start(job,tab,dir,args,inspect)}}/>,undefined,"xlarge")
+      onConfirm={()=>{dialog.pop();start(job,tab,dir,args)}}/>,undefined,"xlarge")
   }
   function options() {
     revision()
@@ -150,7 +132,7 @@ export function openProduction(mix,change,show) {
           {value:"passes",title:"Render diagnostic pass…",description:"Motion guide, depth or object IDs",category:"Local output"}]:[]),
         {value:"render",title:mode()==="model"?"Create model…":"Render take…",description:usesFile()?basename(job.source):blender()?"Meridian · Blender demo":"Exchange · C++ demo and editable sources",category:"Local output"},
       ]:[]),
-      ...(running?.job===job?[{value:"stop",title:running.inspection?"Stop inspection":running.stopping?"Stopping…":"Stop render",category:"Local output"}]:[]),
+      ...(running?.job===job?[{value:"stop",title:running.stopping?"Stopping…":"Stop render",category:"Local output"}]:[]),
       ...(job.detail?[{value:"result",title:job.status,description:job.folder||"View details",category:"Local output"}]:[]),
       ...(job.folder?[{value:"folder",title:"Open output folder",category:"Local output"}]:[]),
       ...(vulkan()?[
@@ -204,7 +186,7 @@ export function openProduction(mix,change,show) {
       "## Blender","Choose a trusted model or the Meridian exercise. Model saves an editable scene and GLB. Still and turntable freeze one pose. Animation keeps the scene’s timeline and frame rate. Animation needs a camera.",
       "node tools/studio.mjs blender --demo --mode model --glb --out Meridian01",
       "## C++23 and Vulkan","The Linux runner compiles the bundled Newton’s cradle exercise. Edit frames.cpp and scene.comp in the new take, then run node run.mjs render --out NEXT inside that trusted copy. The film skill remains optional.",
-      "Compare guide and finish uses one compile for two matched renders. Inspect review/pairs.png and review/review.md. With REA-Media on, the selected inspection also runs on the finished clip.",
+      "Compare guide and finish uses one compile for two matched renders. Inspect review/pairs.png and review/review.md. With REA-Media on, ask the agent to inspect the finished clip with the upstream rea-video CLI.",
       "node tools/studio.mjs film guide --demo --out Starter01",
       "node tools/studio.mjs rehearse --demo --out Study01 --at 11",
       "node tools/studio.mjs vulkan check","node tools/studio.mjs vulkan render --out Exchange01",

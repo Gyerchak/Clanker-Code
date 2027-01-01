@@ -36,29 +36,9 @@ import { openCommand } from "../context/platform"
 import { isLocalFileHref } from "../../web/markdown.js"
 import { isRemoteLinkInput, openLinkedFile } from "../context/filelinks.js"
 
-const chatTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" })
-const chatWeekday = new Intl.DateTimeFormat(undefined, { weekday: "short" })
-const chatDate = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" })
-
-/** When a message was sent: "14:32" today, "Wed 14:32" this week, "19 Nov 14:32" before. */
-export function messageTime(ms) {
-  if (!ms) return ""
-  const date = new Date(ms)
-  if (!Number.isFinite(date.getTime())) return ""
-  const now = new Date()
-  const clock = chatTime.format(date)
-  if (date.toDateString() === now.toDateString()) return clock
-  if (now.getTime() - date.getTime() < 6 * 86_400_000) return `${chatWeekday.format(date)} ${clock}`
-  return `${chatDate.format(date)} ${clock}`
-}
-
-export function duration(ms        ) {
-  if (ms < 1000) return `${ms}ms`
-  const seconds = ms / 1000
-  if (seconds < 60) return `${seconds.toFixed(1)}s`
-  const minutes = Math.floor(seconds / 60)
-  return `${minutes}m ${Math.round(seconds % 60)}s`
-}
+import { recordedDuration, recordedTime } from "../context/transcript-time.js"
+import { duration, messageTime, transcriptTiming } from "../../phone/transcript.js"
+export { duration, messageTime }
 
 // Commands follow the active view. The feed itself belongs to one concrete tab.
 // Commands can also run from Home, where there is no mounted subscriber.
@@ -715,11 +695,9 @@ function UserMessageView(props                          ) {
               <For each={props.message.attachments ?? []}>{(item) => <AttachmentPreview item={item} background={hover() ? theme.backgroundElement : theme.backgroundPanel} />}</For>
             </box>
           </Show>
-          <Show when={props.message.time}>
-            <text fg={theme.textMuted} wrapMode="none">
-              {messageTime(props.message.time)}
-            </text>
-          </Show>
+          <text fg={theme.textMuted} wrapMode="none">
+            {messageTime(recordedTime(props.message.time)) || "Time unavailable"}
+          </text>
           <Show when={props.message.files.length || props.message.queued || props.message.unsent || props.message.followup}>
             <box flexDirection="row" paddingTop={1} gap={1} flexWrap="wrap">
               <Show when={props.message.followup}>
@@ -827,7 +805,7 @@ function AssistantView(props                               ) {
           : part.type === "reasoning" ? part.end === undefined : part.type === "text" && !part.done)}>
         <box flexDirection="row" gap={1} paddingLeft={3} marginTop={1}>
           <Spinner>Working</Spinner>
-          <Elapsed start={props.message.start} />
+          <Elapsed start={recordedTime(props.message.start)} />
         </box>
       </Show>
       <Show when={props.message.retry}>
@@ -892,11 +870,17 @@ function ActivityRow(props) {
         <Show when={!open() && busy()} fallback={<text selectable={false} fg={theme.textMuted}>{open() ? "−" : "+"}</text>}>
           <Spinner />
         </Show>
-        <text selectable={false} fg={theme.textMuted} wrapMode="none" truncate ref={helpRef("Activity", "Show or hide these commands and available summaries.")}>
+        <text selectable={false} fg={theme.textMuted} ref={helpRef("Activity", "Show or hide these commands and available summaries.")}>
           {status().label}
+          <Show when={!open() && status().thoughts && !status().thinking}>
+            <span> · {transcriptTiming(status().thoughtAt, status().thoughtMs)}</span>
+          </Show>
           <Show when={status().failed}><span style={{ fg: theme.error }}> · {status().failed} failed</span></Show>
           <Show when={status().background}><span> · {status().background} Background</span></Show>
         </text>
+        <Show when={!open() && props.live && status().thinkingStart}>
+          <Elapsed start={status().thinkingStart} />
+        </Show>
       </box>
       <Show when={open()}>
         <Show when={hidden()}>
@@ -972,7 +956,7 @@ function AssistantFooter(props                               ) {
   // "</>": this reply's steps as code (Code Mode's own code, or the calls as Code Mode would write them).
   const [codeOpen, setCodeOpen] = createSignal(false)
   const hasSteps = createMemo(() => props.message.parts.some((part) => part.type === "tool"))
-  const elapsed = createMemo(() => (props.message.end && props.message.start ? props.message.end - props.message.start : 0))
+  const elapsed = createMemo(() => recordedDuration(props.message))
   const name = () => agentName(props.message.agent)
   // tok/s over the time tokens were actually streaming (tools and waiting excluded), like opencode's Zen meter.
   const speed = createMemo(() => {
@@ -1008,15 +992,13 @@ function AssistantFooter(props                               ) {
               <span style={{ fg: theme.textMuted }}> · {props.message.effort}</span>
             </Show>
           </Show>
-          <Show when={elapsed() > 0 && (dimensions().width < 28 || dimensions().width >= 36)}>
+          <Show when={elapsed() !== undefined}>
             <span style={{ fg: theme.textMuted }}> · {duration(elapsed())}</span>
           </Show>
           <Show when={speed() && dimensions().width >= 60}>
             <span style={{ fg: theme.textMuted }}> · {speed()}</span>
           </Show>
-          <Show when={(props.message.end || props.message.start) && dimensions().width >= 44}>
-            <span style={{ fg: theme.textMuted }}> · {messageTime(props.message.end || props.message.start)}</span>
-          </Show>
+          <span style={{ fg: theme.textMuted }}> · {messageTime(recordedTime(props.message.end) ?? recordedTime(props.message.start)) || "time unavailable"}</span>
           <Show when={props.message.interrupted}>
             <span style={{ fg: theme.textMuted }}> · interrupted</span>
           </Show>
@@ -1141,8 +1123,7 @@ function TextPartView(props                    ) {
 
 function reasoningTitle(text        ) {
   const heading = text.match(/^\s*\*\*(.+?)\*\*/)
-  if (heading) return heading[1]
-  const first = text.trim().split("\n", 1)[0]
+  const first = heading?.[1] ?? text.trim().split("\n", 1)[0]
   return first.length > 60 ? first.slice(0, 59) + "…" : first
 }
 
@@ -1154,8 +1135,9 @@ function ReasoningView(props                         ) {
   const done = () => props.part.end !== undefined
   const content = createMemo(() => (props.part.text ?? "").replaceAll("[REDACTED]", "").trim())
   const fg = () => (expanded() ? alpha(theme.warning, 0.6) : theme.warning)
-  // No length when it isn't known: reopened conversations (and whole thinking blocks) get start = end, not "0ms".
-  const elapsed = () => (props.part.end && props.part.start && props.part.end > props.part.start ? duration(props.part.end - props.part.start) : undefined)
+  const timing = createMemo(() => done()
+    ? transcriptTiming(recordedTime(props.part.start) ?? recordedTime(props.part.end), recordedDuration(props.part))
+    : "")
   if (props.grouped) return (
     <box marginLeft={2} paddingLeft={1} paddingRight={1} border={["left"]} borderColor={theme.border} flexShrink={0}>
       <box flexDirection="row" gap={1}>
@@ -1163,10 +1145,10 @@ function ReasoningView(props                         ) {
         <text fg={theme.warning} onMouseUp={event => {
           if (!event.button && !renderer.getSelection()?.getSelectedText()) setToggled(!(toggled() ?? true))
         }}>
-          {done() ? elapsed() ? "Thought: " + elapsed() : "Thought" : "Thinking"}
+          {done() ? "Thought " + timing() : "Thinking"}
           <Show when={toggled() === false}><span> +</span></Show>
         </text>
-        <Show when={!done()}><Elapsed start={props.part.start} /></Show>
+        <Show when={!done()}><Elapsed start={recordedTime(props.part.start)} /></Show>
       </box>
       <Show when={toggled() !== false && content()}><text fg={theme.textMuted}>{content()}</text></Show>
     </box>
@@ -1178,17 +1160,16 @@ function ReasoningView(props                         ) {
       }}>
         <Show when={content()}><text fg={fg()} flexShrink={0}>{expanded() ? "▾" : "▸"}</text></Show>
         <Show when={!done()}><Spinner color={fg()} /></Show>
-        <text fg={fg()} wrapMode="none" truncate flexShrink={1}>
+        <text fg={fg()} flexShrink={1}>
           <span>{props.part.reasoningTokens ? `Thinking · ${props.part.reasoningTokens.toLocaleString()} tokens` : done() ? "Thought" : "Thinking"}</span>
-          <Show when={done() && (props.part.start || props.part.end)}>
-            <span style={{ fg: theme.textMuted }}> {messageTime(props.part.start || props.part.end)}</span>
+          <Show when={done()}>
+            <span style={{ fg: theme.textMuted }}> {timing()}</span>
           </Show>
           <Show when={!expanded() && content() && !props.part.reasoningTokens}>
             <span> · {reasoningTitle(content())}</span>
           </Show>
         </text>
-        <Show when={!done()}><Elapsed start={props.part.start} /></Show>
-        <Show when={elapsed()}><text fg={theme.textMuted} flexShrink={0}>{elapsed()}</text></Show>
+        <Show when={!done()}><Elapsed start={recordedTime(props.part.start)} /></Show>
       </box>
       <Show when={expanded() && content()}>
         <box marginTop={1}>

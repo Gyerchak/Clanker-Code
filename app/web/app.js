@@ -3,7 +3,7 @@ import { escape, markdown } from "./markdown.js"
 import { formatToolName } from "./phone/tool-names.js"
 import { installDwell } from "./dwell.js"
 import { wordmarkSVG } from "./wordmark.js"
-import { renderRecord, renderProviderAlert } from "./phone/transcript.js"
+import { renderRecord, renderProviderAlert, messageTime, thoughtLabel, replyTiming } from "./phone/transcript.js"
 import { openUsageHistory } from "./phone/history.js"
 import { queueActions, mergeChoice, queueMergeToolbar, patchChat, sameSnapshot, originalButton } from "./phone/transcript.js"
 import { quotaReset } from "./phone/quota.js"
@@ -319,8 +319,7 @@ function renderPart(part, key, level, fileContext) {
   if (part.type === "reasoning") {
     const box = document.createElement("details")
     box.className = "thought"
-    const labelText = part.done ? `Thought${part.at ? " " + messageTime(part.at) : ""}${part.ms ? " · " + span(part.ms) : ""}` : "Thinking…"
-    const heading = part.reasoningTokens ? labelText + " · " + Number(part.reasoningTokens).toLocaleString() + " tokens" : labelText
+    const heading = thoughtLabel(part)
     if (!part.text.trim()) {
       const label = document.createElement("span")
       label.className = "foot"
@@ -388,16 +387,6 @@ function renderParts(message, worker) {
   }
   flush()
   return rows
-}
-
-/** When a message was sent: "14:32" today, "Wed 14:32" this week, "19 Nov 14:32" before. */
-function messageTime(ms) {
-  const date = new Date(ms)
-  const now = new Date()
-  const clock = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-  if (date.toDateString() === now.toDateString()) return clock
-  if (now - date < 6 * 86_400_000) return `${date.toLocaleDateString([], { weekday: "short" })} ${clock}`
-  return `${date.toLocaleDateString([], { day: "numeric", month: "short" })} ${clock}`
 }
 
 function renderMessages() {
@@ -471,12 +460,10 @@ function renderMessage(message) {
       div.append(label)
     }
     addVoicePlayers(div,message)
-    if (message.time) {
-      const when = document.createElement("span")
-      when.className = "time"
-      when.textContent = messageTime(message.time)
-      div.append(when)
-    }
+    const when = document.createElement("span")
+    when.className = "time"
+    when.textContent = messageTime(message.time) || "Time unavailable"
+    div.append(when)
     if (message.unsent || message.queued || message.followup) {
       const tag = document.createElement("span")
       tag.className = "tag"
@@ -516,7 +503,7 @@ function renderMessage(message) {
     if (message.done) {
       const foot = document.createElement("div")
       foot.className = "foot"
-      foot.innerHTML = `<b>${escape(agentName(message.agent))}</b> · ${escape(prettyModel(message.model))}${message.ms ? ` · ${(message.ms / 1000).toFixed(1)}s` : ""}${message.time ? ` · ${messageTime(message.time)}` : ""}`
+      foot.innerHTML = `<b>${escape(agentName(message.agent))}</b> · ${escape(prettyModel(message.model))} · ${replyTiming(message)}`
       const copy = document.createElement("button")
       copy.className = "copy-answer"
       copy.textContent = "Copy reply"
@@ -577,11 +564,6 @@ function prettyModel(id) {
   return String(id).split("/").pop()
 }
 const agentName = (id) => state.boot?.agents.find((agent) => agent.id === id)?.name ?? (id ? id[0].toUpperCase() + id.slice(1) : "Build")
-const span = (ms) => {
-  const s = Math.floor(ms / 1000)
-  return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s` : `${Math.floor(s / 3600)}h ${String(Math.floor(s / 60) % 60).padStart(2, "0")}m`
-}
-
 const workflow = createWorkflow($("workflow"), showWorker, tab =>
   get("web/workflow?" + new URLSearchParams({ tab: tab.key, session: tab.sessionId ?? "" })), get, () => runCommandId("workers.profiles"), {
     local:localBoxes,

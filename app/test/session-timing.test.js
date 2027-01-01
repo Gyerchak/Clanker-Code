@@ -55,6 +55,7 @@ test("durable Codex timing stays with its segment, and mixed active timing keeps
       item("wrong-owner", "other", 210, false, { started_at_ms: base, completed_at_ms: base + 9999 }) +
       item("main-thought", "codex-first", 1200, false) +
       item("main-thought", "codex-first", 1200, false) +
+      line(1500, "token_usage_record", { thread_id: "codex-first", turn_id: "root", turn_token_usage: { reasoning_output_tokens: 40 } }) +
       task("root", "codex-first", 2100, "task_complete"))
     record("worker",
       task("kid", "worker", 300, "task_started") +
@@ -69,7 +70,9 @@ test("durable Codex timing stays with its segment, and mixed active timing keeps
       insert.run("bad"+i,cwd,"example",file,3,"codex-first","","",0,0,0)
     record("codex-second", task("unmatched", "codex-second", 10, "task_started"))
     db.close()
-    const sample=await codexSpend("codex-first",cwd)
+    let activity
+    const sample=await codexSpend("codex-first",cwd,{onActivity: (state,child) => { if (!child) activity = state.turns.get("root") }})
+    assert.deepEqual([activity.thoughtAt,activity.thoughtEnd,activity.thoughtMs], [base + 200,base + 1200,1000])
     assert.equal(sample.subTokens,15)
     assert.equal(sample.missing,15)
     assert.equal(await savedCodexTokens("bad1",cwd),undefined)

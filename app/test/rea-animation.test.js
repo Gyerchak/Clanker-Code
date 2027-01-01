@@ -1,17 +1,24 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { mkdtemp, readdir, rm, stat, symlink, writeFile } from "node:fs/promises"
+import { existsSync, readFileSync } from "node:fs"
+import { mkdtemp, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
-import { execFileSync } from "node:child_process"
-import { reaAnimationInstalled } from "../tools/rea-animation/runtime.js"
-import { reaAnimationCapabilities, reaAnimationStatus, runReaAnimation, shotGuide } from "../tools/rea-animation/index.js"
+import { execFileSync, spawnSync } from "node:child_process"
+import { reaAnimationInfo, reaAnimationInstalled, quoteShell } from "../tools/rea-animation/runtime.js"
+import { reaVideoSkill, reaVideoSkillDir } from "../tools/rea-animation/skill.js"
+import { reaAnimationStatus } from "../tools/rea-animation/index.js"
 import { readWorkflows, toolRoot, workflowPrompt } from "../tools/catalog.mjs"
 import { coreSetups, useSetup } from "../src/context/setupchoices.js"
-import { reaAnimationInstructions, videoInspection } from "../src/context/rea-animation-policy.js"
+import { reaAnimationInstructions, reaVideoInstructions, videoInspection } from "../src/context/rea-animation-policy.js"
 import { inspectionReminders } from "../src/context/rea-policy.js"
 
 const video = useSetup({},coreSetups.find(row => row.id === "video"))
+const runtimeInfo = {
+  available:true, version:"0.1.0", pythonPath:"/opt/rea/bin/python",
+  cliPath:"/opt/rea/bin/rea-video", command:"/opt/rea/bin/rea-video",
+  fallback:"/opt/rea/bin/python -m rea_video", skillDir:reaVideoSkillDir(),
+}
 
 test("VideoCreator keeps media discovery independent of optional legacy cards", () => {
   assert.equal(video.toolWorkflows.length,17)
@@ -28,29 +35,27 @@ test("VideoCreator keeps media discovery independent of optional legacy cards", 
 })
 
 test("legacy VideoCreator uses the installed local runtime only in the active setup and never changes the global switch", () => {
-  const video = {...useSetup({},coreSetups.find(row => row.id === "video")),sidebar:{},toolWorkflows:["rea","rea-animation","bloodshot"]}
-  const config = {reaAnimation:{analysis:"timing"},sessionAgentMix:{one:video}}
+  const legacy = {...useSetup({},coreSetups.find(row => row.id === "video")),sidebar:{},toolWorkflows:["rea","rea-animation","bloodshot"]}
+  const config = {reaAnimation:{analysis:"timing"},sessionAgentMix:{one:legacy}}
   const original = structuredClone(config)
-  const cards = readWorkflows([join(toolRoot,"workflows")],video.toolWorkflows)
+  const cards = readWorkflows([join(toolRoot,"workflows")],legacy.toolWorkflows)
   const videoCard=cards.find(card=>card.slug==="rea-animation")
   assert.ok(videoCard && workflowPrompt(cards).includes(videoCard.summary))
   assert.ok(videoCard.summary.length<=64)
+  assert.match(videoCard.title,/REA-Media/)
+  assert.match(videoCard.body,/upstream rea-video CLI/)
+  assert.doesNotMatch(videoCard.body,/rea_animation_inspect/)
   assert.ok(cards.find(card=>card.slug==="bloodshot"))
   const on = videoInspection(config,"one",()=>true)
   assert.deepEqual(on,{analysis:"timing",enabled:true,automatic:true,guideFps:24})
-  assert.match(reaAnimationInstructions(on),/rea_animation_inspect.*timing/)
-  assert.match(reaAnimationInstructions(on),/^# REA-Media/)
-  assert.match(reaAnimationInstructions(on,false),/\/rea-media/)
-  assert.match(videoCard.title,/REA-Media/)
   const missing = videoInspection(config,"one",()=>false)
   assert.equal(missing.enabled,false)
-  assert.match(reaAnimationInstructions(missing),/could not detect/)
   assert.equal(reaAnimationInstalled({pythonPath:"relative"}),false)
   const never = () => assert.fail("unrelated profiles must not probe")
   for(const override of [{preferencesPaused:true},{creative:{enabled:false}},{creative:{video:false}},
       {creative:{enabled:true,renderer:"Blender",output:"still"}},{handwritten:"custom"},
-      {setupId:"mine"},{setupId:undefined},{toolWorkflows:video.toolWorkflows.filter(c=>c!=="rea-animation")}]) {
-    const other = {agentMix:{...video,...override}}
+      {setupId:"mine"},{setupId:undefined},{toolWorkflows:legacy.toolWorkflows.filter(c=>c!=="rea-animation")}]) {
+    const other = {agentMix:{...legacy,...override}}
     assert.equal(videoInspection(other,"two",never).enabled,undefined)
   }
   assert.equal(videoInspection(config,"two",never).enabled,undefined)
@@ -62,119 +67,83 @@ test("legacy VideoCreator uses the installed local runtime only in the active se
   }
 })
 
-test("project shot times onto a shared clock, excluding duplicate changes and the next shot", () => {
-  assert.equal(shotGuide({start:0.333,end:0.667,beats:[0.334,0.5,0.504,0.66]},24),"frames 8–15 · check 12")
-  assert.equal(shotGuide({start:0.667,end:1},24),"frames 16–23")
-  assert.match(shotGuide({start:0.5,end:0.501},30),/review manually/)
-})
-
-async function setup(t) {
-  const cwd = await mkdtemp(join(tmpdir(),"rea video "))
-  const initial = process.env.CLANKER_BOX_DIR
-  process.env.CLANKER_BOX_DIR = cwd
-  t.after(async () => {
-    if (initial === undefined) delete process.env.CLANKER_BOX_DIR
-    else process.env.CLANKER_BOX_DIR = initial
-    await rm(cwd,{recursive:true,force:true})
-  })
-  return {cwd, workspaceOnly:true}
-}
-
-test("video and file switches independently repeat relevant instructions only once per prompt", () => {
-  const config = {reaAnimation:{enabled:true,analysis:"timing"},rea:{enabled:true}}
-  const video = reaAnimationInstructions(config.reaAnimation)
-  const parts = [{id:"rea",text:"files"},{id:"rea-animation",text:video},{id:"other",text:"other"}]
+test("video and file switches independently repeat only the short instruction per prompt", () => {
+  const config = {reaAnimation:{enabled:true,analysis:"timing",guideFps:24},rea:{enabled:true}}
+  const short = reaAnimationInstructions(config.reaAnimation, true, { info:runtimeInfo, cwd:"/work/project" })
+  const full = reaVideoInstructions(config.reaAnimation, true, { info:runtimeInfo, cwd:"/work/project" })
+  const parts = [{id:"rea",text:"files"},{id:"rea-animation",text:short},{id:"rea-video",text:full},{id:"other",text:"other"}]
   assert.equal(reaAnimationInstructions({enabled:false}),undefined)
-  assert.match(video,/rea_animation_inspect.*timing/)
+  assert.match(short,/^# REA-Media · upstream rea-video/)
+  assert.match(short,/\/opt\/rea\/bin\/rea-video/)
+  assert.match(short,/on PATH as `rea-video`/)
+  assert.match(short,/\/opt\/rea\/bin\/python -m rea_video/)
+  assert.match(short,/Workspace directory: \/work\/project/)
+  assert.match(short,/24 fps/)
+  assert.doesNotMatch(short,/rea_animation_inspect/)
+  assert.match(full,/^# REA-Media · upstream rea-video skill/)
+  assert.match(full,/also on PATH as `rea-video`/)
+  assert.match(full,/rea-video survey/)
+  assert.match(full,/references\/taxonomy\.md/)
+  assert.ok(full.includes(reaVideoSkill().method))
   assert.match(reaAnimationInstructions(config.reaAnimation,false),/unavailable/)
-  assert.deepEqual(inspectionReminders(config,parts),["files",video])
-  assert.deepEqual(inspectionReminders(config,parts,"changed\n"+video),["files"])
-  assert.deepEqual(inspectionReminders({reaAnimation:config.reaAnimation},parts),[video])
+  assert.equal(reaVideoInstructions({enabled:false}),undefined)
+  assert.equal(reaVideoInstructions(config.reaAnimation,false),undefined)
+  assert.match(reaAnimationInstructions({automatic:true,enabled:false}),/could not detect/)
+  assert.match(reaAnimationInstructions({enabled:true},true,{info:{available:false,error:"Missing ffmpeg from PATH."}}),/Missing ffmpeg/)
+  assert.deepEqual(inspectionReminders(config,parts),["files",short])
+  assert.deepEqual(inspectionReminders(config,parts,"changed\n"+short),["files"])
+  assert.deepEqual(inspectionReminders({reaAnimation:config.reaAnimation},parts),[short])
   assert.deepEqual(inspectionReminders({rea:config.rea},parts),["files"])
   assert.deepEqual(inspectionReminders(config,undefined),[])
 })
 
-test("video adapter rejects unsupported commands, links, playlists and workspace escapes before decoding", async t => {
-  const options = await setup(t)
-  const file = join(options.cwd,"bad.mp4")
-  await writeFile(file,"#EXTM3U\n#EXTINF:4\nhttps://example.invalid/stream")
-  assert.deepEqual(reaAnimationCapabilities().map(m=>m.id),["breakdown","timing","probe"])
-  assert.equal((await reaAnimationStatus({pythonPath:"relative"})).available,false)
-  await assert.rejects(runReaAnimation("remake-run",file,options),/Unknown/)
-  for (const input of ["https://example.invalid/ref.mp4","//server/file.mp4","bad\nname.mp4"])
-    await assert.rejects(runReaAnimation("timing",input,options),/local video/)
-  await assert.rejects(runReaAnimation("probe","../other.mp4",options),/workspace/)
-  await assert.rejects(runReaAnimation("probe","song.mp3",options),/MP4/)
-  await assert.rejects(runReaAnimation("breakdown",file,options),/container/)
-  assert.deepEqual(await readdir(join(options.cwd,"work/rea-animation")),[])
+test("bundled upstream skill and references are complete and license-attributed", () => {
+  const skill = reaVideoSkill()
+  assert.ok(skill)
+  const source = join(reaVideoSkillDir(),"SKILL.md")
+  const raw = readFileSync(source,"utf8")
+  assert.match(raw,/^---\nname: rea-video\n/)
+  assert.ok(skill.method.includes("# rea-video"))
+  for(const [,file] of skill.method.matchAll(/\]\(((?:references|scripts)\/[^)]+)\)/g))
+    assert.ok(existsSync(join(reaVideoSkillDir(),file)),file)
+  for(const file of ["references/taxonomy.md","references/review.md","references/output-template.md","LICENSE","NOTICE"])
+    assert.ok(existsSync(join(reaVideoSkillDir(),file)),file)
+  assert.match(readFileSync(join(reaVideoSkillDir(),"LICENSE"),"utf8"),/Apache License/)
+  assert.match(readFileSync(join(reaVideoSkillDir(),"NOTICE"),"utf8"),/JuneYaooo/)
+})
+
+test("runtime status is static and rejects relative interpreters", async t => {
   if (process.platform !== "win32") {
-    await symlink(file,join(options.cwd,"link.mp4"))
-    await assert.rejects(runReaAnimation("probe","link.mp4",options),/linked/)
+    assert.equal(quoteShell("/opt/rea/bin/rea-video"),"/opt/rea/bin/rea-video")
+    assert.match(quoteShell("/tmp/with space/rea-video"),/^'\/tmp\/with space\/rea-video'$/)
   }
-  await assert.rejects(runReaAnimation("probe",file,{...options,signal:AbortSignal.abort()}),{name:"AbortError"})
+  const info = await reaAnimationStatus({pythonPath:"relative/python"})
+  assert.equal(info.available,false)
+  assert.equal(info.version,null)
+  assert.match(info.error,/absolute/)
+  assert.equal(reaAnimationInfo({pythonPath:"relative/python"}).available,false)
+  const cwd = await mkdtemp(join(tmpdir(),"rea-media-status-"))
+  t.after(()=>rm(cwd,{recursive:true,force:true}))
+  const result = spawnSync(process.execPath,[join(toolRoot,"studio.mjs"),"rea-media","status"],{
+    cwd,encoding:"utf8",env:{...process.env,CLANKER_REA_ANIMATION_PYTHON:"relative/python"},
+  })
+  assert.equal(result.status,0,result.stderr)
+  assert.equal(JSON.parse(result.stdout).available,false)
 })
 
-test("isolated video execution uses a single snapshot, discards diagnostics and cancels cleanly", {skip:process.platform==="win32"},async t => {
-  const options = await setup(t)
-  const pythonPath = join(options.cwd,"mock python")
-  const file = join(options.cwd,"--video.mp4")
-  await writeFile(file, Buffer.from("000000186674797069736f6d00000000","hex"))
-  await writeFile(pythonPath, "#!"+process.execPath+"\n"+`
-    const assert = require("node:assert/strict")
-    const fs = require("node:fs")
-    assert.equal(process.env.HOME,process.cwd())
-    assert.equal(process.env.NODE_OPTIONS,undefined)
-    const [isolated,quiet,script,mode,input] = process.argv.slice(2)
-    assert.equal(isolated,"-I")
-    assert.equal(quiet,"-B")
-    assert.ok(script.endsWith("inspect_video.py"))
-    if (mode==="status") console.log(JSON.stringify({version:"0.1.0"}))
-    else if (mode==="timing") setInterval(()=>{},1000)
-    else {
-      assert.equal(input,"input.mp4")
-      assert.deepEqual(fs.readdirSync("."),[input])
-      fs.mkdirSync("report")
-      fs.writeFileSync("report/VIDEO.md","fixture")
-      console.error("raw diagnostics")
-      console.log(JSON.stringify({version:"0.1.0",width:320,height:180,fps:24,seconds:4,codec:"h264",
-        audio:false,privateTag:"untrusted text",shots:2,timeline:[{index:1,start:0,end:2,transition_in:"start"}]}))
-    }
-  `, {mode:0o700})
-  options.pythonPath = pythonPath
-  assert.ok((await reaAnimationStatus(options)).available)
-  const result = await runReaAnimation("breakdown","--video.mp4",options)
-  assert.match(result.output,/2 detected shots/)
-  assert.doesNotMatch(result.output,/diagnostics|untrusted/)
-  assert.equal(result.truncated,true)
-  assert.deepEqual(await readdir(result.reportDir),["VIDEO.md"])
-  assert.equal((await stat(file)).size,16)
-  await assert.rejects(runReaAnimation("timing",file,{...options,timeoutMs:250}),/timed out/)
-})
-
-test("real rea-video probes, times and writes a validated local breakdown", {skip:(process.env.CLANKER_REA_ANIMATION_TEST ?? process.env.ACODE_REA_ANIMATION_TEST)!=="1"},async t => {
-  const options = await setup(t)
-  const file = join(options.cwd,"real clip.mp4")
-  execFileSync("ffmpeg",["-nostdin","-v","error","-f","lavfi","-i","testsrc2=s=320x180:r=24:d=1.5",
-    "-f","lavfi","-i","testsrc=s=320x180:r=24:d=1.5","-filter_complex","[0:v][1:v]concat=n=2:v=1:a=0,format=yuv420p","-c:v","libx264",file])
-  const status = await reaAnimationStatus(options)
-  assert.ok(status.available,status.error)
-  assert.match((await runReaAnimation("probe",file,options)).output,/320 × 180 · 24 fps · 3 s/)
-  const config = {sessionAgentMix:{test:video}}
-  const inspection = videoInspection(config,"test")
-  assert.equal(inspection.enabled,true)
-  const reminder = reaAnimationInstructions(inspection)
-  const parts = [{id:"rea-animation",text:reminder}]
-  assert.deepEqual(inspectionReminders(config,parts,undefined,"test"),[reminder])
-  assert.deepEqual(inspectionReminders(config,parts,undefined,"other"),[])
-  const timing = await runReaAnimation("timing",file,{...options,guideFps:inspection.guideFps})
-  assert.match(timing.output,/frames 0–35/)
-  assert.match(timing.output,/frames 36–71/)
-  assert.match(timing.output,/2 detected shots/)
-  assert.match(timing.output,/#2  1\.5–3 s/)
-  const {reportDir,output} = await runReaAnimation("breakdown",file,options)
-  assert.match(output,/2 detected shots/)
-  assert.doesNotMatch(output,/VideoCreator/)
-  for (const name of ["report.html","VIDEO.md","storyboard.jpg","video/timeline.md"])
-    assert.ok((await stat(join(reportDir,name))).size)
-  execFileSync(status.pythonPath,["-I","-m","rea_video","videomd",reportDir,"--check"],{cwd:options.cwd,env:{PATH:process.env.PATH,HOME:options.cwd}})
+test("real rea-video CLI runs directly from the detected runtime", {skip:(process.env.CLANKER_REA_ANIMATION_TEST ?? process.env.ACODE_REA_ANIMATION_TEST)!=="1"},async t => {
+  const cwd = await mkdtemp(join(tmpdir(),"rea video "))
+  t.after(()=>rm(cwd,{recursive:true,force:true}))
+  const file = join(cwd,"real clip.mp4")
+  execFileSync("ffmpeg",["-nostdin","-v","error","-f","lavfi","-i","testsrc2=s=320x180:r=24:d=0.5",
+    "-c:v","libx264",file])
+  const info = await reaAnimationStatus()
+  assert.ok(info.available,info.error)
+  assert.match(info.command,/rea-video|rea_video/)
+  const args = info.cliPath ? ["probe",file] : ["-m","rea_video","probe",file]
+  const result = spawnSync(info.cliPath || info.pythonPath,args,{cwd,encoding:"utf8"})
+  assert.equal(result.status,0,result.stderr)
+  const probe = JSON.parse(result.stdout)
+  assert.equal(probe.width,320)
+  assert.equal(probe.height,180)
 })
